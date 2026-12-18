@@ -44,11 +44,12 @@ sites without embedding a `WebView`.
 - **Reading frame header:** `20dp` type icon (`8dp` gap), one-line `titleLarge`
   title (full accessible name), `bodyMedium` metadata `4dp` below (type,
   creation time, `Preview only` when restricted), and an optional start-aligned
-  [inline text action](conversation.md#inline-text-actions) (`arrow_forward`)
-  jumping to the source chat and restoring the exact item on Back.
+  [inline text action](conversation.md#inline-text-actions) (`arrow_forward`,
+  announcing `View source conversation` + full chat title) jumping to the
+  source chat and restoring the exact item on Back.
 - **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions
-  (`Open with`, `Share file`/`Share image`, `Save file`/`Save image`, source
-  chat, and link/access actions). Websites place `Open in browser`
+  (`Open with`, `Share file`/`Share image`, `Save file`/`Save image`,
+  `View source conversation`, and link/access actions). Websites place `Open in browser`
   (`OutlinedButton`) `12dp` below metadata; unsupported/unpreviewable file
   fallbacks place a centered `Open with` `OutlinedButton` below status copy
   when permitted.

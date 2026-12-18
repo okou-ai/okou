@@ -64,8 +64,8 @@ insets, `titleLarge` card heading, `bodyMedium` reason, `12dp` section gaps,
     label, no down chevron, keeping `SecondaryContainer` enabled selected
     colors throughout editing/submission per
     [color exceptions](../shared/foundations.md#color-exceptions)) aligned to
-    the frame start, with a separate `48dp` Close button aligned to the frame
-    end.
+    the frame start, with a separate `48dp` `Close editor` button aligned to
+    the frame end.
   - Show the source chat if accessible, else `New chat`. Before first submit,
     recheck an existing target chat; if confirmed deleted, seamlessly redirect
     to `New chat` on the same tap without a second confirmation (unlike

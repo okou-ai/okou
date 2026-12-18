@@ -40,8 +40,8 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   visible name line rather than showing `Account N` or a UUID, keeping a
   numbered TalkBack description so multiple hidden accounts stay distinct),
   optional `OnSurfaceVariant` plan / `Reconnect required` supporting line (with
-  disabled radio and independent Web reconnect action when repair is needed),
-  and a trailing Material 3 `RadioButton` in a `24dp` slot (swapping in place
+  disabled radio and independent `Reconnect on Web` action when repair is
+  needed), and a trailing Material 3 `RadioButton` in a `24dp` slot (swapping
   to a `20dp` `Primary` spinner announcing `Switching…` while switching;
   `Couldn’t switch model accounts.` on failure).
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh

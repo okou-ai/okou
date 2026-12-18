@@ -3,7 +3,7 @@
 ## Settings entry and permission timing
 
 Under `On this device` in [Settings](settings.md#settings-layout) (above
-`App update`), show a single `Notifications` row (`20dp` `notifications` icon)
+`App updates`), show a single `Notifications` row (`20dp` `notifications` icon)
 displaying one localized value:
 
 - `On` when push delivery is supported and OS notifications plus the chat-run

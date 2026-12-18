@@ -199,7 +199,8 @@ gap below. Play the 8s daydream animated avatar while queued, processing, or
 replying (static at reduced motion), keeping animation continuous across
 waiting-to-first-reply handoff. Use static normal expression on completion,
 crossed eyes on failure, and surprised expression when stopped (retaining the
-identity row and terminal avatar even if a run ends before its first reply).
+identity row and terminal avatar with the failure card or `Stopped` status
+`8dp` below even if a run ends before its first reply).
 
 ### Activity and Stop
 

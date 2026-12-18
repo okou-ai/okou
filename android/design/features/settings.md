@@ -21,7 +21,7 @@ active chat, draft, or list. Web account management uses
 | Appearance     | Display mode and palette (`24dp` circular `Primary` swatches in the active display mode, `8dp` gaps, single column when narrow). |
 | Region         | Language and time zone.                                                                                                    |
 | Account        | Account and security (signed-in email, Web security entry, native sign-out confirmation) and Email updates.                |
-| On this device | [Notifications](notifications.md), [App update](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled). |
+| On this device | [Notifications](notifications.md), [App updates](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled). |
 | About          | Open source licenses (always available, including during cold start or after workspace read failure).                      |
 
 - **Geometry:** `720dp` max width, `24dp` side insets, small `TopAppBar`
