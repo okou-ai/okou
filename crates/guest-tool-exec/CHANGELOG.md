@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.3.177](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.176...guest-tool-exec-v0.3.177) (2026-12-18)
+
 ## [0.3.176](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.175...guest-tool-exec-v0.3.176) (2026-12-18)
 
 ## [0.3.175](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.174...guest-tool-exec-v0.3.175) (2026-12-17)

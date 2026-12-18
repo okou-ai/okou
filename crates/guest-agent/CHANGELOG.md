@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.138.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.137.2...guest-agent-v0.138.0) (2026-12-18)
+
+
+### Features
+
+* load connector skills on demand for beta runs ([#57622](https://github.com/okou-ai/okou/issues/57622)) ([c99e05f](https://github.com/okou-ai/okou/commit/c99e05fcfe7c761e8ae2d14f868a46a8621cbe28))
+
 ## [0.137.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.137.1...guest-agent-v0.137.2) (2026-12-18)
 
 
