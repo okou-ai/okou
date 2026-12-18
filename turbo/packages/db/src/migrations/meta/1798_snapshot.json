@@ -1,5 +1,5 @@
 {
-  "id": "f70cac77-7050-49b3-a9df-0b8811a8a9cd",
+  "id": "fff5f1a7-4c3c-40a9-8f66-08d588dba654",
   "prevId": "b2d10503-d4d2-4a44-a6d5-dce16e049ada",
   "version": "7",
   "dialect": "postgresql",
@@ -9015,20 +9015,6 @@
         },
         "connection_generation": {
           "name": "connection_generation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "control_revocation": {
-          "name": "control_revocation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "network_revocation": {
-          "name": "network_revocation",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -20413,6 +20399,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connector_slug": {
+          "name": "connector_slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "provider": {
           "name": "provider",
           "type": "text",
@@ -22652,73 +22644,6 @@
           "value": "\"morning_brief_schedule_claims\".\"claim_sequence\" >= 1"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.node_stream_pairings": {
-      "name": "node_stream_pairings",
-      "schema": "",
-      "columns": {
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "host_id": {
-          "name": "host_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "generation": {
-          "name": "generation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "node_stream_pairings_expiry": {
-          "name": "node_stream_pairings_expiry",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "node_stream_pairings_host_id_computer_use_hosts_id_fk": {
-          "name": "node_stream_pairings_host_id_computer_use_hosts_id_fk",
-          "tableFrom": "node_stream_pairings",
-          "tableTo": "computer_use_hosts",
-          "columnsFrom": [
-            "host_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.notion_webhook_events": {

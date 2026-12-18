@@ -1,4 +1,7 @@
-import type { MailProvider } from "@okouai/api-contracts/contracts/mail";
+import type {
+  MailDraft,
+  MailProvider,
+} from "@okouai/api-contracts/contracts/mail";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 
@@ -9,21 +12,26 @@ import { connectBuiltinConnectorOAuthAuthCodeAndContinue$ } from "../../signals/
 import { detach, Reason } from "../../signals/utils.ts";
 
 // Read the selected provider entry without loading the full connector catalog.
-const gmailCatalogItem$ = connectorCatalogItemBySlug("gmail");
-const outlookCatalogItem$ = connectorCatalogItemBySlug("outlook-mail");
+const catalogItems = Object.freeze({
+  gmail: connectorCatalogItemBySlug("gmail"),
+  "google-gmail-mcp": connectorCatalogItemBySlug("google-gmail-mcp"),
+  outlook: connectorCatalogItemBySlug("outlook-mail"),
+});
 
-export function useMailConnector(provider: MailProvider) {
-  return useLastResolved(
-    provider === "gmail" ? gmailCatalogItem$ : outlookCatalogItem$,
-  );
+export function useMailConnector(source: MailProvider | "google-gmail-mcp") {
+  const item = useLastResolved(catalogItems[source]);
+  const slug = source === "outlook" ? "outlook-mail" : source;
+  return item?.slug === slug ? item : null;
 }
 
 /** The draft re-reads itself from the resulting connector change. */
-export function useMailReconnect(
-  provider: MailProvider,
-  connectionId: string | undefined,
-) {
-  const connector = useMailConnector(provider);
+export function useMailReconnect(draft: MailDraft | null) {
+  const connectionId = draft?.reconnectConnectionId;
+  const connector = useMailConnector(
+    draft?.provider === "gmail"
+      ? (draft.connectorSlug ?? "gmail")
+      : (draft?.provider ?? "gmail"),
+  );
   const [connection, connect] = useLoadableSet(
     connectBuiltinConnectorOAuthAuthCodeAndContinue$,
   );
@@ -45,7 +53,7 @@ export function useMailReconnect(
       detach(
         connect(
           {
-            connectorSlug: provider === "gmail" ? "gmail" : "outlook-mail",
+            connectorSlug: connector.slug,
             method: authMethod,
             origin: { kind: "none" },
             options: {

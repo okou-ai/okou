@@ -16,6 +16,8 @@ import type { MailDraftBounces } from "../jsonb-contracts/mail-draft";
 import { chatThreads } from "./chat-thread";
 import { connectors } from "./connector";
 
+export type MailConnectorSlug = "gmail" | "google-gmail-mcp" | "outlook-mail";
+
 export const mailDrafts = pgTable(
   "mail_drafts",
   {
@@ -32,6 +34,11 @@ export const mailDrafts = pgTable(
       },
       { onDelete: "set null" },
     ),
+    // Exact account links keep their binding even when the FK is cleared.
+    // Null denotes ordinary provider selection with legacy sender recovery.
+    boundConnectorSlug: text("connector_slug").$type<
+      "gmail" | "google-gmail-mcp"
+    >(),
     provider: text("provider").$type<MailProvider>().default("gmail").notNull(),
     outlookMessageId: text("outlook_message_id"),
     outlookConversationId: text("outlook_conversation_id"),
