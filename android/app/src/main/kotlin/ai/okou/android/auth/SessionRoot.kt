@@ -9,6 +9,9 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouApp
+import ai.okou.android.OkouAppConfig
+import ai.okou.android.OkouAppHost
+import ai.okou.android.OkouAppModels
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
@@ -254,129 +257,142 @@ internal fun SessionRoot(
                         }
                     }
                     OkouApp(
-                        ready?.chats ?: opened?.chats,
-                        activeComposer,
-                        ready?.controls,
-                        workflows = entries?.workflows,
-                        workflowDirectoryReadAnnouncements =
-                            entries?.workflowDirectoryReadAnnouncements,
-                        workflowDetailReadAnnouncements = entries?.workflowDetailReadAnnouncements,
-                        workflowTimezone = preferences?.timezone ?: confirmedTimezone,
-                        projectExpansion =
-                            ready?.projectExpansion
-                                ?: opened?.projectExpansion
-                                ?: cached?.projectExpansion,
-                        cachedStartupChats = cached?.chats,
-                        namePresentation =
-                            ready?.namePresentation
-                                ?: opened?.namePresentation
-                                ?: cached?.namePresentation
-                                ?: (state.opening as? OpeningWorkspace.CheckingAccess)
-                                    ?.namePresentation,
-                        settingsContent = { destination, viewport, open, close ->
-                            WorkspaceSettingsContent(
-                                destination,
-                                viewport,
-                                state,
-                                identity.workspaceId,
-                                workspace,
-                                confirmedTimezone,
-                                open,
-                                close,
-                                switchWorkspace,
-                                joinWorkspace,
-                                createNewWorkspace,
-                                refreshWorkspaceChooser,
-                                account?.takeIf { it.userId == identity.userId },
-                                signOut,
-                                appUpdates,
-                                notifications,
-                                pushDiagnostics,
-                                snackbar,
-                                { feedbackInOverlay = it },
-                                settingsReturn,
-                            )
-                        },
-                        settingsVisibility = { destination ->
-                            WorkspaceSettingsVisibility(
-                                settingsModel,
-                                destination,
-                            )
-                            LaunchedEffect(destination) {
-                                if (destination == null) {
-                                    settingsReturn.page = null
-                                    settingsReturn.email = false
-                                    settingsReturn.featureSwitches = false
-                                }
-                            }
-                        },
-                        debugRunLinksEnabled = switches?.debug == true,
-                        htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
-                        conversationDebugVisibility = { visible ->
-                            ConversationDebugVisibility(settingsModel, visible)
-                        },
-                        settingsProgress = { destination ->
-                            (ready?.settings ?: entries?.settings)?.let {
-                                WorkspaceSettingsProgress(destination, it)
-                            }
-                        },
-                        settingsActions = { destination ->
-                            val settings = ready?.settings ?: entries?.settings
-                            if (
-                                destination == SettingsDestination.FeatureSwitches &&
-                                    settings != null
-                            ) {
-                                ai.okou.android.settings.FeatureSwitchToolbar(
-                                    settings.featureSwitches,
-                                    ready?.organization?.name ?: workspace?.name.orEmpty(),
-                                    enabled = ready != null,
-                                )
-                            }
-                        },
-                        recovery = ready?.recovery,
-                        artifacts = entries?.artifacts,
-                        chatArtifacts = entries?.chatArtifacts,
-                        connectors = entries?.connectors,
-                        workspaceSearch = entries?.search,
-                        forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
-                        workspaceAvatar = {
-                            val restore =
-                                restoreWorkspaceAvatarFocus(switchTarget, identity.workspaceId)
-                            WorkspaceAvatar(
-                                identity.workspaceId,
-                                workspace,
-                                state,
-                                switchWorkspace,
-                                joinWorkspace,
-                                createNewWorkspace,
-                                refreshWorkspaceChooser,
-                                restoreFocus = restore,
-                                onRestored = { switchTarget = null },
-                                dismissToken = avatarDismissToken,
-                            )
-                        },
-                        updateToolbarAction = updateToolbarAction,
-                        workspaceReady = ready != null,
-                        startupRecovery = startupRecovery,
-                        defaultModel = ready?.settings?.defaultModel,
-                        memberPreferences = ready?.preferences,
-                        snackbar = snackbar,
-                        feedbackInOverlay = feedbackInOverlay,
-                        incomingShare =
-                            incomingShare.takeUnless {
-                                startupRecovery != null || workspaceSwitch?.failed == false
-                            },
-                        consumeIncomingShare = consumeIncomingShare,
-                        pendingNotification = pendingNotification,
+                        models =
+                            OkouAppModels(
+                                chats = ready?.chats ?: opened?.chats,
+                                cachedStartupChats = cached?.chats,
+                                composer = activeComposer,
+                                controls = ready?.controls,
+                                projectExpansion =
+                                    ready?.projectExpansion
+                                        ?: opened?.projectExpansion
+                                        ?: cached?.projectExpansion,
+                                recovery = ready?.recovery,
+                                artifacts = entries?.artifacts,
+                                chatArtifacts = entries?.chatArtifacts,
+                                workspaceSearch = entries?.search,
+                                connectors = entries?.connectors,
+                                workflows = entries?.workflows,
+                                defaultModel = ready?.settings?.defaultModel,
+                                memberPreferences = ready?.preferences,
+                                forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
+                                namePresentation =
+                                    ready?.namePresentation
+                                        ?: opened?.namePresentation
+                                        ?: cached?.namePresentation
+                                        ?: (state.opening as? OpeningWorkspace.CheckingAccess)
+                                            ?.namePresentation,
+                            ),
+                        host =
+                            OkouAppHost(
+                                settingsContent = { destination, viewport, open, close ->
+                                    WorkspaceSettingsContent(
+                                        destination,
+                                        viewport,
+                                        state,
+                                        identity.workspaceId,
+                                        workspace,
+                                        confirmedTimezone,
+                                        open,
+                                        close,
+                                        switchWorkspace,
+                                        joinWorkspace,
+                                        createNewWorkspace,
+                                        refreshWorkspaceChooser,
+                                        account?.takeIf { it.userId == identity.userId },
+                                        signOut,
+                                        appUpdates,
+                                        notifications,
+                                        pushDiagnostics,
+                                        snackbar,
+                                        { feedbackInOverlay = it },
+                                        settingsReturn,
+                                    )
+                                },
+                                workspaceAvatar = {
+                                    val restore =
+                                        restoreWorkspaceAvatarFocus(
+                                            switchTarget,
+                                            identity.workspaceId,
+                                        )
+                                    WorkspaceAvatar(
+                                        identity.workspaceId,
+                                        workspace,
+                                        state,
+                                        switchWorkspace,
+                                        joinWorkspace,
+                                        createNewWorkspace,
+                                        refreshWorkspaceChooser,
+                                        restoreFocus = restore,
+                                        onRestored = { switchTarget = null },
+                                        dismissToken = avatarDismissToken,
+                                    )
+                                },
+                                startupRecovery = startupRecovery,
+                                settingsProgress = { destination ->
+                                    (ready?.settings ?: entries?.settings)?.let {
+                                        WorkspaceSettingsProgress(destination, it)
+                                    }
+                                },
+                                settingsActions = { destination ->
+                                    val settings = ready?.settings ?: entries?.settings
+                                    if (
+                                        destination == SettingsDestination.FeatureSwitches &&
+                                            settings != null
+                                    ) {
+                                        ai.okou.android.settings.FeatureSwitchToolbar(
+                                            settings.featureSwitches,
+                                            ready?.organization?.name ?: workspace?.name.orEmpty(),
+                                            enabled = ready != null,
+                                        )
+                                    }
+                                },
+                                settingsVisibility = { destination ->
+                                    WorkspaceSettingsVisibility(
+                                        settingsModel,
+                                        destination,
+                                    )
+                                    LaunchedEffect(destination) {
+                                        if (destination == null) {
+                                            settingsReturn.page = null
+                                            settingsReturn.email = false
+                                            settingsReturn.featureSwitches = false
+                                        }
+                                    }
+                                },
+                                conversationDebugVisibility = { visible ->
+                                    ConversationDebugVisibility(settingsModel, visible)
+                                },
+                                consumeIncomingShare = consumeIncomingShare,
+                            ),
+                        config =
+                            OkouAppConfig(
+                                workspaceReady = ready != null,
+                                workflowDirectoryReadAnnouncements =
+                                    entries?.workflowDirectoryReadAnnouncements,
+                                workflowDetailReadAnnouncements =
+                                    entries?.workflowDetailReadAnnouncements,
+                                workflowTimezone = preferences?.timezone ?: confirmedTimezone,
+                                feedbackInOverlay = feedbackInOverlay,
+                                debugRunLinksEnabled = switches?.debug == true,
+                                htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
+                                actionOrgId = identity.workspaceId,
+                                actionUserId = identity.userId,
+                                workspaceName = ready?.organization?.name ?: workspace?.name,
+                                updateToolbarAction = updateToolbarAction,
+                                incomingShare =
+                                    incomingShare.takeUnless {
+                                        startupRecovery != null || workspaceSwitch?.failed == false
+                                    },
+                                pendingNotification = pendingNotification,
+                                cameraCapture = cameraCapture,
+                            ),
                         dismissHostOverlays = {
                             avatarDismissToken++
                             actionCards?.dismissOverlays()
                             dismissHostOverlays()
                         },
-                        actionOrgId = identity.workspaceId,
-                        actionUserId = identity.userId,
-                        workspaceName = ready?.organization?.name ?: workspace?.name,
-                        cameraCapture = cameraCapture,
+                        snackbar = snackbar,
                     )
                 }
                 if (!state.signingOut) {

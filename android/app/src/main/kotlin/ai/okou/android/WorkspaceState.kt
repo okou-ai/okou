@@ -134,27 +134,13 @@ internal data class WorkspaceActionStrings(
 
 @Stable
 internal data class WorkspaceModels(
-    val chats: ChatListModel?,
-    val cachedStartupChats: ChatListModel?,
+    val dependencies: OkouAppModels,
     val listOwner: ChatListModel?,
     val listState: State<ChatListUiState>,
     val threadsState: State<List<ConfirmedChat>>,
     val projectsState: State<List<ConfirmedProject>>,
-    val composer: ChatComposerModel?,
     val composerInput: State<ComposerState>?,
-    val controls: RunControlsModel?,
-    val projectExpansion: ProjectExpansionModel?,
-    val recovery: AssistantRecoveryModel?,
-    val artifacts: ArtifactCatalogModel?,
-    val chatArtifacts: ArtifactCatalogModel?,
-    val workspaceSearch: WorkspaceSearchModel?,
-    val connectors: ConnectorModel?,
-    val workflows: WorkflowModel?,
-    val defaultModel: DefaultModelSettings?,
-    val memberPreferences: MemberPreferencesModel?,
-    val forYou: ForYouModel?,
     val forYouState: State<ForYouState>?,
-    val namePresentation: WorkspaceNamePresentation?,
     val snackbar: SnackbarHostState,
     val feedbackInOverlay: Boolean,
     val workflowTimezone: String,
@@ -165,7 +151,23 @@ internal data class WorkspaceModels(
     val workspaceName: String?,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
-)
+) {
+    val chats: ChatListModel? = dependencies.chats
+    val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
+    val composer: ChatComposerModel? = dependencies.composer
+    val controls: RunControlsModel? = dependencies.controls
+    val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
+    val recovery: AssistantRecoveryModel? = dependencies.recovery
+    val artifacts: ArtifactCatalogModel? = dependencies.artifacts
+    val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
+    val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch
+    val connectors: ConnectorModel? = dependencies.connectors
+    val workflows: WorkflowModel? = dependencies.workflows
+    val defaultModel: DefaultModelSettings? = dependencies.defaultModel
+    val memberPreferences: MemberPreferencesModel? = dependencies.memberPreferences
+    val forYou: ForYouModel? = dependencies.forYou
+    val namePresentation: WorkspaceNamePresentation? = dependencies.namePresentation
+}
 
 @Stable
 internal class WorkspacePlatform(

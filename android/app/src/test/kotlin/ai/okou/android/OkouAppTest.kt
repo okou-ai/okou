@@ -281,65 +281,77 @@ class OkouAppTest {
                     SideEffect { background = color }
                     Box {
                         Box(Modifier.heightIn(max = contentHeight.value)) {
-                            OkouApp(
-                                models.first.first,
-                                models.first.second,
-                                controls,
-                                projectExpansion = null,
-                                namePresentation = namePresentation,
-                                onWorkspaceApplied = onWorkspaceApplied,
-                                defaultModel = defaultModel,
-                                snackbar = snackbar,
-                                feedbackInOverlay = feedbackInOverlay,
-                                settingsContent = { destination, _, _, _ ->
-                                    val catalogError =
-                                        defaultModel
-                                            ?.takeIf { destination == SettingsDestination.Overview }
-                                            ?.let { model ->
-                                                settingsRefreshError(
-                                                    snackbar,
-                                                    model.state
-                                                        .collectAsStateWithLifecycle()
-                                                        .value
-                                                        .settingsCatalogRefreshFailure,
-                                                    SettingsR.string
-                                                        .settings_model_catalog_refresh_failed,
-                                                    model::dismissCatalogFailure,
-                                                )
-                                            }
-                                    PaneFeedback(
-                                        listOf(
-                                            catalogError,
-                                            memberPreferenceSaveError(models.second, snackbar),
-                                        ),
-                                    )
-                                    SettingsScreen(
-                                        models = {
-                                            if (defaultModel != null)
-                                                DefaultModelSetting(
-                                                    defaultModel,
-                                                    snackbar,
-                                                    onFeedbackInOverlay = {
-                                                        feedbackInOverlay = it
-                                                    },
-                                                )
-                                        },
-                                        myOkou = {},
-                                        workspacePreferences = {
-                                            MemberPreferencesSettings(models.second)
-                                        },
-                                    )
-                                },
-                                updateToolbarAction =
-                                    updateState()?.let {
-                                        updateToolbarAction(
-                                            it,
-                                            download = {},
-                                            install = {},
-                                            installProgress = null,
-                                            openDetails = {},
+                            val appHost =
+                                OkouAppHost(
+                                    settingsContent = { destination, _, _, _ ->
+                                        val catalogError =
+                                            defaultModel
+                                                ?.takeIf {
+                                                    destination == SettingsDestination.Overview
+                                                }
+                                                ?.let { model ->
+                                                    settingsRefreshError(
+                                                        snackbar,
+                                                        model.state
+                                                            .collectAsStateWithLifecycle()
+                                                            .value
+                                                            .settingsCatalogRefreshFailure,
+                                                        SettingsR.string
+                                                            .settings_model_catalog_refresh_failed,
+                                                        model::dismissCatalogFailure,
+                                                    )
+                                                }
+                                        PaneFeedback(
+                                            listOf(
+                                                catalogError,
+                                                memberPreferenceSaveError(models.second, snackbar),
+                                            ),
+                                        )
+                                        SettingsScreen(
+                                            models = {
+                                                if (defaultModel != null)
+                                                    DefaultModelSetting(
+                                                        defaultModel,
+                                                        snackbar,
+                                                        onFeedbackInOverlay = {
+                                                            feedbackInOverlay = it
+                                                        },
+                                                    )
+                                            },
+                                            myOkou = {},
+                                            workspacePreferences = {
+                                                MemberPreferencesSettings(models.second)
+                                            },
                                         )
                                     },
+                                    onWorkspaceApplied = onWorkspaceApplied,
+                                )
+                            OkouApp(
+                                models =
+                                    OkouAppModels(
+                                        chats = models.first.first,
+                                        composer = models.first.second,
+                                        controls = controls,
+                                        defaultModel = defaultModel,
+                                        namePresentation = namePresentation,
+                                    ),
+                                host = appHost,
+                                config =
+                                    OkouAppConfig(
+                                        workspaceReady = true,
+                                        feedbackInOverlay = feedbackInOverlay,
+                                        updateToolbarAction =
+                                            updateState()?.let {
+                                                updateToolbarAction(
+                                                    it,
+                                                    download = {},
+                                                    install = {},
+                                                    installProgress = null,
+                                                    openDetails = {},
+                                                )
+                                            },
+                                    ),
+                                snackbar = snackbar,
                             )
                         }
                     }

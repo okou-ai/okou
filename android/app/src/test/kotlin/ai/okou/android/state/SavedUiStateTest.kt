@@ -534,20 +534,6 @@ class SavedUiStateTest {
     }
 
     @Test
-    fun connectorDirectoryStateResetsSelectionAndFilters() {
-        val route =
-            ConnectorDirectoryState(slug = "github", category = "Developer", connected = true)
-        assertEquals("github", route.slug)
-        assertEquals("Developer", route.category)
-        assertEquals(true, route.connected)
-
-        route.reset()
-        assertEquals(null, route.slug)
-        assertEquals(null, route.category)
-        assertEquals(false, route.connected)
-    }
-
-    @Test
     fun searchRestoresTheSameResultWhenCacheAddsAnEarlierMatch() {
         checkSearchRestoration("Result", "Result 5")
     }

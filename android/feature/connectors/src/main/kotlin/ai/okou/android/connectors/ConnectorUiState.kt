@@ -1,0 +1,198 @@
+package ai.okou.android.connectors
+
+import java.util.Locale
+import kotlin.time.Instant
+
+internal const val CONNECTOR_ACCOUNT_NAME_LIMIT = 255
+const val CONNECTOR_EXTERNAL_CODE_LIMIT = 4096
+
+data class ConnectorBrowseFilter(val keyword: String?, val category: String?) {
+    companion object {
+        fun of(query: String, category: String?): ConnectorBrowseFilter? =
+            when {
+                category != null -> ConnectorBrowseFilter(null, category)
+                query.isNotBlank() ->
+                    ConnectorBrowseFilter(query.trim().lowercase(Locale.ROOT), null)
+                else -> null
+            }
+    }
+}
+
+data class ConnectorMatches(
+    val filter: ConnectorBrowseFilter,
+    val entries: ConnectorRead<ConnectorBrowse> = ConnectorRead(),
+)
+
+enum class ConnectorProblem {
+    Failed,
+    Network,
+    BrowserUnavailable,
+    AuthorizationIncomplete,
+    DeviceAuthorizationDenied,
+    DeviceCodeExpired,
+    DeviceAuthorizationFailed,
+    AuthorizationUnconfirmed,
+    VerificationPending,
+    VerificationNetwork,
+}
+
+enum class ConnectorResult {
+    Authorized,
+    Renamed,
+    Disconnected,
+}
+
+data class ConnectorAction(
+    val target: ConnectorAccountTarget,
+    val busy: Boolean = false,
+    val authorization: ConnectorAuthorization? = null,
+    val browserOpened: Boolean = false,
+    val problem: ConnectorProblem? = null,
+    val result: ConnectorResult? = null,
+    val startsAuthorization: Boolean = false,
+) {
+    val reconciling: Boolean
+        get() = authorization is ConnectorAuthorization.Receipt
+
+    val blocksOtherActions: Boolean
+        get() = busy || authorization != null
+
+    val awaitingExternalReceipt: Boolean
+        get() =
+            authorization is ConnectorAuthorization.External &&
+                (problem == ConnectorProblem.VerificationPending ||
+                    problem == ConnectorProblem.VerificationNetwork)
+}
+
+data class ConnectorImpact(val accountId: String, val read: ConnectorRead<Long>)
+
+enum class ConnectorPermissionSave {
+    Idle,
+    Saving,
+    Failed,
+    CatalogChanged,
+}
+
+enum class ConnectorPermissionAccess {
+    Pending,
+    Editable,
+    Unconnected,
+    Denied,
+}
+
+data class ConnectorUiState(
+    val browse: ConnectorRead<ConnectorBrowse> = ConnectorRead(),
+    val connected: ConnectorRead<Map<String, ConnectedService>> = ConnectorRead(),
+    val matches: ConnectorMatches? = null,
+    val slug: String? = null,
+    val selectedPreview: ConnectorEntry? = null,
+    val detail: ConnectorRead<ConnectorServiceDetail> = ConnectorRead(),
+    val accounts: ConnectorRead<List<ConnectorSavedAccount>> = ConnectorRead(),
+    val cachedAccounts: ConnectorRead<List<ConnectorSavedAccount>>? = null,
+    val permissions: ConnectorRead<ConnectorPermissionCatalog> = ConnectorRead(),
+    val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>> = ConnectorRead(),
+    val permissionDraft: ConnectorFirewallDraft = ConnectorFirewallDraft(),
+    val permissionSave: ConnectorPermissionSave = ConnectorPermissionSave.Idle,
+    val permissionsOpen: Boolean = false,
+    val impact: ConnectorImpact? = null,
+    val action: ConnectorAction? = null,
+) {
+    val canChangeAccounts: Boolean
+        get() = accounts.data != null && action?.blocksOtherActions != true
+
+    val permissionAccess: ConnectorPermissionAccess
+        get() {
+            if (
+                detail.failure == ConnectorReadFailure.Unavailable ||
+                    detail.data?.hasPermissions == false ||
+                    permissionGrants.failure == ConnectorReadFailure.Unavailable
+            ) {
+                return ConnectorPermissionAccess.Denied
+            }
+            val content = selectedAccountContent
+            return when {
+                content == null ->
+                    if (accounts.failure == ConnectorReadFailure.Unavailable)
+                        ConnectorPermissionAccess.Denied
+                    else ConnectorPermissionAccess.Pending
+                content.isEmpty() -> ConnectorPermissionAccess.Unconnected
+                else -> ConnectorPermissionAccess.Editable
+            }
+        }
+
+    val canEditPermissions: Boolean
+        get() = permissionAccess == ConnectorPermissionAccess.Editable
+
+    val confirmedPermissionGrants: Map<String, ConnectorPermissionGrant>?
+        get() = permissionGrants.data?.takeIf { permissionGrants.confirmedAt != null }
+
+    fun permissionSavePlan(now: Instant): ConnectorFirewallSavePlan? {
+        if (
+            !canEditPermissions ||
+                permissionGrants.data == null ||
+                (permissionDraft.edits.isEmpty() && !permissionDraft.resetPending)
+        ) {
+            return null
+        }
+        val catalog = permissions.data ?: return null
+        return permissionDraft.savePlan(catalog, confirmedPermissionGrants, now)
+    }
+
+    val selectedAccountContent: List<ConnectorSavedAccount>?
+        get() {
+            val selected = slug ?: return null
+            accounts.data?.let {
+                return it
+            }
+            if (
+                accounts.failure == ConnectorReadFailure.Unavailable ||
+                    connected.failure == ConnectorReadFailure.Unavailable
+            )
+                return null
+            val overview = connected.data
+            overview?.get(selected)?.accounts?.let {
+                return it
+            }
+            val cached = cachedAccounts?.data ?: return null
+            // A confirmed overview takes precedence over an earlier detail snapshot.
+            return if (overview != null) emptyList() else cached
+        }
+
+    fun accountsFor(slug: String): List<ConnectorSavedAccount> =
+        if (this.slug == slug) selectedAccountContent.orEmpty()
+        else connected.data?.get(slug)?.accounts.orEmpty()
+}
+
+internal fun ConnectorUiState.currentAccount(id: String): ConnectorAccountTarget? {
+    val selected = slug ?: return null
+    return if (accounts.data.orEmpty().any { it.id == id }) ConnectorAccountTarget(selected, id)
+    else null
+}
+
+internal data class ServiceReadSnapshot(
+    val detail: ConnectorRead<ConnectorServiceDetail>,
+    val accounts: ConnectorRead<List<ConnectorSavedAccount>>,
+    val permissions: ConnectorRead<ConnectorPermissionCatalog>,
+    val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>>,
+)
+
+sealed interface ConnectorPermissionInvalidation {
+    data object Refresh : ConnectorPermissionInvalidation
+
+    data object EditorSaved : ConnectorPermissionInvalidation
+
+    data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
+}
+
+internal fun recommendedConnectors(entries: List<ConnectorEntry>): List<ConnectorEntry> =
+    entries
+        .asSequence()
+        .filter { it.rank != null }
+        .groupBy { it.category }
+        .values
+        .filter { it.size >= 4 }
+        .mapNotNull {
+            it.minWithOrNull(compareBy({ entry -> entry.rank }, { entry -> entry.name }))
+        }
+        .sortedWith(compareBy({ it.rank }, { it.name }))
+        .take(6)

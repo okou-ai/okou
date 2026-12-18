@@ -420,41 +420,6 @@ internal fun rememberDismissedComposerOptions(): MutableState<List<String>> =
         mutableStateOf(emptyList())
     }
 
-internal class ConnectorDirectoryState(
-    slug: String? = null,
-    category: String? = null,
-    connected: Boolean = false,
-) {
-    var slug by mutableStateOf(slug)
-    var category by mutableStateOf(category)
-    var connected by mutableStateOf(connected)
-
-    fun reset() {
-        slug = null
-        category = null
-        connected = false
-    }
-}
-
-@Composable
-internal fun rememberConnectorDirectory(initialSlug: String? = null): ConnectorDirectoryState =
-    rememberSaveable(
-        initialSlug,
-        saver =
-            listSaver<ConnectorDirectoryState, Any>(
-                save = { listOf(it.slug.orEmpty(), it.category.orEmpty(), it.connected) },
-                restore = {
-                    ConnectorDirectoryState(
-                        (it[0] as String).ifEmpty { null },
-                        (it[1] as String).ifEmpty { null },
-                        it[2] as Boolean,
-                    )
-                },
-            ),
-    ) {
-        ConnectorDirectoryState(slug = initialSlug)
-    }
-
 @Composable
 internal fun rememberUpdateWorkspaceState(): SaveableStateHolder = rememberSaveableStateHolder()
 
