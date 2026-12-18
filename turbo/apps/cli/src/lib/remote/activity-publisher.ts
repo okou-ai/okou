@@ -49,6 +49,8 @@ export function createActivityPublisher(
   let revision: string | undefined;
   const viewers = new Set<Viewer>();
   let stop: (() => void) | undefined;
+  // Keep prior model output only as a hint for the next inference.
+  let previousTasks: RunActivity["panel"]["tasks"] = [];
   const panel: RunActivity["panel"] = {
     tasks: [],
     connectors: [],
@@ -86,7 +88,7 @@ export function createActivityPublisher(
         runId,
         entries: current.entries,
         provisionalActivity: {
-          panel: { ...panel },
+          panel: { ...panel, tasks: previousTasks },
           subagents: source?.progress()?.subagents,
         },
       },
@@ -94,8 +96,7 @@ export function createActivityPublisher(
     );
     if (signal.aborted) return;
     revision = current.revision;
-    panel.tasks = activity?.panel.tasks ?? [];
-    publish();
+    previousTasks = activity?.panel.tasks ?? [];
   }
   function start() {
     const controller = new AbortController();
@@ -134,8 +135,7 @@ export function createActivityPublisher(
       },
       { once: true },
     );
-    if (revision || panel.connectors.length || panel.connections.length)
-      viewer(panel);
+    if (panel.connectors.length || panel.connections.length) viewer(panel);
     stop ??= start();
   }
   return { subscribe, observe };

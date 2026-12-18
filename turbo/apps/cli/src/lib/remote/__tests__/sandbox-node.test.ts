@@ -1,5 +1,5 @@
 import { publishSandbox } from "../sandbox-node";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -298,7 +298,7 @@ it.for([
     line: { type: "system", subtype: "compact_boundary" },
   },
 ])(
-  "sends only the latest $runtime subagents and plan to opted-in viewers and keeps them out of completion diagnostics",
+  "sends only the latest $runtime subagents to opted-in viewers and keeps them out of completion diagnostics",
   async ({ claude, session, line }, { onTestFinished }) => {
     const home = await mkdtemp(join(tmpdir(), "live-agents-"));
     const input = new PassThrough();
@@ -354,7 +354,7 @@ it.for([
       enabled = true;
       const current = await read();
       expect(current.subagents).toEqual([agent]);
-      expect(current.plan).toEqual(plan);
+      expect(current.plan).toBeUndefined();
       expect(
         runDiagnosticsSchema.safeParse({ subagents: current.subagents })
           .success,
@@ -499,7 +499,7 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
   }
 });
 
-it("streams Antigravity live subagents and plan only to opted-in viewers and rejects malformed plan frames", async ({
+it("streams Antigravity live subagents only to opted-in viewers and rejects malformed plan frames", async ({
   onTestFinished,
 }) => {
   const dataDir = await mkdtemp(join(tmpdir(), "agy-agents-context-"));
@@ -602,7 +602,7 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
 
     enabled = true;
     let live = await read();
-    while (!live.subagents?.length || !live.plan) {
+    while (!live.subagents?.length) {
       live = await read();
     }
     expect(live.subagents).toEqual([
@@ -615,14 +615,11 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
         elapsed: expect.any(Number),
       },
     ]);
-    expect(live.plan).toEqual(plan);
+    expect(live.plan).toBeUndefined();
     expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
     expect(
       runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
     ).toBe(false);
-    expect(runDiagnosticsSchema.safeParse({ plan: live.plan }).success).toBe(
-      false,
-    );
 
     // Extra fields on a plan frame must still abort the publisher.
     input.write(JSON.stringify({ plan, explanation: "private" }) + "\n");
@@ -649,6 +646,7 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
     lifetime.signal,
   );
   vi.stubEnv("OKOU_ACTIVITY_SNAPSHOT", node.activity);
+  const updates = new EventEmitter();
   const requests: unknown[] = [];
   const panel = {
     tasks: [{ id: "check", label: "Review release", status: "inProgress" }],
@@ -660,6 +658,7 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
       "https://api.okou.ai/api/webhooks/run/activity",
       async ({ request }) => {
         requests.push(await request.json());
+        updates.emit("post");
         return HttpResponse.json({ activity: { panel } });
       },
     ),
@@ -671,31 +670,44 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
   try {
     await node.register();
     const popover = node.connect("S");
-    const update = (step: string) => {
-      const plan = {
-        steps: [{ step, status: "inProgress" }],
-        truncated: false,
+    const update = (tokens: number) => {
+      input.write(
+        JSON.stringify({
+          plan: {
+            steps: [{ step: "Native plan", status: "inProgress" }],
+            truncated: false,
+          },
+        }) + "\n",
+      );
+      const frame = {
+        runtime: "antigravity",
+        input: tokens,
+        window: 4096,
+        bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
       };
-      input.write(JSON.stringify({ plan }) + "\n");
-      return plan;
+      input.write(JSON.stringify(frame) + "\n");
+      return frame;
     };
     const first = await node.record("Inspect");
-    const plan = update("Native step");
-    expect((await popover.next()).plan).toEqual(plan);
+    const frame = update(1);
+    const initial = await popover.next();
+    expect(initial.context).toStrictEqual(frame);
+    expect(initial.plan).toBeUndefined();
     expect(requests).toEqual([]);
+    const posted = once(updates, "post");
     const viewer = node.connect("T");
-    async function readPanel(reader: typeof viewer) {
-      for (;;) {
-        const frame = await reader.next();
-        if (frame.panel) return frame.panel;
-      }
-    }
-    expect(await readPanel(viewer)).toStrictEqual(panel);
+    await posted;
     expect(requests).toMatchObject([
       { runId: node.env.OKOU_RUN_ID, entries: first },
     ]);
-    const inBetween = update("Review");
-    expect((await popover.next()).plan).toEqual(inBetween);
+    expect((await viewer.next()).context).toEqual(frame);
+    const inBetween = update(2);
+    expect((await popover.next()).context).toEqual(inBetween);
+    // The next activity frame still contains only diagnostics after the POST.
+    const nextFrame = await viewer.next();
+    expect(nextFrame.context).toEqual(inBetween);
+    expect(nextFrame.panel).toBeUndefined();
+    expect(nextFrame.plan).toBeUndefined();
     expect(requests).toHaveLength(1);
     const closed = once(viewer.socket, "close");
     viewer.socket.end();
@@ -703,12 +715,12 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
 
     await node.record("Patch");
     const last = await node.record("Verify");
-    const latest = update("Verify");
-    expect((await popover.next()).plan).toEqual(latest);
+    const latest = update(3);
+    expect((await popover.next()).context).toEqual(latest);
     expect(requests).toHaveLength(1);
+    const resumed = once(updates, "post");
     const next = node.connect("T");
-    expect(await readPanel(next)).toStrictEqual(panel);
-    expect(await readPanel(next)).toStrictEqual(panel);
+    await resumed;
     expect(requests).toMatchObject([{ entries: first }, { entries: last }]);
     next.socket.destroy();
   } finally {
@@ -718,12 +730,13 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
 });
 
 it(
-  "shares one lazy five-second activity feed and replays the last panel to a new viewer",
+  "shares one five-second poll and keeps generated tasks out of the diagnostics stream",
   { timeout: 12000 },
   async () => {
     const node = await agentContextFixture();
     vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
     vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+    const updates = new EventEmitter();
     const requests: unknown[] = [];
     vi.stubEnv("OKOU_ACTIVITY_SNAPSHOT", node.activity);
     const initial = await node.record("Collect");
@@ -737,6 +750,7 @@ it(
         "https://api.okou.ai/api/webhooks/run/activity",
         async ({ request }) => {
           requests.push(await request.json());
+          updates.emit("post");
           return HttpResponse.json({ activity: { panel } });
         },
       ),
@@ -765,20 +779,16 @@ it(
       const popover = node.connect("S");
       expect((await popover.next()).panel).toBeUndefined();
       expect(requests).toHaveLength(0);
+      const started = once(updates, "post");
       const first = node.connect("T");
-      async function readPanel(viewer: typeof first) {
-        for (;;) {
-          const frame = await viewer.next();
-          if (frame.panel) return frame.panel;
-        }
-      }
-      expect(await readPanel(first)).toStrictEqual(panel);
+      await started;
       const second = node.connect("T");
-      expect(await readPanel(second)).toStrictEqual(panel);
+      expect((await second.next()).context).toBeDefined();
       expect(requests).toHaveLength(1);
       first.socket.destroy();
+      const changed = once(updates, "post");
       const updated = await node.record("Check");
-      expect(await readPanel(second)).toStrictEqual(panel);
+      await changed;
       expect(requests).toMatchObject([
         { entries: initial },
         { entries: updated, provisionalActivity: { panel } },

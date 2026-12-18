@@ -1,3 +1,6 @@
+import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { publishChatDatabaseSignal } from "../external/realtime";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { openRouterKey$ } from "./openrouter-key";
 import type {
@@ -239,8 +242,12 @@ export const updateActivity$ = command(
       isNotNull(run.runnerHeartbeatGeneration),
     );
     const [row] = await db
-      .select({ message: canonicalChatEventUserMessage() })
+      .select({
+        message: canonicalChatEventUserMessage(),
+        hidden: chatThreads.hidden,
+      })
       .from(chatEvents)
+      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
       .innerJoin(terminal ? meta : run, terminal ? terminalOwner : runningOwner)
       .where(
         and(eq(chatEvents.id, runId), eq(chatEvents.chatThreadId, threadId)),
@@ -264,15 +271,22 @@ export const updateActivity$ = command(
       activity: activity ? { ...activity, runId } : null,
       updatedAt: sql`timezone('UTC', clock_timestamp())`,
     };
-    if (terminal) {
-      await db.update(meta).set(values).where(terminalOwner);
-    } else {
-      // Neither fabricate a completion time on the first poll nor replace
-      // predecessor routing information on subsequent runs.
-      await db
-        .insert(meta)
-        .values({ chatThreadId: threadId, userId, orgId, ...values })
-        .onConflictDoUpdate({ target: meta.chatThreadId, set: values });
+    // Live writes preserve the last completed run's routing metadata.
+    const fields = { threadId: meta.chatThreadId };
+    const write = terminal
+      ? db.update(meta).set(values).where(terminalOwner).returning(fields)
+      : db
+          .insert(meta)
+          .values({ chatThreadId: threadId, userId, orgId, ...values })
+          .onConflictDoUpdate({ target: meta.chatThreadId, set: values })
+          .returning(fields);
+    // eslint-disable-next-line api/signal-check-await -- Notify other viewers of a committed change even if this publisher disconnected.
+    const [changed] = await write;
+    if (changed && !row.hidden) {
+      await publishChatDatabaseSignal(
+        { userId, orgId },
+        threadActivityChangedEvent(threadId),
+      );
     }
     signal.throwIfAborted();
     return activity;

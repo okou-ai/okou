@@ -1,3 +1,5 @@
+import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { countPublishedTo } from "./helpers/realtime-publications";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -180,6 +182,16 @@ describe("thread activity summary", () => {
     { id: "check", label: "Verify the launch", status: "completed" },
   ];
 
+  function activityNotifications(run: {
+    actor: ApiTestUser;
+    threadId: string;
+  }) {
+    return countPublishedTo(context.mocks, {
+      channel: `user-org:${run.actor.userId}:${run.actor.orgId}`,
+      topic: threadActivityChangedEvent(run.threadId),
+    });
+  }
+
   const liveTasks = [{ id: "check", label: "Checking", status: "inProgress" }];
   async function finishActivityRun(watched = false) {
     const run = await startTrackedRun();
@@ -220,7 +232,13 @@ describe("thread activity summary", () => {
         }),
         [200],
       );
-      expect(read.body).toBeNull();
+      expect(read.body).toStrictEqual({
+        runId: run.runId,
+        completedAt: null,
+        activity: result.body.activity,
+      });
+      await flushWaitUntilForTest();
+      expect(activityNotifications(run)).toBe(1);
     }
     const completed = await webhooks.requestAgentComplete(
       {
@@ -274,6 +292,8 @@ describe("thread activity summary", () => {
       }),
     );
     const saved = await run.submit();
+    await flushWaitUntilForTest();
+    expect(activityNotifications(run)).toBe(1);
     expect(saved?.panel.tasks).toStrictEqual(finalTasks);
     expect((await run.read())?.activity).toStrictEqual(saved);
     expect(requests).toHaveLength(1);
@@ -301,6 +321,7 @@ describe("thread activity summary", () => {
     await run.submit();
     await flushWaitUntilForTest();
     expect(attempts).toBe(1);
+    expect(activityNotifications(run)).toBe(2);
     await expect(run.read()).resolves.toMatchObject({
       runId: run.runId,
       activity: null,
@@ -344,6 +365,7 @@ describe("thread activity summary", () => {
     release.resolve();
     await submitted;
     await flushWaitUntilForTest();
+    expect(activityNotifications(run)).toBe(0);
     await expect(run.read()).resolves.toMatchObject({
       runId: next.runId,
       activity: null,

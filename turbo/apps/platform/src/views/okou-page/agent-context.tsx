@@ -5,7 +5,10 @@ import {
   CircleStop,
   CircleAlert,
 } from "lucide-react";
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type {
+  LiveRunDiagnostics,
+  RunActivity,
+} from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   Button,
   cn,
@@ -50,9 +53,9 @@ function UsageRows({
 }) {
   const formatRate = useTokenRate();
   const percent = useGet(percentFormat$);
-  const total = usage
-    ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
-    : undefined;
+  const totalInput = usage
+    ? usage.input + usage.cacheRead + usage.cacheCreation
+    : 0;
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
   const ms = useGet(millisecondFormat$);
@@ -67,14 +70,24 @@ function UsageRows({
           formatRate={formatRate}
         />
       </div>
-      {total !== undefined ? (
+      {usage ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
               return $.agentContext.total;
             })}
           </span>
-          {format.format(total)}
+          {format.format(totalInput + usage.output)}
+        </div>
+      ) : null}
+      {usage && totalInput > 0 ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.usage.subscriptionTokens.cacheHitRateTitle;
+            })}
+          </span>
+          {percent.format(usage.cacheRead / totalInput)}
         </div>
       ) : null}
       {context && context.input !== null && context.window ? (
@@ -159,7 +172,17 @@ function UsageSkeleton() {
   );
 }
 
-function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
+function Plan({
+  plan,
+}: {
+  plan: {
+    steps: {
+      step: string;
+      status: RunActivity["panel"]["tasks"][number]["status"];
+    }[];
+    truncated: boolean;
+  };
+}) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
   const completed = plan.steps.filter(({ status }) => {
@@ -173,6 +196,9 @@ function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
     }),
     inProgress: t(($) => {
       return $.agentContext.plan.inProgress;
+    }),
+    failed: t(($) => {
+      return $.agentContext.subagents.failed;
     }),
     pending: t(($) => {
       return $.agentContext.plan.pending;
@@ -201,6 +227,7 @@ function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
           const Icon = {
             completed: CircleCheck,
             inProgress: CircleDot,
+            failed: CircleAlert,
             pending: Circle,
           }[status];
           return (
@@ -315,6 +342,19 @@ export function Subagents({
   );
 }
 
+function useSavedPlan(diagnostics: ChatPanelSignals["diagnostics"]) {
+  const stored = useLastLoadable(diagnostics.savedActivity$);
+  const saved = stored.state === "hasData" ? stored.data : undefined;
+  return saved?.panel.tasks.length
+    ? {
+        steps: saved.panel.tasks.map(({ label, status }) => {
+          return { step: label, status };
+        }),
+        truncated: false,
+      }
+    : saved?.plan;
+}
+
 function LiveUsage({
   diagnostics,
 }: {
@@ -322,27 +362,22 @@ function LiveUsage({
 }) {
   const { t } = useTranslation();
   const frame = useLastLoadable(diagnostics.frame$);
-  if (frame.state === "hasData" && frame.data === undefined) {
-    return null;
-  }
-  if (
-    frame.state === "hasError" ||
-    (frame.state === "hasData" && frame.data === null)
-  ) {
-    return (
-      <span className="text-muted-foreground">
-        {t(($) => {
-          return $.billing.common.unavailable;
-        })}
-      </span>
-    );
-  }
-  // The stream can send cached usage before the first live speed sample.
-  if (frame.state === "loading" || !frame.data) {
-    return <UsageSkeleton />;
-  }
-  const { plan, subagents, liveRates, context, usage } = frame.data;
+  const plan = useSavedPlan(diagnostics);
+  const snapshot = frame.state === "hasData" ? frame.data : undefined;
+  const { subagents, liveRates, context, usage } = snapshot ?? {};
   if (!liveRates && !plan?.steps.length && !subagents?.length) {
+    if (frame.state === "hasError" || snapshot === null) {
+      return (
+        <span className="text-muted-foreground">
+          {t(($) => {
+            return $.billing.common.unavailable;
+          })}
+        </span>
+      );
+    }
+    if (frame.state === "hasData" && !snapshot) {
+      return null;
+    }
     return <UsageSkeleton />;
   }
   return (

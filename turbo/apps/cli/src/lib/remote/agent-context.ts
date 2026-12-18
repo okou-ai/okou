@@ -248,7 +248,6 @@ function publisher(
               usage,
               liveRates,
               subagents,
-              plan: includeProgress ? progress?.plan : undefined,
             });
             if (next !== last) {
               await write(Buffer.from(next + "\n"));
@@ -461,27 +460,16 @@ export function acpContextService(
   subagents?: AntigravitySubagentOptions,
 ) {
   let current: ContextSnapshot | undefined;
-  let currentPlan: LiveProgress["plan"];
-  let publishProgress: ((value: LiveProgress) => void) | undefined;
   const subagentStream = subagents
     ? createAntigravitySubagentStream(subagents)
     : undefined;
-  const emitProgress = () => {
-    if (!publishProgress) return;
-    const list = subagentStream ? subagentStream.snapshot() : [];
-    if (list.length === 0 && !currentPlan) return;
-    publishProgress({
-      subagents: list,
-      ...(currentPlan ? { plan: currentPlan } : {}),
-    });
-  };
   const lines = createInterface({ input, signal });
   lines.on("line", (line) => {
     try {
       const parsed: unknown = JSON.parse(line);
       if (record(parsed) && "plan" in parsed && !("runtime" in parsed)) {
-        currentPlan = acpPlanFrameSchema.parse(parsed).plan;
-        emitProgress();
+        // Older Guest writers can still send a native plan frame.
+        acpPlanFrameSchema.parse(parsed);
         return;
       }
       const data = contextSnapshotSchema.parse(parsed);
@@ -494,14 +482,8 @@ export function acpContextService(
     return stop();
   });
   const progress: ProgressSource = async (progressSignal, update) => {
-    publishProgress = update;
-    if (currentPlan) emitProgress();
-    if (!subagentStream) return;
-    await subagentStream.run(progressSignal, (list) => {
-      update({
-        subagents: list,
-        ...(currentPlan ? { plan: currentPlan } : {}),
-      });
+    await subagentStream?.run(progressSignal, (list) => {
+      update({ subagents: list });
     });
   };
   return snapshotService(() => {

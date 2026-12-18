@@ -30,14 +30,15 @@ export const chatThreadActivitySummaryContract = c.router({
       200: object({
         runId: uuid(),
         activity: runActivitySchema.nullable(),
-        completedAt: iso.datetime(),
+        completedAt: iso.datetime().nullable(),
       }).nullable(),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       500: apiErrorSchema,
     },
-    summary: "Read the last terminal run's activity for a private chat",
+    summary:
+      "Read the latest live or completed run activity for a private chat",
   },
   summarize: {
     method: "POST",
