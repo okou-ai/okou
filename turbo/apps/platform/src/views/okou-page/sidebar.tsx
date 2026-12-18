@@ -17,12 +17,18 @@ import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
+  chatRailDestination$,
+  isChatRoute,
   showChatListToggle$,
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
-import { ROUTES, type RouteKey } from "../../signals/route-paths.ts";
+import {
+  ROUTES,
+  type RouteKey,
+  type RoutePath,
+} from "../../signals/route-paths.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
   openThreeColumnSearchDialog$,
@@ -59,7 +65,7 @@ type SidebarNavId = ManageNavId | "chat" | "works";
 interface ManageNavItem {
   readonly id: ManageNavId;
   readonly activeKeys: readonly RouteKey[];
-  readonly pathname: string;
+  readonly pathname: RoutePath;
   readonly icon: NavIcon;
 }
 
@@ -100,7 +106,7 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
 interface FooterNavItem {
   readonly id: "works";
   readonly activeKeys: readonly RouteKey[];
-  readonly pathname: string;
+  readonly pathname: RoutePath;
   readonly icon: NavIcon;
   readonly iconMark: PublicConnectorCatalogIcon | undefined;
 }
@@ -194,6 +200,7 @@ const RAIL_FRAME =
 function LabeledRailLink({
   id,
   navPath,
+  navOptions,
   label,
   icon: Icon,
   iconMark,
@@ -201,7 +208,8 @@ function LabeledRailLink({
   onNavigate,
 }: {
   id: SidebarNavId;
-  navPath: string;
+  navPath: ComponentProps<typeof Link>["pathname"];
+  navOptions?: ComponentProps<typeof Link>["options"];
   label: string;
   icon: NavIcon;
   iconMark?: PublicConnectorCatalogIcon | undefined;
@@ -221,7 +229,8 @@ function LabeledRailLink({
         : label;
   return (
     <Link
-      pathname={navPath as Parameters<typeof Link>[0]["pathname"]}
+      pathname={navPath}
+      options={navOptions}
       onClick={(event) => {
         // Only a click that navigates here, not one opening a new tab.
         if (onNavigate && shouldHandleLinkClick(event)) {
@@ -298,20 +307,19 @@ function OkouRailIcon({ className }: { className?: string }) {
 }
 
 function LabeledChatRailLink() {
-  const activeId = useGet(activeRoute$);
-
+  const inChatRoute = isChatRoute(useGet(activeRoute$));
+  const destination = useGet(chatRailDestination$);
   const assistantName = useGet(assistantName$);
   const showInbox = useSet(showChatThreadInbox$);
   return (
     <LabeledRailLink
       id="chat"
-      navPath={ROUTES.home}
+      navPath={destination.pathname}
+      navOptions={destination.options}
       label={assistantName}
       icon={OkouRailIcon}
-      isActive={
-        activeId === "home" || activeId === "chat" || activeId === "project"
-      }
-      onNavigate={showInbox}
+      isActive={inChatRoute}
+      onNavigate={inChatRoute ? showInbox : undefined}
     />
   );
 }

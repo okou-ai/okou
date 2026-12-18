@@ -62,9 +62,9 @@ export const selectChatThreadFilter$ = command(
   },
 );
 
-// The Chat rail entry always lands on the inbox. It also supersedes a pending
-// filter selection, so that selection cannot open a filtered chat after the
-// rail has navigated away.
+// Returning home from the Chat rail lands on the inbox. It also supersedes a
+// pending filter selection, so that selection cannot open a filtered chat after
+// the rail has navigated away.
 export const showChatThreadInbox$ = command(({ set }) => {
   set(cancelProjectFoldAnimations$);
   set(resetChatThreadFilterSelection$);

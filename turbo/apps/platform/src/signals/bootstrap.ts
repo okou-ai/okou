@@ -52,6 +52,7 @@ import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
+import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
 import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
 import { revealCurrentThreadProject$ } from "./projects/projects.ts";
@@ -544,19 +545,22 @@ const ROUTE_CONFIG = [
 
 // Thread panes belong to the chat page, which keeps, replaces or clears each
 // pane itself. Every other page starts without them.
-function withoutChatThreadPanes(
+function prepareRouteSetup(
+  path: string,
   setupPage: Command<Promise<void> | void, [AbortSignal]>,
 ) {
+  const clearPanes = path !== ROUTES.chat;
   return command(async ({ set }, signal: AbortSignal) => {
-    set(clearChatThreadPanes$);
+    set(recordLastVisitedChatPage$);
+    if (clearPanes) {
+      set(clearChatThreadPanes$);
+    }
     await set(setupPage, signal);
   });
 }
 
 const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
-  return route.path === ROUTES.chat
-    ? route
-    : { ...route, setup: withoutChatThreadPanes(route.setup) };
+  return { ...route, setup: prepareRouteSetup(route.path, route.setup) };
 });
 
 const setupRoutes$ = command(async ({ set }, signal: AbortSignal) => {

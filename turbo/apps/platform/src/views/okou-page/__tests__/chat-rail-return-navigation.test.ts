@@ -1,0 +1,214 @@
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  chatListThread,
+  sidebarThreadTitles,
+} from "./chat-list-test-helpers.ts";
+import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+
+const context = testContext();
+const release = chatListThread(33, "Release plan");
+const incident = chatListThread(32, "Incident notes");
+const archived = chatListThread(31, "Archived context", { archived: true });
+const projectId = "77777777-0000-4000-8000-000000000031";
+const timestamp = "2026-06-02T11:30:00Z";
+
+function railLink(label: string): HTMLElement {
+  const rail = screen.getByTestId("labeled-nav-rail");
+  const link = queryAllByRoleFast("link", rail).find((candidate) => {
+    return candidate.getAttribute("aria-label") === label;
+  });
+  if (!link) {
+    throw new Error(`Expected rail link named "${label}"`);
+  }
+  return link;
+}
+
+async function openChatWorkspace(
+  threads: ReturnType<typeof chatListThread>[],
+  path: string,
+) {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 871,
+    threads,
+  });
+  mockSidebarThreadStory(context, threads);
+  await setupPage({ context, ...pageOptions, path });
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toContain(threads[0]!.title);
+  });
+}
+
+async function goToWorkflows() {
+  click(railLink("Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(window.location.pathname).toBe("/workflows");
+}
+
+function menuChoice(label: string) {
+  return waitFor(() => {
+    const opt = [
+      ...queryAllByRoleFast("menuitem"),
+      ...queryAllByRoleFast("menuitemradio"),
+    ].find((element) => {
+      return element.textContent?.trim().startsWith(label);
+    });
+    expect(opt).toBeDefined();
+    return opt!;
+  });
+}
+
+test("Okou rail returns to the last visited chat thread with its sidebar pane, and returns home when clicked inside chat", async () => {
+  const threadPath = `/chats/${release.id}`;
+  const expectedReturn = `${threadPath}?sidebar=${incident.id}`;
+  await openChatWorkspace(
+    [release, incident],
+    `${expectedReturn}#event-00000000-0000-4000-8000-000000000001`,
+  );
+
+  const okouInChat = railLink("Okou");
+  expect(okouInChat).toHaveAttribute("aria-current", "page");
+  expect(okouInChat).toHaveAttribute("href", "/");
+
+  await goToWorkflows();
+
+  const okouInWorkflows = railLink("Okou");
+  expect(okouInWorkflows).not.toHaveAttribute("aria-current");
+  expect(okouInWorkflows).toHaveAttribute("href", expectedReturn);
+
+  click(okouInWorkflows);
+  await waitFor(() => {
+    expect(
+      window.location.pathname + window.location.search + window.location.hash,
+    ).toBe(expectedReturn);
+  });
+  expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
+  expect(railLink("Okou")).toHaveAttribute("href", "/");
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname + window.location.search).toBe("/");
+  });
+
+  await goToWorkflows();
+  expect(railLink("Okou")).toHaveAttribute("href", "/");
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname).toBe("/");
+  });
+});
+
+test("Okou rail returns to the last visited project page from a non-chat tab", async () => {
+  const projectPath = `/projects/${projectId}`;
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [
+        {
+          id: projectId,
+          name: "Launch",
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+  });
+
+  await openChatWorkspace([release], projectPath);
+  expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
+  expect(railLink("Okou")).toHaveAttribute("href", "/");
+
+  await goToWorkflows();
+  expect(railLink("Okou")).toHaveAttribute("href", projectPath);
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname).toBe(projectPath);
+  });
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname).toBe("/");
+  });
+});
+
+test("Returning to a chat page from a non-chat tab preserves the chat list filter until clicking Okou inside chat", async () => {
+  const threadPath = `/chats/${release.id}`;
+  await openChatWorkspace([release, archived], threadPath);
+
+  click(await findFastControl("button", "Open chat list menu"));
+  click(await menuChoice("All"));
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toStrictEqual([
+      "Release plan",
+      "Archived context",
+    ]);
+  });
+  await screen.findByText("All", { exact: true });
+
+  await goToWorkflows();
+  click(railLink("Okou"));
+
+  await waitFor(() => {
+    expect(window.location.pathname).toBe(threadPath);
+  });
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toStrictEqual([
+      "Release plan",
+      "Archived context",
+    ]);
+  });
+  expect(
+    within(screen.getByTestId("chat-list-column")).getByText("All", {
+      exact: true,
+    }),
+  ).toBeInTheDocument();
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname).toBe("/");
+  });
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toStrictEqual(["Release plan"]);
+  });
+  expect(
+    within(screen.getByTestId("chat-list-column")).queryByText("All", {
+      exact: true,
+    }),
+  ).toBeNull();
+});
+
+test("For You is active under the Okou rail and restored when returning from a non-chat tab", async () => {
+  await openChatWorkspace([release], "/for-you");
+
+  expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
+  expect(railLink("Okou")).toHaveAttribute("href", "/");
+
+  await goToWorkflows();
+  expect(railLink("Okou")).toHaveAttribute("href", "/for-you");
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname).toBe("/for-you");
+  });
+  expect(railLink("Okou")).toHaveAttribute("aria-current", "page");
+
+  click(railLink("Okou"));
+  await waitFor(() => {
+    expect(window.location.pathname).toBe("/");
+  });
+});
