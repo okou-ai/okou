@@ -116,10 +116,7 @@ jobs:
           retention-days: 7
       - name: Stop the reserved simulator
         if: always() && steps.device.outputs.id != ''
+        timeout-minutes: 2
         env:
           DEVICE: ${{ steps.device.outputs.id }}
-        run: |
-          set -euo pipefail
-          if xcrun simctl list devices booted | grep -F "$DEVICE"; then
-            xcrun simctl shutdown "$DEVICE"
-          fi
+        run: python3 -I "$HOME/actions-runner/hooks/ios-reviewed/select-simulator-runner.py" --shutdown

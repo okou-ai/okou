@@ -9,6 +9,7 @@ An unacknowledged dispatch can never check out the candidate commit.
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from http.client import HTTPException
@@ -22,6 +23,7 @@ WORKER = "ios-simulator.yml"
 TEST_STEP = "Build app and run isolated simulator tests"
 DEVICE_STEP = "Reserve and boot the iOS simulator"
 DESTINATION_STEP = "Confirm Xcode lost the destination before testing"
+STOP_STEP = "Stop the reserved simulator"
 READ_ERRORS = (OSError, HTTPException, KeyError, TypeError, ValueError, AttributeError)
 SHA = r"[0-9a-f]{40}"
 
@@ -368,34 +370,52 @@ def destination_failure(record):
     )
 
 
+def shutdown(device):
+    """Bound both CoreSimulator calls and stop only the reserved device."""
+    if not re.fullmatch(
+        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", device
+    ):
+        raise ValueError("Invalid simulator UDID")
+    devices = subprocess.check_output(
+        ["xcrun", "simctl", "list", "devices", "booted", "--json"], timeout=15
+    )
+    if any(
+        entry["udid"] == device
+        for group in json.loads(devices)["devices"].values()
+        for entry in group
+    ):
+        subprocess.run(["xcrun", "simctl", "shutdown", device], check=True, timeout=45)
+
+
 def outcome(job, token):
-    """Retry only a positive pre-test infrastructure failure, never a test error."""
+    """Allow one hosted run for verified infrastructure failures only."""
     steps = {step["name"]: step["conclusion"] for step in job["steps"]}
     if len(steps) != len(job["steps"]):
         raise ValueError("Ambiguous worker steps")
     if job["conclusion"] == "success" and steps.get(TEST_STEP) == "success":
         return "mini"
-    if (
-        job["conclusion"] == "failure"
-        and steps.get(DEVICE_STEP) == "failure"
-        and steps.get(TEST_STEP) == "skipped"
-        and all(
-            name == DEVICE_STEP or value in ("success", "skipped")
-            for name, value in steps.items()
-        )
-    ):
-        return "hosted"
-    if (
-        job["conclusion"] == "failure"
-        and steps.get(DEVICE_STEP) == "success"
-        and steps.get(TEST_STEP) == "failure"
-        and steps.get(DESTINATION_STEP) == "success"
-        and all(
-            name == TEST_STEP or value in ("success", "skipped")
-            for name, value in steps.items()
-        )
-    ):
-        return "hosted"
+    if job["conclusion"] == "failure":
+        failures = {name for name, value in steps.items() if value == "failure"}
+        if all(value in ("success", "skipped", "failure") for value in steps.values()):
+            if (
+                DEVICE_STEP in failures
+                and failures <= {DEVICE_STEP, STOP_STEP}
+                and steps.get(TEST_STEP) == "skipped"
+            ):
+                return "hosted"
+            if (
+                TEST_STEP in failures
+                and failures <= {TEST_STEP, STOP_STEP}
+                and steps.get(DEVICE_STEP) == "success"
+                and steps.get(DESTINATION_STEP) == "success"
+            ):
+                return "hosted"
+            if (
+                failures == {STOP_STEP}
+                and steps.get(TEST_STEP) == "success"
+                and steps.get("Transfer simulator inputs and evidence") == "success"
+            ):
+                return "hosted"
     # A definite test failure takes precedence over a simultaneous runner outage.
     if (
         job["conclusion"] == "failure"
@@ -421,6 +441,9 @@ def finish(event, token):
 
 
 def main():
+    if sys.argv[1:] == ["--shutdown"]:
+        shutdown(os.environ["DEVICE"])
+        return
     if sys.argv[1:] == ["--destination-failure"]:
         if not destination_failure(json.load(sys.stdin)):
             raise SystemExit("Could not confirm a missing simulator before test start")
@@ -447,7 +470,7 @@ def main():
         result = f"child={child}" if child else "route=hosted"
     else:
         raise SystemExit(
-            "Usage: select-simulator-runner.py [--guard|--wait|--finish|--destination-failure]"
+            "Usage: select-simulator-runner.py [--guard|--wait|--finish|--destination-failure|--shutdown]"
         )
     print(f"Simulator {result}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:

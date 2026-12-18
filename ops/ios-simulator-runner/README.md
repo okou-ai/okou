@@ -42,8 +42,12 @@ before activation. The labels alone do not enforce access control.
    hosted attempt. Xcode can also lose a booted device. That case requires
    exit 70 and a single failed-to-start action in the result bundle, with a
    successful build, no tests started and only the configured destination missing.
-   Compilation, formatting, product verification, assertions,
-   cancellations and unknown errors after the grant cannot trigger a retry.
+   Shutdown checks the booted inventory for up to 15 seconds and stops only
+   the reserved device within 45 seconds. A cleanup failure alone after both
+   tests and evidence upload pass also selects one hosted attempt. It never
+   overrides a test or evidence failure. Compilation, formatting, product
+   verification, assertions, cancellations and unknown errors after the grant
+   cannot trigger a retry.
 5. Linux requires worker and test-step success before the parent imports the
    result bound to the child ID, parent ID and queue SHA. The gate and publisher
    accept exactly one simulator result. Package tests, archives, storage
