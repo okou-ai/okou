@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -753,9 +754,9 @@ class ArtifactCatalogKeyedObservationTest {
 
     @Test
     fun successfulCatalogReadReconcilesMountedDeniedAndMissingObservers() {
-        var personalStatus = 200
+        val personalStatus = AtomicInteger(200)
         withKeyedCatalog(
-            catalogStatus = { if (it == chatA) personalStatus else 200 },
+            catalogStatus = { if (it == chatA) personalStatus.get() else 200 },
             fileSource = { if (it == "art-project") chatB else chatA },
         ) {
             openCatalog(qA)
@@ -765,12 +766,12 @@ class ArtifactCatalogKeyedObservationTest {
             withCollectors {
                 val prevA = collect(model.observePreview("art-personal"))
                 runCurrent()
-                personalStatus = 404
+                personalStatus.set(404)
                 reenterFailure(qA, fMissing)
                 runCurrent()
                 assertNull(prevA.last())
 
-                personalStatus = 200
+                personalStatus.set(200)
                 reenter(qA)
                 awaitCatalog(qA, clear = true)
                 runCurrent()
@@ -1003,10 +1004,10 @@ class ArtifactCatalogKeyedObservationTest {
 
     @Test
     fun sameIdReselectToUnavailableChatFailsClosedAndCatalogMissingDoesNotMaskDirectPreview() {
-        var personalStatus = 200
+        val personalStatus = AtomicInteger(200)
         withKeyedCatalog(
             initialUnavailable = setOf(chatA),
-            catalogStatus = { if (it == chatA) personalStatus else 200 },
+            catalogStatus = { if (it == chatA) personalStatus.get() else 200 },
             fileSource = { if (it == "art-shared") null else chatA },
             routes = { _, path ->
                 if (path == "/api/artifacts/catalog/art-personal") {
@@ -1044,7 +1045,7 @@ class ArtifactCatalogKeyedObservationTest {
             selectText("art-personal", chatA)
             model.select(null)
 
-            personalStatus = 404
+            personalStatus.set(404)
             reenterFailure(qA, fMissing)
             assertNull(preview("art-personal"))
 
@@ -1065,8 +1066,8 @@ class ArtifactCatalogKeyedObservationTest {
                 .toByteArray()
         val memoryCache =
             ApplicationProvider.getApplicationContext<Context>().imageLoader.memoryCache
-        var revokeMounted = false
-        var revokeCached = false
+        val revokeMounted = AtomicBoolean(false)
+        val revokeCached = AtomicBoolean(false)
         val mountedGate = LatchGate()
         val cachedGate = LatchGate()
         withKeyedCatalog(
@@ -1075,13 +1076,13 @@ class ArtifactCatalogKeyedObservationTest {
                 when {
                     path == "/api/web/file-url" &&
                         url.queryParameter("file_id") == "upload-mounted" ->
-                        if (revokeMounted) {
+                        if (revokeMounted.get()) {
                             mountedGate.enter()
                             MockResponse().setResponseCode(403)
                         } else fileUrlResponse("/downloads/upload-mounted.png")
                     path == "/api/web/file-url" &&
                         url.queryParameter("file_id") == "upload-cached" ->
-                        if (revokeCached) {
+                        if (revokeCached.get()) {
                             cachedGate.enter()
                             MockResponse().setResponseCode(404)
                         } else fileUrlResponse("/downloads/upload-cached.png")
@@ -1118,7 +1119,7 @@ class ArtifactCatalogKeyedObservationTest {
             val mountedId = loadAndRetain("upload-mounted", "mounted.png", "test-revoked-mounted")
             withCollectors {
                 val states = collect(model.observePreview(mountedId))
-                revokeMounted = true
+                revokeMounted.set(true)
                 model.save(mountedId) { ByteArrayOutputStream() }
                 runCurrent()
                 mountedGate.awaitEntered()
@@ -1132,7 +1133,7 @@ class ArtifactCatalogKeyedObservationTest {
             }
 
             val cachedId = loadAndRetain("upload-cached", "cached.png", "test-revoked-cached")
-            revokeCached = true
+            revokeCached.set(true)
             model.save(cachedId) { ByteArrayOutputStream() }
             runCurrent()
             cachedGate.awaitEntered()
@@ -1296,8 +1297,8 @@ class ArtifactCatalogKeyedObservationTest {
 
     @Test
     fun evictedSelectedPreviewRecoversOnResumeAndSameIdReselectWhileUnavailableChatStaysFailClosed() {
-        var personalStatus = 200
-        var allStatus = 200
+        val personalStatus = AtomicInteger(200)
+        val allStatus = AtomicInteger(200)
         val gateRenew = AtomicBoolean(false)
         val changes = MutableSharedFlow<ArtifactCatalogChanges>(extraBufferCapacity = 4)
         val renewGate = LatchGate()
@@ -1305,8 +1306,8 @@ class ArtifactCatalogKeyedObservationTest {
             catalogChanges = changes,
             catalogStatus = {
                 when (it) {
-                    chatA -> personalStatus
-                    null -> allStatus
+                    chatA -> personalStatus.get()
+                    null -> allStatus.get()
                     else -> 200
                 }
             },
@@ -1359,13 +1360,13 @@ class ArtifactCatalogKeyedObservationTest {
             switchCatalog(qB, clear = true)
             switchCatalog(qA)
             selectText("art-personal", chatA, clear = true)
-            personalStatus = 404
+            personalStatus.set(404)
             reenterFailure(qA, fMissing)
             assertProblem("art-personal", pMissing)
             reopenText("art-personal", chatA)
             reenterFailure(qA, fMissing)
             assertProblem("art-personal", pMissing)
-            personalStatus = 200
+            personalStatus.set(200)
             resumeText("art-personal")
             awaitCatalog(qA, clear = true)
 
@@ -1388,7 +1389,7 @@ class ArtifactCatalogKeyedObservationTest {
             switchCatalog(qAll)
             selectText("art-personal", clear = true)
             setUnavailable(chatA)
-            allStatus = 403
+            allStatus.set(403)
             denyWorkspace()
             val duringDenial = detailCount("art-personal")
             pauseResume()
@@ -1397,7 +1398,7 @@ class ArtifactCatalogKeyedObservationTest {
             assertEquals(duringDenial, detailCount("art-personal"))
             assertProblem("art-personal", pDenied)
 
-            allStatus = 200
+            allStatus.set(200)
             pauseResume()
             awaitCatalog(qAll, clear = true)
             runCurrent()

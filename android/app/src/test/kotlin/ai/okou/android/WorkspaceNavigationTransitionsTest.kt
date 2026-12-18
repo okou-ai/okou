@@ -340,7 +340,14 @@ internal class WorkspaceNavigationTransitionsTest {
             route: WorkflowsRoute = hub,
             directConn: Boolean = false,
             type: WorkspaceSearchType = WorkspaceSearchType.All,
-        ) = isWorkflowDestinationOpen(route, directConn, true, type, true)
+        ) =
+            isWorkflowDestinationOpen(
+                route,
+                showingDirectConnector = directConn,
+                searchActive = true,
+                searchType = type,
+                searchOpen = true,
+            )
 
         assertFalse(isOpen(directConn = true, type = WorkspaceSearchType.Workflows))
         assertTrue(isOpen(route = WorkflowsRoute(), type = WorkspaceSearchType.Workflows))
@@ -514,7 +521,13 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(SearchRoute.Closed, returnSearchRoute(SearchRoute.Closed, false))
 
         fun conv(fromSearch: Boolean = false, fromLink: Boolean = false, wide: Boolean) =
-            resolveConversationSearchRoute(SearchRoute.Open, fromSearch, fromLink, false, wide)
+            resolveConversationSearchRoute(
+                SearchRoute.Open,
+                fromSearch = fromSearch,
+                fromLink = fromLink,
+                leavingArtifactSource = false,
+                wide = wide,
+            )
 
         assertEquals(SearchRoute.OpenBeforeLink, conv(fromLink = true, wide = true))
         assertEquals(SearchRoute.ReturnOnBack, conv(fromSearch = true, wide = false))

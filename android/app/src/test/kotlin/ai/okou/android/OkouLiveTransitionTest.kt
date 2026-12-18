@@ -201,7 +201,7 @@ internal class OkouLiveTransitionTest {
         val hit = SearchMessageHit("missing-chat", 1L, "alpha message", listOf(0..4))
         val remote =
             WorkspaceSearchResults("alpha", SearchRead.Ready(listOf(hit)), SearchRead.Failed)
-        renderUnderlay {
+        renderNav {
             ObserveCommittedSearchInput(observedInput) { commits += it }
             WorkspaceSearchScreen(
                 ChatListUiState(
@@ -241,7 +241,7 @@ internal class OkouLiveTransitionTest {
     @Test
     fun inactiveDirectoryCardReturnPreservesKeyboardFocusUntilInteractive() {
         var returnType by mutableStateOf<WorkspaceSearchType?>(WorkspaceSearchType.Workflows)
-        renderUnderlay(LocalInputModeManager provides keyboardMode) {
+        renderNav(LocalInputModeManager provides keyboardMode) {
             WorkspaceSearchDirectoryEntries(
                 listOf(WorkspaceSearchDirectory.Workflows),
                 workflowCount = 2,
@@ -266,7 +266,7 @@ internal class OkouLiveTransitionTest {
         val source = ArtifactSourceChat(id = "source-chat", title = "Source chat")
         val preview =
             ArtifactPreviewState("art-1", ArtifactItem("art-1", "Summary", ArtifactKind.File, null))
-        renderUnderlay {
+        renderNav {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
                     backLabel = UiR.string.back,
@@ -451,7 +451,7 @@ internal class OkouLiveTransitionTest {
                     "https://okou.ai/mail/drafts/$draftId",
                     MailReviewLink.Single(draftId),
                 )
-            renderUnderlay(LocalConversationActionCards provides cards) {
+            renderNav(LocalConversationActionCards provides cards) {
                 MailReviewCard(block, "mail-$draftId", links = null, unavailable = {})
             }
             dragCancelThenCommit(
@@ -581,7 +581,7 @@ internal class OkouLiveTransitionTest {
             val (cards, mailModel) = viewModels.mailCards(mailService)
             compose.runOnUiThread { history.open(chat) }
             try {
-                renderUnderlay(LocalConversationActionCards provides cards) {
+                renderNav(LocalConversationActionCards provides cards) {
                     ConversationRoute(
                         history,
                         CHAT_PERSONAL,
@@ -753,7 +753,7 @@ internal class OkouLiveTransitionTest {
                     )
                 val journal = ComposerJournalStore(compose.activity, temporary.newFolder())
                 val composer = viewModels.createComposer(TestChatComposerService(), journal)
-                renderUnderlay {
+                renderNav {
                     Column(Modifier.fillMaxSize()) {
                         ConversationTriggerSource(
                             "msg-1",
@@ -1009,7 +1009,7 @@ internal class OkouLiveTransitionTest {
                     "https://okou.ai/mail/batches/$batchId",
                     MailReviewLink.Batch(batchId),
                 )
-            renderUnderlay(LocalConversationActionCards provides cards) {
+            renderNav(LocalConversationActionCards provides cards) {
                 ObserveMailSwitches(mailModel)
                 MailReviewCard(block, "mail-batch-$batchId", links = null, unavailable = {})
             }
@@ -1054,7 +1054,7 @@ internal class OkouLiveTransitionTest {
             val filterFocus = FocusRequester()
             var restoreCreateFocus by mutableStateOf(true)
             var restored = 0
-            renderUnderlay(LocalInputModeManager provides keyboardMode) {
+            renderNav(LocalInputModeManager provides keyboardMode) {
                 Column(Modifier.fillMaxSize()) {
                     FocusProbeBox(fallbackFocus, "workflow-fallback")
                     WorkflowCatalogBody(
@@ -1267,11 +1267,6 @@ internal class OkouLiveTransitionTest {
             if (useOkouTheme) OkouTheme(false, content = layer) else MaterialTheme(content = layer)
         }
     }
-
-    private fun renderUnderlay(
-        vararg locals: ProvidedValue<*>,
-        underlay: @Composable () -> Unit,
-    ) = renderNav(*locals, home = underlay)
 
     private fun renderNav(
         vararg locals: ProvidedValue<*>,

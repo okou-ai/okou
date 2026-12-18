@@ -366,8 +366,10 @@ class VoiceGestureTest {
         val textCenter = text(R.string.voice_text).screenCenter()
         val sendCenter = text(R.string.composer_send).screenCenter()
         shown(R.string.voice_recording)
-        assertTrue(textCenter.x > origin.x && sendCenter.x > origin.x)
-        assertTrue(textCenter.y > origin.y && sendCenter.y < origin.y)
+        assertTrue(textCenter.x > origin.x)
+        assertTrue(sendCenter.x > origin.x)
+        assertTrue(textCenter.y > origin.y)
+        assertTrue(sendCenter.y < origin.y)
         mic.slide(textCenter - origin)
         shown(R.string.voice_release_text)
         mic.slide(sendCenter - origin, release = true)
@@ -385,7 +387,8 @@ class VoiceGestureTest {
             inset = 196
         }
         val origin = mic.screenCenter()
-        assertTrue(origin.x < oldCenter.x && origin.y < oldCenter.y)
+        assertTrue(origin.x < oldCenter.x)
+        assertTrue(origin.y < oldCenter.y)
         mic.touchDown()
         advance(1000)
         assertCenterNear(tag("voice_overlay_mic"), origin)
@@ -409,9 +412,10 @@ class VoiceGestureTest {
         assertCenterNear(mic, left)
         val targets = onIdle { checkNotNull(capture.targets) }
         for (target in listOf(targets.send, targets.text)) {
+            assertTrue("Expected target=$target right of $left", target.x > left.x)
             assertTrue(
-                "target=$target",
-                target.x > left.x && (target - left).getDistance() < 140f * density,
+                "Expected target=$target within ${140f * density}px of $left",
+                (target - left).getDistance() < 140f * density,
             )
         }
         onIdle { center = left + Offset(0f, 132f * density) }

@@ -21,7 +21,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BankingActionModelTest {
-    private val jobs = mutableListOf<Job>()
     private val key = cardKey("message")
 
     private fun cardKey(id: String) =
@@ -126,6 +125,7 @@ class BankingActionModelTest {
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
+        val jobs = mutableListOf<Job>()
         val accepted = AtomicInteger()
         try {
             BankingApiFixture().use { api ->

@@ -46,9 +46,13 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             assertEquals(0, svc.markCount)
         }
 
-    @Test fun openingDuringAWarmCommitShowsTheNewTailAfterAFailedRefresh() = openDuringAppend(true)
+    @Test
+    fun openingDuringAWarmCommitShowsTheNewTailAfterAFailedRefresh() =
+        openDuringAppend(offline = true)
 
-    @Test fun aResponseToAnOlderCursorCannotDropAnInterveningWarmCommit() = openDuringAppend(false)
+    @Test
+    fun aResponseToAnOlderCursorCannotDropAnInterveningWarmCommit() =
+        openDuringAppend(offline = false)
 
     private fun openDuringAppend(offline: Boolean) = runTest {
         val initial = checkpoint()
@@ -224,9 +228,11 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             }
         }
 
-    @Test fun queuedWarmDenialSurvivesOpeningAndRetryingTheChatOffline() = checkQueuedDenial(false)
+    @Test
+    fun queuedWarmDenialSurvivesOpeningAndRetryingTheChatOffline() =
+        checkQueuedDenial(stopWarming = false)
 
-    @Test fun queuedWarmDenialSurvivesStoppingTheWarmer() = checkQueuedDenial(true)
+    @Test fun queuedWarmDenialSurvivesStoppingTheWarmer() = checkQueuedDenial(stopWarming = true)
 
     private fun checkQueuedDenial(stopWarming: Boolean) = runTest {
         val driver = HistoryDriver()
@@ -502,11 +508,11 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     @Test
     fun aLaterWarmBatchKeepsRepliesBeyondAnOverlappingCommit() =
-        reopenAfterOverlappingWarmWrites(false)
+        reopenAfterOverlappingWarmWrites(rebuild = false)
 
     @Test
     fun aLaterWarmSnapshotCanRebuildBeyondAnOverlappingCommit() =
-        reopenAfterOverlappingWarmWrites(true)
+        reopenAfterOverlappingWarmWrites(rebuild = true)
 
     private fun reopenAfterOverlappingWarmWrites(rebuild: Boolean) = runTest {
         val root = temporary.newFolder()
@@ -592,14 +598,15 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
 
     @Test
     fun aWarmCommitCanAdvancePastANetworkResultThatFailedToPersist() =
-        reopenAfterFailedAppend(37..40, 37..40)
+        reopenAfterFailedAppend(warmed = 37..40, expected = 37..40)
 
     @Test
     fun aWarmCommitCanRebuildThePrefixOfAnUnsavedAppendAtTheSameCursor() =
-        reopenAfterFailedAppend(36..39, 36..39)
+        reopenAfterFailedAppend(warmed = 36..39, expected = 36..39)
 
     @Test
-    fun aPartialWarmCommitCannotRollBackAnUnsavedAppend() = reopenAfterFailedAppend(37..38, 37..39)
+    fun aPartialWarmCommitCannotRollBackAnUnsavedAppend() =
+        reopenAfterFailedAppend(warmed = 37..38, expected = 37..39)
 
     private fun reopenAfterFailedAppend(warmed: IntRange, expected: IntRange) =
         driverSessionTest { driver, lease, svc, model ->
@@ -664,11 +671,11 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
 
     @Test
     fun readingAnOlderSnapshotDuringReplacementCannotCertifyTheOldPrefix() =
-        readDuringReplacement(1..2, false)
+        readDuringReplacement(1..2, failRead = false)
 
     @Test
     fun lateReadFailureCannotMakeARepairedHistoryAcceptAnOlderCursor() =
-        readDuringReplacement(1..3, true)
+        readDuringReplacement(1..3, failRead = true)
 
     private fun readDuringReplacement(range: IntRange, failRead: Boolean) =
         driverLeaseTest { driver, lease ->
@@ -983,7 +990,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected suspend fun TestScope.withHistorySession(
         driver: SQLiteDriver? = null,
         store: ChatCacheStore = if (driver != null) cache(driver) else cache(),
-        service: Service = Service(),
+        service: Service,
         wallMillis: (() -> Long)? = null,
         block: suspend (ChatCacheStore.Lease, Service, ConversationHistoryModel) -> Unit,
     ) {

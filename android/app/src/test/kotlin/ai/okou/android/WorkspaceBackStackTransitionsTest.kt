@@ -420,10 +420,10 @@ internal class WorkspaceBackStackTransitionsTest {
             resolveUnderlayMainBackState(
                 WorkspaceTarget.Chat("chat-a"),
                 WorkspaceTarget.NewChat(null),
-                true,
+                wide = true,
                 recovery,
                 emptyList(),
-                false,
+                chatFromWorkflows = false,
             ),
         )
         val hops =
@@ -433,10 +433,10 @@ internal class WorkspaceBackStackTransitionsTest {
             resolveUnderlayMainBackState(
                 WorkspaceTarget.Chat("chat-b"),
                 WorkspaceTarget.Chat("chat-c"),
-                true,
+                wide = true,
                 null,
                 hops,
-                false,
+                chatFromWorkflows = false,
             ),
         )
     }

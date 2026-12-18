@@ -11,6 +11,7 @@ import android.graphics.Color
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -228,7 +229,7 @@ class MessageArtifactResolutionTest {
         val payload = "quarterly-summary".toByteArray()
         val fileUrl = api.server.url("/downloads/report.txt").toString()
         val imgUrl = api.server.url("/downloads/architecture-diagram.png").toString()
-        val seen = mutableListOf<String>()
+        val seen = CopyOnWriteArrayList<String>()
         val png = pngBytes()
         api.commandResponse = { req ->
             val path = req.path.orEmpty()
@@ -430,11 +431,11 @@ class MessageArtifactResolutionTest {
 
             val imgBytes = pngBytes()
             val imgEndpoint = api.server.url("/downloads/chart.png").toString()
-            var revoke = false
+            val revoke = AtomicBoolean(false)
             api.commandResponse = { req ->
                 when (req.path) {
                     "${fileApi}file-labeled" ->
-                        if (revoke) MockResponse().setResponseCode(403)
+                        if (revoke.get()) MockResponse().setResponseCode(403)
                         else fileUrlJson(imgEndpoint)
                     "/downloads/chart.png" -> pngResponse(imgBytes)
                     else -> null
@@ -449,7 +450,7 @@ class MessageArtifactResolutionTest {
             assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload, CHAT_PERSONAL))
             assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload))
 
-            revoke = true
+            revoke.set(true)
             model.select(upload)
             model.observePreview(upload).first { it?.problem == ArtifactProblem.Denied }
             assertTrue(upload in model.inlineImages.unavailableSources(CHAT_PERSONAL))
@@ -483,7 +484,8 @@ class MessageArtifactResolutionTest {
             assertEquals(false, resolved.access?.isRasterImage)
             assertNotNull(resolved.access?.save)
             val bmp = (resolved.content as ArtifactContent.Image).bitmap
-            assertTrue(bmp.width > 0 && bmp.height > 0)
+            assertTrue(bmp.width > 0)
+            assertTrue(bmp.height > 0)
 
             val fallback =
                 svc.fileContent(

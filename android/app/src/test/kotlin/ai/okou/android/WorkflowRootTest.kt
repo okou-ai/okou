@@ -144,7 +144,7 @@ class WorkflowTriggerRootApplication : WorkflowRootApplication() {
 
 internal abstract class WorkflowRootTestFixture {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    protected val app
+    internal val app
         get() = compose.activity.application as WorkflowRootApplication
 
     @After
@@ -2409,9 +2409,6 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     }
 }
 
-private val WorkflowRootTestFixture.wfApp
-    get() = compose.activity.application as WorkflowRootApplication
-
 private fun WorkflowRootTestFixture.tag(name: String, useUnmergedTree: Boolean = false) =
     compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
 
@@ -2442,7 +2439,7 @@ private fun WorkflowRootTestFixture.openHubWithCatalog(
     waitLabel: String? = null,
     waitRowId: String = WORKFLOW_RELEASE,
 ) {
-    wfApp.gate.countDown()
+    app.gate.countDown()
     tag("workspace_search_entry").performClick()
     selectTab("Workflows")
     awaitAny(if (waitLabel != null) hasText(waitLabel) else hasTestTag("workflow_row_$waitRowId"))
@@ -2455,8 +2452,8 @@ private fun WorkflowRootTestFixture.useInChat(expectedDraft: String? = null) {
 }
 
 private fun WorkflowRootTestFixture.authorizeGmailAndReturn() {
-    wfApp.connectorFixture.authorizeGmail()
-    wfApp.fixture.gmailConnected.set(true)
+    app.connectorFixture.authorizeGmail()
+    app.fixture.gmailConnected.set(true)
     desc("Back").performClick()
     await { compose.onAllNodesWithText("View connections").fetchSemanticsNodes().isEmpty() }
 }
@@ -2551,7 +2548,7 @@ private fun WorkflowRootTestFixture.interceptPath(
     path: String,
     handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
 ) {
-    val chats = wfApp.fixture.chats
+    val chats = app.fixture.chats
     val original = chats.commandResponse
     chats.commandResponse = { req ->
         if (req.requestUrl?.encodedPath == path) handler(req, original) else original(req)
@@ -2566,7 +2563,7 @@ private fun WorkflowRootTestFixture.mapCatalog(transform: (Workflows) -> Workflo
     }
 
 private fun WorkflowRootTestFixture.requestCount(path: String, method: String? = null) =
-    wfApp.fixture.requests.count {
+    app.fixture.requests.count {
         (method == null || it.method == method) && it.requestUrl?.encodedPath == path
     }
 
@@ -2575,7 +2572,7 @@ private fun WorkflowRootTestFixture.requestJson(
     pathMatches: (String) -> Boolean,
 ): JsonObject {
     val req =
-        wfApp.fixture.requests.single {
+        app.fixture.requests.single {
             it.method == method && it.requestUrl?.encodedPath?.let(pathMatches) == true
         }
     return Json.parseToJsonElement(req.body.clone().readUtf8()).jsonObject

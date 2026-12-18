@@ -11,6 +11,7 @@ import ai.okou.android.testImageContext
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -229,13 +230,13 @@ class ArtifactZipPreviewStoreTest {
     fun evictsCorruptZipFromDiskCacheAndSetsZipInvalidWhileKeepingSave() {
         val id = zipId(5)
         val downloads = AtomicInteger()
-        var serveValid = false
+        val serveValid = AtomicBoolean(false)
         val validZip = textZip("ok.txt" to "valid")
         withZipCatalog(
             setup = {
                 zip(id, "broken.zip", validZip, "zipbad0001.zip", 128L) {
                     downloads.incrementAndGet()
-                    if (serveValid) zipResponse(validZip)
+                    if (serveValid.get()) zipResponse(validZip)
                     else MockResponse().setBody("not-a-valid-zip-file")
                 }
             },
@@ -245,7 +246,7 @@ class ArtifactZipPreviewStoreTest {
             assertNotNull(model.await<ArtifactContent.ZipInvalid>(id).access?.save)
             assertEquals(1, downloads.get())
 
-            serveValid = true
+            serveValid.set(true)
             model.select(null)
             model.select(id, item)
             assertEquals("ok.txt", model.awaitZip(id).index.entries.single().filename)
@@ -333,11 +334,11 @@ class ArtifactZipPreviewStoreTest {
         val id = zipId(9)
         val zipBytes = textZip("notes.txt" to "hello")
         val unavailable = MutableStateFlow<Set<String>>(emptySet())
-        var denied = false
+        val denied = AtomicBoolean(false)
         withZipCatalog(
             unavailable = unavailable,
             query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
-            setup = { zip(id, "private.zip", zipBytes, deny = { denied }) },
+            setup = { zip(id, "private.zip", zipBytes, deny = { denied.get() }) },
         ) { model ->
             val store = model.previewStore
             model.select(id)
@@ -357,7 +358,7 @@ class ArtifactZipPreviewStoreTest {
             model.select(id)
             assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
             assertEquals(1, store.zipEntryStack.size)
-            denied = true
+            denied.set(true)
             model.pauseResume()
             model.awaitProblem(id, ArtifactProblem.Denied)
             assertTrue(store.zipEntryStack.isEmpty())
@@ -409,7 +410,7 @@ class ArtifactZipPreviewStoreTest {
         val zipBytes = textZip("readme.txt" to "hi")
         val localFile = temporary.newFile("sent-local.zip")
         localFile.writeBytes(zipBytes)
-        var revokeLocal = false
+        val revokeLocal = AtomicBoolean(false)
         withZipCatalog(
             setup = {
                 zip(directId, "direct.zip", zipBytes, path = "/artifact-bytes/direct-nosave.zip")
@@ -418,7 +419,7 @@ class ArtifactZipPreviewStoreTest {
                     "sent-local.zip",
                     zipBytes,
                     path = "/artifact-bytes/local-remote.zip",
-                    deny = { revokeLocal },
+                    deny = { revokeLocal.get() },
                 )
             },
         ) { model ->
@@ -447,17 +448,17 @@ class ArtifactZipPreviewStoreTest {
                 )
             model.showArtifactVisit(ArtifactPreviewVisit(CHAT_PERSONAL, listOf(entry), start = 0))
             model.select(localId, localItem)
-            assertTrue(
-                model.await<ArtifactContent.LocalZip>(localId).content is ArtifactContent.LocalZip,
-            )
+            val localZip =
+                model.await<ArtifactContent.LocalZip>(localId).content as ArtifactContent.LocalZip
+            assertEquals(localFile, localZip.file)
 
-            revokeLocal = true
+            revokeLocal.set(true)
             model.pauseResume()
             assertNull(model.awaitProblem(localId, ArtifactProblem.Denied).content)
 
-            revokeLocal = false
+            revokeLocal.set(false)
             model.pauseResume()
-            assertTrue(model.await<ArtifactContent.Zip>(localId).content is ArtifactContent.Zip)
+            assertEquals("readme.txt", model.awaitZip(localId).index.entries.single().filename)
         }
     }
 }

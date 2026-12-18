@@ -594,15 +594,20 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         openModelPicker()
         waitExists(hasContentDescription("Reasoning effort"))
         waitGone(hasText("Fast mode"))
-        fun assertEffortWrite(pos: Float, n: Int, effort: String, clearTier: Boolean, msg: String) {
+        fun assertEffortWrite(
+            pos: Float,
+            n: Int,
+            effort: String,
+            preservedMessage: String? = null,
+        ) {
             setReasoningEffort(pos)
             awaitConversation { writes.size == n }
             val write = writes.last()
             assertEquals(effort, write.str("reasoningEffort"))
-            if (clearTier) assertEquals(JsonNull, write.getValue("codexServiceTier"))
-            else assertTrue("$msg: $write", "codexServiceTier" !in write)
+            if (preservedMessage == null) assertEquals(JsonNull, write.getValue("codexServiceTier"))
+            else assertTrue("$preservedMessage: $write", "codexServiceTier" !in write)
         }
-        assertEffortWrite(0.05f, 1, "high", clearTier = false, "Eligible Ultrafast was cleared")
+        assertEffortWrite(0.05f, 1, "high", preservedMessage = "Eligible Ultrafast was cleared")
 
         fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
             val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
@@ -613,15 +618,14 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             if (ultrafast) waitGone(hasText("Fast mode")) else waitExists(hasText("Fast mode"))
         }
         offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
-        assertEffortWrite(0.95f, 2, "medium", clearTier = true, "")
+        assertEffortWrite(0.95f, 2, "medium")
         // The server can have a newer speed while Android still shows Standard.
         offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
         assertEffortWrite(
             0.05f,
             3,
             "high",
-            clearTier = false,
-            "An effort edit from Standard sent a speed",
+            preservedMessage = "An effort edit from Standard sent a speed",
         )
     }
 
