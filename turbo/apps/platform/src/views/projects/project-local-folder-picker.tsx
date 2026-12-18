@@ -21,7 +21,6 @@ import type {
   RemoteDeviceConnection,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
   Button,
   Input,
@@ -712,43 +711,6 @@ function SelectedLocalFolderCard({
   );
 }
 
-function DuplicateFolderAlert({
-  duplicateProject,
-  onOpenExistingProject,
-}: {
-  readonly duplicateProject: Project;
-  readonly onOpenExistingProject: (projectId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="alert"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-    >
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        {t(
-          ($) => {
-            return $.projects.folderAlreadyLinked;
-          },
-          { name: duplicateProject.name },
-        )}
-      </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          onOpenExistingProject(duplicateProject.id);
-        }}
-      >
-        {t(($) => {
-          return $.projects.openExistingProject;
-        })}
-      </Button>
-    </div>
-  );
-}
-
 function useDeviceOptions() {
   const devices = useLastResolved(remoteDeviceDirectory$);
   return desktopDeviceOptions(devices ?? []);
@@ -873,13 +835,7 @@ function ActiveFolderPickerStep({
   return null;
 }
 
-export function ProjectLocalFolderSection({
-  duplicateProject,
-  onOpenExistingProject,
-}: {
-  readonly duplicateProject: Project | null;
-  readonly onOpenExistingProject: (projectId: string) => void;
-}) {
+export function ProjectLocalFolderSection() {
   const { t } = useTranslation();
   const options = useDeviceOptions();
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
@@ -925,12 +881,6 @@ export function ProjectLocalFolderSection({
             return $.projects.localFolder;
           })}
         </Button>
-      )}
-      {duplicateProject && (
-        <DuplicateFolderAlert
-          duplicateProject={duplicateProject}
-          onOpenExistingProject={onOpenExistingProject}
-        />
       )}
     </div>
   );
