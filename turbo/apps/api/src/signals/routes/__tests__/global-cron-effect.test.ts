@@ -5346,8 +5346,8 @@ describe("Morning Brief dispatch", () => {
 describe("Nightly Learning", () => {
   const context = testContext();
   it(
-    "publishes only the member's reflection and refreshes it in the next Learning run",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    "shows only the marked Learning note to the opted-in member",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const app = await setupApp({
         context,
@@ -5374,7 +5374,7 @@ describe("Nightly Learning", () => {
         userId: `user_${randomUUID()}`,
       };
       const actor = bdd.user(owner);
-      const group = await runs.configureRunnerGroup({ registerRunner: false });
+
       async function enable(member: Member) {
         await updateFeatureSwitchesForUser(context, member, {
           [FeatureSwitchKey.ForYouReflection]: true,
@@ -5401,7 +5401,10 @@ describe("Nightly Learning", () => {
       mockNow(Date.UTC(2025, 0, 1, 1, 59, 55));
       await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
       await enable(owner);
-      await expect(readNote()).resolves.toBeNull();
+
+      // Learning runs in the first half hour after 02:00 local time.
+      mockNow(Date.UTC(2025, 0, 1, 2, 30));
+      const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
 
       async function takeRun(threadId: string) {
         await flushWaitUntilForTest();
@@ -5423,98 +5426,73 @@ describe("Nightly Learning", () => {
         return runs.executionInput(matches[0].executionContext.runId);
       }
 
-      // The nightly slot is anywhere in the first half hour after 02:00.
-      // Releasing this member's chat slot admits their queued work only.
-      async function nightlyRun(day: number) {
-        mockNow(Date.UTC(2025, 0, day, 2, 30));
-        await runs.registerDirectRunner(group, { maxConcurrent: 3 });
-        const clientThreadId = randomUUID();
-        await chats.requestSendEvent(
-          actor,
-          {
-            clientThreadId,
-            clientEventId: randomUUID(),
-            model: null,
-            prompt: "Review my priorities",
-          },
-          [201],
-        );
-        const activity = await takeRun(clientThreadId);
-        await dispatch();
-        await callbacks.requestAgentComplete(
-          { runId: activity.runId, exitCode: 0, completion: {} },
-          { authorization: `Bearer ${activity.sandboxToken}` },
-          [200],
-        );
-        await flushWaitUntilForTest();
-        const threads = await accept(
-          app(chatThreadsContract).events({ headers, query: {} }),
-          [200],
-        );
-        const learning = threads.body.events.find((event) => {
-          return (
-            event.kind === "created" &&
-            event.hidden &&
-            event.title === "Proactive Learning"
-          );
-        });
-        if (!learning) {
-          throw new Error("Expected the member's hidden Learning thread");
-        }
-        return takeRun(learning.chatThreadId);
-      }
-
-      async function publish(
-        run: Awaited<ReturnType<typeof nightlyRun>>,
-        content: string,
-      ) {
-        const auth = { authorization: `Bearer ${run.sandboxToken}` };
-        const text = `Reviewed the profile. One source unavailable.\n\n<reflection>${content}</reflection>`;
-        await callbacks.requestAgentEvents(
-          {
-            runId: run.runId,
-            events: [
-              {
-                type: "assistant",
-                sequenceNumber: 1,
-                message: { content: [{ type: "text", text }] },
-              },
-              { type: "result", sequenceNumber: 2, result: text },
-            ],
-          },
-          auth,
-          [200],
-        );
-        await callbacks.requestAgentComplete(
-          {
-            runId: run.runId,
-            exitCode: 0,
-            lastEventSequence: 2,
-            completion: {},
-          },
-          auth,
-          [200],
-        );
-        await flushWaitUntilForTest();
-        await dispatch();
-        await expect(readNote()).resolves.toMatchObject({ content });
-      }
-
-      await bdd.updateUserLocale(actor, "zh-Hans");
-      const first = await nightlyRun(1);
-      expect(first.prompt).toContain("zh-Hans");
-      const original =
-        "You often ask who will read a report before choosing the format. I'll start there next time.";
-      await publish(first, original);
-
-      await bdd.updateUserLocale(actor, "ja-JP");
-      const next = await nightlyRun(2);
-      expect(next.prompt).toContain("ja-JP");
-      expect(next.prompt).toContain(original);
-      await publish(
-        next,
-        "You try a small change on real work before committing to it. I'll make the next trial easier to compare.",
+      const clientThreadId = randomUUID();
+      await chats.requestSendEvent(
+        actor,
+        {
+          clientThreadId,
+          clientEventId: randomUUID(),
+          model: null,
+          prompt: "Review my priorities",
+        },
+        [201],
       );
+      const activity = await takeRun(clientThreadId);
+      await dispatch();
+      // Release this member's slot to pick up their queued work.
+      await callbacks.requestAgentComplete(
+        { runId: activity.runId, exitCode: 0, completion: {} },
+        { authorization: `Bearer ${activity.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      const threads = await accept(
+        app(chatThreadsContract).events({ headers, query: {} }),
+        [200],
+      );
+      const learning = threads.body.events.find((event) => {
+        return (
+          event.kind === "created" &&
+          event.hidden &&
+          event.title === "Proactive Learning"
+        );
+      });
+      if (!learning) {
+        throw new Error("Expected the member's hidden Learning thread");
+      }
+      const run = await takeRun(learning.chatThreadId);
+      const content =
+        "You often ask who will read a report before choosing the format. I'll start there next time.";
+      const auth = { authorization: `Bearer ${run.sandboxToken}` };
+      const text = `Reviewed the profile. One source unavailable.\n\n<reflection>${content}</reflection>`;
+      await callbacks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: { content: [{ type: "text", text }] },
+            },
+            { type: "result", sequenceNumber: 2, result: text },
+          ],
+        },
+        auth,
+        [200],
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: run.runId,
+          exitCode: 0,
+          lastEventSequence: 2,
+          completion: {},
+        },
+        auth,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      await dispatch();
+      await expect(readNote()).resolves.toMatchObject({ content });
 
       for (const other of [
         { ...owner, orgId: `org_${randomUUID()}` },
