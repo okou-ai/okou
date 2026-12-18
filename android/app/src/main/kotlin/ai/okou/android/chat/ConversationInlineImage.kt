@@ -15,7 +15,6 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
-import ai.okou.android.artifacts.stateDescriptionRes
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -146,7 +145,7 @@ internal fun ConversationInlineImage(
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
-        val animatedBadge = state?.result?.animatedBadge?.takeUnless { isVideo }
+        val isAnimated = state?.result?.isAnimated == true && !isVideo
         val reducedMotion = rememberReducedMotion()
         val targetOpacity = if (bitmap != null) 1f else 0f
         val shouldAnimate =
@@ -213,9 +212,9 @@ internal fun ConversationInlineImage(
                     )
             }
         val animatedStateDescription =
-            animatedBadge
-                ?.takeIf { bitmap != null && status == InlineImageStatus.Ready }
-                ?.let { stringResource(it.stateDescriptionRes()) }
+            if (isAnimated && bitmap != null && status == InlineImageStatus.Ready) {
+                stringResource(MediaR.string.artifact_image_animated_state)
+            } else null
         val tileStateDescription = statusLabel ?: animatedStateDescription
         val actionLabel =
             when {
@@ -316,9 +315,8 @@ internal fun ConversationInlineImage(
                 )
                 if (playableVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))
-                } else if (animatedBadge != null) {
+                } else if (isAnimated) {
                     AnimatedImageBadge(
-                        kind = animatedBadge,
                         modifier =
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)

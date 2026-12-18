@@ -196,7 +196,7 @@ fun ImageViewerPage(
         } else {
             key(data) {
                 produceState<Boolean?>(null) {
-                        value = withContext(Dispatchers.IO) { detectAnimatedImage(data) != null }
+                        value = withContext(Dispatchers.IO) { isAnimatedImage(data) }
                     }
                     .value
             }
@@ -367,7 +367,9 @@ private suspend fun viewerImageRatio(data: File): Float? =
             } catch (_: IOException) {
                 null
             }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return@withContext probeImageHeader(data)?.let { it.width.toFloat() / it.height }
+        }
         if (
             orientation != null &&
                 orientation in

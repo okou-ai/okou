@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">Anda tidak memiliki akses ke artefak ini</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_image_actions">Tindakan gambar</string>
-    <string name="artifact_image_animated_badge">Animasi</string>
     <string name="artifact_image_animated_state">Gambar animasi</string>
     <string name="artifact_image_collapse">Ciutkan penampil gambar</string>
     <string name="artifact_image_expand">Perluas penampil gambar</string>
     <string name="artifact_image_fit">Sesuaikan gambar</string>
     <string name="artifact_image_fitted">Sesuai layar</string>
-    <string name="artifact_image_gif_state">GIF animasi</string>
     <string name="artifact_image_load_failed">Untuk sementara gambar tidak dapat dimuat</string>
     <string name="artifact_image_loading">Memuat gambar…</string>
     <string name="artifact_image_next_page">Gambar berikutnya</string>

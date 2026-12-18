@@ -15,7 +15,7 @@ import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.launchExternalOpenIntent
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
-import ai.okou.android.artifacts.rememberLocalAnimatedImageBadge
+import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.artifacts.rememberLocalDocumentSave
 import ai.okou.android.artifacts.rememberPackageOpenConfirmation
 import ai.okou.android.core.media.R as MediaR
@@ -429,12 +429,8 @@ private fun ChatDraftAttachmentCard(
                 val reference = attachment.reference
                 var localFailed by remember(local) { mutableStateOf(false) }
                 if (local != null && !localFailed) {
-                    val localAnimatedBadge =
-                        rememberLocalAnimatedImageBadge(
-                            file = local.takeIf { reference != null },
-                            contentType = resolvedType,
-                            filename = attachment.filename,
-                        )
+                    val localAnimated =
+                        rememberLocalAnimatedImage(local.takeIf { reference != null })
                     AsyncImage(
                         model = local,
                         contentDescription = null,
@@ -442,9 +438,8 @@ private fun ChatDraftAttachmentCard(
                         contentScale = ContentScale.Fit,
                         onError = { localFailed = true },
                     )
-                    if (localAnimatedBadge != null) {
+                    if (localAnimated) {
                         AnimatedImageBadge(
-                            kind = localAnimatedBadge,
                             modifier =
                                 Modifier.align(Alignment.BottomStart)
                                     .padding(6.dp)

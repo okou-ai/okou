@@ -3,14 +3,12 @@
     <string name="artifact_access_denied">You don’t have access to this artifact</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_image_actions">Image actions</string>
-    <string name="artifact_image_animated_badge">Animated</string>
     <string name="artifact_image_animated_state">Animated image</string>
     <string name="artifact_image_collapse">Collapse image viewer</string>
     <string name="artifact_image_expand">Expand image viewer</string>
     <string name="artifact_image_fit">Fit image</string>
     <string name="artifact_image_fitted">Fitted to screen</string>
     <string name="artifact_image_gif_badge" translatable="false">GIF</string>
-    <string name="artifact_image_gif_state">Animated GIF</string>
     <string name="artifact_image_load_failed">Couldn’t load image</string>
     <string name="artifact_image_loading">Loading image…</string>
     <string name="artifact_image_next_page">Next image</string>

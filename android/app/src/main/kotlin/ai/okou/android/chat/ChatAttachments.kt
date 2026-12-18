@@ -7,6 +7,8 @@ import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
 import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.isSvgDocument
+import ai.okou.android.artifacts.probeImageHeader
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -127,8 +129,18 @@ private val SupplementalMimeExtensions =
     mapOf(
         "image/avif" to "avif",
         "image/heic" to "heic",
+        "image/heic-sequence" to "heics",
         "image/heif" to "heif",
+        "image/heif-sequence" to "heifs",
+        "image/svg+xml" to "svg",
         "image/webp" to "webp",
+        "image/x-adobe-dng" to "dng",
+        "video/mp2t" to "m2ts",
+        "video/ogg" to "ogv",
+        "video/x-flv" to "flv",
+        "video/x-matroska" to "mkv",
+        "audio/opus" to "opus",
+        "audio/x-matroska" to "mka",
         "text/markdown" to "md",
     )
 
@@ -221,14 +233,21 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
     return base.take(stemMax) + suffix
 }
 
-internal fun sniffStagedImageMimeType(file: File): String? =
-    try {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, options)
-        options.outMimeType.toSpecificMimeType()
-    } catch (_: Throwable) {
-        null
+internal fun sniffStagedImageMimeType(file: File): String? {
+    val fromBitmapFactory =
+        try {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, options)
+            options.outMimeType.toSpecificMimeType()
+        } catch (_: Throwable) {
+            null
+        }
+    if (fromBitmapFactory != null) return fromBitmapFactory
+    probeImageHeader(file)?.mimeType.toSpecificMimeType()?.let {
+        return it
     }
+    return if (isSvgDocument(file)) "image/svg+xml" else null
+}
 
 internal data class ResolvedAttachmentMetadata(
     val attachment: DraftChatAttachment,

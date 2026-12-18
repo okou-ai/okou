@@ -29,11 +29,11 @@ import okhttp3.HttpUrl
 private const val UPLOADED_PREVIEW_EDGE = 720
 private const val UPLOADED_VIDEO_POSTER_EDGE = 960
 private const val UPLOADED_VIDEO_POSTER_JPEG_QUALITY = 88
-private const val ANIMATED_IMAGE_FORMAT_EXTRA = "okou#animated_image_format"
+private const val ANIMATED_IMAGE_EXTRA = "okou#animated_image"
 
 data class CachedImageBitmap(
     val bitmap: Bitmap,
-    val animatedFormat: AnimatedImageFormat? = null,
+    val isAnimated: Boolean = false,
 )
 
 /** Immutable cache key for locally uploaded chat attachment image bytes. */
@@ -144,7 +144,7 @@ class ArtifactImageFiles(
     private suspend fun warmUploadedPreview(cacheKey: String, file: File) {
         val key = uploadedPreviewKey(cacheKey)
         if (cachedBitmap(key) != null) return
-        val animatedFormat = detectAnimatedImage(file)
+        val animated = isAnimatedImage(file)
         val app = context()
         val request =
             ImageRequest.Builder(app)
@@ -155,7 +155,7 @@ class ArtifactImageFiles(
                 .allowHardware(false)
                 .build()
         val result = app.imageLoader.execute(request) as? SuccessResult
-        tagMemoryCacheAnimated(result?.memoryCacheKey, animatedFormat)
+        tagMemoryCacheAnimated(result?.memoryCacheKey, animated)
     }
 
     suspend fun cachedBitmapFromDisk(
@@ -183,7 +183,7 @@ class ArtifactImageFiles(
                 var unreadable = false
                 val result = snapshot.use {
                     val file = it.data.toFile()
-                    val animatedFormat = detectAnimatedImage(file)
+                    val animated = isAnimatedImage(file)
                     val app = context()
                     val request =
                         ImageRequest.Builder(app)
@@ -198,7 +198,7 @@ class ArtifactImageFiles(
                     if (decoded == null) {
                         unreadable = true
                     } else {
-                        tagMemoryCacheAnimated(success.memoryCacheKey, animatedFormat)
+                        tagMemoryCacheAnimated(success.memoryCacheKey, animated)
                     }
                     decoded to success?.memoryCacheKey
                 }
@@ -274,7 +274,7 @@ class ArtifactImageFiles(
             }
         }
         return withFile(url, version, fallbackCacheKey = fallbackCacheKey) { source ->
-            val animatedFormat = withContext(Dispatchers.IO) { detectAnimatedImage(source.file) }
+            val animated = withContext(Dispatchers.IO) { isAnimatedImage(source.file) }
             val app = context()
             val request =
                 ImageRequest.Builder(app)
@@ -289,20 +289,19 @@ class ArtifactImageFiles(
             if (bitmap == null) {
                 source.discardUnreadable()
             } else {
-                tagMemoryCacheAnimated(result.memoryCacheKey, animatedFormat)
+                tagMemoryCacheAnimated(result.memoryCacheKey, animated)
             }
             result?.memoryCacheKey?.let(onCached)
             bitmap
         }
     }
 
-    private fun tagMemoryCacheAnimated(key: MemoryCache.Key?, format: AnimatedImageFormat?) {
-        if (key == null || format == null) return
+    private fun tagMemoryCacheAnimated(key: MemoryCache.Key?, isAnimated: Boolean) {
+        if (key == null || !isAnimated) return
         val cache = context().imageLoader.memoryCache ?: return
         val existing = cache[key] ?: return
-        if (existing.extras[ANIMATED_IMAGE_FORMAT_EXTRA] == format) return
-        cache[key] =
-            existing.copy(extras = existing.extras + (ANIMATED_IMAGE_FORMAT_EXTRA to format))
+        if (existing.extras[ANIMATED_IMAGE_EXTRA] == true) return
+        cache[key] = existing.copy(extras = existing.extras + (ANIMATED_IMAGE_EXTRA to true))
     }
 
     private fun aliasCachedThumbnail(
@@ -323,8 +322,8 @@ class ArtifactImageFiles(
     fun cachedImage(key: MemoryCache.Key): CachedImageBitmap? {
         val value = context().imageLoader.memoryCache?.get(key) ?: return null
         val bitmap = (value.image as? BitmapImage)?.bitmap ?: return null
-        val animatedFormat = value.extras[ANIMATED_IMAGE_FORMAT_EXTRA] as? AnimatedImageFormat
-        return CachedImageBitmap(bitmap, animatedFormat)
+        val isAnimated = value.extras[ANIMATED_IMAGE_EXTRA] == true
+        return CachedImageBitmap(bitmap, isAnimated)
     }
 
     fun cachedImage(sourceKey: String, edge: Int): CachedImageBitmap? =

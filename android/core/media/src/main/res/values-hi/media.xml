@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">आपके पास इस आर्टिफ़ैक्ट का ऐक्सेस नहीं है</string>
     <string name="artifact_avatar">अवतार</string>
     <string name="artifact_image_actions">इमेज की कार्रवाइयाँ</string>
-    <string name="artifact_image_animated_badge">एनिमेटेड</string>
     <string name="artifact_image_animated_state">एनिमेटेड इमेज</string>
     <string name="artifact_image_collapse">इमेज व्यूअर छोटा करें</string>
     <string name="artifact_image_expand">इमेज व्यूअर बड़ा करें</string>
     <string name="artifact_image_fit">इमेज फ़िट करें</string>
     <string name="artifact_image_fitted">स्क्रीन पर फ़िट</string>
-    <string name="artifact_image_gif_state">एनिमेटेड GIF</string>
     <string name="artifact_image_load_failed">फ़िलहाल इमेज लोड नहीं हो पा रही है</string>
     <string name="artifact_image_loading">इमेज लोड हो रही है…</string>
     <string name="artifact_image_next_page">अगली इमेज</string>

@@ -248,6 +248,27 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals(jpegBytes.size.toLong(), jpgFinal.size)
         assertEquals("image/jpeg", jpgFinal.contentType)
         assertTrue(jpgFinal.filename == "clipboard.jpg" || jpgFinal.filename == "clipboard.jpeg")
+
+        val svgBytes =
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect/></svg>"""
+                .toByteArray()
+        val svgFile = File(temporary.root, "staged-svg").apply { writeBytes(svgBytes) }
+        val svgInitial = DraftChatAttachment("k3", "vector", "application/octet-stream")
+        val svgFinal = finalizeStagedAttachment(svgInitial, svgFile, svgBytes.size.toLong())
+        assertEquals("image/svg+xml", svgFinal.contentType)
+        assertEquals("vector.svg", svgFinal.filename)
+
+        val htmlWithSvg =
+            File(temporary.root, "page").apply {
+                writeText("<!DOCTYPE html><html><body><svg></svg></body></html>")
+            }
+        assertNull(sniffStagedImageMimeType(htmlWithSvg))
+
+        assertEquals("live.heics", normalizeAttachmentFilename("live", "image/heic-sequence"))
+        assertEquals("stream.flv", normalizeAttachmentFilename("stream", "video/x-flv"))
+        val mpegTsName = normalizeAttachmentFilename("capture", "video/mp2t")
+        assertTrue(mpegTsName == "capture.m2ts" || mpegTsName == "capture.ts")
+        assertEquals("voice.opus", normalizeAttachmentFilename("voice", "audio/opus"))
     }
 
     @Test

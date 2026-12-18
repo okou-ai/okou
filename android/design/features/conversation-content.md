@@ -97,7 +97,7 @@ Personal Instructions, and workflow editors.
 | Status                      | Frame body and action                                                                                                                                      |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                             |
-| Thumbnail or poster ready   | Fit full media aspect ratio (with Play badge for video or animated badge for multi-frame GIF/WebP); clear loading semantics; actionable when authorized, else static. |
+| Thumbnail or poster ready   | Fit full media aspect ratio (with Play badge for video or `GIF` badge for OS-supported animated images); clear loading semantics; actionable when authorized, else static. |
 | Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.           |
 | Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                               |
 
@@ -108,13 +108,14 @@ Personal Instructions, and workflow editors.
   offset `2dp`. Compact placeholder layout below `10em` width (`8dp` padding,
   one line description, short `Loading` / `No thumbnail` / `Image unavailable`,
   no icon; below `6em` prioritize status and action). External-link badge sits
-  `8dp` from top-end (`24dp` circle, `16dp` glyph). Multi-frame GIF and Animated
-  WebP thumbnails stay static inline and place the compact animated badge (`GIF`
-  or localized `Animated`, per
+  `8dp` from top-end (`24dp` circle, `16dp` glyph). Multi-frame animated image
+  thumbnails (GIF, Animated WebP, Animated HEIF, and any other OS-supported
+  animated format) stay static inline and place the compact `GIF` badge (per
   [color exceptions](../shared/foundations.md#color-exceptions)) `8dp` from
-  bottom-start, fading in with the thumbnail and merging `Animated GIF` or
-  `Animated image` into the tile's TalkBack state description without duplicating
-  the badge text (omitted on static single-frame GIF/WebP). Fade newly loaded
+  bottom-start, fading in with the thumbnail and merging localized
+  `Animated image` into the tile's TalkBack state description without
+  duplicating the badge text (omitted on static single-frame images). Fade newly
+  loaded
   thumbnails in over `150ms` decelerating (immediate on cache reuse, scope
   change, or reduced motion). Deduplicate artifact cards for the same inline
   media node; an authorized outer link owns the tile tap.

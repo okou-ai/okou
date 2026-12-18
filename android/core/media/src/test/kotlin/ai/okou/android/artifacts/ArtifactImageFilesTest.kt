@@ -307,7 +307,7 @@ class ArtifactImageFilesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun animatedGifAndWebPDecodeStaticThumbnailsAndPreserveFormatMetadataAcrossCaches() =
+    fun animatedGifAndWebPDecodeStaticThumbnailsAndPreserveAnimatedFlagAcrossCaches() =
         runBlocking {
             val gifFile =
                 temporary.newFile("uploaded.gif").apply {
@@ -328,27 +328,18 @@ class ArtifactImageFilesTest {
                     ArtifactImageFiles(::mediaTestContext, transfers).use { files ->
                         assertTrue(files.retainLocalFile(gifUploadedKey, gifFile))
                         val previewKey = files.uploadedPreviewKey(gifUploadedKey)
-                        assertEquals(
-                            AnimatedImageFormat.Gif,
-                            files.cachedImage(previewKey)?.animatedFormat,
-                        )
+                        assertTrue(files.cachedImage(previewKey)?.isAnimated == true)
                         val diskGif =
                             checkNotNull(
                                 files.cachedBitmapFromDisk(gifUploadedKey, gifUploadedKey, 120),
                             )
-                        assertEquals(
-                            AnimatedImageFormat.Gif,
-                            files.cachedImage(gifUploadedKey, 120)?.animatedFormat,
-                        )
+                        assertTrue(files.cachedImage(gifUploadedKey, 120)?.isAnimated == true)
                         val aliasedGif =
                             checkNotNull(
                                 files.cachedBitmapFromDisk(gifUploadedKey, aliasedVersion, 120),
                             )
                         assertSame(diskGif, aliasedGif)
-                        assertEquals(
-                            AnimatedImageFormat.Gif,
-                            files.cachedImage(aliasedVersion, 120)?.animatedFormat,
-                        )
+                        assertTrue(files.cachedImage(aliasedVersion, 120)?.isAnimated == true)
                         assertNotNull(
                             files.bitmap(
                                 gifUrl,
@@ -357,10 +348,7 @@ class ArtifactImageFilesTest {
                                 fallbackCacheKey = gifUploadedKey,
                             ),
                         )
-                        assertEquals(
-                            AnimatedImageFormat.Gif,
-                            files.cachedImage(gifVersion, 120)?.animatedFormat,
-                        )
+                        assertTrue(files.cachedImage(gifVersion, 120)?.isAnimated == true)
                         assertNotNull(
                             files.withFile(
                                 gifUrl,
@@ -373,10 +361,7 @@ class ArtifactImageFilesTest {
                         )
 
                         assertNotNull(files.bitmap(webpUrl, webpVersion, 120))
-                        assertEquals(
-                            AnimatedImageFormat.WebP,
-                            files.cachedImage(webpVersion, 120)?.animatedFormat,
-                        )
+                        assertTrue(files.cachedImage(webpVersion, 120)?.isAnimated == true)
                         assertEquals(1, server.requestCount)
                     }
                 }
@@ -385,7 +370,7 @@ class ArtifactImageFilesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun staticGifAndStaticWebPCacheWithoutAnimatedFormatMetadata() = runBlocking {
+    fun staticGifAndStaticWebPCacheWithoutAnimatedFlag() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse().setBody(Buffer().write(AnimatedImageTestFixtures.staticGif)),
@@ -401,11 +386,11 @@ class ArtifactImageFilesTest {
                 ArtifactImageFiles(::mediaTestContext, transfers).use { files ->
                     assertNotNull(files.bitmap(gifUrl, gifVersion, 120))
                     val cachedGif = checkNotNull(files.cachedImage(gifVersion, 120))
-                    assertNull(cachedGif.animatedFormat)
+                    assertFalse(cachedGif.isAnimated)
 
                     assertNotNull(files.bitmap(webpUrl, webpVersion, 120))
                     val cachedWebp = checkNotNull(files.cachedImage(webpVersion, 120))
-                    assertNull(cachedWebp.animatedFormat)
+                    assertFalse(cachedWebp.isAnimated)
                 }
             }
         }
