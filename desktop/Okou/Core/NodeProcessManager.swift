@@ -7,7 +7,7 @@ import Foundation
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false,
+    hostId: String?, workspaces: [String: String], permissions: JSONValue,
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
   case rendezvous(JSONValue)
@@ -19,7 +19,7 @@ public enum NodeControlMessage: Sendable, Equatable {
     let value: JSONValue
     switch self {
     case .configure(
-      let hostId, let workspaces, let permissions, let nativeScreen, let installationId,
+      let hostId, let workspaces, let permissions, let installationId,
       let irohRelays, let irohRelayToken):
       var fields: [String: JSONValue] = [
         "type": .string("configure"),
@@ -28,7 +28,6 @@ public enum NodeControlMessage: Sendable, Equatable {
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
           }),
-        "nativeScreen": .bool(nativeScreen),
         "permissions": .object([
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
@@ -449,8 +448,8 @@ public actor NodeProcessManager {
     _ = send(
       .configure(
         hostId: hostId, workspaces: workspaces, permissions: permissions,
-        nativeScreen: nativeScreenEnabled, installationId: installationId,
-        irohRelays: irohRelays, irohRelayToken: irohRelayToken))
+        installationId: installationId, irohRelays: irohRelays,
+        irohRelayToken: irohRelayToken))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {

@@ -889,13 +889,21 @@ describe("Rust node ↔ TypeScript client", () => {
       relay.close();
     }
   });
-  function configureScreen(enabled: boolean, screenRecording = true) {
+  function configureScreen(
+    enabled: boolean,
+    permissions: {
+      readonly accessibility: boolean;
+      readonly screenRecording: boolean;
+    } = {
+      accessibility: enabled,
+      screenRecording: enabled,
+    },
+  ) {
     node.control({
       type: "configure",
-      hostId: NODE_ID,
+      hostId: enabled ? NODE_ID : null,
       workspaces: [],
-      permissions: { accessibility: true, screenRecording },
-      nativeScreen: enabled,
+      permissions,
     });
   }
 
@@ -952,12 +960,13 @@ describe("Rust node ↔ TypeScript client", () => {
     };
   }
 
-  it("requires local consent and both permissions before starting native video", async () => {
-    for (const [enabled, recording] of [
-      [false, true],
-      [true, false],
+  it("requires enrolled host and both permissions before starting native video", async () => {
+    for (const [hostPresent, permissions] of [
+      [false, { accessibility: true, screenRecording: true }],
+      [true, { accessibility: true, screenRecording: false }],
+      [true, { accessibility: false, screenRecording: true }],
     ] as const) {
-      configureScreen(enabled, recording);
+      configureScreen(hostPresent, permissions);
       const screen = await openNativeScreen();
       try {
         await expect(screen.pair()).rejects.toThrow();

@@ -28,8 +28,6 @@ const MANIFEST: &str =
 const RELEASES: &str = "https://github.com/okou-ai/okou/releases/download";
 const WORKFLOW: &str =
     "https://github.com/okou-ai/okou/.github/workflows/release-please.yml@refs/heads/main";
-// Keep the installer marker used by existing official, unpinned installations.
-const REQUIRED_UPDATES: &str = ".okou-node-auto-update";
 const REQUEST: &str = ".okou-node-update-request";
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const METADATA_LIMIT: usize = 1024 * 1024;
@@ -126,10 +124,6 @@ async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> 
         Ok(file.into_temp_path())
     })
     .await?
-}
-
-pub fn allows_required_updates(exe: &Path) -> bool {
-    exe.with_file_name(REQUIRED_UPDATES).is_file()
 }
 
 fn remove(path: PathBuf) -> io::Result<bool> {
@@ -237,9 +231,7 @@ async fn candidate(exe: &Path, version: &Version) -> io::Result<(tempfile::TempP
 // Registration was refused before any work could start. The service
 // manager already restarts the node when registration exits.
 pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
-    if allows_required_updates(exe)
-        && let Some(_lock) = service_lock(exe)?
-    {
+    if let Some(_lock) = service_lock(exe)? {
         let version = latest().await?;
         if minimum != "latest" && version < stable(minimum)? {
             return Err(io::Error::other(
@@ -250,7 +242,7 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
             let inode = exe.metadata()?.ino();
             let (staged, _worker) = candidate(exe, &version).await?;
             let _change = lifecycle_lock(&config_path()?)?;
-            if allows_required_updates(exe) && exe.metadata()?.ino() == inode {
+            if exe.metadata()?.ino() == inode {
                 staged.persist(exe).map_err(|e| e.error)?;
             }
         }

@@ -460,7 +460,6 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         "hostId": "desktop-v3-on",
         "installationId": "install-desktop-v3",
         "workspaces": [],
-        "nativeScreen": false,
         "permissions": { "accessibility": false, "screenRecording": false }
     });
     v3_stdin
@@ -549,7 +548,6 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
             "installationId": "install-desktop-v3",
             "workspaces": [],
             "permissions": { "accessibility": false, "screenRecording": false },
-            "nativeScreen": false,
             "irohRelays": [local_relay.url()],
         });
         v3_stdin

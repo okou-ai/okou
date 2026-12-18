@@ -745,7 +745,7 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
     let config = home.path().join(".config/okou");
     fs::create_dir_all(&config).unwrap();
     fs::write(
-        config.join("gateway.json"),
+        config.join("node.json"),
         r#"{"apiUrl":"https://api.okou.ai","installationId":"previous-installation","hostCredential":"local-test-credential"}"#,
     ).unwrap();
     #[cfg(target_os = "macos")]

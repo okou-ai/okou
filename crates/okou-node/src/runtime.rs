@@ -27,22 +27,13 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
-/// Runtime configuration for Okou Tunnel v3 (`iroh` QUIC).
-#[derive(Debug, Clone, Default)]
-pub struct NodeIrohOptions {
-    pub relay_urls: Vec<String>,
-    pub relay_only: bool,
-}
-
 pub struct NodeRuntimeOptions {
     pub config_path: PathBuf,
-    pub shareable: bool,
     pub api_url: String,
     pub token_manager: Arc<TokenManager>,
     pub installation_id: String,
     pub host_name: String,
     pub home_dir: PathBuf,
-    pub iroh: NodeIrohOptions,
 }
 
 pub async fn run_node(
@@ -93,7 +84,6 @@ pub async fn run_node_service(
         endpoint_tx: tokio::sync::watch::Sender<iroh::Endpoint>,
         relay_urls: Arc<tokio::sync::Mutex<Vec<String>>>,
         server: Arc<tokio::sync::Mutex<Option<crate::node::iroh::server::IrohServerHandle>>>,
-        relay_only: bool,
         shutdown: CancellationToken,
     }
 
@@ -113,7 +103,6 @@ pub async fn run_node_service(
     }
 
     let iroh_runtime = {
-        let iroh_relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
         let iroh_identity_path = options
             .config_path
             .parent()
@@ -126,9 +115,9 @@ pub async fn run_node_service(
         let iroh_endpoint = build_endpoint(
             &iroh_identity,
             &IrohEndpointConfig {
-                relay_urls: iroh_relay_urls.clone(),
+                relay_urls: Vec::new(),
                 relay_auth_token: None,
-                relay_only: options.iroh.relay_only,
+                relay_only: false,
                 bind_addr: None,
                 accept_inbound: true,
             },
@@ -143,9 +132,8 @@ pub async fn run_node_service(
         ActiveIrohRuntime {
             identity: iroh_identity,
             endpoint_tx,
-            relay_urls: Arc::new(tokio::sync::Mutex::new(iroh_relay_urls)),
+            relay_urls: Arc::new(tokio::sync::Mutex::new(Vec::new())),
             server: Arc::new(tokio::sync::Mutex::new(Some(iroh_server))),
-            relay_only: options.iroh.relay_only,
             shutdown: iroh_shutdown,
         }
     };
@@ -162,10 +150,6 @@ pub async fn run_node_service(
     {
         node.native_screen.send_replace(true);
         capabilities.push("node.screen.v2".to_string());
-    }
-    if options.shareable {
-        capabilities.push("node.team.v1".to_string());
-        capabilities.push("node.webrtc.managed.v1".to_string());
     }
     let os_version = os_version_string();
     #[cfg(not(target_os = "macos"))]
@@ -350,7 +334,6 @@ pub async fn run_node_service(
         let mut endpoint_rx = iroh_runtime.endpoint_tx.subscribe();
         let relay_urls = iroh_runtime.relay_urls.clone();
         let server_slot = iroh_runtime.server.clone();
-        let relay_only = iroh_runtime.relay_only;
         let iroh_shutdown = iroh_runtime.shutdown.clone();
 
         tokio::spawn(async move {
@@ -435,7 +418,7 @@ pub async fn run_node_service(
                     &IrohEndpointConfig {
                         relay_urls: next_relays.clone(),
                         relay_auth_token: refreshed.iroh_relay_token.clone(),
-                        relay_only,
+                        relay_only: false,
                         bind_addr: None,
                         accept_inbound: true,
                     },
@@ -569,7 +552,7 @@ pub async fn run_node_service(
     let state_task: Option<tokio::task::JoinHandle<()>> = None;
 
     // A generation uses one control transport for both wakes and revocation.
-    let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
+    let mut wakes = WakeDispatcher::new(node.clone(), true);
     {
         let serve = async {
             let mut delay = 1;
@@ -664,6 +647,8 @@ pub fn supported_capabilities() -> Vec<String> {
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
         "node.service.v1".to_string(),
+        "node.team.v1".to_string(),
+        "node.webrtc.managed.v1".to_string(),
     ]
 }
 
@@ -706,10 +691,6 @@ async fn register_with_retry(
             }
         }
     }
-}
-
-pub(crate) fn resolve_iroh_relay_urls(cli_urls: &[String]) -> Vec<String> {
-    cli_urls.to_vec()
 }
 
 pub(crate) fn build_iroh_registration(

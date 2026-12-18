@@ -9,8 +9,7 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 - **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a paired native session. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
-`--no-shareable` to disable sharing and `--activity-log` to opt into local
-records independently. Owners and
+`--activity-log` to opt into local records. Owners and
 members can connect directly or use the relay. Revocation blocks new grants and
 renewals. A running direct session may survive a Worker revocation until expiry.
 
