@@ -153,9 +153,11 @@ cmd_deploy() {
     guest_env+=("${RUNNER_GUEST_PATH_ENVS[$index]}=$release_dir/${RUNNER_GUEST_BINARIES[$index]}")
   done
   local package
-  for package in "${RUNNER_GUEST_BATCH_PACKAGES[@]}"; do
-    guest_cargo_args+=("-p" "$package")
-  done
+  if [ "${#RUNNER_GUEST_BATCH_PACKAGES[@]}" -gt 0 ]; then
+    for package in "${RUNNER_GUEST_BATCH_PACKAGES[@]}"; do
+      guest_cargo_args+=("-p" "$package")
+    done
+  fi
 
   # Build guests (okou-node separately to avoid feature unification into guest-agent)
   log "Building guest binaries..."

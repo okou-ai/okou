@@ -1,6 +1,7 @@
 """Native mitmproxy 12.3.1 HTTP/2 recovery tests after transient upstream connect/TLS failures."""
 
 from collections import deque
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -698,3 +699,257 @@ async def test_h2_concurrent_retry_during_paused_error_hook_evicts_failed_server
             sessions=sessions,
         )
         assert _client_h2_statuses(client_h2, history_1_tail) == {1: "502"}
+
+
+async def test_h2_tls_failure_with_sync_close_before_register_and_next_tick_connection_closed(
+    tmp_path: Path,
+) -> None:
+    """Real ConnectionHandler sets state=CLOSED on CloseConnection before RegisterHttpConnection."""
+    api_host = "api.okou.ai"
+    trusted_ca, valid_ctx, bad_ctx = _make_tls_pair(tmp_path, api_host)
+    registry_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
+
+    tls_config = TlsConfig()
+    with (
+        patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
+        taddons.context(Proxyserver(), tls_config, mitm_addon) as tctx,
+    ):
+        tctx.options.update(
+            confdir=str(tmp_path / "conf"),
+            okou_proxy_registry_path=str(registry_path),
+            okou_api_url=f"https://{api_host}",
+            ssl_verify_upstream_trusted_ca=str(trusted_ca),
+            ssl_insecure=False,
+        )
+        client, http_layer, _initial_server = _setup_disconnected_transparent_layer(
+            tctx,
+            alpn=b"h2",
+            hostname=api_host,
+            edge_ip="104.21.16.1",
+        )
+        client_h2 = H2Connection(config=H2Configuration(client_side=True))
+        client_h2.initiate_connection()
+        wire_1 = _send_h2_post(
+            client_h2,
+            stream_id=1,
+            authority=api_host,
+            path="/api/webhooks/run/heartbeat",
+        )
+
+        # Drive events lazily exactly like ConnectionHandler.server_event(): each yielded
+        # CloseConnection(server) mutates server.state = CLOSED synchronously mid-generator
+        # before TunnelLayer._handshake_finished yields RegisterHttpConnection(server, err),
+        # while handle_connection() delivers ConnectionClosed(server) on a later tick.
+        event_queue: deque[events.Event] = deque([events.DataReceived(client, wire_1)])
+        deferred_closes: list[connection.Server] = []
+        sessions: dict[connection.Server, _ScriptedSession] = {}
+        history_1: list[commands.Command] = []
+        steps = 0
+        while event_queue:
+            steps += 1
+            assert steps < 200
+            ev = event_queue.popleft()
+            for cmd in http_layer.handle_event(ev):
+                history_1.append(cmd)
+                if isinstance(cmd, commands.OpenConnection):
+                    server = cmd.connection
+                    assert isinstance(server, connection.Server)
+                    mitm_addon.server_connect(SimpleNamespace(client=client, server=server))
+                    server.timestamp_start = 10.0
+                    server.timestamp_tcp_setup = 10.1
+                    server.state = connection.ConnectionState.OPEN
+                    server.peername = ("104.21.16.20", 443)
+                    peer = SSL.Connection(bad_ctx)
+                    peer.set_accept_state()
+                    sessions[server] = _ScriptedSession(
+                        server=server,
+                        mode="tls_error",
+                        tls_peer=peer,
+                    )
+                    event_queue.append(events.OpenConnectionCompleted(cmd, None))
+                elif isinstance(cmd, commands.CloseConnection) and isinstance(
+                    cmd.connection, connection.Server
+                ):
+                    # Synchronous mutation inside ConnectionHandler.close_connection()
+                    # BEFORE the generator advances to RegisterHttpConnection(err)!
+                    cmd.connection.state = connection.ConnectionState.CLOSED
+                    deferred_closes.append(cmd.connection)
+                elif isinstance(cmd, commands.StartHook):
+                    if isinstance(cmd, TlsStartServerHook):
+                        await tctx.master.addons.invoke_addon(tls_config, cmd)
+                    elif isinstance(
+                        cmd,
+                        (
+                            HttpRequestHeadersHook,
+                            HttpRequestHook,
+                            HttpResponseHeadersHook,
+                            HttpResponseHook,
+                            HttpErrorHook,
+                        ),
+                    ):
+                        await tctx.master.addons.invoke_addon(mitm_addon, cmd)
+                    event_queue.append(events.HookCompleted(cmd, None))
+                elif isinstance(cmd, commands.SendData) and isinstance(
+                    cmd.connection, connection.Server
+                ):
+                    session = sessions[cmd.connection]
+                    assert session.tls_peer is not None
+                    session.tls_peer.bio_write(cmd.data)
+                    with suppress(SSL.WantReadError, SSL.Error):
+                        session.tls_peer.do_handshake()
+                    try:
+                        wire = session.tls_peer.bio_read(65536)
+                    except SSL.WantReadError:
+                        continue
+                    event_queue.append(events.DataReceived(session.server, wire))
+
+        assert _client_h2_statuses(client_h2, history_1) == {1: "502"}
+        assert len(sessions) == 1
+        failed_server = next(iter(sessions.keys()))
+        assert failed_server.state == connection.ConnectionState.CLOSED
+        assert deferred_closes == [failed_server]
+        assert failed_server not in http_layer.connections
+        retired = getattr(http_layer, mitmproxy_compat._RETIRED_ERRORED_SERVERS)
+        assert failed_server in retired
+
+        # A trailing DataReceived while state==CLOSED must not prematurely pop retired,
+        # and next-tick ConnectionClosed must settle cleanly without KeyError and drain retired.
+        list(http_layer.handle_event(events.DataReceived(failed_server, b"")))
+        assert failed_server in retired
+        failed_server.timestamp_end = 25.0
+        mitm_addon.server_disconnected(SimpleNamespace(server=failed_server))
+        list(http_layer.handle_event(events.ConnectionClosed(failed_server)))
+        assert retired == {}
+
+        # Stream 3 on the same H2 client opens a fresh Server and succeeds.
+        wire_3 = _send_h2_post(
+            client_h2,
+            stream_id=3,
+            authority=api_host,
+            path="/api/webhooks/run/heartbeat",
+        )
+        history_3 = await _drive_scripted_h2_layer(
+            tctx,
+            client=client,
+            http_layer=http_layer,
+            tls_config=tls_config,
+            valid_ctx=valid_ctx,
+            bad_ctx=bad_ctx,
+            attempt_modes=deque(["valid"]),
+            initial_events=[events.DataReceived(client, wire_3)],
+            sessions=sessions,
+        )
+        assert _client_h2_statuses(client_h2, history_3) == {3: "200"}
+
+
+async def test_h2_peer_eof_during_tls_handshake_cleans_up_without_retired_leak(
+    tmp_path: Path,
+) -> None:
+    """Peer TCP EOF mid-TLS-handshake delivers ConnectionClosed before RegisterHttpConnection."""
+    api_host = "api.okou.ai"
+    trusted_ca, valid_ctx, bad_ctx = _make_tls_pair(tmp_path, api_host)
+    registry_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
+
+    tls_config = TlsConfig()
+    with (
+        patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
+        taddons.context(Proxyserver(), tls_config, mitm_addon) as tctx,
+    ):
+        tctx.options.update(
+            confdir=str(tmp_path / "conf"),
+            okou_proxy_registry_path=str(registry_path),
+            okou_api_url=f"https://{api_host}",
+            ssl_verify_upstream_trusted_ca=str(trusted_ca),
+            ssl_insecure=False,
+        )
+        client, http_layer, _initial_server = _setup_disconnected_transparent_layer(
+            tctx,
+            alpn=b"h2",
+            hostname=api_host,
+            edge_ip="104.21.16.1",
+        )
+        client_h2 = H2Connection(config=H2Configuration(client_side=True))
+        client_h2.initiate_connection()
+        wire_1 = _send_h2_post(
+            client_h2,
+            stream_id=1,
+            authority=api_host,
+            path="/api/webhooks/run/heartbeat",
+        )
+
+        event_queue: deque[events.Event] = deque([events.DataReceived(client, wire_1)])
+        failed_server: connection.Server | None = None
+        eof_injected = False
+        history_1: list[commands.Command] = []
+        steps = 0
+        while event_queue:
+            steps += 1
+            assert steps < 200
+            ev = event_queue.popleft()
+            for cmd in http_layer.handle_event(ev):
+                history_1.append(cmd)
+                if isinstance(cmd, commands.OpenConnection):
+                    assert isinstance(cmd.connection, connection.Server)
+                    failed_server = cmd.connection
+                    mitm_addon.server_connect(SimpleNamespace(client=client, server=failed_server))
+                    failed_server.timestamp_start = 10.0
+                    failed_server.timestamp_tcp_setup = 10.1
+                    failed_server.state = connection.ConnectionState.OPEN
+                    failed_server.peername = ("104.21.16.21", 443)
+                    event_queue.append(events.OpenConnectionCompleted(cmd, None))
+                elif isinstance(cmd, commands.SendData) and isinstance(
+                    cmd.connection, connection.Server
+                ):
+                    if not eof_injected:
+                        eof_injected = True
+                        # Upstream TCP peer closes right after receiving ClientHello.
+                        cmd.connection.state &= ~connection.ConnectionState.CAN_READ
+                        event_queue.append(events.ConnectionClosed(cmd.connection))
+                elif isinstance(cmd, commands.CloseConnection) and isinstance(
+                    cmd.connection, connection.Server
+                ):
+                    cmd.connection.state = connection.ConnectionState.CLOSED
+                elif isinstance(cmd, commands.StartHook):
+                    if isinstance(cmd, TlsStartServerHook):
+                        await tctx.master.addons.invoke_addon(tls_config, cmd)
+                    elif isinstance(
+                        cmd,
+                        (
+                            HttpRequestHeadersHook,
+                            HttpRequestHook,
+                            HttpResponseHeadersHook,
+                            HttpResponseHook,
+                            HttpErrorHook,
+                        ),
+                    ):
+                        await tctx.master.addons.invoke_addon(mitm_addon, cmd)
+                    event_queue.append(events.HookCompleted(cmd, None))
+
+        assert failed_server is not None
+        assert _client_h2_statuses(client_h2, history_1) == {1: "502"}
+        assert failed_server not in http_layer.connections
+        # ConnectionClosed already settled during establishment, so neither tracking
+        # structure may retain failed_server.
+        assert not getattr(http_layer, mitmproxy_compat._RETIRED_ERRORED_SERVERS, None)
+        assert not getattr(http_layer, mitmproxy_compat._CLOSED_DURING_ESTABLISHMENT, None)
+
+        # Retry on stream 3 opens a fresh Server and succeeds.
+        wire_3 = _send_h2_post(
+            client_h2,
+            stream_id=3,
+            authority=api_host,
+            path="/api/webhooks/run/heartbeat",
+        )
+        sessions: dict[connection.Server, _ScriptedSession] = {}
+        history_3 = await _drive_scripted_h2_layer(
+            tctx,
+            client=client,
+            http_layer=http_layer,
+            tls_config=tls_config,
+            valid_ctx=valid_ctx,
+            bad_ctx=bad_ctx,
+            attempt_modes=deque(["valid"]),
+            initial_events=[events.DataReceived(client, wire_3)],
+            sessions=sessions,
+        )
+        assert _client_h2_statuses(client_h2, history_3) == {3: "200"}
