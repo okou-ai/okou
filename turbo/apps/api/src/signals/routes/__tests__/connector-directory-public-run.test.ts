@@ -1,6 +1,6 @@
 import {
   builtinConnectorsSearchContract,
-  runConnectorSkillContract,
+  connectorSkillContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
@@ -46,7 +46,7 @@ const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
 const connectorClient = setupApp({ context, routes: builtinConnectorsRoutes });
-const skills = connectorClient(runConnectorSkillContract);
+const skills = connectorClient(connectorSkillContract);
 const search = connectorClient(builtinConnectorsSearchContract);
 const gitlab = { kind: "builtin", connectorSlug: "gitlab" } as const;
 const empty = Object.freeze({ builtinConnectors: [], customConnectors: [] });
@@ -430,13 +430,6 @@ test(
       }),
     );
     const name = `custom-${created.slug.slice(1, 49)}-${created.id.replaceAll("-", "").slice(0, 8)}`;
-    await accept(
-      skills.download({
-        headers: bearer(okouTokenFromExecution(run)),
-        query: { slug: created.slug },
-      }),
-      [404],
-    );
     const mount = run.startupInputs.contentBundles.skills.find((entry) => {
       return entry.name === name;
     });
@@ -470,7 +463,7 @@ test(
 );
 
 test(
-  "a beta Run pulls only admitted skills and keeps them out of startup",
+  "beta omits startup mounts and lets the agent read newly connected skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     mockEnv("ENV", "production");
@@ -564,16 +557,72 @@ test(
       fields: [],
       headerInjections: [],
       queryInjections: [],
-      skillMarkdown: "Only for future runs.",
+      skillMarkdown: "Connected during this run.",
     });
-    await connectors.setCustomConnectorValues(actor, later.id, []);
-    await accept(
-      skills.download({ headers, query: { slug: later.slug } }),
-      [404],
+    const query = { slug: later.slug };
+    await accept(skills.download({ headers, query }), [404]);
+    const account = await connectors.setCustomConnectorValues(
+      actor,
+      later.id,
+      [],
     );
-    await accept(
-      skills.download({ headers: session(actor), query: { slug } }),
-      [403],
+    const result = await accept(skills.download({ headers, query }), [200]);
+    expect(
+      readExecutionContentBundle(objects, result.body)
+        .get("SKILL.md")
+        ?.toString("utf8"),
+    ).toContain("Connected during this run.");
+    await connectors.deleteCustomConnectorAccount(
+      actor,
+      later.id,
+      account.connectionId,
     );
+    await accept(skills.download({ headers, query }), [404]);
+    await connectors.deleteDefaultBuiltinConnectorAccount(actor, slug);
+    await accept(skills.download({ headers, query: { slug } }), [404]);
   },
 );
+
+test("skill access follows the current workspace member and publication without a Run", async () => {
+  const actor = api.user();
+  await api.provisionWorkspace(actor);
+  const { token } = await runs.createCliToken(actor);
+  const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
+    bundlesOnly: true,
+  });
+  const definition = {
+    kind: "http",
+    displayName: "Workspace manual",
+    authMode: "none",
+    prefixTemplates: [lookupBase + "/"],
+    fields: [],
+    headerInjections: [],
+    queryInjections: [],
+    skillMarkdown: "First edition.",
+  } satisfies Parameters<typeof connectors.createCustomConnector>[1];
+  const custom = await connectors.createCustomConnector(actor, definition);
+  const query = { slug: custom.slug };
+  const headers = bearer(token);
+  await connectors.setCustomConnectorValues(actor, custom.id, []);
+  const first = await accept(skills.download({ headers, query }), [200]);
+  for (const other of [
+    api.user({ orgId: actor.orgId }),
+    api.user({ userId: actor.userId }),
+  ]) {
+    await accept(skills.download({ headers: session(other), query }), [404]);
+  }
+  await connectors.updateCustomConnector(actor, custom.id, {
+    ...definition,
+    skillMarkdown: "Second edition.",
+  });
+  const latest = await accept(
+    skills.download({ headers: session(actor), query }),
+    [200],
+  );
+  expect(latest.body.sha256).not.toBe(first.body.sha256);
+  expect(
+    readExecutionContentBundle(objects, latest.body)
+      .get("SKILL.md")
+      ?.toString("utf8"),
+  ).toContain("Second edition.");
+});

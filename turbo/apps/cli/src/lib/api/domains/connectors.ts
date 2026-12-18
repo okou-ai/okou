@@ -19,7 +19,7 @@ import {
 import {
   builtinConnectorManualGrantContract,
   builtinConnectorsSearchContract,
-  runConnectorSkillContract,
+  connectorSkillContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import {
   type PublicConnectorCatalogListResponse,
@@ -173,9 +173,9 @@ export async function searchConnectors(keyword: string, limit?: number) {
   handleError(result, "Failed to search connectors");
 }
 
-export async function getRunConnectorSkill(slug: string) {
+export async function getConnectorSkill(slug: string) {
   const config = await getClientConfig();
-  const client = initClient(runConnectorSkillContract, {
+  const client = initClient(connectorSkillContract, {
     ...config,
     validateResponse: true,
   });

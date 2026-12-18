@@ -609,7 +609,7 @@ export const clientContractImportManifest = [
       "builtinConnectorOpenIdStartContract",
       "builtinConnectorsMainContract",
       "builtinConnectorsSearchContract",
-      "runConnectorSkillContract",
+      "connectorSkillContract",
     ],
     bindings: [
       {

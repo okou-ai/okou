@@ -753,7 +753,7 @@ describe("okou connector search command", () => {
       ).toContain("Custom run account B");
     });
 
-    it("distinguishes Run availability and only offers admitted skill commands", async () => {
+    it("reports Run availability separately from skill downloads", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
       vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
       writeRunConnectorAccountContext(contextPath, [
@@ -769,7 +769,8 @@ describe("okou connector search command", () => {
             ...builtin("google-sheets", "Google Sheets"),
             skillAvailable: true,
           },
-          builtin("sheetdb", "SheetDB"),
+          { ...builtin("sheetdb", "SheetDB"), skillAvailable: true },
+          builtin("sheet-only", "Sheet Only"),
         ]),
         stubRunConnectorAccountInspection([
           {
@@ -793,12 +794,13 @@ describe("okou connector search command", () => {
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
       const output = lines.join("\n");
-      expect(output).toContain("Supported connector matches: 2.");
+      expect(output).toContain("Supported connector matches: 3.");
       expect(output).toContain("okou connector skill google-sheets");
       expect(output).toContain("read the returned SKILL.md");
-      expect(output).not.toContain("okou connector skill sheetdb");
+      expect(output).toContain("okou connector skill sheetdb");
+      expect(output).not.toContain("okou connector skill sheet-only");
       expect(output).toContain("AVAILABLE THIS RUN");
-      expect(findDataRows(lines)).toHaveLength(2);
+      expect(findDataRows(lines)).toHaveLength(3);
       expect(output).toMatch(/google-sheets\s+yes\s+Sheets account/u);
       expect(output).toMatch(/sheetdb\s+no \(not admitted\)\s+-/u);
 
@@ -813,7 +815,12 @@ describe("okou connector search command", () => {
             slug: "google-sheets",
             skillCommand: "okou connector skill google-sheets",
           },
-          { slug: "sheetdb" },
+          {
+            slug: "sheetdb",
+            skillCommand: "okou connector skill sheetdb",
+            availableForRun: false,
+          },
+          { slug: "sheet-only" },
         ],
       });
     });

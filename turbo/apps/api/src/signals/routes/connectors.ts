@@ -1,4 +1,7 @@
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  connectedSkillBundle,
+  connectedSkillSlugs,
+} from "../services/connector-skill.service";
 import { contentBundleKey } from "@okouai/core/content-bundle";
 import { customSearchCandidates } from "../services/connector-search";
 import { signPresignedGetUrl$ } from "../external/s3";
@@ -12,7 +15,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorsMainContract,
   builtinConnectorsSearchContract,
-  runConnectorSkillContract,
+  connectorSkillContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import type { PublicConnectorCatalogDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
@@ -181,62 +184,42 @@ const getBuiltinConnectorListInner$ = computed(async (get) => {
   return { status: 200 as const, body: result };
 });
 
-// The launch snapshot is the authority. Neither the current workspace
-// directory nor a sandbox-supplied target or digest can grant access.
-const runSkills$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent") {
-    return [];
-  }
-  const [run] = await get(db$)
-    .select({ snapshot: activeAgentRuns.launchSnapshot })
-    .from(activeAgentRuns)
-    .where(
-      and(
-        eq(activeAgentRuns.runId, auth.runId),
-        eq(activeAgentRuns.userId, auth.userId),
-        eq(activeAgentRuns.orgId, auth.orgId),
-        eq(activeAgentRuns.status, "running"),
-      ),
-    )
-    .limit(1);
-  return run?.snapshot?.schemaVersion === 5
-    ? (run.snapshot.connectorSkills ?? [])
-    : [];
-});
+const skillBundle$ = connectedSkillBundle(
+  organizationAuthContext$,
+  queryOf(connectorSkillContract.download),
+);
+const skillSlugs$ = connectedSkillSlugs(organizationAuthContext$);
 
-const downloadRunSkill$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const { slug } = get(queryOf(runConnectorSkillContract.download));
-  const skill = (await get(runSkills$)).find((item) => {
-    return item.slug === slug;
-  });
-  if (!skill) {
-    return notFound(
-      "Skill unavailable for this Run. Check okou connector search or okou mcp list.",
-    );
-  }
-  signal.throwIfAborted();
-  // The CLI fetches immediately from the guest, which can only reach the public endpoint.
-  const downloadUrl = await set(signPresignedGetUrl$, {
-    bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
-    key: contentBundleKey(skill.bundle.sha256),
-    publicEndpoint: true,
-    expiresInSeconds: 60,
-    responseCacheControl: "private, no-store",
-  });
-  signal.throwIfAborted();
-  return { status: 200 as const, body: { ...skill.bundle, downloadUrl } };
-});
+const downloadConnectorSkill$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const bundle = await get(skillBundle$);
+    signal.throwIfAborted();
+    if (!bundle) {
+      return notFound(
+        "Skill unavailable. Check your connections with okou connector search.",
+      );
+    }
+    const downloadUrl = await set(signPresignedGetUrl$, {
+      bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+      key: contentBundleKey(bundle.sha256),
+      publicEndpoint: true,
+      expiresInSeconds: 60,
+      responseCacheControl: "private, no-store",
+    });
+    signal.throwIfAborted();
+    return { status: 200 as const, body: { ...bundle, downloadUrl } };
+  },
+);
 
 const customCandidates$ = customSearchCandidates(organizationAuthContext$);
 const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
   const auth = get(organizationAuthContext$);
   set(setResHeader$, "Cache-Control", "no-store");
   const query = get(queryOf(builtinConnectorsSearchContract.search));
-  const [custom, skills] = await Promise.all([
+  const [custom, skillSlugs] = await Promise.all([
     query.includeCustom ? get(customCandidates$) : [],
-    get(runSkills$),
+    get(skillSlugs$),
   ]);
   const connectors = await settle(
     set(builtinConnectorSearch$, {
@@ -245,11 +228,7 @@ const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
       keyword: query.keyword,
       limit: query.limit,
       custom,
-      skills: new Map(
-        skills.map(({ slug, customConnectorId }) => {
-          return [slug, customConnectorId];
-        }),
-      ),
+      skillSlugs,
     }),
   );
   if (!connectors.ok) {
@@ -611,11 +590,8 @@ export const builtinConnectorsRoutes: readonly RouteEntry[] = [
     handler: authRoute(connectorWriteAuth, connectNoAuthBuiltinConnectorInner$),
   },
   {
-    route: runConnectorSkillContract.download,
-    handler: authRoute(
-      { ...connectorReadAuth, accept: ["agent"] },
-      downloadRunSkill$,
-    ),
+    route: connectorSkillContract.download,
+    handler: authRoute(connectorReadAuth, downloadConnectorSkill$),
   },
   {
     route: builtinConnectorsSearchContract.search,

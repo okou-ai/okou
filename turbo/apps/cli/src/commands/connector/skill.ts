@@ -3,19 +3,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readContentBundle } from "@okouai/core/content-bundle";
 import { Command } from "commander";
-import { getRunConnectorSkill } from "../../lib/api/domains/connectors";
+import { getConnectorSkill } from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { downloadArchive } from "../../lib/download-archive";
 
 export const skillCommand = new Command()
   .name("skill")
   .description(
-    "Download this Run's connector skill and print the SKILL.md path to read before use",
+    "Download the latest skill for a connected account and print the path to SKILL.md",
   )
   .argument("<slug>", "Exact slug from okou connector search")
   .action(
     withErrorHandler(async (slug: string) => {
-      const { downloadUrl, ...bundle } = await getRunConnectorSkill(slug);
+      const { downloadUrl, ...bundle } = await getConnectorSkill(slug);
       const files = readContentBundle(
         await downloadArchive(downloadUrl),
         bundle,

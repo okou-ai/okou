@@ -1,4 +1,3 @@
-import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import type { PersistedStorageMount } from "../types";
 import type { JsonValue } from "./shared";
 
@@ -27,12 +26,6 @@ export type AgentRunFullLaunchSnapshot =
 export interface AgentRunLaunchSnapshotV5 {
   schemaVersion: 5;
   creditSteerThreshold?: number;
-  /** Immutable skill references for the targets admitted to this Run. */
-  connectorSkills?: readonly {
-    readonly slug: string;
-    readonly customConnectorId?: string;
-    readonly bundle: ContentBundle;
-  }[];
   framework: "claude-code" | "codex" | "pi" | "antigravity";
   runnerProfile: string;
 }

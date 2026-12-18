@@ -285,10 +285,10 @@ export const builtinConnectorExternalCodeSessionContract = c.router({
 
 const skillSlugSchema = connectorSlugSchema.or(customConnectorSlugSchema);
 
-export const runConnectorSkillContract = c.router({
+export const connectorSkillContract = c.router({
   download: {
     method: "GET",
-    path: "/api/run/connector-skill",
+    path: "/api/connectors/skill",
     headers: authHeadersSchema,
     query: object({ slug: skillSlugSchema }).strict(),
     responses: {
@@ -298,7 +298,8 @@ export const runConnectorSkillContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "Download an admitted connector skill for the authenticated Run",
+    summary:
+      "Download the current skill for a connected account in this workspace",
   },
 });
 

@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import { testContext } from "../../../test/cli-context";
 
 const cli = testContext();
-const endpoint = "https://api.okou.ai/api/run/connector-skill";
+const endpoint = "https://api.okou.ai/api/connectors/skill";
 const downloadUrl = "https://packages.example.test/skill.tar.gz";
 
 it("prints a private SKILL.md path and preserves the complete executable bundle", async () => {

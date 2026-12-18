@@ -1,4 +1,3 @@
-import { onDemandConnectorSkills } from "./connectors-context.service";
 import { workspaceMcpOnly } from "./google-workspace-access";
 import type { AVAILABLE_PAID_TOOL_IDS } from "@okouai/api-contracts/contracts/paid-tools";
 import {
@@ -24,6 +23,7 @@ export function buildAgentToolsPromptInputs(args: {
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly disabledPaidTools: readonly string[];
   readonly dataRouterEnabled?: boolean;
+  readonly onDemandConnectorSkills: boolean;
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
@@ -42,7 +42,7 @@ export function buildAgentToolsPromptInputs(args: {
       FeatureSwitchKey.WechatIntegration,
       context,
     ),
-    onDemandConnectorSkills: onDemandConnectorSkills(context),
+    onDemandConnectorSkills: args.onDemandConnectorSkills,
     bankingEnabled: isFeatureEnabled(FeatureSwitchKey.Banking, context),
     larkEnabled:
       isFeatureEnabled(FeatureSwitchKey.LarkIntegration, context) ||

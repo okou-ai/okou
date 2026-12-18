@@ -215,7 +215,7 @@ import {
   builtinConnectorOpenIdStartContract as OriginalBuiltinConnectorOpenIdStartContract,
   builtinConnectorsMainContract as OriginalBuiltinConnectorsMainContract,
   builtinConnectorsSearchContract as OriginalBuiltinConnectorsSearchContract,
-  runConnectorSkillContract as OriginalRunConnectorSkillContract,
+  connectorSkillContract as OriginalConnectorSkillContract,
 } from "../contracts/connectors";
 import {
   builtinConnectorAutomaticContract,
@@ -227,7 +227,7 @@ import {
   builtinConnectorOpenIdStartContract,
   builtinConnectorsMainContract,
   builtinConnectorsSearchContract,
-  runConnectorSkillContract,
+  connectorSkillContract,
 } from "./connectors";
 import { cronCleanupXResourceReadsContract as OriginalCronCleanupXResourceReadsContract } from "../contracts/cron-cleanup-x-resource-reads";
 import { cronCleanupXResourceReadsContract } from "./cron-cleanup-x-resource-reads";
@@ -950,7 +950,7 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [builtinConnectorsMainContract, OriginalBuiltinConnectorsMainContract],
   [builtinConnectorsSearchContract, OriginalBuiltinConnectorsSearchContract],
-  [runConnectorSkillContract, OriginalRunConnectorSkillContract],
+  [connectorSkillContract, OriginalConnectorSkillContract],
   [
     cronCleanupXResourceReadsContract,
     OriginalCronCleanupXResourceReadsContract,

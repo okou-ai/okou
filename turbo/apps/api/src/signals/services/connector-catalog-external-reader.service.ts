@@ -148,7 +148,7 @@ interface CatalogSearchSnapshotArgs {
   readonly catalog: AcceptedSearchCatalogSnapshot;
   readonly custom: readonly SearchableConnector[];
   readonly limit: number | undefined;
-  readonly skills: ReadonlyMap<string, string | undefined>;
+  readonly skillSlugs: ReadonlySet<string>;
   readonly featureStates: ConnectorFeatureStates;
   readonly keyword: string | undefined;
 }
@@ -808,9 +808,7 @@ export function connectorCatalogSearchFromSnapshot(
         return method.id;
       }),
       ...(connector.custom ? { custom: connector.custom } : {}),
-      skillAvailable:
-        args.skills.has(connector.slug) &&
-        args.skills.get(connector.slug) === connector.custom?.id,
+      skillAvailable: args.skillSlugs.has(connector.slug),
       score,
     });
   }

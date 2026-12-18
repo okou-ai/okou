@@ -48,6 +48,7 @@ export function createAgentPrompt(
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
   workspace: Pick<AgentRunContextSignals, "plan$" | "credits$">,
   contextType$: Computed<Promise<PickedThreadInputEvent["contextType"]>>,
+  onDemandConnectorSkills$: Computed<Promise<boolean>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
     const [
@@ -56,12 +57,14 @@ export function createAgentPrompt(
       balance,
       plan,
       contextType,
+      onDemandConnectorSkills,
     ] = await Promise.all([
       get(featureSwitches$),
       get(disabledPaidTools$),
       get(workspace.credits$),
       get(workspace.plan$),
       get(contextType$),
+      get(onDemandConnectorSkills$),
     ]);
     const presentationLimitApplies = plan?.planKey === "limited-free-1";
     return {
@@ -69,6 +72,7 @@ export function createAgentPrompt(
         buildAgentToolsPromptInputs({
           featureSwitchContext,
           disabledPaidTools,
+          onDemandConnectorSkills,
           dataRouterEnabled:
             contextType !== "proactive" && hasSpendableCredits(balance),
         }),

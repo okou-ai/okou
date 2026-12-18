@@ -52,6 +52,7 @@ function measure(surface, framework, limited, folder) {
         disabledPaidTools: [],
         dataRouterEnabled: channel !== "proactive",
         bankingEnabled: true,
+        onDemandConnectorSkills: true,
         larkEnabled: true,
         larkOfficialEnabled: true,
         wechatEnabled: true,

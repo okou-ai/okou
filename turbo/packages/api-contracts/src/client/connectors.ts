@@ -11,7 +11,7 @@ import type {
   builtinConnectorOpenIdStartContract as OriginalBuiltinConnectorOpenIdStartContract,
   builtinConnectorsMainContract as OriginalBuiltinConnectorsMainContract,
   builtinConnectorsSearchContract as OriginalBuiltinConnectorsSearchContract,
-  runConnectorSkillContract as OriginalRunConnectorSkillContract,
+  connectorSkillContract as OriginalConnectorSkillContract,
 } from "../contracts/connectors";
 import type { ClientDescriptor } from "./types";
 
@@ -206,12 +206,12 @@ export const builtinConnectorsSearchContract: ClientDescriptor<
   },
 };
 
-export const runConnectorSkillContract: ClientDescriptor<
-  typeof OriginalRunConnectorSkillContract
+export const connectorSkillContract: ClientDescriptor<
+  typeof OriginalConnectorSkillContract
 > = {
   download: {
     method: "GET",
-    path: "/api/run/connector-skill",
+    path: "/api/connectors/skill",
     statuses: {
       200: true,
       400: true,

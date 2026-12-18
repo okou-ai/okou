@@ -1,4 +1,6 @@
-import type { AuthorizedConnectors } from "../authorized-connectors.service";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { env, optionalEnv } from "../../../lib/env";
 import { buildReflectionInstruction } from "../proactive-reflection";
 import { proactiveInstructions } from "../proactive-run-context.service";
 import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
@@ -37,7 +39,6 @@ import { createWebThreadPrompt } from "./web";
 import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
-  readonly deferredConnectors: AuthorizedConnectors | undefined;
   readonly runContext: string;
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
@@ -244,9 +245,20 @@ function createSharedPromptSources(
     recordConnectorCatalogQuery(timing, catalogQuery, finishedAt);
     return scoped;
   });
+  const onDemandConnectorSkills$ = computed(async (get) => {
+    // Production promotes the API before the Runner that carries the new CLI.
+    return (
+      isFeatureEnabled(
+        FeatureSwitchKey.OnDemandConnectorSkills,
+        await get(featureSwitches$),
+      ) &&
+      (env("ENV") !== "production" ||
+        optionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY") === "true")
+    );
+  });
   const connectors$ = createConnectorsContext(
     authorizedConnectors$,
-    featureSwitches$,
+    onDemandConnectorSkills$,
   );
   const templates$ = computed(async (get) => {
     const type = await get(contextType$);
@@ -282,6 +294,7 @@ function createSharedPromptSources(
     framework$,
     contextType$,
     connectors$,
+    onDemandConnectorSkills$,
     templates$,
     packageSources$,
   };
@@ -322,6 +335,7 @@ export function createPromptAndPackageSignals(
     disabledPaidTools$,
     bootstrap,
     contextType$,
+    shared.onDemandConnectorSkills$,
   );
   const suggestionsPrompt$ = createSuggestionsPrompt(
     bootstrap,
@@ -393,7 +407,6 @@ export function createPromptAndPackageSignals(
       now(),
     );
     return {
-      deferredConnectors: connectors.deferredConnectors,
       runContext: prompts.runContext,
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,

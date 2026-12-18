@@ -263,7 +263,8 @@ export const searchCommand = new Command()
     `
 Search the builtin catalog and workspace custom HTTP/MCP definitions.
 Inside a Run, availability and account identity come from the Run's accounts.
-When a skill command is shown, run okou connector skill <slug> and read the returned SKILL.md.
+Skill downloads use your current workspace connections and do not change Run access.
+When shown, run okou connector skill <slug> and read SKILL.md at the returned path.
 Outside a Run, saved-account presence includes accounts that need reconnect.
 Use custom:<uuid> to target an exact custom connector. A reconnect link may
 also identify this Chat's selected account when stale credentials kept it out of the Run.

@@ -2125,7 +2125,7 @@ export const builtinConnectorSearch$ = command(
       readonly keyword: string | undefined;
       readonly limit: number | undefined;
       readonly custom: readonly SearchableConnector[];
-      readonly skills: ReadonlyMap<string, string | undefined>;
+      readonly skillSlugs: ReadonlySet<string>;
     },
   ): Promise<BuiltinConnectorSearchResponse> => {
     const overrides = args.orgId
@@ -2140,7 +2140,7 @@ export const builtinConnectorSearch$ = command(
     return connectorCatalogSearchFromSnapshot({
       keyword: args.keyword,
       custom: args.custom,
-      skills: args.skills,
+      skillSlugs: args.skillSlugs,
       limit: args.limit,
       featureStates,
       catalog,

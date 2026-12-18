@@ -246,7 +246,7 @@ export const clientDescriptorManifest = [
       "builtinConnectorOpenIdStartContract",
       "builtinConnectorsMainContract",
       "builtinConnectorsSearchContract",
-      "runConnectorSkillContract",
+      "connectorSkillContract",
     ],
   },
   {

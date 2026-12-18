@@ -47,8 +47,8 @@ Permission recovery
   after approval. Use --batch-file for multiple permissions. Return the URL verbatim.
 
 Connector skills
-  Search with okou connector search <keyword>. When a skill is available for
-  this Run, use okou connector skill <slug> and read the returned SKILL.md.
+  Use okou connector search <keyword> to find skills for your connected accounts.
+  Run okou connector skill <slug> and read SKILL.md at the returned path.
 
 Examples
   okou connector status builtin:github
