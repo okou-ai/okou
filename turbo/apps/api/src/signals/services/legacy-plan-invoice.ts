@@ -18,7 +18,10 @@ import {
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { checkoutWouldReplaceWithSameOrLowerTier } from "./billing-checkout.service";
-import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
+import {
+  orgPlanEntitlementValues,
+  parseCn2RelayAllowedMetadata,
+} from "./org-plan-entitlements.service";
 import { trialCreditExtensionWhere } from "./org-credit-expiration";
 import { subscriptionScheduleId } from "./stripe-subscription-schedules.service";
 import type { SubscriptionInvoiceDetails } from "./webhooks-stripe.service";
@@ -171,6 +174,9 @@ export function legacyPlanInvoiceEntitlement(
         cancelAt: args.details.scheduledEndDate,
         expiresAt: args.details.scheduledEndDate,
         showUsagePack: hasMemberPack,
+        cn2RelayAllowed: parseCn2RelayAllowedMetadata(
+          args.details.subscription.metadata,
+        ),
       },
       {
         stripeSubscriptionId: duplicate ? null : args.subscriptionId,
