@@ -249,16 +249,12 @@ fun rememberArtifactMediaPlayer(
                 playbackState = mediaPlayer.playbackState
                 val reported = mediaPlayer.duration
                 if (reported != C.TIME_UNSET && reported > 0L) durationMs = reported
-                hasAudioTrack =
-                    if (
-                        (playbackState == Player.STATE_READY ||
-                            playbackState == Player.STATE_ENDED) &&
-                            mediaPlayer.isCommandAvailable(Player.COMMAND_GET_TRACKS)
-                    ) {
-                        mediaPlayer.currentTracks.containsType(C.TRACK_TYPE_AUDIO)
-                    } else {
-                        null
-                    }
+                if (
+                    (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) &&
+                        mediaPlayer.isCommandAvailable(Player.COMMAND_GET_TRACKS)
+                ) {
+                    hasAudioTrack = mediaPlayer.currentTracks.containsType(C.TRACK_TYPE_AUDIO)
+                }
             }
 
             val listener =

@@ -237,6 +237,19 @@ class ArtifactMediaControlsRootTest {
             .assertIsDisplayed()
             .assertIsNotEnabled()
         compose.onNodeWithTag("artifact_media_speed").assertIsEnabled()
+
+        // Mid-playback rebuffering keeps the resolved no-audio-track state disabled without
+        // flickering back to an enabled Mute button.
+        compose.runOnIdle { checkNotNull(players.current).emitBuffering() }
+        compose
+            .onNodeWithContentDescription(string(MediaR.string.artifact_no_audio_track))
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        compose.runOnIdle { checkNotNull(players.current).emitReady() }
+        compose
+            .onNodeWithContentDescription(string(MediaR.string.artifact_no_audio_track))
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
     }
 
     @Test
