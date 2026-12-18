@@ -95,8 +95,8 @@ errors containing private file details out of telemetry.
 
 The Guest invokes this operation only during terminal recovery after package
 cleanup leaves too little space. The copy has no Session size cutoff or pruning
-pass. Offline Home archive export and restore reuse the same `SessionSource`
-validation contract; see [Offline sanitized Home archive format](./home-archive-format.md).
+pass. Offline `session`-only Home archive export reuses the same `SessionSource`
+validation contract; see [Offline compact ext4 Home archive format](./home-archive-format.md).
 
 ## Member memory and rolling upgrades
 

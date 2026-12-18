@@ -16,9 +16,8 @@ use std::time::{Duration, Instant};
 
 use runner_host::lock::TryLock;
 use runner_storage::home_archive::{
-    HomeArchiveError, HomeArchiveExport, HomeArchiveHeader, HomeArchiveManifest, HomeExportRequest,
-    HomeImportRequest, export_ext4_home_archive, import_home_archive_to_staged_home,
-    publish_staged_home_to_ext4_image,
+    HomeArchiveError, HomeArchiveExport, HomeArchiveHeader, HomeExportRequest, HomeImportRequest,
+    export_ext4_home_archive, import_home_archive_to_ext4_image,
 };
 use runner_types::ids::RunId;
 use thiserror::Error;
@@ -218,6 +217,9 @@ pub struct HomeCacheImportTarget {
     pub image_size_bytes: u64,
     /// RFC 3339 completion timestamp stored in committed cache metadata.
     pub completed_at: String,
+    /// Private local scratch directory (outside `cache_dir`) where the archive is
+    /// unpacked and verified before acquiring the entry lock.
+    pub scratch_dir: PathBuf,
 }
 
 impl HomeImageCache {
@@ -380,17 +382,18 @@ impl HomeImageCache {
         })?
     }
 
-    /// Validate an untrusted offline Home archive, format an isolated ext4 image offline,
-    /// and publish it atomically into [`HomeImageCache`].
+    /// Validate an untrusted sparse-ext4 Home archive (`full` or `session`) and publish it
+    /// atomically into [`HomeImageCache`] for direct reuse.
     ///
-    /// Validation and `mkfs.ext4 -d` run completely outside the entry lock. Any failure
-    /// removes all staging artifacts and leaves no partial Home visible for reuse.
+    /// Decompression, digest verification, and superblock validation run completely outside
+    /// the entry lock inside `target.scratch_dir`. Any failure removes all staging artifacts
+    /// and leaves no partial Home visible for reuse.
     pub async fn import_home_archive<R>(
         &self,
         target: HomeCacheImportTarget,
         reader: R,
-        import_request: HomeImportRequest,
-    ) -> Result<(HomeArchiveHeader, HomeArchiveManifest), HomeSnapshotError>
+        mut import_request: HomeImportRequest,
+    ) -> Result<HomeArchiveHeader, HomeSnapshotError>
     where
         R: Read + Send + 'static,
     {
@@ -403,6 +406,8 @@ impl HomeImageCache {
             )));
         }
 
+        import_request.expected_image_size_bytes = target.image_size_bytes;
+
         let cache_key = self.scoped_cache_key(
             &target.profile_name,
             &target.reuse_key,
@@ -410,23 +415,15 @@ impl HomeImageCache {
         );
         let paths = self.entry_paths(&cache_key);
 
-        // Stage, validate, and build the fresh ext4 image offline inside `import_request.scratch_dir`
+        // Unpack and verify the sparse ext4 image offline inside `target.scratch_dir`
         // (outside `cache_dir` so background GC cannot race unlocked staging work).
-        let staging_image_path = import_request
+        let staging_image_path = target
             .scratch_dir
-            .join(format!(".home-import-{}.ext4.tmp", uuid::Uuid::new_v4()));
+            .join(format!(".home-import-{}.ext4", uuid::Uuid::new_v4()));
         let staging_image_for_task = staging_image_path.clone();
-        let target_size = target.image_size_bytes;
 
         let build_result = tokio::task::spawn_blocking(move || {
-            let validated = import_home_archive_to_staged_home(reader, &import_request)?;
-            publish_staged_home_to_ext4_image(
-                &validated,
-                &staging_image_for_task,
-                target_size,
-                import_request.owner_policy,
-            )?;
-            Ok::<_, HomeArchiveError>((validated.header, validated.manifest))
+            import_home_archive_to_ext4_image(reader, &staging_image_for_task, &import_request)
         })
         .await
         .map_err(|error| {
@@ -435,8 +432,8 @@ impl HomeImageCache {
             )))
         })?;
 
-        let (header, manifest) = match build_result {
-            Ok(pair) => pair,
+        let header = match build_result {
+            Ok(hdr) => hdr,
             Err(error) => {
                 let _ = tokio::fs::remove_file(&staging_image_path).await;
                 return Err(HomeSnapshotError::Archive(error));
@@ -477,7 +474,7 @@ impl HomeImageCache {
         if let Some(prev) = &previous {
             // Exact same generation already validly committed on disk: treat import as idempotent.
             if prev.image_generation == generation {
-                return Ok((header, manifest));
+                return Ok(header);
             }
             // Mirror `promote_locked`: never overwrite a newer (or equal-timestamp) local Home.
             if prev.last_completed_at.as_str() >= target.completed_at.as_str() {
@@ -609,7 +606,7 @@ impl HomeImageCache {
             let _ = sync_directory(paths.entry_dir()).await;
         }
 
-        Ok((header, manifest))
+        Ok(header)
     }
 }
 

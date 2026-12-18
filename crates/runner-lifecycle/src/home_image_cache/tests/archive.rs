@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use guest_contracts::session_source::SessionSource;
 use runner_storage::home_archive::{
-    ArchiveEncoding, ExportExclusions, HomeArchiveError, HomeBackupKind, HomeExportRequest,
-    HomeImportLimits, HomeImportRequest, HomeOwnerPolicy, export_ext4_home_archive,
-    import_home_archive_to_clean_dir,
+    ArchiveEncoding, HomeArchiveError, HomeBackupKind, HomeExportRequest, HomeImportLimits,
+    HomeImportRequest, HomeOwnerPolicy, export_ext4_home_archive,
+    import_home_archive_to_ext4_image,
 };
 use runner_types::ids::RunId;
 use serde_json::json;
@@ -47,10 +47,6 @@ fn build_real_home_ext4(img_path: &Path, size_bytes: u64, note_body: &[u8]) {
     fs::create_dir_all(note_path.parent().unwrap()).unwrap();
     fs::write(&note_path, note_body).unwrap();
 
-    let cred_path = stage.path().join(".codex/auth.json");
-    fs::create_dir_all(cred_path.parent().unwrap()).unwrap();
-    fs::write(&cred_path, b"SECRET_CREDENTIAL_MUST_NOT_LEAK").unwrap();
-
     fs::create_dir_all(img_path.parent().unwrap()).unwrap();
     let f = File::create(img_path).unwrap();
     f.set_len(size_bytes).unwrap();
@@ -72,6 +68,19 @@ fn build_real_home_ext4(img_path: &Path, size_bytes: u64, note_body: &[u8]) {
         "mkfs.ext4 failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+fn debugfs_cat(img_path: &Path, abs_in_fs: &str) -> Option<Vec<u8>> {
+    let tmp = tempfile::tempdir().unwrap();
+    let dst = tmp.path().join("out");
+    let cmd = format!("dump \"{abs_in_fs}\" \"{}\"", dst.display());
+    let output = Command::new("debugfs")
+        .args(["-R", &cmd])
+        .arg(img_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    dst.is_file().then(|| fs::read(&dst).unwrap())
 }
 
 async fn promote_real_ext4(fixture: &Fixture, reuse: &str, note_body: &[u8]) -> RunId {
@@ -196,37 +205,32 @@ async fn isolated_snapshot_survives_concurrent_move_handoff_and_in_place_mutatio
         &HomeExportRequest {
             source_run_id: snapshot.source_run_id(),
             backup_kind: HomeBackupKind::Full,
-            selected_session: Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned())),
+            selected_session: None,
             owner_policy: owner(),
             encoding: ArchiveEncoding::default(),
-            exclusions: ExportExclusions::default(),
             logical_image_size_bytes: None,
-            scratch_dir: scratch_dir.clone(),
+            scratch_dir,
         },
         &mut archive,
     )
     .unwrap();
     assert_eq!(exported.header.source_run_id, original_run);
-    assert_eq!(exported.manifest.sessions.len(), 1);
 
-    let restored = fixture.dir.path().join("restored");
-    import_home_archive_to_clean_dir(
+    let restored = fixture.dir.path().join("restored.ext4");
+    import_home_archive_to_ext4_image(
         Cursor::new(&archive),
         &restored,
         &HomeImportRequest {
             expected_source_run_id: original_run,
-            expected_kind: Some(HomeBackupKind::Full),
-            owner_policy: owner(),
+            expected_image_size_bytes: EXT4_SIZE,
             limits: HomeImportLimits::default(),
-            scratch_dir,
         },
     )
     .unwrap();
     assert_eq!(
-        fs::read(restored.join("workspace/note.txt")).unwrap(),
-        b"point-in-time-payload"
+        debugfs_cat(&restored, "/workspace/note.txt").as_deref(),
+        Some(b"point-in-time-payload".as_slice())
     );
-    assert!(!restored.join(".codex/auth.json").exists());
 
     // 5. Dropping snapshot deletes its private staging image.
     drop(snapshot);
@@ -404,7 +408,7 @@ async fn snapshot_clone_only_and_bounded_copy_fallback_enforce_policy_and_cleanu
 }
 
 #[tokio::test]
-async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home() {
+async fn cache_export_import_round_trip_supports_full_and_session_transparently_with_guards() {
     let source_fixture = Fixture::new().await;
     let dest_fixture = Fixture::new().await;
     let reuse = "thread-transfer";
@@ -415,7 +419,7 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
     fs::create_dir_all(&staging_dir).unwrap();
     fs::create_dir_all(&scratch_dir).unwrap();
 
-    // Export from source cache.
+    // Export a Session-only archive from source cache; destination imports it without knowing its kind.
     let (exported, archive_bytes) = source_fixture
         .cache
         .export_home_archive(
@@ -427,11 +431,10 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
             ),
             HomeExportRequest {
                 source_run_id: RunId::new_v4(), // overridden with snapshot's verified source_run_id
-                backup_kind: HomeBackupKind::Full,
+                backup_kind: HomeBackupKind::Session,
                 selected_session: Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned())),
                 owner_policy: owner(),
                 encoding: ArchiveEncoding::default(),
-                exclusions: ExportExclusions::default(),
                 logical_image_size_bytes: None,
                 scratch_dir: scratch_dir.clone(),
             },
@@ -440,8 +443,10 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
         .await
         .unwrap();
     assert_eq!(exported.header.source_run_id, source_run);
+    assert_eq!(exported.header.backup_kind, HomeBackupKind::Session);
+    assert!(exported.header.session_proof.is_some());
 
-    // Import with wrong expected_source_run_id into destination cache -> must fail with zero partial Home.
+    // Import with wrong expected_source_run_id -> must fail with zero partial Home or entry dir.
     let err = dest_fixture
         .cache
         .import_home_archive(
@@ -450,14 +455,13 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
                 reuse_key: reuse.into(),
                 image_size_bytes: EXT4_SIZE,
                 completed_at: "2026-12-18T01:00:00Z".into(),
+                scratch_dir: scratch_dir.clone(),
             },
             Cursor::new(archive_bytes.clone()),
             HomeImportRequest {
                 expected_source_run_id: RunId::new_v4(),
-                expected_kind: Some(HomeBackupKind::Full),
-                owner_policy: owner(),
+                expected_image_size_bytes: EXT4_SIZE,
                 limits: HomeImportLimits::default(),
-                scratch_dir: scratch_dir.clone(),
             },
         )
         .await
@@ -467,7 +471,6 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
         HomeSnapshotError::Archive(HomeArchiveError::SourceRunMismatch { .. })
     ));
 
-    // Destination cache must not create an entry directory or expose any partial Home after failed import.
     let dest_key = dest_fixture
         .cache
         .scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
@@ -476,35 +479,10 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
         .entry_paths(&dest_key)
         .entry_dir()
         .to_path_buf();
-    assert!(
-        !dest_entry_dir.exists(),
-        "failed import must not create cache entry dir {}",
-        dest_entry_dir.display()
-    );
-    let miss_lease = dest_fixture
-        .cache
-        .prepare_with_policy(
-            HomeImagePrepareRequest {
-                identity: HomeImageLeaseIdentity {
-                    run_id: RunId::new_v4(),
-                    sandbox_id: sandbox::SandboxId::new_v4(),
-                    profile_name: PROFILE,
-                    rootfs_hash: ROOTFS,
-                    reuse_key: Some(reuse),
-                    working_dir: CWD,
-                    image_size_bytes: EXT4_SIZE,
-                },
-                home_drive_required: true,
-            },
-            HomeImagePreparePolicy::TryCacheWithoutLockWait,
-            None,
-        )
-        .await;
-    assert_eq!(miss_lease.result(), HomeCacheCheckoutResult::Miss);
-    drop(miss_lease);
+    assert!(!dest_entry_dir.exists());
 
-    // Import with matching expected_source_run_id -> succeeds and becomes reusable via prepare().
-    let (header, manifest) = dest_fixture
+    // Import with matching expected_source_run_id -> succeeds directly without distinguishing kind.
+    let header = dest_fixture
         .cache
         .import_home_archive(
             HomeCacheImportTarget {
@@ -512,23 +490,21 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
                 reuse_key: reuse.into(),
                 image_size_bytes: EXT4_SIZE,
                 completed_at: "2026-12-18T01:00:00Z".into(),
+                scratch_dir: scratch_dir.clone(),
             },
             Cursor::new(archive_bytes.clone()),
             HomeImportRequest {
                 expected_source_run_id: source_run,
-                expected_kind: Some(HomeBackupKind::Full),
-                owner_policy: owner(),
+                expected_image_size_bytes: EXT4_SIZE,
                 limits: HomeImportLimits::default(),
-                scratch_dir: scratch_dir.clone(),
             },
         )
         .await
         .unwrap();
     assert_eq!(header.source_run_id, source_run);
-    assert_eq!(manifest.sessions.len(), 1);
 
     // Re-importing the exact same committed generation is idempotent.
-    let (reimported_header, _) = dest_fixture
+    let reimported = dest_fixture
         .cache
         .import_home_archive(
             HomeCacheImportTarget {
@@ -536,19 +512,18 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
                 reuse_key: reuse.into(),
                 image_size_bytes: EXT4_SIZE,
                 completed_at: "2026-12-18T01:00:00Z".into(),
+                scratch_dir: scratch_dir.clone(),
             },
-            Cursor::new(archive_bytes.clone()),
+            Cursor::new(archive_bytes),
             HomeImportRequest {
                 expected_source_run_id: source_run,
-                expected_kind: Some(HomeBackupKind::Full),
-                owner_policy: owner(),
+                expected_image_size_bytes: EXT4_SIZE,
                 limits: HomeImportLimits::default(),
-                scratch_dir: scratch_dir.clone(),
             },
         )
         .await
         .unwrap();
-    assert_eq!(reimported_header.source_run_id, source_run);
+    assert_eq!(reimported.source_run_id, source_run);
 
     // Importing an older different generation must preserve the newer committed local Home.
     let older_source_fixture = Fixture::new().await;
@@ -565,10 +540,9 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
             HomeExportRequest {
                 source_run_id: older_run,
                 backup_kind: HomeBackupKind::Full,
-                selected_session: Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned())),
+                selected_session: None,
                 owner_policy: owner(),
                 encoding: ArchiveEncoding::default(),
-                exclusions: ExportExclusions::default(),
                 logical_image_size_bytes: None,
                 scratch_dir: scratch_dir.clone(),
             },
@@ -584,14 +558,13 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
                 reuse_key: reuse.into(),
                 image_size_bytes: EXT4_SIZE,
                 completed_at: "2026-12-18T00:30:00Z".into(),
+                scratch_dir,
             },
             Cursor::new(older_archive),
             HomeImportRequest {
                 expected_source_run_id: older_run,
-                expected_kind: Some(HomeBackupKind::Full),
-                owner_policy: owner(),
+                expected_image_size_bytes: EXT4_SIZE,
                 limits: HomeImportLimits::default(),
-                scratch_dir: scratch_dir.clone(),
             },
         )
         .await
@@ -605,7 +578,7 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
     ));
 
     // Verify metadata committed with empty storageFingerprints and valid formatVersion 4,
-    // and still points to the newer `source_run` generation.
+    // and is immediately reusable via prepare().
     let committed = dest_fixture
         .cache
         .read_valid_metadata(
