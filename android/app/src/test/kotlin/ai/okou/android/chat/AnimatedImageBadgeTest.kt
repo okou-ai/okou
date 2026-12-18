@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -372,7 +373,7 @@ internal class AnimatedImageBadgeTest {
     fun draftImageAttachmentShowsAnimatedBadgeOnlyAfterUploadCompletes() {
         val animatedDraft =
             DraftChatAttachment(
-                key = "draft-anim-gif",
+                key = UUID.randomUUID().toString(),
                 filename = "party.gif",
                 contentType = "image/gif",
                 size = animatedGif.size.toLong(),
@@ -380,7 +381,7 @@ internal class AnimatedImageBadgeTest {
             )
         val staticDraft =
             DraftChatAttachment(
-                key = "draft-static-gif",
+                key = UUID.randomUUID().toString(),
                 filename = "still.gif",
                 contentType = "image/gif",
                 size = staticGif.size.toLong(),

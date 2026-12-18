@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -70,7 +71,7 @@ class ImageViewerAnimatedTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private class FakeAnimatableDrawable : ColorDrawable(Color.MAGENTA), Animatable {
-        private var running = false
+        @Volatile private var running = false
 
         override fun getIntrinsicWidth(): Int = 40
 
@@ -115,6 +116,20 @@ class ImageViewerAnimatedTest {
             block(recorder)
         } finally {
             SingletonImageLoader.setUnsafe(original)
+        }
+    }
+
+    private fun awaitCondition(
+        recorder: AnimatedDecoderRecorder,
+        detail: String,
+        condition: () -> Boolean,
+    ) {
+        try {
+            compose.waitUntil(5_000, condition)
+        } catch (error: ComposeTimeoutException) {
+            val states = recorder.animatables.map { it.isRunning }
+            val message = "$detail (requests=${recorder.requests}, animatables=$states)"
+            throw AssertionError(message, error)
         }
     }
 
@@ -209,14 +224,20 @@ class ImageViewerAnimatedTest {
 
         // Enabling viewer scale while normal motion is active starts playback.
         compose.runOnIdle { viewerScale.floatValue = 1f }
-        compose.waitUntil(5_000) { recorder.animatables.lastOrNull()?.isRunning == true }
+        compose.waitForIdle()
+        awaitCondition(recorder, "Expected animated playback after enabling viewer scale") {
+            recorder.animatables.lastOrNull()?.isRunning == true
+        }
         compose.waitForIdle()
         val animatable = recorder.animatables.last()
         assertTrue(animatable.isRunning)
 
         // Flipping system reduced motion stops playback and holds static frame 0.
         compose.runOnIdle { motionScale.floatValue = 0f }
-        compose.waitUntil(5_000) { !animatable.isRunning }
+        compose.waitForIdle()
+        awaitCondition(recorder, "Expected animation to stop under system reduced motion") {
+            !animatable.isRunning
+        }
         compose.waitForIdle()
         assertFalse(animatable.isRunning)
         assertEquals(1, recorder.animatables.size)

@@ -178,7 +178,8 @@ fun ImageViewerPage(
     }
     val localReady = (localFileState as? LocalFileState.Ready)?.file
     val data = (sourceFile?.file ?: localReady).takeUnless { unavailable }
-    val reducedMotion = animationScale == 0f || rememberReducedMotion()
+    val systemReducedMotion = rememberReducedMotion()
+    val reducedMotion = animationScale == 0f || systemReducedMotion
     val context = LocalContext.current
     val staticViewportKey =
         if (sourceFile?.cacheKey != null && imageSize.width > 0 && imageSize.height > 0) {
@@ -648,7 +649,7 @@ private fun rememberDecodedViewerImage(
                 .build()
         }
     // A reused Coil painter can restart during composition and race its background completion.
-    return key(request) {
+    return key(data, size, cacheKey, animatedFile, playAnimated) {
         val state by
             rememberAsyncImagePainter(request, contentScale = ContentScale.Fit)
                 .state
