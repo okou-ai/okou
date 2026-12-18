@@ -56,8 +56,8 @@ export async function generateWorkflowRecap(
             { role: "user", content: definition },
           ],
           OPENROUTER_AUXILIARY_MAX_TOKENS,
-          { temperature: 0.2 },
-          AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+          { temperature: 0.2, timeoutMs: 8000 },
+          signal,
         );
         record({
           truncated: response.truncated === true,
