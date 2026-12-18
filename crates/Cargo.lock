@@ -4057,6 +4057,7 @@ dependencies = [
  "noq-proto",
  "rcgen 0.14.12",
  "reqwest",
+ "rustix",
  "rustls",
  "semver",
  "serde",
