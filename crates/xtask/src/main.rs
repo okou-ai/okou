@@ -5,7 +5,10 @@ use std::process::{Command, ExitCode};
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
+mod workspace_dependencies;
+
 const CHECK_RUST_PATH_ATTRIBUTES: &str = "check-rust-path-attributes";
+const CHECK_WORKSPACE_DEPENDENCIES: &str = "check-workspace-dependencies";
 
 fn main() -> ExitCode {
     match run() {
@@ -24,7 +27,13 @@ fn run() -> Result<ExitCode, String> {
         (Some(command), None) if command == CHECK_RUST_PATH_ATTRIBUTES => {
             check_rust_path_attributes()
         }
-        _ => Err(format!("usage: cargo xtask {CHECK_RUST_PATH_ATTRIBUTES}")),
+        (Some(command), None) if command == CHECK_WORKSPACE_DEPENDENCIES => {
+            let repository_root = repository_root()?;
+            workspace_dependencies::check(&repository_root)
+        }
+        _ => Err(format!(
+            "usage: cargo xtask <{CHECK_RUST_PATH_ATTRIBUTES}|{CHECK_WORKSPACE_DEPENDENCIES}>"
+        )),
     }
 }
 

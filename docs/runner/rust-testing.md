@@ -193,6 +193,16 @@ Place cross-crate integration tests in the crate that already depends on the
 tested contracts, or in a separate test crate above its participants. Adding a
 reverse development dependency to a lower-level contract crate creates a cycle.
 
+External crate dependencies must be declared in `crates/Cargo.toml` under
+`[workspace.dependencies]` with `default-features = false` and without
+`features`, then inherited in member manifests via `workspace = true` with
+explicit per-crate `features` and no member-level `default-features` override.
+Verify this locally from `crates/` (also enforced by the Crates `check` job):
+
+```bash
+cargo xtask check-workspace-dependencies
+```
+
 ### Memory-constrained environments
 
 Keep local validation scoped to the affected crate or test target. When the
