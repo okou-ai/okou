@@ -45,6 +45,8 @@ declare module "hast" {
     copyCode?: string;
     /** A six-digit HEX RGB color shown by the adjacent preview marker. */
     colorPreview?: string;
+    /** Inline `{{...}}` placeholder text highlighted in options previews. */
+    templateVariable?: string;
     /** Set by `rehypeMermaid`: the diagram a placeholder stands for. */
     mermaid?: { code: string };
     /** Only explicitly enabled html-preview fences create this marker. */
@@ -92,6 +94,10 @@ interface MarkdownParseOptions {
    */
   readonly cards?: ReadonlyMap<string, MarkdownCard>;
   readonly tableExportThreadId?: string | undefined;
+  /** Escape authored raw HTML instead of parsing it as HTML elements. */
+  readonly disableRawHtml?: boolean;
+  /** Highlight inline `{{...}}` spans outside code spans and code blocks. */
+  readonly templateVariables?: boolean;
 }
 
 /** `mdast-util-to-hast` runs destinations through `normalizeUri`. */
@@ -166,11 +172,32 @@ function isClosedFence(raw: string): boolean {
   return closing?.startsWith(opening) ?? false;
 }
 
+const HTML_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+]);
+
+function escapeRawHtml(value: string): string {
+  let escaped = "";
+  for (const char of value) {
+    escaped += HTML_ENTITIES.get(char) ?? char;
+  }
+  return escaped;
+}
+
 function createMarkedRenderer(
   options: MarkdownParseOptions,
   htmlBlocks: Map<string, HtmlPreviewBlock>,
 ): Renderer {
   const renderer = new Renderer();
+  if (options.disableRawHtml) {
+    renderer.html = (token) => {
+      return escapeRawHtml(token.text);
+    };
+  }
   const renderCode = renderer.code.bind(renderer);
   renderer.code = (token) => {
     if (options.htmlPreview && token.lang?.trim() === "html-preview") {
@@ -314,10 +341,83 @@ function rehypeColorPreviews() {
   };
 }
 
+const TEMPLATE_VARIABLE_EXCLUDED_TAGS: ReadonlySet<string> = new Set([
+  "pre",
+  "code",
+]);
+const TEMPLATE_VARIABLE_PATTERN = /\{\{([^{}\r\n]+)\}\}/gu;
+
+function templateVariableChildren(value: string): readonly ElementContent[] {
+  const children: ElementContent[] = [];
+  let offset = 0;
+  TEMPLATE_VARIABLE_PATTERN.lastIndex = 0;
+  let match = TEMPLATE_VARIABLE_PATTERN.exec(value);
+  while (match !== null) {
+    const tokenText = match[1] ?? "";
+    if (tokenText.trim().length > 0) {
+      const start = match.index;
+      if (start > offset) {
+        children.push({ type: "text", value: value.slice(offset, start) });
+      }
+      children.push({
+        type: "element",
+        tagName: "mark",
+        properties: {},
+        data: { templateVariable: tokenText },
+        children: [{ type: "text", value: tokenText }],
+      });
+      offset = start + match[0].length;
+    }
+    match = TEMPLATE_VARIABLE_PATTERN.exec(value);
+  }
+  if (children.length === 0) {
+    return [{ type: "text", value }];
+  }
+  if (offset < value.length) {
+    children.push({ type: "text", value: value.slice(offset) });
+  }
+  return children;
+}
+
+function rehypeTemplateVariables() {
+  return (tree: Root): void => {
+    visit(tree, (node, index, parent) => {
+      if (
+        node.type === "element" &&
+        TEMPLATE_VARIABLE_EXCLUDED_TAGS.has(node.tagName)
+      ) {
+        return SKIP;
+      }
+      if (node.type !== "text" || parent === undefined || index === undefined) {
+        return undefined;
+      }
+      if (!node.value.includes("{{")) {
+        return undefined;
+      }
+      const children = templateVariableChildren(node.value);
+      if (
+        children.length === 1 &&
+        children[0]?.type === "text" &&
+        children[0].value === node.value
+      ) {
+        return undefined;
+      }
+      if (parent.type === "element" || parent.type === "root") {
+        parent.children.splice(index, 1, ...children);
+        return index + children.length;
+      }
+      return undefined;
+    });
+  };
+}
+
 function rehypePlugins(
   options: MarkdownParseOptions,
   sanitizeOptions: MarkdownSanitizeOptions,
 ): PluggableList {
+  const templateVariablePlugins: PluggableList = options.templateVariables
+    ? [rehypeTemplateVariables]
+    : [];
   const cardPlugins: PluggableList = options.cards
     ? [[rehypeCards, { cards: options.cards }]]
     : [];
@@ -329,6 +429,7 @@ function rehypePlugins(
     rehypeIgnore,
     [rehypeRewrite, { rewrite: stripHeadingAnchor }],
     rehypeColorPreviews,
+    ...templateVariablePlugins,
     ...cardPlugins,
     ...mermaidPlugins,
     [rehypePrism, { ignoreMissing: true }],
@@ -571,7 +672,10 @@ export function parseMarkdownTree(
   const html = parser.parse(source, {
     async: false,
     renderer:
-      options.mermaid || options.htmlPreview || options.streaming
+      options.mermaid ||
+      options.htmlPreview ||
+      options.streaming ||
+      options.disableRawHtml
         ? createMarkedRenderer(options, htmlBlocks)
         : null,
   });

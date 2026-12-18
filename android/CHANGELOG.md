@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.167.2](https://github.com/okou-ai/okou/compare/android-v0.167.1...android-v0.167.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **android:** offload widget/shortcut sync and align entry/widget behavior ([#57534](https://github.com/okou-ai/okou/issues/57534)) ([137de5f](https://github.com/okou-ai/okou/commit/137de5fa5f7b11a7578ab8d31dfb76015d49ab62))
+
 ## [0.167.1](https://github.com/okou-ai/okou/compare/android-v0.167.0...android-v0.167.1) (2026-12-18)
 
 

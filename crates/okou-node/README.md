@@ -267,7 +267,7 @@ On Linux use `journalctl --user -u okou-node.service -n 30`.
 Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
 (`arm64`, `x86_64`). No Docker, `tar`, or Node.js is required.
 
-For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
+For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. The default configuration is `~/.config/okou/node.json`. If only `gateway.json` exists in the same directory, `run`, `install`, `login`, `logout`, and `doctor --fix` move it to `node.json` without changing the installation ID. Migration waits until the previous runtime and updater have released their locks. `status` and `doctor` can read the old file in place. An explicit `OKOU_NODE_CONFIG` disables migration.
 
 To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Releases are published under `https://static.okou.io/node-updates/okou/releases/v<version>/` with assets named `okou-node-<os>-<arch>`.
 

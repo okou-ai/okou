@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
-    android:padding="6dp">
+    android:padding="4dp">
 
     <LinearLayout
         android:id="@+id/widget_qc_new_chat"
@@ -86,7 +86,7 @@
             android:id="@+id/widget_qc_camera"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_tonal_tile"
             android:contentDescription="@string/shortcut_camera_long"
@@ -121,7 +121,7 @@
             android:id="@+id/widget_qc_photos"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_tonal_tile"
             android:contentDescription="@string/widget_action_photos"
@@ -156,7 +156,7 @@
             android:id="@+id/widget_qc_search"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_tonal_tile"
             android:contentDescription="@string/widget_action_search"

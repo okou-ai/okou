@@ -974,7 +974,7 @@
         "description": "Advanced security, custom limits, and dedicated support.",
         "everythingInTeam": "Everything in {{plan}}, plus",
         "highlights": {
-          "auditLogsZdr": "Audit logs & Zero Data Retention (ZDR)",
+          "auditLogsZdr": "Zero Data Retention (ZDR)",
           "bringOwnLlm": "Bring your own LLM keys (BYOK)",
           "customScale": "Custom credit volume & cloud computers",
           "dedicatedSupport": "Dedicated support & SLA",
@@ -993,23 +993,23 @@
       "highlights": {
         "addOnConcurrency": "Add cloud computers",
         "advancedTools": "Dozens of advanced tools, built in",
-        "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
         "cloudComputers": "{{slots}} cloud computers for you",
         "connectedAutomations": "Scheduled & app automations",
+        "connectedComputers": "Up to {{limit}} connected computers per member",
         "create": "Slides, docs, images, sites & charts · Download & export",
         "everythingInBuiltForTeams": "Everything in {{plan}}, built for teamwork",
         "exports": "PDF, Excel, Google Docs & Sheets",
-        "memberManagement": "Member roles & usage packages",
+        "fullAuditLogs": "Full audit logs",
+        "memberManagement": "Member roles & scoped app access",
         "projectContext": "Project context across chats",
         "research": "People search & research",
-        "sharedWorkflows": "Reusable team workflows",
+        "sharedWorkflows": "Reusable team workflows & webhooks",
         "supportPriority": "Priority support",
         "teamCloudComputers": "{{slots}} cloud computers",
         "teamCompliance": "SOC 2 Type II in progress · GDPR & CCPA/CPRA compliant",
         "templates": "Ready-made & custom templates",
-        "voiceInput": "Voice: {{requests}} requests, {{minutes}} min/day",
-        "webhookAutomations": "Workflow triggers via webhooks"
+        "voiceInput": "Voice: {{requests}} requests, {{minutes}} min/day"
       },
       "legacy": "Legacy",
       "loadError": "Could not load billing status.",
@@ -2970,8 +2970,6 @@
     "memberSettingsDescription": "Choose which {{connector}} accounts Okou can use across your chats.",
     "permissions": "Permissions",
     "permissionsDescription": "These rules apply to this connector across your chats and accounts.",
-    "sidebarAccounts_one": "{{count}} Account",
-    "sidebarAccounts_other": "{{count}} Accounts",
     "totalAccounts": "{{value}} accounts"
   },
   "connectors": {

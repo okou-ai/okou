@@ -970,7 +970,7 @@
         "description": "고급 보안, 맞춤형 한도 및 전담 지원.",
         "everythingInTeam": "{{plan}}의 모든 기능 포함 및 추가",
         "highlights": {
-          "auditLogsZdr": "감사 로그 및 제로 데이터 보존(ZDR)",
+          "auditLogsZdr": "제로 데이터 보존(ZDR)",
           "bringOwnLlm": "자체 LLM 키 연동(BYOK)",
           "customScale": "맞춤형 크레딧 용량 및 클라우드 컴퓨터",
           "dedicatedSupport": "전담 지원 및 SLA",
@@ -989,23 +989,23 @@
       "highlights": {
         "addOnConcurrency": "클라우드 컴퓨터 추가",
         "advancedTools": "수십 가지 고급 도구 내장",
-        "appPermissions": "범위와 기한을 지정한 앱 접근",
         "browserAndComputer": "브라우저 및 컴퓨터 사용",
         "cloudComputers": "나를 위한 클라우드 컴퓨터 {{slots}}대",
         "connectedAutomations": "앱 연동 및 예약 자동화",
+        "connectedComputers": "멤버당 최대 {{limit}}대의 컴퓨터 연결",
         "create": "슬라이드, 문서, 이미지, 사이트 및 차트 · 다운로드 및 내보내기",
         "everythingInBuiltForTeams": "{{plan}}의 모든 기능으로 팀과 함께 작업",
         "exports": "PDF, Excel, Google Docs, Sheets",
-        "memberManagement": "멤버 역할 및 사용량 패키지",
+        "fullAuditLogs": "전체 감사 로그",
+        "memberManagement": "멤버 역할 및 범위·기한별 앱 접근",
         "projectContext": "채팅 간 프로젝트 맥락 공유",
         "research": "인물 검색 및 리서치",
-        "sharedWorkflows": "재사용 가능한 팀 워크플로",
+        "sharedWorkflows": "팀 공유 워크플로 및 Webhook 트리거",
         "supportPriority": "우선 지원",
         "teamCloudComputers": "클라우드 컴퓨터 {{slots}}대",
         "teamCompliance": "SOC 2 Type II 진행 중 · GDPR 및 CCPA/CPRA 준수",
         "templates": "기본 및 맞춤 템플릿",
-        "voiceInput": "음성: 하루 {{requests}}회, {{minutes}}분",
-        "webhookAutomations": "Webhook으로 워크플로 실행"
+        "voiceInput": "음성: 하루 {{requests}}회, {{minutes}}분"
       },
       "legacy": "기존",
       "loadError": "청구 상태를 불러올 수 없습니다.",
@@ -2946,7 +2946,6 @@
     "memberSettingsDescription": "Okou가 모든 채팅에서 사용할 수 있는 {{connector}} 계정을 선택하세요.",
     "permissions": "권한",
     "permissionsDescription": "이 규칙은 모든 채팅과 계정에서 이 커넥터에 적용됩니다.",
-    "sidebarAccounts_other": "계정 {{count}}개",
     "totalAccounts": "계정 {{value}}개"
   },
   "connectors": {

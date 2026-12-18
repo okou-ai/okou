@@ -184,7 +184,7 @@ import {
 } from "./platform-assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
-  ChatConnectionActions,
+  ChatComputersAction,
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
@@ -610,7 +610,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
             }}
           />
           <ChatResourcesButton thread={thread} />
-          <ChatConnectionActions thread={thread} />
+          <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
         </div>
       </SettledChatThreadActions>

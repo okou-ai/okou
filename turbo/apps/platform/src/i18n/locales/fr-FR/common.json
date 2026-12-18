@@ -985,7 +985,7 @@
         "description": "Sécurité avancée, limites personnalisées et assistance dédiée.",
         "everythingInTeam": "Tout ce qui est dans {{plan}}, plus",
         "highlights": {
-          "auditLogsZdr": "Journaux d'audit et zéro rétention de données (ZDR)",
+          "auditLogsZdr": "Zéro rétention de données (ZDR)",
           "bringOwnLlm": "Utilisez vos propres clés LLM (BYOK)",
           "customScale": "Volume de crédits et ordinateurs cloud personnalisés",
           "dedicatedSupport": "Assistance dédiée et SLA",
@@ -1004,23 +1004,23 @@
       "highlights": {
         "addOnConcurrency": "Ajouter des ordinateurs cloud",
         "advancedTools": "Des dizaines d’outils avancés intégrés",
-        "appPermissions": "Accès aux apps ciblé et temporaire",
         "browserAndComputer": "Utilisation du navigateur et de l’ordinateur",
         "cloudComputers": "{{slots}} ordinateurs cloud pour vous",
         "connectedAutomations": "Automatisations d’apps et planifiées",
+        "connectedComputers": "Jusqu'à {{limit}} ordinateurs connectés par membre",
         "create": "Diaporamas, documents, images, sites et graphiques · Téléchargement et exportation",
         "everythingInBuiltForTeams": "Tout {{plan}}, pensé pour le travail en équipe",
         "exports": "PDF, Excel, Google Docs et Sheets",
-        "memberManagement": "Rôles et forfaits d’utilisation",
+        "fullAuditLogs": "Journaux d'audit complets",
+        "memberManagement": "Rôles et accès aux apps ciblé",
         "projectContext": "Contexte du projet entre les chats",
         "research": "Recherche de personnes et d’informations",
-        "sharedWorkflows": "Workflows d’équipe réutilisables",
+        "sharedWorkflows": "Workflows d’équipe et webhooks",
         "supportPriority": "Assistance prioritaire",
         "teamCloudComputers": "{{slots}} ordinateurs cloud",
         "teamCompliance": "SOC 2 Type II en cours · Conforme au GDPR et au CCPA/CPRA",
         "templates": "Modèles prêts à l’emploi ou personnels",
-        "voiceInput": "Voix : {{requests}} requêtes, {{minutes}} min/jour",
-        "webhookAutomations": "Déclenchez des workflows par webhook"
+        "voiceInput": "Voix : {{requests}} requêtes, {{minutes}} min/jour"
       },
       "legacy": "Historique",
       "loadError": "Impossible de charger le statut de facturation.",
@@ -3015,9 +3015,6 @@
     "memberSettingsDescription": "Choisissez les comptes {{connector}} qu’Okou peut utiliser dans vos conversations.",
     "permissions": "Autorisations",
     "permissionsDescription": "Ces règles s’appliquent à ce connecteur dans toutes vos discussions et tous vos comptes.",
-    "sidebarAccounts_one": "{{count}} compte",
-    "sidebarAccounts_many": "{{count}} comptes",
-    "sidebarAccounts_other": "{{count}} comptes",
     "totalAccounts": "{{value}} comptes"
   },
   "connectors": {

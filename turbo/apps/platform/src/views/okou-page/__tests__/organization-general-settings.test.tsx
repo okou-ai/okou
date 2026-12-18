@@ -328,13 +328,13 @@ test.each(["limited-free-1", "pro"])(
     const chooser = await screen.findByRole("dialog", {
       name: "Choose a plan",
     });
-    const [team, pro] = within(chooser).getAllByRole("article");
+    const [pro, team] = within(chooser).getAllByRole("article");
+    expect(pro).toHaveAccessibleName("Pro plan");
     expect(team).toHaveAccessibleName("Team plan");
     expect(team).toHaveTextContent(
       "Require verification for sensitive actions",
     );
     expect(team).toHaveTextContent("Maximum computer access duration");
-    expect(pro).toHaveAccessibleName("Pro plan");
   },
 );
 

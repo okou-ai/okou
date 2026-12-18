@@ -158,7 +158,10 @@ pub struct ServiceFile {
 }
 
 pub fn default_config(home: &Path, path: &Path) -> bool {
-    path == home.join(".config/okou/node.json")
+    let current = home.join(".config/okou/node.json");
+    path == current
+        || (path == home.join(".config/okou/gateway.json")
+            && matches!(current.try_exists(), Ok(false)))
 }
 
 pub fn service_file(home: &Path) -> io::Result<ServiceFile> {

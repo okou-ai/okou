@@ -4037,7 +4037,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.31.0"
+version = "1.31.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -4057,6 +4057,7 @@ dependencies = [
  "noq-proto",
  "rcgen 0.14.12",
  "reqwest",
+ "rustix",
  "rustls",
  "semver",
  "serde",
@@ -5015,7 +5016,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.276.1"
+version = "0.276.2"
 dependencies = [
  "api-contracts",
  "async-trait",

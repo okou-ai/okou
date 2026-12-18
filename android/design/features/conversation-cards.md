@@ -1,0 +1,261 @@
+# Conversation cards
+
+## Links and trusted actions
+
+Render inline links in underlined `bodyLarge` `Primary` with a `2dp` focus
+outline and native text-link interaction. Recognize Markdown links and bare
+`http(s)` URLs or trusted platform relative paths outside code blocks and
+inline code spans, respecting CJK/Unicode delimiters and trimming trailing
+prose punctuation without stripping signature characters.
+
+- **Streaming bare URLs:** Hold a bare URL at the active stream tail as plain
+  text until a clear boundary arrives (whitespace, unmatched closing delimiter,
+  table pipe, supported inline HTML tag, or finalized persistence) while
+  promoting closed Markdown links and closed emphasis wrappers immediately.
+- **Chat & message links:** Transparent `OnSurface` inline chips with `16dp`
+  `chat` icon (`4dp` gap), wrapping naturally, jumping to the target chat or
+  message and restoring draft/anchor/focus on return (case-insensitive chat
+  IDs; explain unavailable targets in the source). Keep remote-device approval
+  links out of plain chat-jump routing.
+- **External & provisional links:** External URLs and valid platform links
+  without a native card use
+  [External links](../shared/layout-and-navigation.md#external-links). During a
+  new chat's unconfirmed first send, render links whose handlers depend on a
+  confirmed chat as plain text while keeping independent previews and mail
+  review active; linked images still open in the gallery if their outer link is
+  unavailable.
+- **Tables & invalid action links:** Inside Markdown tables, keep bare artifact
+  and valid action links inline (invalid actions render as plain text). Outside
+  tables, render malformed, retired, cross-chat, or cross-member action URLs as
+  a read-only `Action unavailable` card using the shared action-card container,
+  omitting empty wrapper punctuation/quote borders around standalone cards
+  (`12dp` text-to-card gap, `8dp` between cards).
+- **Artifacts in replies:** Keep artifact cards in reading order (including
+  previewable inline links inside tables in the
+  [reply preview sequence](artifacts-and-viewers.md#continuous-browsing)).
+  Retain table image artifact cards when earlier replies collapse unless the
+  latest reply already shows the same artifact.
+
+## Conversation resource cards
+
+Artifact, mail draft, and Cloud Browser preview cards share one container:
+`Surface`, `16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation,
+full reply width (capped at `480dp` when showing a screenshot or diagram
+frame), single clickable target with ripple and `2dp` focus outline.
+
+- **Header:** `>= 60dp` tall, `12dp` horizontal / `8dp` vertical padding, `8dp`
+  gaps, `20dp` leading icon or `32 × 32dp` thumbnail (`8dp` corners on
+  `SurfaceContainerHigh`), wrapping `bodyMedium` SemiBold (`600`) title, `2dp`
+  gap to wrapping `bodySmall` supporting text, trailing `24dp` `chevron_right`
+  (in-app) or `20dp` `open_in_new` (browser) in `OnSurfaceVariant`.
+- **Status roles:** `OnSurfaceVariant` for supporting text, stopped states, and
+  temporary read failures; `Primary` for live status; `Error` for actionable
+  account/auth issues and confirmed email bounces (`Bounced`).
+- **Cold-start cached history:** Reserve valid standalone mail and Cloud
+  Browser card slots with the `250ms` static skeleton (no open action) until
+  workspace access settles.
+
+## Conversation action cards
+
+Inline approval and action cards (and failure recovery cards) share one
+container: `Surface`, `1dp` `OutlineVariant`, `12dp` corners, `16dp` horizontal
+/ `12dp` vertical padding, `titleMedium` heading, wrapping `bodyMedium` body
+and status.
+
+- **Actions & modals:** Place inline actions `8dp` below content (`8dp`
+  wrapping gaps): filled `Button` first, secondary `OutlinedButton` after.
+  Standalone review panels use the
+  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  with end-aligned footers (`Cancel` before primary confirmation, `8dp` gaps).
+  Open at most one card overlay/panel at a time (sharing one exclusive lock
+  across builtin connectors, custom connectors, and mail reconnects); keep
+  live status active if the card scrolls offscreen; leaving the chat closes
+  overlays and discards unsent form drafts while submitted writes/verifications
+  may still settle.
+- **Loading & status semantics:** First uncached reads stay blank until `250ms`
+  then show a static skeleton bar with a localized accessibility label;
+  refreshes keep usable details visible. Use `OnSurfaceVariant` for
+  descriptions, read failures, pending/expired/stale statuses, and `Error` for
+  write failures/rejections and actionable account errors. Browser launch
+  failures show `Couldn’t open a browser.` in the conversation Snackbar without
+  altering card height or status.
+- **Deterministic follow-up contract:** Every action-card follow-up belongs to
+  one request in one chat (a later message with identical text starts a
+  separate request) and submits under a deterministic event identity so
+  user-initiated retries deduplicate cleanly. Recognize recorded chat-history
+  outcomes (`Follow-up sent`, `Follow-up rejected`, `Follow-up revoked`)
+  passively without background receipt polling or automatic post-failure retry
+  loops. When a follow-up fails, end the local attempt, report the failure,
+  preserve any confirmed grant, and keep `Continue` available for explicit
+  retry.
+
+## Cloud Browser session preview
+
+Promote trusted current-chat browser session links (bare or Markdown, outside
+tables) to a [resource card](#conversation-resource-cards) (`480dp` max width,
+leading `language`, trailing `open_in_new`) with a fixed `16:10`
+`SurfaceContainerHigh` screenshot frame beneath the header.
+
+- Status roles: `Primary` for `Live`, `Error` for `Authorization required`,
+  `OnSurfaceVariant` for `Stopped` and `Couldn’t load browser details.` (no
+  manual retry button).
+- Fade newly loaded screenshots in over `150ms` decelerating (immediate at
+  reduced motion) without animating frame size; a missing/failed screenshot
+  keeps the placeholder without changing session status.
+- Refresh mounted cards on foreground return, session updates, and realtime
+  resync without acquiring a viewer, extending leases, or resuming runs.
+  Tapping opens the trusted link in Custom Tabs in every state.
+
+## Remote device access
+
+Show trusted current-chat remote-device requests in an
+[action card](#conversation-action-cards) displaying device name, requested
+service scope (`Run commands`, `Access files`, `Forward any reachable TCP
+port`, `Remote desktop`, `Resources`) or unified Mac access summary, and
+wrapping request reason. Display URL-declared service scopes immediately while
+the directory loads to keep card layout stable.
+
+- Actions: `Allow for 1 hour` and `Cancel` (in-session dismiss). Keep
+  submitting state active across post-approval refresh until confirmed, then
+  show `Access allowed` or send the optional follow-up. If an active grant
+  already exists with no recorded follow-up, offer `Continue`.
+- Show `Action unavailable` for missing devices, denied/unsupported scopes,
+  mismatched connection vs. per-service vs. unified Mac policies, invalid
+  parameters, or retired legacy Desktop Shell / Computer Use links (explaining
+  that retired links are no longer valid and keeping them inert everywhere
+  without opening a browser).
+- Refresh on foreground return and device policy updates; restore approval
+  controls automatically if a timed grant expires or a denied policy is
+  re-opened.
+
+## Connector and permission requests
+
+- **Builtin & custom connect/reconnect cards:** Show connector name, brand mark
+  (custom connectors render validated custom icons with a deterministic
+  monogram fallback), account display name + distinct email/username, and
+  `Reauthorization required` when unhealthy. A healthy default account (or
+  connected managed integration) allows continuing directly (or shows
+  `Connected` when no follow-up exists). Unhealthy accounts open the
+  connector authorization panel (supporting OAuth, automatic, manual with
+  protected secret entry and in-memory cleanup on dismissal, and no-sign-in
+  modes; integration-managed connectors whose reconnect is unsupported render
+  targeted reconnect cards as `Action unavailable`).
+- **Member-wide access:** Explain workspace scope before approval (removing the
+  scope note once confirmed or recorded) and offer `Continue` if the current
+  policy already allows the account.
+- **Single & batch firewall permissions:** Show connector, permission, optional
+  method/path/reason, and current explicit decisions. Batch reviews group
+  unique valid entries by connector in the shared adaptive panel (any malformed
+  entry renders the batch `Action unavailable`). Allow requests offer the
+  `Access duration` transparent two-line `ListItem` row opening the `244dp`
+  anchored duration menu (`1 hour`, `24 hours`, `7 days`, `Always`; omitted on
+  deny requests). Retain confirmed groups across partial-save retries, keep
+  duration editable until the first group saves, show local expiry for active
+  grants, disable confirm during policy refreshes, close to `Action unavailable`
+  if a target connector disappears, and show `Request saved` for follow-up-free
+  requests while all decisions still match (restoring `Review` if any timed
+  grant expires).
+
+## Personal banking access
+
+Show `Personal banking access`, the requested purpose verbatim, and
+`Read-only access · Automation runs off` in an action card (unavailable if
+disabled, malformed, or cross-chat).
+
+- `Connect bank` opens Mastercard Data Connect in Custom Tabs (never embedding
+  credentials), refreshing status on return (`Waiting for bank connection…`
+  while pending; `Connect bank` stays usable to restart abandoned visits;
+  healthy accounts remain selectable while another institution needs repair).
+- `Select accounts` / `Manage` opens a
+  [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+  listing repair notices, healthy account checkboxes, and the duration selector
+  (`1 hour`, `24 hours`, `7 days` default, `30 days`). New requests start
+  unchecked; `Change` prefills healthy accounts only while the current grant is
+  unexpired. Keep user edits intact across refreshes while dropping removed
+  accounts and leaving newly added accounts unchecked.
+- `Allow access` confirms active count and local expiry; `Revoke` uses
+  destructive confirmation and clears prefilled selections. Failed writes keep
+  drafts editable with no secondary re-read lock. After verified access,
+  `Continue` explicitly sends the follow-up (never auto-sent on approval).
+  Expired grants return to account selection on refresh or before actions.
+
+## Cloud Browser input requests
+
+Show destination website origin, title, and reason with `Enter input` and
+`Cancel`. `Enter input` opens a
+[mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+(`Cancel` / `Apply`) populated from live page controls (text, numbers
+normalizing leading decimal points, native date/time pickers + text, selects,
+radios, checkboxes respecting disabled options, range, color presets in `24dp`
+`Outline` circles inside `48dp` targets with high-contrast `18dp` checkmarks
+synced with hex input, and file pickers supporting Keep / Choose files / Clear
+with accepted types and size limits). Protect password/OTP entry with secure
+window policy, temporary reveal toggle, and in-memory clearing on close.
+
+Applying writes values to the page without submitting the site form. Surface
+validation errors beside fields (or offer re-checking page controls after
+website rejection), offer `Check status` while server-reported `Applying` runs,
+distinguish applied/cancelled/changed/uncertain/expired/unavailable states, and
+offer `Continue` for any missing follow-up.
+
+## MCP form elicitation requests
+
+Show title, optional source, and message. Requests requiring member
+confirmation show `Action required` and `Review` opening the authenticated web
+form in Custom Tabs (never answering locally). Otherwise:
+
+- **No fields:** `Submit` and `Decline` on the card.
+- **Single required choice (`<= 4` options):** Labeled native radio rows on the
+  card (`Submit` disabled until selected; submits exact chosen value).
+- **Larger forms:** `Answer` opens a
+  [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+  (`Cancel` / `Submit`) supporting strings, numbers, choices, checkboxes, and
+  native date/date-time pickers (applying device time-zone offsets).
+- Every pending card also offers `Cancel request` (`Decline` / `Decline to
+  answer` refuses; `Cancel request` dismisses without answering; neither sends
+  field values). Show `Response submitted`, `Follow-up rejected`, or
+  `Follow-up revoked` on settlement; failed writes preserve drafts for retry.
+
+## Cloud Browser authorization and usage resets
+
+- **Cloud Browser authorization:** Verify against source chat before enabling
+  `Allow Cloud Browser` (with in-session `Cancel`), refreshing on foreground
+  return and realtime catch-up, and offering `Continue` if already approved
+  without a recorded follow-up.
+- **Codex usage resets:** Display the linked Codex account's usage windows,
+  renewal, and reset credits (omitting the `Model account` row rather than
+  showing an account UUID when both name and email are hidden; explaining
+  unavailability for non-Codex accounts). Confirm via the shared reset dialog,
+  refresh the account immediately after confirmation while keeping the outcome
+  visible, and offer `Check original reset` with the link's idempotency key on
+  uncertain outcomes (distinguishing already-redeemed requests).
+
+## Billing and Link Wallet handoffs
+
+- **Workspace plan card:** Displays current plan name, refreshes on billing
+  changes or resync (`Couldn’t check the workspace plan.` on read failure), and
+  opens plan comparison via
+  [External links](../shared/layout-and-navigation.md#external-links) when
+  upgrades are available (presentation paywalls keep their own destination).
+- **Link Wallet cards (consent, spend approval, hosted verification):** Show
+  the `250ms` static skeleton (`Checking request…`) before first status, open
+  the provider link in Custom Tabs (`Open Link` for fallback/hosted actions),
+  and recheck on return or wallet updates. On uncached read error show
+  `Couldn’t check authorization.` while keeping the link reachable (disabling
+  `Open Link` with `Checking request…` while refreshing). Distinguish pending
+  from `Approved. Waiting to continue.` and require explicit `Continue` for the
+  post-consent follow-up.
+
+## Verification
+
+- Verify streaming bare URL boundaries, table inline link preservation,
+  `Action unavailable` cards (including retired Desktop Shell / Computer Use
+  links), and cold-start skeleton placeholders on cached history.
+- Verify Cloud Browser preview statuses/aspect ratio, Remote device unified Mac
+  vs. per-service grants, builtin and custom connector auth modes & exclusive
+  overlay locking, firewall batch review, banking selection/revocation, Cloud
+  Browser input color/file/secure fields, MCP inline vs. sheet forms, Codex
+  idempotent reset, and Link Wallet consent continuation.
+- Verify error vs. supporting color roles, passive chat-history follow-up
+  settlement, and wrapping/reachability across light/dark, compact height, and
+  `320dp` at `200%` font scale.

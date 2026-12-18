@@ -970,7 +970,7 @@
         "description": "进阶安全、定制额度与专属支持。",
         "everythingInTeam": "包含 {{plan}} 全部功能，以及",
         "highlights": {
-          "auditLogsZdr": "审计日志与零数据留存（ZDR）",
+          "auditLogsZdr": "零数据保留（ZDR）",
           "bringOwnLlm": "支持自有 LLM 密钥（BYOK）",
           "customScale": "定制积分额度与云电脑数量",
           "dedicatedSupport": "专属支持与 SLA",
@@ -989,23 +989,23 @@
       "highlights": {
         "addOnConcurrency": "增加云电脑",
         "advancedTools": "内置数十种高级工具",
-        "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
         "cloudComputers": "为你配备 {{slots}} 台云电脑",
         "connectedAutomations": "跨应用与定时自动化",
+        "connectedComputers": "每位成员最多可连接 {{limit}} 台电脑",
         "create": "幻灯片、文档、图片、网站和图表 · 下载与导出",
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支持团队协作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
-        "memberManagement": "成员角色与用量包",
+        "fullAuditLogs": "完整审计日志",
+        "memberManagement": "成员角色、用量包与限时授权",
         "projectContext": "跨对话共享项目上下文",
         "research": "找人和调研",
-        "sharedWorkflows": "团队共享工作流",
+        "sharedWorkflows": "团队共享工作流与 Webhook 触发",
         "supportPriority": "优先支持",
         "teamCloudComputers": "{{slots}} 台云电脑",
         "teamCompliance": "SOC 2 Type II 进行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "现成与自定义模板",
-        "voiceInput": "语音：每天 {{requests}} 次、{{minutes}} 分钟",
-        "webhookAutomations": "Webhook 触发工作流"
+        "voiceInput": "语音：每天 {{requests}} 次、{{minutes}} 分钟"
       },
       "legacy": "旧版",
       "loadError": "无法加载账单状态。",
@@ -2946,7 +2946,6 @@
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
-    "sidebarAccounts_other": "{{count}} 个账号",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {
