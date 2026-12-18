@@ -1,0 +1,136 @@
+name: Publish okou-node R2 assets and manifest
+
+on:
+  workflow_call:
+    inputs:
+      release_target:
+        description: "Exact release commit promoted by release-please"
+        type: string
+        required: true
+      version:
+        description: "okou-node semver version (without leading v)"
+        type: string
+        required: true
+    secrets:
+      R2_STATIC_ACCESS_KEY_ID:
+        required: true
+      R2_STATIC_SECRET_ACCESS_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Existing okou-node release version to publish to R2 (e.g. 1.28.0)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  npm_config_audit: "false"
+
+concurrency:
+  group: publish-okou-node-r2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Resolve okou-node release identity
+        id: source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_RELEASE_TARGET: ${{ inputs.release_target }}
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Invalid okou-node version: $INPUT_VERSION"
+            exit 2
+          }
+          tag="okou-node-v${INPUT_VERSION}"
+          tag_ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")"
+          obj_type="$(jq -er '.object.type' <<<"$tag_ref")"
+          obj_sha="$(jq -er '.object.sha' <<<"$tag_ref")"
+          if [[ "$obj_type" == "tag" ]]; then
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$obj_sha" --jq '.object.sha')"
+          else
+            tag_sha="$obj_sha"
+          fi
+          [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Could not resolve commit SHA for tag $tag"
+            exit 1
+          }
+          if [[ -n "$INPUT_RELEASE_TARGET" ]]; then
+            [[ "$INPUT_RELEASE_TARGET" =~ ^[0-9a-f]{40}$ ]] || exit 2
+            if [[ "$tag_sha" != "$INPUT_RELEASE_TARGET" ]]; then
+              echo "::error::Tag $tag ($tag_sha) does not match release_target ($INPUT_RELEASE_TARGET)"
+              exit 1
+            fi
+          fi
+          printf 'version=%s\ntag=%s\nsha=%s\n' "$INPUT_VERSION" "$tag" "$tag_sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download and verify GitHub Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OKOU_NODE_TAG: ${{ steps.source.outputs.tag }}
+        run: |
+          set -euo pipefail
+          assets_dir="$RUNNER_TEMP/okou-node-assets"
+          mkdir -p "$assets_dir"
+          cd "$assets_dir"
+          gh release view "$OKOU_NODE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > release.json
+          assets=(
+            okou-node-linux-x86_64
+            okou-node-linux-aarch64
+            okou-node-darwin-arm64
+            okou-node-darwin-x86_64
+            SHA256SUMS
+            provenance.sigstore.json
+            install.sh
+          )
+          download_args=()
+          for file in "${assets[@]}"; do
+            download_args+=(--pattern "$file")
+          done
+          gh release download "$OKOU_NODE_TAG" --repo "$GITHUB_REPOSITORY" "${download_args[@]}"
+          for file in "${assets[@]}"; do
+            digest="$(jq -er --arg name "$file" '
+              .assets[] | select(.name == $name) | .digest |
+              select(type == "string" and test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")
+            ' release.json)"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --check
+          done
+
+      - name: Publish okou-node release assets and manifest to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
+          PUBLICATION_SHA: ${{ steps.source.outputs.sha }}
+          NODE_VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          : "${R2_ACCOUNT_ID:?R2_ACCOUNT_ID variable is required}"
+          : "${R2_BUCKET_NAME:?R2_STATIC_BUCKET_NAME variable is required}"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          bash .github/scripts/release/publish-okou-node-r2.sh \
+            "$endpoint" \
+            "$R2_BUCKET_NAME" \
+            "https://static.okou.io" \
+            "$RUNNER_TEMP/okou-node-assets" \
+            "$PUBLICATION_SHA" \
+            "$NODE_VERSION"
