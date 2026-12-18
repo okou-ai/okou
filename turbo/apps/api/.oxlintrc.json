@@ -26,6 +26,7 @@
         "src/worker.ts",
         "src/worker-unsupported-pg-native.ts",
         "vite.config.ts",
+        "vitest.cli-parity.config.ts",
         "vitest.config.ts"
       ],
       "rules": {

@@ -583,7 +583,7 @@ export default [
     },
   },
   {
-    files: ["src/**/*.ts", "vitest.config.ts"],
+    files: ["src/**/*.ts", "vitest.config.ts", "vitest.cli-parity.config.ts"],
     plugins: { api: apiLintPlugin },
     rules: {
       "api/no-test-database-binding": "error",

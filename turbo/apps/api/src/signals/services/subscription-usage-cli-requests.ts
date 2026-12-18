@@ -1,6 +1,6 @@
 // Keep CLI versions aligned with crates/runner/scripts/build-template.sh.
 // Wire parity against the shipped CLI binaries is verified by
-// turbo/apps/api/scripts/subscription-usage-cli-parity.node-test.mjs.
+// turbo/apps/api/src/signals/routes/__tests__/subscription-usage-cli-parity.cli-parity.test.ts.
 const CODEX_CLI_VERSION = "0.178.0";
 const CODEX_CLI_USER_AGENT = `codex_cli_rs/${CODEX_CLI_VERSION} (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; ${CODEX_CLI_VERSION})`;
 

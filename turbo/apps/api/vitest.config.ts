@@ -24,6 +24,11 @@ export default defineConfig({
       "./src/__tests__/setup.ts",
     ],
     sequence: { setupFiles: "list" },
-    exclude: ["node_modules/**", "dist/**", "**/__benches__/**"],
+    exclude: [
+      "node_modules/**",
+      "dist/**",
+      "**/__benches__/**",
+      "**/*.cli-parity.test.ts",
+    ],
   },
 });
