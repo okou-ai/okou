@@ -191,7 +191,4 @@
     <string name="elicitation_min_length">कम से कम %1$s वर्ण होने चाहिए।</string>
     <string name="elicitation_min_number">कम से कम %1$s होना चाहिए।</string>
     <string name="elicitation_select_at_least_one">कम से कम एक विकल्प चुनें।</string>
-    <string name="verification_email">ईमेल सत्यापन कोड</string>
-    <string name="verification_sms">SMS सत्यापन कोड</string>
-    <string name="verification_authenticator">ऑथेंटिकेटर ऐप कोड</string>
 </resources>

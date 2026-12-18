@@ -6,6 +6,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -339,6 +340,14 @@ class RemoteDeviceActionModel(
                     )
                 }
                 settleGrant(request)
+            } catch (cancelled: CancellationException) {
+                if (
+                    mutable.value.entries[request.key]?.approval == ApprovalState.Submitting &&
+                        !publishRecorded(request)
+                ) {
+                    updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
+                }
+                throw cancelled
             } catch (failure: ApiFailure) {
                 if (!publishRecorded(request)) {
                     val httpStatus = (failure as? ApiFailure.Http)?.status

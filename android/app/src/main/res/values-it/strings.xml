@@ -192,7 +192,4 @@
     <string name="elicitation_min_length">Deve contenere almeno %1$s caratteri.</string>
     <string name="elicitation_min_number">Deve essere almeno %1$s.</string>
     <string name="elicitation_select_at_least_one">Seleziona almeno un\'opzione.</string>
-    <string name="verification_email">Codice di verifica via email</string>
-    <string name="verification_sms">Codice di verifica via SMS</string>
-    <string name="verification_authenticator">Codice dell’app di autenticazione</string>
 </resources>

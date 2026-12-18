@@ -8,11 +8,13 @@ import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -280,6 +282,30 @@ class ConnectorPolicySaveTest {
             } finally {
                 gate.countDown()
             }
+        }
+
+    @Test
+    fun cancelledReverificationClearsPendingPolicyWithoutError() =
+        withStore(onError = { throw AssertionError(it) }) { fixture, store, saved ->
+            val reverifyAttempts = AtomicInteger()
+            fixture.onReverify = {
+                reverifyAttempts.incrementAndGet()
+                throw CancellationException("Session reverification cancelled")
+            }
+
+            store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
+            assertTrue(primaryKey in store.state.value.pendingPolicies)
+            withTimeout(10.seconds) { store.state.first { primaryKey !in it.pendingPolicies } }
+            assertEquals(1, reverifyAttempts.get())
+            assertTrue(store.state.value.policyFailures.isEmpty())
+            assertTrue(saved.isEmpty())
+            assertTrue(fixture.policyWriteChoices.isEmpty())
+
+            fixture.onReverify = null
+            store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
+            withTimeout(10.seconds) { store.state.first { primaryKey !in it.pendingPolicies } }
+            assertTrue(saved[primaryKey]?.enabled == true)
+            assertEquals(1, fixture.policyWriteChoices.size)
         }
 
     private fun withStore(

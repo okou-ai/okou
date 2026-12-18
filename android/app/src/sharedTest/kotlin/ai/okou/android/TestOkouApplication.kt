@@ -490,6 +490,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
                 complete = true,
             )
     }
+    var reverifyAction: suspend (NativeSession) -> Unit = {}
     var signOutAction: suspend () -> Unit = {
         state.value = AuthenticationState(initialized = true)
     }
@@ -533,6 +534,8 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override suspend fun selectWorkspace(expected: NativeSession, workspaceId: String) =
         selectAction(expected, workspaceId)
+
+    override suspend fun reverify(expected: NativeSession) = reverifyAction(expected)
 
     override suspend fun signOut() = signOutAction()
 }
