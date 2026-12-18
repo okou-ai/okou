@@ -2,6 +2,8 @@ use super::*;
 use http_body::Body as _;
 use std::future::poll_fn;
 
+mod tls_protocols;
+
 #[test]
 fn completed_http_failures_preserve_diagnostic_wire_facts() {
     let cases = [

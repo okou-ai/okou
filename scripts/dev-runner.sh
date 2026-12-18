@@ -150,14 +150,22 @@ cmd_deploy() {
   )
   local index
   for index in "${!RUNNER_GUEST_PACKAGES[@]}"; do
-    guest_cargo_args+=("-p" "${RUNNER_GUEST_PACKAGES[$index]}")
     guest_env+=("${RUNNER_GUEST_PATH_ENVS[$index]}=$release_dir/${RUNNER_GUEST_BINARIES[$index]}")
   done
+  local package
+  for package in "${RUNNER_GUEST_BATCH_PACKAGES[@]}"; do
+    guest_cargo_args+=("-p" "$package")
+  done
 
-  # Build guests
+  # Build guests (okou-node separately to avoid feature unification into guest-agent)
   log "Building guest binaries..."
   cd "$CRATES_DIR"
-  cargo build --locked --release --target "$TARGET" "${guest_cargo_args[@]}"
+  for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
+    cargo build --locked --release --target "$TARGET" -p "$package"
+  done
+  if [ "${#guest_cargo_args[@]}" -gt 0 ]; then
+    cargo build --locked --release --target "$TARGET" "${guest_cargo_args[@]}"
+  fi
 
   # Build runner
   log "Building runner with embedded guests..."

@@ -269,6 +269,17 @@ rejected. An unavailable original Server's acquisition error alone is not an HTT
 flow error or permission revocation; eligible preparation leaves that error intact
 and delegates the transport outcome to normal acquisition and verified TLS.
 
+The exact mitmproxy 12.3.1 compatibility bridge also prevents a single transient
+upstream establishment error from permanently poisoning an open HTTP/2 client
+connection. After upstream `HttpLayer.register_connection` notifies all
+concurrent waiters on a failed `Server`, the bridge evicts that failed `Server`
+from `HttpLayer.connections` and routes any in-flight `ConnectionEvent`s for it
+until `ConnectionClosed` settles so later HTTP/2 retries can open a fresh
+upstream connection without `KeyError` or unbounded map growth. An eager initial
+`context.server.error` is reported once on the first matching stream and does
+not permanently block subsequent HTTP/2 retries while keeping the original
+`context.server.error` intact.
+
 TLS identity is separate from public routability. `publicDestination` retains
 its concrete endpoint policy and still-valid pending-binding path. A lost binding
 or failed pending acquisition without replacement endpoint evidence stays fail

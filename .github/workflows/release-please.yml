@@ -2838,14 +2838,19 @@ jobs:
         run: |
           . .github/scripts/runner/runner-guest-binaries.sh
           runner_guest_binaries_load
-          guest_cargo_args=()
-          for package in "${RUNNER_GUEST_PACKAGES[@]}"; do
-            guest_cargo_args+=("-p" "$package")
-          done
           cd crates
           rm -f target/cargo-timings/cargo-timing.html
           echo "timings-started=true" >> "$GITHUB_OUTPUT"
-          cargo build --release --target "$TARGET_TRIPLE" "${guest_cargo_args[@]}" --timings
+          for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
+            cargo build --release --target "$TARGET_TRIPLE" -p "$package" --timings
+          done
+          if [ "${#RUNNER_GUEST_BATCH_PACKAGES[@]}" -gt 0 ]; then
+            guest_cargo_args=()
+            for package in "${RUNNER_GUEST_BATCH_PACKAGES[@]}"; do
+              guest_cargo_args+=("-p" "$package")
+            done
+            cargo build --release --target "$TARGET_TRIPLE" "${guest_cargo_args[@]}" --timings
+          fi
 
       - name: Upload guest release build timings
         if: (success() || failure()) && steps.build-guests.outputs.timings-started == 'true'

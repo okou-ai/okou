@@ -201,6 +201,10 @@ grep -q "service stop" "${TMPDIR}/arm64-success/service-stop.log" || fail "expec
 
 run_deploy x86-success x86_64 env >"${TMPDIR}/x86-success.out" 2>"${TMPDIR}/x86-success.err"
 grep -q -- "--target x86_64-unknown-linux-musl" "${TMPDIR}/x86-success/cargo.log" || fail "expected x86_64 cargo target"
+[ "$(wc -l < "${TMPDIR}/x86-success/cargo.log" | tr -d ' ')" -eq 3 ] || fail "expected isolated okou-node, batch guest, and runner cargo calls"
+if grep -E -- '(^| )-p okou-node($| )' "${TMPDIR}/x86-success/cargo.log" | grep -Eq -- '(^| )-p guest-agent($| )'; then
+  fail "dev-runner must build okou-node separately from guest-agent"
+fi
 grep -q "service stop" "${TMPDIR}/x86-success/service-stop.log" || fail "expected x86_64 service stop"
 grep -q -- "--hostname dev-host" "${TMPDIR}/x86-success/cf-ssh.log" || fail "expected config hostname"
 gc_command=$(grep " gc --keep-latest 3$" "${TMPDIR}/x86-success/cf-ssh.log")

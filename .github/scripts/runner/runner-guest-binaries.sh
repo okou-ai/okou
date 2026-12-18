@@ -5,6 +5,8 @@ RUNNER_GUEST_REPO_ROOT="$(cd "${RUNNER_GUEST_HELPER_DIR}/../../.." && pwd)"
 RUNNER_GUEST_INVENTORY_PATH="${RUNNER_GUEST_INVENTORY_PATH:-${RUNNER_GUEST_REPO_ROOT}/crates/runner/guest-binaries.json}"
 
 RUNNER_GUEST_PACKAGES=()
+RUNNER_GUEST_ISOLATED_PACKAGES=()
+RUNNER_GUEST_BATCH_PACKAGES=()
 RUNNER_GUEST_BINARIES=()
 RUNNER_GUEST_PATH_ENVS=()
 
@@ -32,12 +34,21 @@ runner_guest_binaries_load() {
   fi
 
   RUNNER_GUEST_PACKAGES=()
+  RUNNER_GUEST_ISOLATED_PACKAGES=()
+  RUNNER_GUEST_BATCH_PACKAGES=()
   RUNNER_GUEST_BINARIES=()
   RUNNER_GUEST_PATH_ENVS=()
 
   local package binary path_env
   while IFS=$'\t' read -r package binary path_env; do
     RUNNER_GUEST_PACKAGES+=("$package")
+    # Keep okou-node (iroh/webrtc) isolated so its transitive Cargo features do
+    # not unify into guest-agent or the smaller guest binaries.
+    if [ "$package" = "okou-node" ]; then
+      RUNNER_GUEST_ISOLATED_PACKAGES+=("$package")
+    else
+      RUNNER_GUEST_BATCH_PACKAGES+=("$package")
+    fi
     RUNNER_GUEST_BINARIES+=("$binary")
     RUNNER_GUEST_PATH_ENVS+=("$path_env")
   done <<<"$rows"

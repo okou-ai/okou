@@ -617,4 +617,75 @@ cp "$cli_manifest_base" "$cli_manifest"
 rm "$cli_package"
 assert_cli_digest_fails "explicitly provided missing CLI package"
 
+# compile.sh must isolate okou-node from other guest binaries in its own cargo
+# invocation so okou-node's transitive features do not unify into guest-agent.
+isolated_context="${TMPDIR}/isolated-context"
+mkdir -p \
+  "${isolated_context}/.github/scripts/runner" \
+  "${isolated_context}/crates/runner"
+cp -a \
+  "${REPO_ROOT}/.github/scripts/runner/runner-binary-build" \
+  "${isolated_context}/.github/scripts/runner/runner-binary-build"
+cat > "${isolated_context}/crates/runner/guest-binaries.json" <<'JSON'
+[
+  {
+    "package": "okou-node",
+    "binary": "okou-node",
+    "pathEnv": "GUEST_OKOU_NODE_PATH",
+    "bundledEnv": "BUNDLED_GUEST_OKOU_NODE",
+    "destination": "/usr/local/bin/okou-node"
+  },
+  {
+    "package": "guest-agent",
+    "binary": "guest-agent",
+    "pathEnv": "GUEST_AGENT_PATH",
+    "bundledEnv": "BUNDLED_GUEST_AGENT",
+    "destination": "/usr/local/bin/guest-agent"
+  }
+]
+JSON
+cat > "${TMPDIR}/bin/cargo-isolated" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_CARGO_LOG"
+target=""
+profile=""
+packages=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --target) target=$2; shift 2 ;;
+    --profile) profile=$2; shift 2 ;;
+    -p) packages+=("$2"); shift 2 ;;
+    *) shift ;;
+  esac
+done
+mkdir -p "${CARGO_TARGET_DIR}/${target}/${profile}"
+for pkg in "${packages[@]}"; do
+  printf '%s\n' "$pkg" > "${CARGO_TARGET_DIR}/${target}/${profile}/${pkg}"
+done
+BASH
+chmod +x "${TMPDIR}/bin/cargo-isolated"
+mkdir -p "${TMPDIR}/bin-isolated"
+ln -sf "${TMPDIR}/bin/cargo-isolated" "${TMPDIR}/bin-isolated/cargo"
+PATH="${TMPDIR}/bin-isolated:${PATH}" \
+FAKE_CARGO_LOG="${TMPDIR}/isolated-cargo.log" \
+TARGET_TRIPLE=aarch64-unknown-linux-musl \
+CARGO_TARGET_DIR="${TMPDIR}/isolated-target" \
+RUNNER_BINARY_ACTUAL_TOOLCHAIN_IMAGE="$RUNNER_BINARY_TOOLCHAIN_IMAGE" \
+RUNNER_BINARY_INPUT_DIGEST="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+RUNNER_BINARY_METADATA_PATH="${TMPDIR}/isolated-metadata.json" \
+  "${isolated_context}/.github/scripts/runner/runner-binary-build/compile.sh" >/dev/null
+[ "$(wc -l < "${TMPDIR}/isolated-cargo.log" | tr -d ' ')" -eq 3 ] \
+  || fail "expected isolated okou-node, batch guest, and runner Cargo invocations"
+[ "$(grep -c -- '--locked' "${TMPDIR}/isolated-cargo.log")" -eq 3 ] \
+  || fail "every isolated Cargo build must use --locked"
+grep -Eq -- '(^| )-p okou-node($| )' "${TMPDIR}/isolated-cargo.log" \
+  || fail "expected dedicated okou-node Cargo build"
+if grep -E -- '(^| )-p okou-node($| )' "${TMPDIR}/isolated-cargo.log" | grep -Eq -- '(^| )-p guest-agent($| )'; then
+  fail "okou-node and guest-agent must not share one Cargo build invocation"
+fi
+jq -e '(.guestSha256 | keys | sort) == ["guest-agent", "okou-node"]' \
+  "${TMPDIR}/isolated-metadata.json" >/dev/null \
+  || fail "isolated compile metadata must include both guest binaries"
+
 echo "runner-binary-build-test: ok"
