@@ -78,7 +78,7 @@ class NativeInstructionsTest {
             }
 
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            fun text(value: String) = checkNotNull(device.waitByPkg(app.pkgText(value)))
+            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
             fun reveal(value: String) {
                 val target = app.pkgText(value)
                 val scrollable = app.pkgSelector().scrollable(true)
@@ -98,11 +98,11 @@ class NativeInstructionsTest {
             fun click(id: Int) {
                 val label = app.getString(id)
                 reveal(label)
-                checkNotNull(device.waitByPkg(app.pkgText(label).enabled(true))).click()
+                checkNotNull(device.waitObject(app.pkgText(label).enabled(true))).click()
             }
             fun editor(requireFocus: Boolean = false, expectedText: String? = null) =
                 checkNotNull(
-                    device.waitByPkg(
+                    device.waitObject(
                         app.pkgSelector().clazz("android.widget.EditText").apply {
                             if (requireFocus) focused(true)
                             if (expectedText != null) this.text(expectedText)

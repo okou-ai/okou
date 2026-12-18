@@ -92,7 +92,7 @@ class NativeUpdateTest {
             val activity = ActivityScenario.launch(MainActivity::class.java)
             scenario = activity
             fun find(selector: BySelector): UiObject2 =
-                checkNotNull(device.waitByPkg(selector)) { "Expected update state $selector" }
+                checkNotNull(device.waitObject(selector)) { "Expected update state $selector" }
 
             device.awaitChatList(app)
             val update = device.enabledUpdateControl(app.pkgDesc(R.string.updates_download))
@@ -207,7 +207,7 @@ class NativeUpdateTest {
             app.updateOwner = owner
 
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            fun find(label: BySelector) = device.waitByPkg(label)
+            fun find(label: BySelector) = device.waitObject(label)
             fun text(value: String) = find(app.pkgText(value))
             fun button(label: BySelector): UiObject2 = device.enabledUpdateControl(label)
             fun click(label: Int) = button(app.pkgText(label)).click()
@@ -644,7 +644,7 @@ class NativeUpdateTest {
             val checkError = app.pkgText(R.string.updates_error_check)
             failNextCheck.set(true)
             instrumentation.runOnMainSync { owner.check() }
-            val latestError = checkNotNull(device.waitByPkg(checkError))
+            val latestError = checkNotNull(device.waitObject(checkError))
             val availableVersion = checkNotNull(text(updateTarget))
             assertTrue(latestError.visibleBounds.top >= availableVersion.visibleBounds.bottom)
             assertEquals(downloadBounds, button(downloadLabel).visibleBounds)
@@ -739,7 +739,7 @@ class NativeUpdateTest {
             assertTrue(device.waitGone(app.pkgText(inbox)))
             assertTrue(device.waitGone(app.pkgText(filter)))
             assertFalse(device.hasObject(app.pkgText(updateTarget)))
-            fun openOverflow() = requireNotNull(device.waitByPkg(By.desc(moreLabel))).click()
+            fun openOverflow() = requireNotNull(device.waitObject(moreAction)).click()
             openOverflow()
             click(R.string.settings)
             revealSettingsUpdate(updateNeeded)

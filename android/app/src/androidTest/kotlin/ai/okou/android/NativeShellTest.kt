@@ -310,7 +310,7 @@ class NativeShellTest {
     }
 
     private fun text(id: Int): UiObject2 =
-        requireNotNull(device.waitByPkg(label(id))) {
+        requireNotNull(device.waitObject(label(id))) {
             "Native control not found: ${app.getString(id)}"
         }
 
@@ -326,7 +326,7 @@ class NativeShellTest {
         if (findCurrent(target) == null) {
             val selector = app.pkgSelector().scrollable(true)
             if (firstChoice != null) selector.hasDescendant(appearanceOption(firstChoice))
-            fun container() = requireNotNull(device.waitByPkg(selector))
+            fun container() = requireNotNull(device.waitObject(selector))
             val visible = Condition<UiObject2, Boolean> { _ -> findCurrent(target) != null }
             // The sheet starts at the first choice. The overview can retain a scroll.
             if (firstChoice != null || !container().scrollUntil(Direction.UP, visible)) {
@@ -355,7 +355,7 @@ class NativeShellTest {
     }
 
     private fun selectAppearance(id: Int) {
-        requireNotNull(device.waitByPkg(appearanceOption(id).enabled(true))).click()
+        requireNotNull(device.waitObject(appearanceOption(id).enabled(true))).click()
         await("Appearance choice is applied") {
             !device.hasObject(appearanceOption(id)) &&
                 device.hasObject(appearanceRow().hasDescendant(label(id)))
@@ -586,7 +586,7 @@ internal fun <T : Any> UiDevice.waitFor(
     produce: UiDevice.() -> T?,
 ): T? = wait(Condition<UiDevice, T?> { it.produce() }, timeoutMs)
 
-internal fun UiDevice.waitByPkg(
+internal fun UiDevice.waitObject(
     selector: BySelector,
     timeoutMs: Long = NATIVE_WAIT_MS,
 ): UiObject2? = wait(Until.findObject(selector), timeoutMs)

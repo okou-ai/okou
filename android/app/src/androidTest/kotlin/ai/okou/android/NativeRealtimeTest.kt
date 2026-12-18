@@ -154,7 +154,7 @@ class NativeRealtimeTest {
             // Markdown paragraphs add line terminators after the unchanged visible body.
             fun label(value: String) =
                 app.pkgSelector().text(Pattern.compile(Pattern.quote(value) + "\\n*"))
-            fun text(value: String) = checkNotNull(device.waitByPkg(label(value)))
+            fun text(value: String) = checkNotNull(device.waitObject(label(value)))
             fun editText() = app.pkgSelector().clazz("android.widget.EditText")
             fun reveal(value: String) {
                 val target = label(value)
@@ -199,7 +199,7 @@ class NativeRealtimeTest {
             val stopAction = app.pkgDesc(R.string.controls_stop)
             fun clickStop() {
                 step = "Locate enabled Stop button"
-                val button = checkNotNull(device.waitByPkg(stopAction))
+                val button = checkNotNull(device.waitObject(stopAction))
                 stopBounds = button.visibleBounds.toString()
                 button.click()
             }
@@ -229,9 +229,9 @@ class NativeRealtimeTest {
             text("Personal chat").click()
             step = "Load conversation history while realtime is connecting"
             val reply = app.pkgSelector().textContains("Native history")
-            assertNotNull(device.waitByPkg(reply))
+            assertNotNull(device.waitObject(reply))
             assertFalse(device.hasObject(label(app.getString(R.string.retry))))
-            val editor = checkNotNull(device.waitByPkg(editText().enabled(true)))
+            val editor = checkNotNull(device.waitObject(editText().enabled(true)))
             editor.click()
             editor.text = "Keep this draft"
             ime(true)
@@ -306,7 +306,7 @@ class NativeRealtimeTest {
             text("Changed on another client")
             val queueTitle = app.getString(R.string.conversation_queue_count, 1)
             step = "Open the externally updated queue"
-            checkNotNull(device.waitByPkg(app.pkgDesc(queueTitle))).click()
+            checkNotNull(device.waitObject(app.pkgDesc(queueTitle))).click()
             text("External automation")
             // The queue can close without the accessibility event awaited by pressBack().
             assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
@@ -511,7 +511,7 @@ class NativeRealtimeTest {
             val followupEditor = checkNotNull(device.findObject(editText()))
             followupEditor.setText("Native follow-up")
             checkNotNull(
-                    device.waitByPkg(
+                    device.waitObject(
                         app.pkgDesc(R.string.composer_send).clickable(true).enabled(true),
                     ),
                 )

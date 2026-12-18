@@ -46,6 +46,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ChatRunningWaveTest {
+    private val defaultColors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+
+    private fun assertPrimaryRgb(pixel: Color) {
+        assertEquals(defaultColors.primary.red, pixel.red, 0.02f)
+        assertEquals(defaultColors.primary.green, pixel.green, 0.02f)
+        assertEquals(defaultColors.primary.blue, pixel.blue, 0.02f)
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatListBreathingRingExpandsAndEmitsExhaleRippleWithCleanRestAndWrap() {
@@ -63,6 +71,7 @@ class ChatRunningWaveTest {
         assertEquals(0f, trough[32, 32].alpha, 0f)
         assertEquals(0f, trough[38, 32].alpha, 0f)
         assertTrue(trough[44, 32].alpha in 0.86f..0.90f)
+        assertPrimaryRgb(trough[44, 32])
         assertEquals(0f, trough[50, 32].alpha, 0f)
         assertEquals(0f, trough[57, 32].alpha, 0f)
 
@@ -81,8 +90,8 @@ class ChatRunningWaveTest {
 
         // t=1.008s (u=0.42, inhale peak): inner ring reaches r=15.0px at full 100% opacity.
         assertEquals(0f, inhalePeak[32, 32].alpha, 0f)
-        assertEquals(1f, inhalePeak[47, 32].alpha, 0f)
-        assertEquals(1f, inhalePeak[17, 32].alpha, 0f)
+        assertEquals(defaultColors.primary, inhalePeak[47, 32])
+        assertEquals(defaultColors.primary, inhalePeak[17, 32])
 
         // t=1.560s (u=0.65, exhale ripple peak p=0.5): inner ring breathes back to r=13.9px (~96%
         // alpha), separated by a clean empty gap (r=20px) from the outer ripple peaking at 46%
@@ -91,6 +100,7 @@ class ChatRunningWaveTest {
         assertTrue(exhaleRipplePeak[46, 32].alpha in 0.94f..0.98f)
         assertEquals(0f, exhaleRipplePeak[52, 32].alpha, 0f)
         assertTrue(exhaleRipplePeak[57, 32].alpha in 0.44f..0.48f)
+        assertPrimaryRgb(exhaleRipplePeak[57, 32])
         assertEquals(0f, exhaleRipplePeak[63, 32].alpha, 0f)
 
         // t=2.040s (u=0.85, late exhale): inner ring contracts to r=12.3px (~90% alpha) while the
@@ -121,14 +131,15 @@ class ChatRunningWaveTest {
         // Hollow center (no unread-like dot).
         assertEquals(0f, pixels[32, 32].alpha, 0f)
         // Inner static ring: r=3.2dp (12.8px) at full opacity on all four axes.
-        assertEquals(1f, pixels[45, 32].alpha, 0f)
-        assertEquals(1f, pixels[19, 32].alpha, 0f)
-        assertEquals(1f, pixels[32, 45].alpha, 0f)
-        assertEquals(1f, pixels[32, 19].alpha, 0f)
+        assertEquals(defaultColors.primary, pixels[45, 32])
+        assertEquals(defaultColors.primary, pixels[19, 32])
+        assertEquals(defaultColors.primary, pixels[32, 45])
+        assertEquals(defaultColors.primary, pixels[32, 19])
         // Clear gap between inner and outer rings (r=19px).
         assertEquals(0f, pixels[51, 32].alpha, 0f)
         // Outer static ring: r=6.1dp (24.4px) at 50% opacity, with clean outer margin.
         assertTrue(pixels[56, 32].alpha in 0.45f..0.55f)
+        assertPrimaryRgb(pixels[56, 32])
         assertEquals(0f, pixels[63, 32].alpha, 0f)
     }
 
@@ -145,7 +156,7 @@ class ChatRunningWaveTest {
 
         // Outer four-petal tips sit on cardinal axes at beat rests (0°/90°/180°) and diagonals at
         // mid-beats (45°/135°).
-        assertEquals(1f, beat0Start[60, 32].alpha, 0f)
+        assertEquals(defaultColors.primary, beat0Start[60, 32])
         assertEquals(0f, beat0Start[52, 52].alpha, 0f)
         assertEquals(0f, beat0Mid[60, 32].alpha, 0f)
         assertEquals(1f, beat0Mid[52, 52].alpha, 0f)
@@ -220,26 +231,18 @@ class ChatRunningWaveTest {
     fun conversationReducedMotionKeepsTheStaticUprightOkouMarkStill() {
         val pixels = renderConversationMark(STATIC_RUNNING_FRAME)
         assertEquals(0f, pixels[32, 32].alpha, 0f)
-        assertEquals(1f, pixels[60, 32].alpha, 0f)
+        assertEquals(defaultColors.primary, pixels[60, 32])
         assertEquals(0f, pixels[52, 52].alpha, 0f)
         assertEquals(0f, pixels[37, 21].alpha, 0f)
         assertEquals(1f, pixels[43, 37].alpha, 0f)
     }
 
     private fun renderRipple(frame: Long): PixelMap = renderIndicator {
-        drawRunningWave(
-            resolvePalette(OkouColorPalette.DEFAULT, dark = false),
-            frame,
-            row = 0,
-        )
+        drawRunningWave(defaultColors, frame, row = 0)
     }
 
     private fun renderConversationMark(frame: Long): PixelMap = renderIndicator {
-        drawConversationRunningMark(
-            resolvePalette(OkouColorPalette.DEFAULT, dark = false),
-            frame,
-            paths = ConversationRunningMarkPaths(),
-        )
+        drawConversationRunningMark(defaultColors, frame, paths = ConversationRunningMarkPaths())
     }
 
     private fun renderIndicator(draw: DrawScope.() -> Unit): PixelMap {
