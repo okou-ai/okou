@@ -486,6 +486,16 @@ as an observed response. Missing categories contribute no fabricated quantities
 and make coverage partial. A registered run before its first inference can have
 complete zero totals with zero observed responses.
 
+The optional `firstLlmRequestAtMs` is the Runner host's Unix time in milliseconds
+at the first model dispatch. Authorized HTTP inference POSTs and non-prewarm
+Responses WebSocket `response.create` client frames share one timestamp per run.
+Streaming HTTP records dispatch when forwarding is enabled, before upload EOF.
+Discovery, handshake, local rejection before forwarding and server frames cannot
+set the timestamp. It is independent of live diagnostics and response completion.
+Runner reads it once during final telemetry flush, using the same spawn boundary
+as `api_to_spawn`. A missing observation or lost addon generation yields no
+latency sample. This field stays on the private control channel.
+
 For runs with live diagnostics enabled, the optional `connectors` list contains
 up to 32 distinct registered connector targets in first-use order. Entries are
 built-in slugs or `custom:<uuid>` identifiers, each at most 64 ASCII bytes.

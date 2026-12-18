@@ -30,6 +30,7 @@ from tests.model_provider_websocket_helpers import (
     set_websocket_message,
 )
 from tests.request_handler_helpers import _single_firewall_sandbox, _write_registry
+from tests.requestheaders_helpers import await_requestheaders_result
 from tests.run_usage_helpers import (
     admit,
     json_response,
@@ -139,6 +140,56 @@ def write_antigravity_registration(
             },
         },
     )
+
+
+async def test_first_request_excludes_local_auth_failure_and_survives_stream_interruption(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
+):
+    path = _write_registry(
+        tmp_path,
+        sandbox_info=_single_firewall_sandbox(
+            tmp_path,
+            run_id="run-1",
+            firewall_name="model-provider:usage-test",
+            api_entry={
+                "base": "https://openrouter.ai/api/v1/responses",
+                "auth": {"headers": {"Authorization": "Bearer token"}},
+                "permissions": [],
+            },
+            network_policy=None,
+            sandbox_fields={"usageGeneration": "generation-1"},
+        ),
+    )
+    now_ms = 1_800_000_000_123
+    monkeypatch.setattr(run_usage.time, "time_ns", lambda: now_ms * 1_000_000)
+
+    def request():
+        return real_flow(
+            with_response=False,
+            host="openrouter.ai",
+            client_ip="10.200.0.5",
+            method="POST",
+            path="/api/v1/responses",
+        )
+
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers() as auth:
+        auth.side_effect = OSError("auth unavailable")
+        rejected = request()
+        await mitm_addon.request(rejected)
+        assert rejected.response is not None
+        assert "firstLlmRequestAtMs" not in read_usage(control)
+
+        auth.side_effect = None
+        flow = request()
+        flow.request.headers["Content-Length"] = str(mitm_addon.STREAM_BUFFER_LIMIT + 1)
+        await await_requestheaders_result(mitm_addon.requestheaders(flow))
+        assert callable(flow.request.stream)
+        assert read_usage(control)["firstLlmRequestAtMs"] == now_ms
+        now_ms += 500
+        flow.error = Error("interrupted upload")
+        mitm_addon.error(flow)
+        await admit(real_flow)
+        assert read_usage(control)["firstLlmRequestAtMs"] == now_ms - 500
 
 
 @pytest.mark.parametrize("billable", [False, True])
@@ -297,6 +348,8 @@ async def test_websocket_idle_prewarm_multiple_responses_and_flush(
     monkeypatch,
 ):
     capture_deferred_callbacks(monkeypatch)
+    now_ms = 1_800_000_000_000
+    monkeypatch.setattr(run_usage.time, "time_ns", lambda: now_ms * 1_000_000)
     path = write_registration(tmp_path)
     with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
         flow = make_openai_responses_websocket_request_flow(real_flow)
@@ -307,7 +360,9 @@ async def test_websocket_idle_prewarm_multiple_responses_and_flush(
         mitm_addon.responseheaders(flow)
         mitm_addon.response(flow)
         assert read_usage(control)["outstandingResponses"] == 0
+        assert "firstLlmRequestAtMs" not in read_usage(control)
         for response_id, prewarm in [("warm", True), ("one", False), ("two", False)]:
+            now_ms += 100
             set_websocket_message(
                 flow,
                 from_client=True,
@@ -320,7 +375,12 @@ async def test_websocket_idle_prewarm_multiple_responses_and_flush(
                 ).encode(),
             )
             mitm_addon.websocket_message(flow)
-            assert read_usage(control)["outstandingResponses"] == (0 if prewarm else 1)
+            pending = read_usage(control)
+            assert pending["outstandingResponses"] == (0 if prewarm else 1)
+            if prewarm:
+                assert "firstLlmRequestAtMs" not in pending
+            else:
+                assert pending["firstLlmRequestAtMs"] == 1_800_000_000_200
             feed_websocket_server_message(
                 flow,
                 json.dumps({"type": "response.created", "response": {"id": response_id}}).encode(),
@@ -335,6 +395,9 @@ async def test_websocket_idle_prewarm_multiple_responses_and_flush(
         assert after_responses["totals"]["total"] == 140
         assert after_responses["observedResponses"] == 2
         mitm_addon.websocket_end(flow)
+        # HTTP fallback must not start a second clock for the same run.
+        await admit(real_flow)
+        assert read_usage(control)["firstLlmRequestAtMs"] == 1_800_000_000_200
     assert read_usage(control)["totals"]["total"] == 140
 
 
@@ -357,6 +420,8 @@ async def test_registry_refresh_restart_and_lost_retention_are_explicit(
         run_usage.initialize("replacement-generation")
         registry.load_registry_state(str(path))
         assert "history_lost" in read_usage(control)["reasons"]
+        await admit(real_flow)
+        assert "firstLlmRequestAtMs" not in read_usage(control)
         write_registration(tmp_path, run_id="run-2", generation="replacement-generation")
         registry.load_registry_state(str(path))
         assert read_usage(control)["state"] == "unavailable"
@@ -538,6 +603,7 @@ async def test_known_usage_survives_later_malformed_event_in_same_chunk(
         flow_target = {"host": "openrouter.ai", "path": "/api/v1/" + protocol}
     with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
         flow = await admit(real_flow, **flow_target)
+        assert read_usage(control)["firstLlmRequestAtMs"] > 0
         flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
         mitm_addon.responseheaders(flow)
         if protocol == "responses":
@@ -944,6 +1010,7 @@ async def test_costly_websocket_client_intent_commits_after_complete_inspection(
         assert (await pulse)["outstandingResponses"] == 0
         observed = read_usage(control)
         assert observed["outstandingResponses"] == int(repetitions == 250_000)
+        assert ("firstLlmRequestAtMs" in observed) is (repetitions == 250_000)
         assert ("ambiguous_response" in observed["reasons"]) is (repetitions == 350_000)
         assert observed["totals"]["total"] == 0
         mitm_addon.websocket_end(flow)
@@ -1147,6 +1214,7 @@ async def test_antigravity_non_inference_and_cloud_code_inference_usage(
             mitm_addon.response(flow)
 
         before_inference = read_usage(control)
+        assert "firstLlmRequestAtMs" not in before_inference
         assert before_inference["observedResponses"] == 0
         assert before_inference["outstandingResponses"] == 0
         assert before_inference["complete"] is True
@@ -1309,6 +1377,7 @@ async def test_antigravity_unsupported_post_fails_closed_without_anthropic_fallb
     # If an Anthropic SSE fallback parser ran on text/event-stream, reasons would
     # include "interrupted" because no message_stop event appeared.
     assert result["reasons"] == ["missing_usage", "unsupported_protocol"]
+    assert "firstLlmRequestAtMs" not in result
 
 
 async def test_antigravity_interrupted_sse_retains_partial_usage(

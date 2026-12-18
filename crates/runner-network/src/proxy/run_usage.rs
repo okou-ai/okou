@@ -78,6 +78,7 @@ pub struct RunUsageSnapshot {
     pub run_id: RunId,
     pub revision: u64,
     pub sampled_at_ms: u64,
+    pub first_llm_request_at_ms: Option<u64>,
     pub observed_responses: u64,
     pub outstanding_responses: u64,
     pub complete: bool,
@@ -104,6 +105,13 @@ pub enum RunUsageObservation {
 #[serde(rename_all = "camelCase")]
 struct Params {
     run_id: RunId,
+}
+
+impl super::ProxyRegistryHandle {
+    /// Pin the registry's current addon launch before the agent can issue requests.
+    pub fn run_usage(&self, run_id: RunId) -> MitmRunUsage {
+        MitmUsageHandle::new(self.control.clone()).for_run(run_id)
+    }
 }
 
 impl MitmUsageHandle {
@@ -195,6 +203,10 @@ impl RunUsageSnapshot {
             })
             && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
+            && self.first_llm_request_at_ms.is_none_or(|ms| {
+                (1..=self.sampled_at_ms).contains(&ms)
+                    && !self.reasons.contains(&CoverageReason::HistoryLost)
+            })
             && self.revision <= MAX_QUANTITY
             && self.observed_responses <= MAX_RESPONSES
             && self.outstanding_responses <= MAX_RESPONSES

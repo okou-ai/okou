@@ -2314,6 +2314,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         .mitm_jsonl_flush
         .as_ref()
         .map(|handle| handle.for_run(context.run_id, config.log_paths.network_log(context.run_id)));
+    let run_usage = config.registry.run_usage(context.run_id);
     let pre_spawn_start = &start;
     let pre_spawn_telemetry = &mut *telemetry;
     let prepared_agent = model_catalog_prefetch
@@ -2401,7 +2402,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                             timing.ready_at,
                         );
                     }
-                    record_api_startup_boundaries(
+                    let spawn_ms = record_api_startup_boundaries(
                         context,
                         telemetry,
                         start.reuse_result,
@@ -2409,6 +2410,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                         timing.shell_started_at,
                         timing.ready_at,
                     );
+                    telemetry.track_first_llm_request(run_usage, spawn_ms, context.api_start_time);
                     telemetry.record_sandbox_startup(
                         start.sandbox_startup_path,
                         start.reuse_result,

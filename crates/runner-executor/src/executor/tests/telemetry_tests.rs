@@ -16,8 +16,7 @@ use sandbox_mock::{MockSandbox, MockSandboxFactory, MockSandboxOverrides};
 
 use super::super::env::guest_connector_account_context_file_path;
 use super::super::telemetry::{
-    RunnerPreSpawnPhase, RunnerSpawnTiming, elapsed_since_api_start_ms,
-    record_api_startup_boundaries,
+    RunnerPreSpawnPhase, RunnerSpawnTiming, record_api_startup_boundaries,
 };
 use super::super::{
     BlankPoolSelection, BlankPoolSelectionReason, ExecutionHooks, FinalizingHandoffOutcome,
@@ -40,7 +39,7 @@ use crate::resource_budget::ResourceBudget;
 use crate::telemetry::{
     JobTelemetry, RunnerPreSpawnAttribution, RunnerPreSpawnConcurrencyBucket,
     RunnerResourceBudgetLeaseCountBucket, RunnerResourceBudgetOccupancy,
-    RunnerResourceBudgetUtilizationBucket, RunnerStartupPath,
+    RunnerResourceBudgetUtilizationBucket, RunnerStartupPath, elapsed_since_api_start_ms,
 };
 use crate::test_fixtures::raw_http::{RawHttpAction, RawHttpTestServer};
 use runner_host::paths::RunnerPaths;
@@ -146,7 +145,7 @@ fn api_startup_boundaries_record_the_effective_path_and_exact_reuse_result() {
 
         let agent_ready_at = Instant::now();
         let shell_started_at = agent_ready_at - Duration::from_millis(1);
-        record_api_startup_boundaries(
+        let spawn_ms = record_api_startup_boundaries(
             &context,
             &mut telemetry,
             reuse_result,
@@ -192,6 +191,7 @@ fn api_startup_boundaries_record_the_effective_path_and_exact_reuse_result() {
         assert!(execute.runner_resource_budget_lease_count_bucket.is_none());
         let durations = telemetry.pending_ops_with_duration_snapshot();
         assert_eq!(durations[0].0, "api_to_spawn");
+        assert_eq!(spawn_ms, context.api_start_time.unwrap() + durations[0].1);
         assert_eq!(durations[1].0, "api_to_agent_ready");
         assert!(durations[1].1 > durations[0].1);
     }
