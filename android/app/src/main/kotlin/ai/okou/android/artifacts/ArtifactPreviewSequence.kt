@@ -340,7 +340,8 @@ private fun ArtifactPreviewSequenceContent(
     }
     val toolbarSave = if (presentation) null else original?.let { { export.save(it) } }
     val toolbarShare = if (presentation) null else export.share
-    val toolbarOpenWith = if (presentation) null else export.openWith
+    val toolbarOpenWith =
+        if (presentation || current?.content is ArtifactContent.ZipUnsafe) null else export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
     val hasMediaActions =
         toolbarSource != null ||

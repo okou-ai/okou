@@ -10,6 +10,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.LocalFilePreviewItem
 import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
@@ -19,6 +20,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -235,5 +238,143 @@ class ArtifactTarPreviewTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_dir_src"), 5_000)
         compose.onNodeWithText("leaf.txt").performClick()
         compose.waitUntilExactlyOneExists(hasText("Inside TarGz inside ZIP"), 5_000)
+    }
+
+    private fun buildDeclaredBombTarGzBytes(): ByteArray {
+        val header = ByteArray(512)
+        "bomb.bin".toByteArray(Charsets.UTF_8).copyInto(header, 0)
+        "0000644\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 100)
+        "0000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 108)
+        "0000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 116)
+        ((200L * 1024 * 1024).toString(8).padStart(11, '0') + "\u0000")
+            .toByteArray(Charsets.US_ASCII)
+            .copyInto(header, 124)
+        "00000000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 136)
+        for (i in 148 until 156) header[i] = ' '.code.toByte()
+        header[156] = '0'.code.toByte()
+        "ustar\u000000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
+        var sum = 0L
+        for (b in header) sum += (b.toInt() and 0xFF).toLong()
+        (sum.toString(8).padStart(6, '0') + "\u0000 ")
+            .toByteArray(Charsets.US_ASCII)
+            .copyInto(header, 148)
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(header) }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun omitsOpenWithInToolbarAndStatusForRemoteUnsafeTarGz() {
+        val bombTarGz = buildDeclaredBombTarGzBytes()
+        val bombId = "20000000-2000-4000-8000-000000000002"
+        val invalidText = compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)
+        val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
+        val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
+        val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
+        val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
+
+        ChatListApiFixture().use { api ->
+            ArtifactApiFixture(api).apply { install() }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/$bombId" ->
+                        jsonResponse(
+                            """{"id":"$bombId","title":"bomb.tar.gz","kind":"file","createdAt":"2026-12-18T10:00:00.000Z","updatedAt":"2026-12-18T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-bomb-ui","filename":"bomb.tar.gz","contentType":"application/gzip","size":${bombTarGz.size},"url":"/artifacts/bombui0001.gz","previewImageUrl":null}}""",
+                        )
+                    "/api/artifact-references/bombui0001.gz" ->
+                        jsonResponse(
+                            """{"artifactId":"$bombId","url":"${api.server.url("/bytes/bomb-ui.tar.gz")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/bytes/bomb-ui.tar.gz")}","downloadAllowed":true,"filename":"bomb.tar.gz","contentType":"application/gzip","target":{"kind":"file","id":"file-bomb-ui"}}""",
+                        )
+                    "/bytes/bomb-ui.tar.gz" -> MockResponse().setBody(Buffer().write(bombTarGz))
+                    else -> previous(request)
+                }
+            }
+            val model = createModel(api)
+            val item = ArtifactItem(bombId, "bomb.tar.gz", ArtifactKind.File, null)
+            val visit =
+                ArtifactPreviewVisit(
+                    CHAT_PERSONAL,
+                    listOf(ArtifactPreviewEntry(bombId, "bomb.tar.gz", item = item)),
+                    start = 0,
+                )
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.showArtifactVisit(visit)
+            }
+            compose.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        val page = rememberArtifactPageState()
+                        val saveLauncher = rememberArtifactSaveLauncher(model, page)
+                        ArtifactPreviewSequence(
+                            model = model,
+                            visit = visit,
+                            wide = false,
+                            onBack = {},
+                            backLabel = UiR.string.back,
+                            page = page,
+                            saveLauncher = saveLauncher,
+                        )
+                    }
+                }
+            }
+            compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
+            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+            compose
+                .onNode(
+                    hasContentDescription(moreDesc) and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                )
+                .performClick()
+            compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
+            compose.onNodeWithText(shareLabel).assertIsDisplayed()
+            compose.onNodeWithText(openWithLabel).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun omitsOpenWithInToolbarAndStatusForLocalUnsafeTarGz() {
+        val bombBytes = buildDeclaredBombTarGzBytes()
+        val bombFile = temporary.newFile("bomb-local.tar.gz").apply { writeBytes(bombBytes) }
+        val invalidText = compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)
+        val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
+        val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
+        val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
+        val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
+
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "local-bomb-targz",
+                                    kind = LocalFilePreviewKind.Zip,
+                                    filename = "bomb-local.tar.gz",
+                                    contentType = "application/gzip",
+                                    size = bombFile.length(),
+                                    file = LocalFileState.Ready(bombFile),
+                                ),
+                            ),
+                        wide = false,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
+        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        compose
+            .onNode(
+                hasContentDescription(moreDesc) and
+                    hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+            )
+            .performClick()
+        compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
+        compose.onNodeWithText(shareLabel).assertIsDisplayed()
+        compose.onNodeWithText(openWithLabel).assertDoesNotExist()
     }
 }

@@ -464,6 +464,7 @@ internal fun LocalFileViewer(
             )
         var pdfPagingLocked by
             remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
+        var unsafeArchiveKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
         val handleBack: () -> Unit = {
             export.cancelHandoff()
             onBack()
@@ -481,7 +482,10 @@ internal fun LocalFileViewer(
         }
         val openSelectedExternally: (() -> Unit)? =
             activeReadyFile
-                ?.takeIf { canOpenOriginalExternally(selectedMediaType, selectedSafeFilename) }
+                ?.takeIf {
+                    selectedItem.accessKey !in unsafeArchiveKeys &&
+                        canOpenOriginalExternally(selectedMediaType, selectedSafeFilename)
+                }
                 ?.let {
                     {
                         val openKey = selectedItem.accessKey
@@ -672,6 +676,11 @@ internal fun LocalFileViewer(
                                 if (matchingReturn != null && zipReturnFocus == matchingReturn) {
                                     zipReturnFocus = null
                                 }
+                            },
+                            onUnsafeChanged = { unsafe ->
+                                unsafeArchiveKeys =
+                                    if (unsafe) unsafeArchiveKeys + item.accessKey
+                                    else unsafeArchiveKeys - item.accessKey
                             },
                             modifier = pageModifier,
                         )
@@ -1142,9 +1151,12 @@ private fun LocalZipPreviewPage(
     onOpenEntry: (File, ZipArchiveIndex, Int) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
+    onUnsafeChanged: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
+    val latestOnUnsafeChanged by rememberUpdatedState(onUnsafeChanged)
+    DisposableEffect(Unit) { onDispose { latestOnUnsafeChanged(false) } }
     var loadState by
         remember(file) {
             mutableStateOf<LocalZipLoadState>(
@@ -1156,16 +1168,17 @@ private fun LocalZipPreviewPage(
             )
         }
     LaunchedWhenInteractive(file, mediaType, filename) {
-        when (file) {
-            LocalFileState.Loading -> loadState = LocalZipLoadState.Loading
-            LocalFileState.Unavailable -> loadState = LocalZipLoadState.Unavailable
-            is LocalFileState.Ready -> {
-                val format = detectArchiveFormat(mediaType, filename)
-                if (format == null) {
-                    loadState = LocalZipLoadState.Invalid
-                } else {
-                    loadState = LocalZipLoadState.Loading
-                    loadState =
+        val nextState =
+            when (file) {
+                LocalFileState.Loading -> LocalZipLoadState.Loading
+                LocalFileState.Unavailable -> LocalZipLoadState.Unavailable
+                is LocalFileState.Ready -> {
+                    val format = detectArchiveFormat(mediaType, filename)
+                    if (format == null) {
+                        LocalZipLoadState.Invalid
+                    } else {
+                        loadState = LocalZipLoadState.Loading
+                        latestOnUnsafeChanged(false)
                         withContext(Dispatchers.IO) {
                             val coroutineContext = currentCoroutineContext()
                             if (!file.file.isFile || !file.file.canRead()) {
@@ -1192,9 +1205,11 @@ private fun LocalZipPreviewPage(
                                 }
                             }
                         }
+                    }
                 }
             }
-        }
+        loadState = nextState
+        latestOnUnsafeChanged(nextState == LocalZipLoadState.Unsafe)
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalZipLoadState.Loading)
     ArtifactReadingPreviewFrame(

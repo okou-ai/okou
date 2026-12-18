@@ -27,6 +27,12 @@ private const val TAR_PREFIX_LENGTH = 155
 
 private const val TYPE_REGULAR_OLD: Byte = 0
 private const val TYPE_REGULAR: Byte = '0'.code.toByte()
+private const val TYPE_HARDLINK: Byte = '1'.code.toByte()
+private const val TYPE_SYMLINK: Byte = '2'.code.toByte()
+private const val TYPE_CHAR_DEVICE: Byte = '3'.code.toByte()
+private const val TYPE_BLOCK_DEVICE: Byte = '4'.code.toByte()
+private const val TYPE_DIRECTORY: Byte = '5'.code.toByte()
+private const val TYPE_FIFO: Byte = '6'.code.toByte()
 private const val TYPE_GNU_LONGNAME: Byte = 'L'.code.toByte()
 private const val TYPE_GNU_LONGLINK: Byte = 'K'.code.toByte()
 private const val TYPE_PAX_HEADER: Byte = 'x'.code.toByte()
@@ -345,8 +351,16 @@ internal object TarArchiveReader {
                 }
             }
 
+            val hasNoPayload =
+                typeflag == TYPE_HARDLINK ||
+                    typeflag == TYPE_SYMLINK ||
+                    typeflag == TYPE_CHAR_DEVICE ||
+                    typeflag == TYPE_BLOCK_DEVICE ||
+                    typeflag == TYPE_DIRECTORY ||
+                    typeflag == TYPE_FIFO
             val effectiveGlobalSize = if (clearGlobalPaxSize) null else globalPaxSize
-            val effectiveSize = pendingPaxSize ?: effectiveGlobalSize ?: headerSize
+            val effectiveSize =
+                if (hasNoPayload) 0L else pendingPaxSize ?: effectiveGlobalSize ?: headerSize
             val paddedSize = paddedBlockSize(effectiveSize) ?: return ZipInspectResult.Corrupt
             val dataOffset = source.currentOffset
 

@@ -289,6 +289,8 @@ class TarArchiveReaderTest {
                                 payload = globalPax,
                                 typeflag = 'g'.code.toByte(),
                             ),
+                            // Directory entry must ignore global PAX size so stream stays aligned.
+                            RawTarEntry(name = "docs/".toByteArray(), typeflag = '5'.code.toByte()),
                             RawTarEntry(
                                 name = "PaxHeaders/file".toByteArray(),
                                 payload = perEntryPax,
