@@ -448,7 +448,8 @@ internal fun LocalFileViewer(
                     selectedMediaType
                 }
             }
-        val canOpenSelected = activeReadyFile != null && selectedItem.accessKey !in unsafeArchiveKeys
+        val canOpenSelected =
+            activeReadyFile != null && selectedItem.accessKey !in unsafeArchiveKeys
         val export =
             rememberLocalPreviewExport(
                 activeKey = selectedItem.accessKey,
