@@ -1327,4 +1327,133 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
       expect(reauth.body.error.code).toBe("CONFLICT");
     },
   );
+
+  it(
+    "completes DCR step-up reauthorization without offline_access conflict and refreshes without unauthenticated POST probe or multi-AS drift",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
+      mockEnv("APP_URL", "https://app.okou.ai");
+
+      const envSetup = prepareMcpRunEnv();
+      const { actor } = envSetup;
+      const suffix = randomUUID().slice(0, 8);
+      const endpoint = `https://dcr-stepup-${suffix}.example.test/mcp`;
+      const primaryIssuer = `https://dcr-idp-primary-${suffix}.example.test`;
+      const secondaryIssuer = `https://dcr-idp-secondary-${suffix}.example.test`;
+
+      const provider = mockAutomaticMcpOAuthProvider(context, {
+        endpoint,
+        issuer: primaryIssuer,
+        registration: "dcr",
+        authentication: "oauth",
+        challengeScope: "read",
+        metadataScopes: ["read"],
+        authorizationServerScopes: ["read", "admin"],
+        authorizationCodeScopes: ["read", "read admin"],
+        initialExpiresIn: 3600,
+      });
+
+      const connector = await connectors.createCustomConnector(actor, {
+        kind: "mcp",
+        displayName: "DCR Step-Up & Direct Refresh MCP",
+        endpoint,
+        transport: "streamable-http",
+        authMode: "automatic",
+        fields: [],
+        headerInjections: [],
+        queryInjections: [],
+      });
+
+      const initialUrl = await connectors.startCustomConnectorOAuth2(
+        actor,
+        connector.id,
+        { intent: "add" },
+      );
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        code: "dcr-initial-code",
+        state: oauthStateFromUrl(initialUrl),
+        iss: primaryIssuer,
+      });
+
+      const [account] = await connectors.listCustomConnectorAccounts(
+        actor,
+        connector.id,
+      );
+      if (!account) {
+        throw new Error("Expected connected DCR account");
+      }
+
+      const started = await envSetup.startRun({
+        prompt: "Step-up and refresh DCR MCP",
+      });
+
+      // Later AS starts advertising offline_access, PRM reorders multi-AS list,
+      // and the MCP endpoint rejects unauthenticated POST probes with 403.
+      provider.advertiseAuthorizationServerScopes([
+        "read",
+        "admin",
+        "offline_access",
+      ]);
+      provider.advertiseAuthorizationServers([secondaryIssuer, primaryIssuer]);
+      let postProbeCountDuringReauthAndRefresh = 0;
+      server.use(
+        http.post(endpoint, () => {
+          postProbeCountDuringReauthAndRefresh += 1;
+          return new HttpResponse(null, { status: 403 });
+        }),
+      );
+
+      const reauth = await accept(
+        mcpApi.reauthorizeOAuth({
+          headers: bearerHeaders(started.okouToken),
+          body: {
+            target: { kind: "custom", customConnectorId: connector.id },
+            scopes: ["admin"],
+          },
+        }),
+        [200],
+      );
+      expect(reauth.body.kind).toBe("oauth");
+      if (reauth.body.kind !== "oauth") {
+        throw new Error("Expected oauth reauthorization response");
+      }
+      const reauthUrl = new URL(reauth.body.authorizationUrl);
+      expect(reauthUrl.origin).toBe(primaryIssuer);
+      expect(reauthUrl.searchParams.get("scope")).toBe("read admin");
+
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        code: "dcr-stepup-code",
+        state: oauthStateFromUrl(reauth.body.authorizationUrl),
+        iss: primaryIssuer,
+      });
+
+      const inlineTarget = firstInlineCustomFirewallApi(
+        started.execution.firewalls,
+        connector.id,
+      );
+      const refreshed = await accept(
+        runFirewallAuthApi.firewallAuth({
+          headers: bearerHeaders(started.execution.firewallToken),
+          body: {
+            authHeaders: inlineTarget.api.auth.headers ?? {},
+            forceRefresh: true,
+            matchedFirewall: {
+              name: inlineTarget.firewall.name,
+              apiId: inlineTarget.api.id ?? "api-0",
+              base: inlineTarget.api.base,
+              customConnectorId: connector.id,
+              sourceId: account.id,
+              routingVariables: {},
+            },
+          },
+        }),
+        [200],
+      );
+      expect(refreshed.body.headers.Authorization).toBe(
+        "Bearer automatic-refreshed-access-token",
+      );
+      expect(postProbeCountDuringReauthAndRefresh).toBe(0);
+    },
+  );
 });
