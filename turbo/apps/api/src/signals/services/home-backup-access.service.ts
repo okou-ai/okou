@@ -71,6 +71,7 @@ export const resolveHomeBackupTarget$ = command(
                 eq(producer.runnerProfile, input.profile),
                 eq(runnerState.runnerGroup, producer.runnerGroup),
                 eq(runnerState.heartbeatGeneration, input.heartbeatGeneration),
+                inArray(runnerState.mode, ["running", "draining"]),
                 gt(runnerState.lastSeenAt, freshAfter),
               ),
             )

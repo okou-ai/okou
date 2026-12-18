@@ -57,8 +57,11 @@ const deleteAndCleanUp$ = command(
     waitUntil(
       tapError(
         set(deleteThreadHomeBackup$, args, AbortSignal.timeout(30_000)),
-        () => {
-          L.error("Home backup purge failed", { threadId: args.threadId });
+        (error) => {
+          L.error("Home backup purge failed", {
+            threadId: args.threadId,
+            error,
+          });
         },
       ),
     );

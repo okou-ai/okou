@@ -1305,7 +1305,7 @@ function generatePresignedPutUrlWithClient(
     const conditionHeader =
       expectedEtag === null
         ? "if-none-match"
-        : expectedEtag !== undefined
+        : expectedEtag
           ? "if-match"
           : undefined;
     const command = new PutObjectCommand({
@@ -1315,7 +1315,7 @@ function generatePresignedPutUrlWithClient(
       Metadata: options.metadata,
       ContentLength: options.contentLength,
       ...(expectedEtag === null ? { IfNoneMatch: "*" } : {}),
-      ...(typeof expectedEtag === "string" ? { IfMatch: expectedEtag } : {}),
+      ...(expectedEtag ? { IfMatch: expectedEtag } : {}),
       ...(checksumSha256 ? { ChecksumSHA256: checksumSha256 } : {}),
     });
     const signable = [
@@ -1443,7 +1443,7 @@ function signPresignedGetUrl(
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: key,
-    IfMatch: options?.ifMatch,
+    ...(options?.ifMatch ? { IfMatch: options.ifMatch } : {}),
     ...(options?.responseCacheControl
       ? { ResponseCacheControl: options.responseCacheControl }
       : {}),

@@ -69,7 +69,8 @@ const upload$ = command(
     const key = homeKey(target);
     const head = await get(s3ObjectHead(bucket, key, undefined, signal));
     signal.throwIfAborted();
-    const expectedEtag = head.kind === "missing" ? null : head.etag;
+    const expectedEtag =
+      head.kind === "missing" ? null : head.etag || undefined;
     if (expectedEtag === undefined) {
       return unavailable;
     }

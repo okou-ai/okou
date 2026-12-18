@@ -409,6 +409,48 @@ describe("Runner Home backups", () => {
   );
 
   it(
+    "allows draining readers, denies stopping readers, and revokes reads on Run cancellation",
+    {
+      timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+    },
+    async () => {
+      const home = await completedHome(entitled);
+      const first = await home.requestUpload();
+      expect(first.put().status).toBe(200);
+      const read = await home.startReader();
+
+      await runs.registerDirectRunner(entitled.runnerGroup, {
+        runnerIdentity: {
+          runnerId: read.runnerId,
+          heartbeatGeneration: read.heartbeatGeneration,
+        },
+        heartbeat: { snapshotSequence: 2, mode: "draining" },
+      });
+      await accept(access(read), [200]);
+
+      await runs.registerDirectRunner(entitled.runnerGroup, {
+        runnerIdentity: {
+          runnerId: read.runnerId,
+          heartbeatGeneration: read.heartbeatGeneration,
+        },
+        heartbeat: { snapshotSequence: 3, mode: "stopping" },
+      });
+      await accept(access(read), [404]);
+
+      await runs.registerDirectRunner(entitled.runnerGroup, {
+        runnerIdentity: {
+          runnerId: read.runnerId,
+          heartbeatGeneration: read.heartbeatGeneration,
+        },
+        heartbeat: { snapshotSequence: 4, mode: "running" },
+      });
+      await accept(access(read), [200]);
+      await runs.requestCancelRun(entitled.actor, read.runId, [200]);
+      await accept(access(read), [404]);
+    },
+  );
+
+  it(
     "grants the previous Home across a framework switch without continuing the old CLI session",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -676,6 +718,20 @@ describe("Runner Home backups", () => {
       home.storage.overrideNextHead(() => {
         return headResponse({
           ...head,
+          Metadata: { ...head?.Metadata, "backup-kind": "unknown" },
+        });
+      });
+      const repairGrant = await accept(
+        access({ ...home.uploadRequest, kind: "session" }),
+        [200],
+      );
+      expect(repairGrant.body).toMatchObject({
+        action: "upload",
+        headers: { "if-match": head?.ETag },
+      });
+      home.storage.overrideNextHead(() => {
+        return headResponse({
+          ...head,
           Metadata: { ...head?.Metadata, "source-run-id": randomUUID() },
         });
       });
@@ -684,6 +740,14 @@ describe("Runner Home backups", () => {
         return headResponse({ ...head, ETag: undefined });
       });
       await accept(access(read), [404]);
+      home.storage.overrideNextHead(() => {
+        return headResponse({ ...head, ETag: "" });
+      });
+      await accept(access(read), [404]);
+      home.storage.overrideNextHead(() => {
+        return headResponse({ ...head, ETag: "" });
+      });
+      await accept(access({ ...home.uploadRequest, kind: "session" }), [404]);
       home.storage.overrideNextHead(() => {
         return new HttpResponse(null, { status: 404 });
       });
