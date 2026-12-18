@@ -180,6 +180,19 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
+/// Validate the entire configuration before changing the running endpoint.
+pub(crate) fn normalized_relay_urls(urls: &[String]) -> Result<Vec<String>, String> {
+    let mut origins = Vec::with_capacity(urls.len());
+    for raw in urls {
+        let origin = normalized_origin(&validate_relay_url(raw)?)
+            .ok_or_else(|| format!("Invalid iroh relay URL '{raw}': missing origin"))?;
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    Ok(origins)
+}
+
 /// Parses validated relay URLs into an `iroh::RelayMap`, optionally attaching
 /// an upstream `iroh` native `auth_token` (`Authorization: Bearer <token>`).
 pub fn parse_relay_map(
@@ -242,15 +255,8 @@ pub fn is_home_relay_connected(endpoint: &Endpoint) -> bool {
 /// any remaining configured relay origins (deduplicated). Putting the active home
 /// relay first lets dialers target the host's actual regional relay immediately.
 pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]) -> Vec<String> {
-    let mut ordered = Vec::with_capacity(configured_relays.len() + 1);
-    for relay_url in endpoint.addr().relay_urls() {
-        if let Ok(parsed) = url::Url::parse(relay_url.as_str())
-            && let Some(origin) = normalized_origin(&parsed)
-            && !ordered.contains(&origin)
-        {
-            ordered.push(origin);
-        }
-    }
+    // iroh can still report the previous home while it processes a removal.
+    let mut ordered = Vec::with_capacity(configured_relays.len());
     for raw in configured_relays {
         if let Ok(parsed) = validate_relay_url(raw)
             && let Some(origin) = normalized_origin(&parsed)
@@ -259,6 +265,12 @@ pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]
             ordered.push(origin);
         }
     }
+    let homes: Vec<_> = endpoint
+        .addr()
+        .relay_urls()
+        .filter_map(|url| normalized_origin(url))
+        .collect();
+    ordered.sort_by_key(|origin| !homes.contains(origin));
     ordered
 }
 
