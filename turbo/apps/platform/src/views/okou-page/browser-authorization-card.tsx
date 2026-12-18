@@ -66,7 +66,6 @@ export function BrowserAuthorizationCard({
       </div>
       {!unavailable && (
         <Button
-          variant="secondary"
           className="w-full shrink-0 @[640px]:w-auto"
           disabled={loading || busy || (enabled && !failed)}
           pending={busy}

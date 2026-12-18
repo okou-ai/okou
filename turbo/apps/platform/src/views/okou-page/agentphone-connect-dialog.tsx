@@ -167,12 +167,10 @@ function ConnectionDetail({
 export function AgentPhoneConnectionCodeContent({
   phoneNumber,
   connectionCode,
-  inline = false,
   onOpenMessages,
 }: {
   readonly phoneNumber: string;
   readonly connectionCode: AgentPhoneLinkCodeResponse;
-  readonly inline?: boolean;
   readonly onOpenMessages?: () => void;
 }) {
   const { t } = useTranslation();
@@ -200,11 +198,7 @@ export function AgentPhoneConnectionCodeContent({
           <a
             href={messageHref}
             onClick={onOpenMessages}
-            className={cn(
-              buttonVariants(),
-              "w-full sm:w-auto",
-              inline && "bg-foreground text-background hover:bg-foreground/90",
-            )}
+            className={cn(buttonVariants(), "w-full sm:w-auto")}
             data-testid="agentphone-open-messages"
           >
             {t(($) => {
