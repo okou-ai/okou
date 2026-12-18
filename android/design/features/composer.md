@@ -60,8 +60,8 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
   timer with reserved width, turning `Error` in the final 10 seconds, live mic
   waveform).
 - **Tap to record:** Starts inline recording without changing keyboard
-  visibility (`Stop` saves a voice draft; `To text` inserts an editable
-  transcript).
+  visibility (`Stop and save voice draft` saves a voice draft; `To text` inserts
+  an editable transcript).
 - **Hold to record:** Expands a full-window circular recording surface from the
   mic button's screen position (dismissing the keyboard without shifting the
   mic or slide targets; RTL-mirrored). Place two large circular slide targets
@@ -76,7 +76,7 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Release over `Send`                                  | Privately upload the clip and send once while this unchanged composer remains active (upload failure cancels auto-send; never auto-resumes). |
 | Release over `To text`                               | Restore editor focus and keyboard; dictate into the original selection and place caret after transcript without sending.             |
-| Other release, `Stop`, Back, interruption, or `60s`  | Keep as a voice draft (`60s` limit overrides a highlighted target).                                                                  |
+| Other release, stop, Back, interruption, or `60s`    | Keep as a voice draft (`60s` limit overrides a highlighted target).                                                                  |
 | No speech, quota/transcription failure, or edit race | Keep the recording and current editor text intact.                                                                                   |
 
 - **Voice drafts:** Show up to 2 clips inline above the editor (all clips in
@@ -306,7 +306,7 @@ edits, and show one Snackbar `8dp` above `Send to`:
 ### Queue and Stop
 
 Show `Queue` (`24dp` icon + upper-end `Primary`/`OnPrimary` numeric `Badge`,
-`99+` cap with exact TalkBack count) beside `More` (`4dp` gap) whenever
+`99+` cap with exact TalkBack count) beside More (`4dp` gap) whenever
 automation triggers are queued. Opens the shared adaptive Queue panel (fixed
 height across edits, `schedule` icon, up to two-line summary, trailing `close`
 skip button (`Skip this automation`), `No queued items` when empty). Skipping a trigger removes it

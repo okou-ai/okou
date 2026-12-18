@@ -120,9 +120,10 @@ sheet drag, or Escape dismisses directly to the conversation).
   and reloading Gmail inline images/previews whenever Gmail replaces the draft
   message. Open previewable attachments (images, PDFs, video, audio, and
   UTF-8 text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-  local viewer above the modal (`Save` and `Share` once ready); keep
-  unpreviewable or oversized files in the adaptive panel (`Save` and
-  `Open with`, reserving `Preview unavailable` for unreadable files). Offer
+  local viewer above the modal (`Open with`, `Share file`/`Share image`, and
+  `Save file`/`Save image` once ready); keep unpreviewable or oversized files in
+  the adaptive panel (`Save` and `Open with`, reserving `Preview unavailable`
+  for unreadable files). Offer
   `Open in Gmail` / `Open in Outlook` via
   [External links](../shared/layout-and-navigation.md#external-links) when
   available. Cancel pending downloads when leaving.
@@ -140,7 +141,8 @@ sheet drag, or Escape dismisses directly to the conversation).
     automatically once sent.` with `Check status` (restoring writes if the
     draft returns to `Draft`).
   - Uncertain send/delete outcomes keep the panel open with `Check status` and
-    announce e.g. `Couldn’t confirm whether this draft was deleted.`.
+    announce e.g. `Couldn’t confirm whether this draft was deleted. Check status
+    before taking further action.`.
   - Use `OnSurfaceVariant` for pending, unconfirmed, read-failure, rate-limit,
     and temporary send rejection notices (preserving the draft and waiting for
     explicit action or fresh invalidation before re-reading); use `Error` for

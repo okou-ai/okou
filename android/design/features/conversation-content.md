@@ -122,8 +122,8 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 - **12-line preview & Full Code:** Display all lines up to 12; above 12 lines,
   show the first 12 plus a footer (`Showing 12 / N lines` and `View full code`)
   updating live as lines stream (including unclosed fences on stop/interruption).
-  `Copy` copies the complete current source (`Code copied` on Android 12L and
-  earlier; `Couldn’t copy code.` on failure).
+  `Copy code` copies the complete current source (`Code copied` on Android 12L
+  and earlier; `Couldn’t copy code.` on failure).
 - **Full Code reader:** Opens full screen on phone/compact height and inside
   the detail pane on wide screens (with expand/collapse to full window).
   Scrolls independently on both axes with native selection, following streamed
@@ -153,11 +153,11 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 | Element           | Specification                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Code card         | Full reply width, `12dp` block gap, `SurfaceContainerLow`, `1dp` `OutlineVariant`, `12dp` corners, `0dp` elevation.                                                              |
-| Header            | `>= 48dp` height, `12dp` start / `4dp` end padding, `bodySmall` label, Copy `IconButton` outside horizontal scroll.                                                              |
+| Header            | `>= 48dp` height, `12dp` start / `4dp` end padding, `bodySmall` label, `Copy code` `IconButton` outside horizontal scroll.                                                       |
 | Source & footer   | `bodyMedium` `Monospace` (`4`-space tabs, `12dp` side/bottom padding); footer separated by `1dp` divider (`>= 48dp`, `bodySmall` count, `TextButton` wrapping on narrow widths). |
 | Syntax roles      | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment (falling back to `OnSurface` where needed for `>= 4.5:1` contrast).      |
 | Diagram container | Centered aspect-fit (`480 × 240dp` max, `12dp` side/bottom insets, `>= 48dp` touch height, `8dp` ripple clip; `Surface` nodes, `SecondaryContainer` emphasis).                   |
-| Full Code         | `Surface`, `16dp` inset, small `TopAppBar` (`titleLarge`), Back + expand/collapse + Copy; `250ms` static skeleton (`Loading code…`) while loading.                               |
+| Full Code         | `Surface`, `16dp` inset, small `TopAppBar` (`titleLarge`), Back + expand/collapse + `Copy code`; `250ms` static skeleton (`Loading code…`) while loading.                        |
 
 ## Verification
 

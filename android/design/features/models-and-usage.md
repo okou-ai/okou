@@ -74,7 +74,7 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
 
 ## Model usage
 
-Shown under `Model` directly below `Model accounts` (`20dp` `monitoring` icon)
+Shown under `Models` directly below `Model accounts` (`20dp` `monitoring` icon)
 only when subscription token usage is enabled for the active workspace (reusing
 the workspace's cached visibility on Settings open so cold start issues no
 usage reads; if confirmed disabled while viewing, clear snapshots, exit to

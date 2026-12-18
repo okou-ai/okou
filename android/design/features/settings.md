@@ -15,7 +15,7 @@ active chat, draft, or list. Web account management uses
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Workspace      | Workspace switcher row; [Credit balance](models-and-usage.md#credit-balance). Switching workspaces returns to the new list. |
-| Model          | [Default model](models-and-usage.md#model-panel), [Model accounts](models-and-usage.md#model-accounts-and-quota), and [Model usage](models-and-usage.md#model-usage) (when enabled for the workspace). |
+| Models         | [Default model](models-and-usage.md#model-panel), [Model accounts](models-and-usage.md#model-accounts-and-quota), and [Model usage](models-and-usage.md#model-usage) (when enabled for the workspace). |
 | Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                     |
 | My Okou        | Personal Instructions and Proactive services.                                                                              |
 | Appearance     | Display mode and palette (`24dp` circular `Primary` swatches in the active display mode, `8dp` gaps, single column when narrow). |

@@ -41,7 +41,7 @@ for first account, `Add account` thereafter). Direct opens from a workflow use
 
 - **Account panel:** Shows distinct identifier, connection status (with repair
   action above policy when needed), [Access policy row](#access-policy-row),
-  divider, `Rename` (trimmed nonblank `<= 255` chars), and `Disconnect`
+  divider, `Rename` (trimmed nonblank `<= 255` chars), and `Disconnect account`
   (shared destructive confirmation explaining impact on chats and automations;
   removing the last account leaves service detail open).
 - **Optimistic policy writes:** Selecting a policy displays immediately

@@ -183,9 +183,9 @@ connector's accounts.
   edits. In flight, freeze submission, keep form/scroll/cursor intact, show
   progress in the original action slot, and disable unavailable controls.
   Failure keeps edits and restores `Save` eligibility.
-- Use field `supportingText` for single-field errors, or a `bodyMedium` status
-  row `8dp` above actions for multi-field/fieldless actions (`OnSurfaceVariant`
-  for reconciliation, `Error` for confirmed failure).
+- Use the field's supporting-text slot for single-field errors, or a
+  `bodyMedium` status row `8dp` above actions for multi-field/fieldless actions
+  (`OnSurfaceVariant` for reconciliation, `Error` for confirmed failure).
 
 ## Write results and reconciliation
 
@@ -258,7 +258,7 @@ error and failure copy unless a feature documents an explicit exception:
 | Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                       |
 | No browser available for external link | `Couldn’t open a browser.`                                                                                                        |
 
-- **Punctuation:** End complete sentences (Snackbars, `supportingText`,
+- **Punctuation:** End complete sentences (Snackbars, field supporting text,
   banners, multi-sentence notices) with a period (`.`). Omit trailing periods
   on centered empty/load-failure titles (`Couldn’t load`, `Couldn’t load For
   You`, `Couldn’t load preview`, `Couldn’t load image`, `Couldn’t load PDF`,

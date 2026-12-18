@@ -82,7 +82,7 @@ system-managed rules stay read-only).
 
 ## Schedule editor
 
-On the Add/Edit Automation page, choosing `Scheduled` presents frequency
+On the Add/Edit Automation page, choosing `Schedule` presents frequency
 (`Weekdays`, `Daily`, `Weekly`, `Monthly`), optional weekday or day-of-month
 picker (`16dp` field gaps, animated height change), native time picker, and
 shared [time zone picker](settings.md#time-zone) (preserving numeric clock time

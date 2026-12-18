@@ -117,9 +117,9 @@ selected messages in conversation order.
     authorized and omit role controls.
 - **Export isolation:** Bind preparation to the initiating item, cancel if
   leaving or switching pages, disable concurrent export actions while
-  preparing, prioritize export failures over `Saved` / copy notices, and honor
-  `Preview only` downgrades by keeping permitted preview/link actions while
-  disabling original exports.
+  preparing, prioritize export failures over `File saved` / copy notices, and
+  honor `Preview only` downgrades by keeping permitted preview/link actions
+  while disabling original exports.
 
 ## Verification
 

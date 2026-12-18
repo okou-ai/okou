@@ -163,11 +163,11 @@ or override is recorded here or in
   with an above-field `bodySmall` label (`4dp` horizontal inset, `4dp` above
   outline; a sole-field dialog title may substitute visually while retaining
   accessibility name). Minimum height is `56dp` single-line and `112dp`
-  multiline (`4dp` corners, `16dp` between field groups). Use `isError` for
-  field errors (keeping input text readable in `OnSurface`). Reserve one
-  `bodySmall` `supportingText` line (`4dp` below frame, `16dp` inset; invisible
-  and skipped by TalkBack when blank) so inline validation does not jump nearby
-  controls. Outlined selectors share the same frame with a trailing
+  multiline (`4dp` corners, `16dp` between field groups). Use the field's error
+  state for field errors (keeping input text readable in `OnSurface`). Reserve
+  one `bodySmall` supporting-text line (`4dp` below frame, `16dp` inset;
+  invisible and skipped by TalkBack when blank) so inline validation does not
+  jump nearby controls. Outlined selectors share the same frame with a trailing
   `expand_more` (or clock icon for the native time picker).
 - **Form actions:** Leave `16dp` before the form action group and `8dp` between
   actions. Measure the primary action slot from the longest localized label
