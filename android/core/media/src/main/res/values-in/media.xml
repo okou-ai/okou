@@ -25,6 +25,9 @@
     <string name="artifact_open_denied">File ini tidak dapat dibuka.</string>
     <string name="artifact_open_failed">Tidak dapat menyiapkan file ini untuk dibuka.</string>
     <string name="artifact_open_no_app">Tidak ada aplikasi yang tersedia untuk membuka file ini.</string>
+    <string name="artifact_open_package_confirm">Tetap buka</string>
+    <string name="artifact_open_package_message">%1$s adalah paket aplikasi Android dan dapat menginstal aplikasi di perangkat Anda. Buka hanya jika Anda memercayai sumbernya.</string>
+    <string name="artifact_open_package_title">Buka paket aplikasi?</string>
     <string name="artifact_open_preparing">Menyiapkan untuk dibuka…</string>
     <string name="artifact_open_website">Buka di browser</string>
     <string name="artifact_open_with">Buka dengan</string>

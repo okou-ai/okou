@@ -529,7 +529,7 @@ class PreviewChromePrimitivesTest {
 
         val preparingLabel = str(MediaR.string.artifact_open_preparing)
         compose.runOnIdle {
-            export.openWith("first") {
+            export.openWith("first", "report.pdf", "application/pdf") { _ ->
                 started = true
                 try {
                     openGate.await()
@@ -557,7 +557,7 @@ class PreviewChromePrimitivesTest {
             assertTrue(export.enabled)
             // Stale-key openWith callbacks are ignored once activeKey has moved on.
             var staleStarted = false
-            export.openWith("first") {
+            export.openWith("first", "report.pdf", "application/pdf") { _ ->
                 staleStarted = true
                 ArtifactOpenResult.Opened
             }
@@ -602,7 +602,7 @@ class PreviewChromePrimitivesTest {
 
         val preparingLabel = str(MediaR.string.artifact_open_preparing)
         compose.runOnIdle {
-            export.openWith("archive") {
+            export.openWith("archive", "archive.zip", "application/zip") { _ ->
                 started = true
                 try {
                     openGate.await()
@@ -628,7 +628,9 @@ class PreviewChromePrimitivesTest {
             assertFalse(export.isOpening("archive"))
             assertTrue(export.enabled)
             // Non-interactive destination refuses new openWith starts.
-            export.openWith("archive") { ArtifactOpenResult.Opened }
+            export.openWith("archive", "archive.zip", "application/zip") { _ ->
+                ArtifactOpenResult.Opened
+            }
             assertFalse(export.isOpening("archive"))
             assertTrue(export.enabled)
         }
@@ -670,7 +672,7 @@ class PreviewChromePrimitivesTest {
 
         val preparingOpenLabel = str(MediaR.string.artifact_open_preparing)
         compose.runOnIdle {
-            export.openWith("doc") {
+            export.openWith("doc", "doc.pdf", "application/pdf") { _ ->
                 openStarted = true
                 try {
                     openGate.await()
@@ -736,6 +738,92 @@ class PreviewChromePrimitivesTest {
             assertFalse(export.isSharing("doc"))
             assertTrue(export.enabled)
         }
+    }
+
+    @Test
+    fun localPreviewExportPromptsForPackageOpenAndDismissesOnCancelSwitchOrCancelHandoff() {
+        val activeKey = mutableStateOf("apk-1")
+        var openedConfirmed: Boolean? = null
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = activeKey.value,
+                        pickerTarget = pickerTarget,
+                        feedbackKey = activeKey.value,
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                    )
+            }
+        }
+
+        val title = str(MediaR.string.artifact_open_package_title)
+        val confirm = str(MediaR.string.artifact_open_package_confirm)
+        val cancel = str(UiR.string.settings_cancel)
+
+        // Requesting APK open shows confirmation without running performOpen; Cancel aborts.
+        compose.runOnIdle {
+            export.openWith("apk-1", "release.apk", "application/octet-stream") { confirmed ->
+                openedConfirmed = confirmed
+                ArtifactOpenResult.Opened
+            }
+        }
+        waitForText(title)
+        compose.onNodeWithText("release.apk", substring = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("apk-1"))
+            assertFalse(export.enabled)
+            assertNull(openedConfirmed)
+        }
+        compose.onNodeWithText(cancel).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(export.enabled)
+            assertNull(openedConfirmed)
+        }
+
+        // Switching activeKey dismisses an open confirmation dialog.
+        compose.runOnIdle {
+            export.openWith("apk-1", "release.apk", "application/octet-stream") { confirmed ->
+                openedConfirmed = confirmed
+                ArtifactOpenResult.Opened
+            }
+        }
+        waitForText(title)
+        compose.runOnIdle { activeKey.value = "apk-2" }
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(export.enabled)
+            assertNull(openedConfirmed)
+        }
+
+        // cancelHandoff dismisses an open confirmation dialog.
+        compose.runOnIdle {
+            export.openWith("apk-2", "bundle.xapk", "application/octet-stream") { confirmed ->
+                openedConfirmed = confirmed
+                ArtifactOpenResult.Opened
+            }
+        }
+        waitForText(title)
+        compose.runOnIdle { export.cancelHandoff() }
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle { assertNull(openedConfirmed) }
+
+        // Confirming passes allowPackageInstall = true to performOpen.
+        compose.runOnIdle {
+            export.openWith("apk-2", "bundle.xapk", "application/octet-stream") { confirmed ->
+                openedConfirmed = confirmed
+                ArtifactOpenResult.Opened
+            }
+        }
+        waitForText(title)
+        compose.onNodeWithText(confirm).performClick()
+        compose.waitUntil(5_000) { openedConfirmed == true }
+        compose.onNodeWithText(title).assertDoesNotExist()
     }
 
     @Composable
