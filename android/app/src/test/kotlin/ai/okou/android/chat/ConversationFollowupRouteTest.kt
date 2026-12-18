@@ -8,6 +8,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
+import ai.okou.android.releaseLatchesResult
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -289,7 +290,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         val reply = compose.onNodeWithText("The announcement is drafted.")
         val conversation = compose.onNodeWithTag("conversation")
         val beforeSuggestion =
-            releaseLatches(secondResponse) {
+            releaseLatchesResult(secondResponse) {
                 val model = openConversation { inserted = it }
                 val first = hasText("Draft the announcement") and hasClickAction()
                 compose.waitUntilExactlyOneExists(first, 5_000)

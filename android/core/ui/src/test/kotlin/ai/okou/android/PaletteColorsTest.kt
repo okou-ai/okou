@@ -73,7 +73,9 @@ class PaletteColorsTest {
                             check("row status", layer.compositeOver(colors.primary), displayed, 3f)
                             check(
                                 "row breathing status",
-                                colors.primary.copy(alpha = 0.88f).compositeOver(displayed),
+                                layer.compositeOver(
+                                    colors.primary.copy(alpha = 0.88f).compositeOver(background),
+                                ),
                                 displayed,
                                 3f,
                             )

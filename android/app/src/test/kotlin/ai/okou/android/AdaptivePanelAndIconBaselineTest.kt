@@ -13,6 +13,7 @@ import ai.okou.android.chat.ConnectorOptionRow
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.MessageArtifactCard
+import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
@@ -309,34 +310,70 @@ class AdaptivePanelAndIconBaselineTest {
     }
 
     @Test
-    fun projectDestinationPickerWrapsLongProjectNamesWithoutOverflow() {
+    fun projectDestinationAndMovePickersPreserveRolesInsetsAndWrapping() {
         val longProjectName =
             "Quarterly planning notes for international customer operations and launch readiness"
+        val showMovePicker = mutableStateOf(false)
         compose.setContent {
             OkouTheme(false) {
-                FirstInputDestinationSheet(
-                    projects =
-                        listOf(
-                            ConfirmedProject(
-                                "proj-1",
-                                longProjectName,
-                                "2026-12-06T00:00:00Z",
-                                "2026-12-06T00:00:00Z",
+                if (!showMovePicker.value) {
+                    FirstInputDestinationSheet(
+                        projects =
+                            listOf(
+                                ConfirmedProject(
+                                    "proj-1",
+                                    longProjectName,
+                                    "2026-12-06T00:00:00Z",
+                                    "2026-12-06T00:00:00Z",
+                                ),
                             ),
-                        ),
-                    selected = DraftSendDestination(projectId = "proj-1"),
-                    dismiss = {},
-                    select = {},
-                    nameProject = {},
-                )
+                        selected = DraftSendDestination(projectId = "proj-1"),
+                        dismiss = {},
+                        select = {},
+                        nameProject = {},
+                    )
+                } else {
+                    ProjectMovePicker(
+                        projects =
+                            listOf(
+                                ConfirmedProject(
+                                    "proj-1",
+                                    "Operations",
+                                    "2026-12-06T00:00:00Z",
+                                    "2026-12-06T00:00:00Z",
+                                ),
+                            ),
+                        canMoveOutside = true,
+                        dismiss = {},
+                        move = {},
+                        nameProject = {},
+                    )
+                }
             }
         }
 
-        compose.onNodeWithText(longProjectName).assertIsDisplayed().assertIsSelected()
+        compose
+            .onNodeWithText(longProjectName)
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
         val labelLayout =
             compose.onNodeWithText(longProjectName, useUnmergedTree = true).textLayoutResult()
         assertTrue(labelLayout.lineCount > 1)
         assertFalse(labelLayout.hasVisualOverflow)
+
+        compose.runOnIdle { showMovePicker.value = true }
+
+        val moveRow =
+            compose
+                .onNodeWithText("Operations")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        val moveBounds = moveRow.getUnclippedBoundsInRoot()
+        val moveLabel =
+            compose.onNodeWithText("Operations", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertDpEquals(52f, (moveLabel.left - moveBounds.left).value)
+        assertDpEquals(16f, (moveBounds.right - moveLabel.right).value)
     }
 
     @Test

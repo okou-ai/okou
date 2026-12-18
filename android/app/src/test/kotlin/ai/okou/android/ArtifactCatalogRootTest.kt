@@ -2810,7 +2810,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val loading = desc("Loading image…")
         val toolbar = tag("artifact_image_toolbar")
         val pendingFrame =
-            manualClock(releaseImage) {
+            manualClockResult(releaseImage) {
                 text(fixture.image.title).performClick()
                 advance(160)
                 val pending = surface.assertIsDisplayed().bounds()

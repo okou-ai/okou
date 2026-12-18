@@ -63,6 +63,15 @@ class ConversationRunDebugActionTest {
         assertEquals(listOf("runs", "run/1?env=dev#frag"), encoded.pathSegments)
         assertNull(encoded.query)
         assertNull(encoded.fragment)
+
+        val blankDebug = ResolvedTurnActions(debugRunId = "   ")
+        assertNull(blankDebug.activeDebugRunId)
+        assertFalse(blankDebug.isVisible)
+
+        val orphanedUsage =
+            ResolvedTurnActions(usageRunId = null, usageResult = sampleUsageResult())
+        assertNull(orphanedUsage.credits)
+        assertFalse(orphanedUsage.isVisible)
     }
 
     @Test
