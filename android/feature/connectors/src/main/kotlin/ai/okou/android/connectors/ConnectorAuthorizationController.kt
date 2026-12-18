@@ -53,6 +53,7 @@ internal class ConnectorAuthorizationController(
     private var verificationNotBefore: TimeMark? = null
     private var authorizationDeadline: TimeMark? = null
     private var pendingExternalCode: String? = null
+    private var pendingNativeReturnAttemptId: String? = null
 
     fun isCallerAction(callerJob: Job?): Boolean = callerJob != null && actionJob === callerJob
 
@@ -77,6 +78,25 @@ internal class ConnectorAuthorizationController(
 
     fun refreshPendingVerification() {
         if (verificationNotBefore == null || !scheduleVerification()) checkAuthorization()
+    }
+
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        val action = mutableState.value.action ?: return false
+        val step = action.authorization as? ConnectorAuthorization.Browser ?: return false
+        if (!action.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
+            return false
+        }
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationNotBefore = null
+        verificationFailures = 0
+        if (actionJob?.isActive == true) {
+            pendingNativeReturnAttemptId = step.attemptId
+        } else {
+            pendingNativeReturnAttemptId = null
+            checkAuthorization()
+        }
+        return true
     }
 
     fun change(
@@ -458,6 +478,7 @@ internal class ConnectorAuthorizationController(
         verificationNotBefore = null
         authorizationDeadline = null
         pendingExternalCode = null
+        pendingNativeReturnAttemptId = null
         mutableState.update { it.copy(action = null) }
         if (action?.startsAuthorization == true && isOpen() && isForeground()) {
             // Complete reads deferred by authorization when the screen is still waiting for them.
@@ -563,7 +584,24 @@ internal class ConnectorAuthorizationController(
                     if (current?.busy == true) state.copy(action = current.copy(busy = false))
                     else state
                 }
-                scheduleVerification()
+                val pendingNativeReturn = pendingNativeReturnAttemptId
+                pendingNativeReturnAttemptId = null
+                val currentJob = coroutineContext.job
+                val current = mutableState.value.action
+                val browser = current?.authorization as? ConnectorAuthorization.Browser
+                if (
+                    currentJob.isActive &&
+                        isOpen() &&
+                        authorized() &&
+                        pendingNativeReturn != null &&
+                        current?.browserOpened == true &&
+                        browser?.attemptId == pendingNativeReturn
+                ) {
+                    if (actionJob === currentJob) actionJob = null
+                    checkAuthorization()
+                } else {
+                    scheduleVerification()
+                }
             }
         }
         return true
@@ -602,6 +640,7 @@ internal class ConnectorAuthorizationController(
         authorizationDeadline = null
         verificationFailures = 0
         verificationNotBefore = null
+        pendingNativeReturnAttemptId = null
         cancelPendingPolicy(target, result)
         mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
         if (result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected) {
@@ -632,6 +671,7 @@ internal class ConnectorAuthorizationController(
         if (!keepCallerAction) {
             authorizationDeadline = null
             pendingExternalCode = null
+            pendingNativeReturnAttemptId = null
             verificationFailures = 0
             verificationNotBefore = null
         }
@@ -645,6 +685,7 @@ internal class ConnectorAuthorizationController(
         verificationJob = null
         authorizationDeadline = null
         pendingExternalCode = null
+        pendingNativeReturnAttemptId = null
         verificationFailures = 0
         verificationNotBefore = null
         mutableState.update { if (it.action == null) it else it.copy(action = null) }

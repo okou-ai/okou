@@ -53,6 +53,24 @@ def fixture(package):
         A + "exported": "false",
         A + "permission": "android.permission.BIND_REMOTEVIEWS",
     })
+    callback = ET.SubElement(app, "activity", {A + "name": policy["CONNECTOR_CALLBACK"], A + "exported": "true"})
+    https_route = ET.SubElement(callback, "intent-filter", {A + "autoVerify": "true"})
+    ET.SubElement(https_route, "action", {A + "name": "android.intent.action.VIEW"})
+    for category in ["DEFAULT", "BROWSABLE"]:
+        ET.SubElement(https_route, "category", {A + "name": "android.intent.category." + category})
+    ET.SubElement(https_route, "data", {
+        A + "scheme": "https",
+        A + "host": "app.okou.ai",
+        A + "path": "/native/connector-authorization",
+    })
+    scheme_route = ET.SubElement(callback, "intent-filter")
+    ET.SubElement(scheme_route, "action", {A + "name": "android.intent.action.VIEW"})
+    for category in ["DEFAULT", "BROWSABLE"]:
+        ET.SubElement(scheme_route, "category", {A + "name": "android.intent.category." + category})
+    ET.SubElement(scheme_route, "data", {
+        A + "scheme": "ai.okou.android",
+        A + "host": "connector-authorization",
+    })
     share = ET.SubElement(app, "activity", {A + "name": policy["SHARE"], A + "exported": "true"})
     for action in ["SEND", "SEND_MULTIPLE"]:
         route = ET.SubElement(share, "intent-filter")
@@ -138,6 +156,36 @@ class AuthenticationManifestTest(unittest.TestCase):
         mutations.append(changed)
         changed = copy.deepcopy(base)
         ET.SubElement(changed.find("application"), "activity", {A + "name": "androidx.activity.ComponentActivity", A + "exported": "true"})
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        callback_activity = next(
+            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
+        )
+        callback_activity.find("intent-filter/data").set(A + "pathPrefix", "/")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        callback_activity = next(
+            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
+        )
+        callback_activity.find("intent-filter/data").set(A + "host", "evil.example")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        callback_activity = next(
+            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
+        )
+        callback_activity.find("intent-filter").attrib.pop(A + "autoVerify")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        callback_activity = next(
+            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
+        )
+        callback_activity.findall("intent-filter")[1].find("data").set(A + "scheme", "https")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        callback_activity = next(
+            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
+        )
+        changed.find("application").remove(callback_activity)
         mutations.append(changed)
         changed = copy.deepcopy(base)
         share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])

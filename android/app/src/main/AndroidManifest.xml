@@ -139,6 +139,30 @@
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <activity
+            android:name=".ConnectorAuthorizationCallbackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="app.okou.ai"
+                    android:path="/native/connector-authorization"
+                    android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="connector-authorization"
+                    android:scheme="ai.okou.android" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".ShareEntryActivity"
             android:excludeFromRecents="true"
             android:exported="true"

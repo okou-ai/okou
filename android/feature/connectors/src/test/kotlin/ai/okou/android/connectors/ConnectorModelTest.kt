@@ -9,6 +9,7 @@ import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
 import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
+import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
@@ -1170,5 +1171,43 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 "Meeting calendar",
                 renamed.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).displayName,
             )
+        }
+}
+
+internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixture() {
+    @Test
+    fun nativeAuthorizationReturnWakesImmediateReceiptCheckOnlyForMatchingAttempt() =
+        withModel("gmail") { fixture, model ->
+            model.startBrowserAuth(open = true, verifyUrl = true)
+            assertFalse(model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999"))
+            assertNull(model.uiState.value.action?.result)
+
+            fixture.authorizeGmail()
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT.uppercase()))
+            val confirmed = model.awaitAuthorized()
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
+        }
+
+    @Test
+    fun nativeAuthorizationReturnDuringInFlight404CheckTriggersImmediateFollowupCheck() =
+        withModel("gmail") { fixture, model ->
+            model.startBrowserAuth(open = true, verifyUrl = true)
+            val secondCheckStarted = CountDownLatch(2)
+            fixture.oauthCompletionReplyStarted = secondCheckStarted
+            fixture.oauthCompletionReplyGateAttempt = 2
+            withLatch({ fixture.oauthCompletionReplyGate = it }) { gate ->
+                model.checkAuthorization()
+                secondCheckStarted.awaitReady()
+                assertTrue(model.uiState.value.action?.busy == true)
+
+                fixture.authorizeGmail()
+                assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT))
+                fixture.oauthCompletionReplyGate = null
+                gate.countDown()
+            }
+
+            val confirmed = model.awaitAuthorized()
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
+            assertEquals(3, fixture.oauthCompletionRequests.get())
         }
 }

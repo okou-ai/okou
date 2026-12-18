@@ -33,11 +33,11 @@ the service has firewall rules), and primary account action (`Connect account`
 for first account, `Add account` thereafter). Direct opens from a workflow use
 [250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
 
-| Region                 | Specification                                                                                                                                                                            |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Region                 | Specification                                                                                                                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Service mark and title | Catalog: `40 × 40dp` (`12dp` corners, `20dp` mark, `12dp` gap). Detail: `48 × 48dp` (`12dp` corners, `24dp` mark, `12dp` gap). Invert only marks designated for dark inversion; `150ms` fade on first load; reserve slot on error. |
-| Detail groups          | `headlineSmall` title, `bodyLarge` description; separate accounts and permissions with `1dp` `OutlineVariant` border and `16dp` spacing (`8dp` above primary account action).            |
-| Account row            | `bodyLarge` name, `bodyMedium` identifier and status (`4dp` gap), `24dp` trailing chevron. Use `Error` with text for `Reauthorization required` / `Permission update required`.          |
+| Detail groups          | `headlineSmall` title, `bodyLarge` description; separate accounts and permissions with `1dp` `OutlineVariant` border and `16dp` spacing (`8dp` above primary account action).                                                      |
+| Account row            | `bodyLarge` name, `bodyMedium` identifier and status (`4dp` gap), `24dp` trailing chevron. Use `Error` with text for `Reauthorization required` / `Permission update required`.                                                    |
 
 - **Account panel:** Shows distinct identifier, connection status (with repair
   action above policy when needed), [Access policy row](#access-policy-row),
@@ -104,13 +104,13 @@ headed by action, service, and known account name. Single methods open
 directly; multiple methods show `>= 56dp` whole-row `RadioButton` choices;
 repairs use the account's original method.
 
-| Method                | Interaction                                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Browser authorization | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links); verify original attempt and account on return.    |
-| Device code           | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.          |
-| Returned code         | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                       |
-| Manual setup          | Required provider fields only (protected input for secrets, radio rows for configuration); enable submit when required fields are filled.        |
-| No sign-in            | Confirm and verify connection inside the same panel.                                                                                             |
+| Method                | Interaction                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser authorization | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links) with Android native return (`https://app.okou.ai/native/connector-authorization` App Link or `ai.okou.android://connector-authorization/<attemptId>` recovery); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account. |
+| Device code           | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.                                                                                                                                                                                                                                |
+| Returned code         | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                                                                                                                                                                                                                                             |
+| Manual setup          | Required provider fields only (protected input for secrets, radio rows for configuration); enable submit when required fields are filled.                                                                                                                                                                                                                              |
+| No sign-in            | Confirm and verify connection inside the same panel.                                                                                                                                                                                                                                                                                                                   |
 
 Guard duplicate verification, confirm only accounts tied to the attempt
 receipt, surface failures (including browser launch failures) inline in

@@ -15,7 +15,10 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { builtinConnectorAutomaticResponseSchema } from "../validators/connectors";
+import {
+  builtinConnectorAutomaticResponseSchema,
+  connectorNativeCallbackSchema,
+} from "../validators/connectors";
 import { authHeadersSchema, initContract } from "./base";
 import {
   connectorAuthMethodIdSchema,
@@ -67,7 +70,7 @@ export const builtinConnectorOauthStartContract = c.router({
     body: object({
       authMethod: connectorAuthMethodIdSchema,
       callbackTarget: literal("app").optional(),
-      nativeCallback: literal("ios-https").optional(),
+      nativeCallback: connectorNativeCallbackSchema.optional(),
       nativeAppAuthorization: literal("ios").optional(),
       nativeAppClientId: string().optional(),
       account: connectorAccountMutationIntentSchema,
@@ -94,7 +97,7 @@ export const builtinConnectorAutomaticContract = c.router({
     body: object({
       authMethod: connectorAuthMethodIdSchema,
       account: connectorAccountMutationIntentSchema,
-      nativeCallback: literal("ios-https").optional(),
+      nativeCallback: connectorNativeCallbackSchema.optional(),
     }),
     responses: {
       200: builtinConnectorAutomaticResponseSchema,
@@ -136,7 +139,7 @@ export const builtinConnectorOpenIdStartContract = c.router({
     body: object({
       authMethod: connectorAuthMethodIdSchema,
       account: connectorAccountMutationIntentSchema,
-      nativeCallback: literal("ios-https").optional(),
+      nativeCallback: connectorNativeCallbackSchema.optional(),
     }),
     responses: {
       200: builtinConnectorOauthStartResponseSchema,

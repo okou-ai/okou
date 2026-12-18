@@ -58,7 +58,7 @@ async function requestStart(
   fixture: Fixture,
   account: Account,
   statuses: readonly (200 | 409 | 503)[],
-  nativeCallback?: "ios-https",
+  nativeCallback?: "ios-https" | "android-https",
 ) {
   act(actor);
   return await accept(
@@ -79,7 +79,7 @@ async function authorize(
   actor: Member,
   fixture: Fixture,
   account: Account = add,
-  nativeCallback?: "ios-https",
+  nativeCallback?: "ios-https" | "android-https",
 ) {
   const started = await requestStart(
     actor,
@@ -460,6 +460,39 @@ describe("builtin MCP automatic authentication", () => {
     });
     expect(completion.status).toBe(404);
     expect(later.nativeAppReturn).toBeUndefined();
+  });
+
+  it("redirects an Android Automatic OAuth callback directly to the verified App Link URL", async () => {
+    const fixture = automaticMcpCatalogFixture("oauth");
+    const provider = mockAutomaticMcpOAuthProvider(context, {
+      registration: "cimd",
+      endpoint: fixture.endpoint,
+    });
+    const actor = member();
+
+    const started = await authorize(actor, fixture, add, "android-https");
+    expect(started.nativeCallbackUrl).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    );
+
+    const direct = await accept(
+      automatic.callback({
+        query: {
+          state: started.state,
+          iss: provider.issuer,
+          code: "authorized-code",
+        },
+      }),
+      [307],
+    );
+    expect(direct.headers.get("location")).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    );
+    expect(direct.headers.get("cache-control")).toBe("no-store");
+    expect(direct.headers.get("referrer-policy")).toBe("no-referrer");
+
+    const completion = await receipt(actor, fixture, started.oauthAttemptId);
+    expect(completion.status).toBe(200);
   });
 
   it("connectors-automatic-003 preserves a builtin endpoint query through cimd OAuth and account creation", async () => {

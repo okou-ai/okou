@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.connectors.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1Kind
@@ -46,6 +47,7 @@ import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAc
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestNativeCallback
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartVariant2
 import ai.okou.android.api.generated.connectors.ConnectorDetailConnectorAuthMethodsItem
@@ -88,11 +90,13 @@ import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccoun
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestNativeCallback
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequest
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant1
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestNativeCallback
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItem
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItemTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorsApi
@@ -730,7 +734,12 @@ class ConnectorService(
                         connectorOauthStart(
                             it,
                             slug,
-                            ConnectorOauthStartRequest(method.id, account = account),
+                            ConnectorOauthStartRequest(
+                                method.id,
+                                nativeCallback =
+                                    ConnectorOauthStartRequestNativeCallback.ANDROID_HTTPS,
+                                account = account,
+                            ),
                         )
                     }
                 ConnectorAuthorization.Browser(
@@ -754,7 +763,12 @@ class ConnectorService(
                         connectorOpenIdStart(
                             it,
                             slug,
-                            ConnectorOpenIdStartRequest(method.id, account),
+                            ConnectorOpenIdStartRequest(
+                                method.id,
+                                account,
+                                nativeCallback =
+                                    ConnectorOpenIdStartRequestNativeCallback.ANDROID_HTTPS,
+                            ),
                         )
                     }
                 ConnectorAuthorization.Browser(
@@ -778,7 +792,12 @@ class ConnectorService(
                         connectorAutomaticStart(
                             it,
                             slug,
-                            ConnectorAutomaticStartRequest(method.id, account),
+                            ConnectorAutomaticStartRequest(
+                                method.id,
+                                account,
+                                nativeCallback =
+                                    ConnectorAutomaticStartRequestNativeCallback.ANDROID_HTTPS,
+                            ),
                         )
                     }
                 when (response) {
@@ -1013,6 +1032,8 @@ class ConnectorService(
                         it,
                         customConnectorId,
                         CustomConnectorOauthStartRequest(account),
+                        headerXOkouNativeConnectorCallback =
+                            ApiHeaders.NATIVE_CONNECTOR_CALLBACK_ANDROID,
                     )
                 }
         ) {

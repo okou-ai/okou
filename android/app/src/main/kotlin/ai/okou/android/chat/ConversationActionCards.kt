@@ -464,6 +464,13 @@ private constructor(
         conversationId = id
     }
 
+    internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean {
+        val authorization = connectors?.authorization ?: return false
+        val builtin = authorization.authorization.onNativeAuthorizationReturn(attemptId)
+        val custom = authorization.customAuthorization.onNativeAuthorizationReturn(attemptId)
+        return builtin || custom
+    }
+
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()

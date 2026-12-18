@@ -153,6 +153,7 @@ export interface KotlinRouteBinding {
     readonly path: string;
     readonly body?: ZodType | NoBodyMarker | TypeMarker<FormData>;
     readonly contentType?: string;
+    readonly headers?: unknown;
     readonly query?: ZodType;
     readonly pathParams?: ZodType;
     readonly responses: Readonly<

@@ -2303,6 +2303,7 @@ enum class ConnectorOauthStartRequestCallbackTarget {
 @Serializable
 enum class ConnectorOauthStartRequestNativeCallback {
     @SerialName("ios-https") IOS_HTTPS,
+    @SerialName("android-https") ANDROID_HTTPS,
 }
 
 @Serializable
@@ -2499,6 +2500,7 @@ object ConnectorOpenIdStartRequestAccountSerializer :
 @Serializable
 enum class ConnectorOpenIdStartRequestNativeCallback {
     @SerialName("ios-https") IOS_HTTPS,
+    @SerialName("android-https") ANDROID_HTTPS,
 }
 
 @Serializable
@@ -2678,6 +2680,7 @@ object ConnectorAutomaticStartRequestAccountSerializer :
 @Serializable
 enum class ConnectorAutomaticStartRequestNativeCallback {
     @SerialName("ios-https") IOS_HTTPS,
+    @SerialName("android-https") ANDROID_HTTPS,
 }
 
 @Serializable

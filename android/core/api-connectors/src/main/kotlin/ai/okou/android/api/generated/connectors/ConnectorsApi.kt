@@ -198,6 +198,8 @@ interface ConnectorsApi {
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
         @Body body: CustomConnectorOauthStartRequest,
+        @Header("x-okou-native-connector-callback")
+        `headerXOkouNativeConnectorCallback`: String? = null,
     ): Response<CustomConnectorOauthStart>
 
     @PUT("/api/custom-connectors/{id}/values")

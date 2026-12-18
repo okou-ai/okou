@@ -286,9 +286,13 @@ deep links and sensitive actions at their actual authorization boundary.
 
 The source-manifest audit in `.github/scripts/checks/android_launcher.py`
 recognizes only the app's reviewed `.MainActivity` (single MAIN/LAUNCHER
-filter) and `.ShareEntryActivity` (`ACTION_SEND` and `ACTION_SEND_MULTIPLE`
-with `CATEGORY_DEFAULT` and `mimeType="*/*"`). It rejects additional public
-components, extra data filters, and extra routes in Android source manifests.
+filter), `.ConnectorAuthorizationCallbackActivity` (strictly
+`https://app.okou.ai/native/connector-authorization` with `autoVerify="true"` and
+`ai.okou.android://connector-authorization`), and `.ShareEntryActivity`
+(`ACTION_SEND` and `ACTION_SEND_MULTIPLE` with `CATEGORY_DEFAULT` and
+`mimeType="*/*"`), plus reviewed Quick Settings tiles and AppWidget providers.
+It rejects additional public components, extra data filters, and extra routes in
+Android source manifests.
 Semgrep still scans the source; result handling exempts only its
 `exported_activity` audit finding inside those validated components, in both
 JSON gating and SARIF publication. Other rules, files, locations and malformed

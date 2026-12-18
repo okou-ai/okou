@@ -6,6 +6,7 @@ import {
 import { androidRouteBindings } from "../../runtime-api-schema/android-routes";
 import { kotlinTypeBindings } from "../bindings";
 import {
+  generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinRelativeDirectory,
   renderKotlinProductionFiles,
@@ -217,7 +218,7 @@ describe("custom connector Kotlin bindings", () => {
     expect(projectedValues.authMode).toBe("manual");
   });
 
-  it("omits the iOS-only callback header and registers all three routes in ConnectorsApi and androidRoutes", () => {
+  it("emits the optional native callback header and registers all three routes in ConnectorsApi and androidRoutes", () => {
     const production = renderKotlinProductionFiles();
     const apiSource = production.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
@@ -225,12 +226,20 @@ describe("custom connector Kotlin bindings", () => {
     const coreApiSource = production.get(
       `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
     )!;
+    const headersSource = production.get(
+      `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
+    )!;
     expect(apiSource).toContain('@GET("/api/custom-connectors")');
     expect(apiSource).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
     expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}/values")');
-    expect(apiSource).not.toContain("x-okou-native-connector-callback");
+    expect(apiSource).toContain(
+      '@Header("x-okou-native-connector-callback") `headerXOkouNativeConnectorCallback`: String? = null',
+    );
+    expect(headersSource).toContain(
+      'const val NATIVE_CONNECTOR_CALLBACK_ANDROID = "android-https"',
+    );
     expect(coreApiSource).not.toContain("/api/custom-connectors");
 
     const routeKeys = new Set(

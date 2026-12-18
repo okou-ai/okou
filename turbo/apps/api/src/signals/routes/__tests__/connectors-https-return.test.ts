@@ -105,8 +105,14 @@ function mockNotionProvider(): void {
 async function startOauth(
   actor: ApiTestUser,
   slug: NativeSlug,
-  native: boolean,
+  native: boolean | "ios-https" | "android-https",
 ) {
+  const nativeCallback =
+    native === true
+      ? ("ios-https" as const)
+      : native === false
+        ? undefined
+        : native;
   signIn(actor);
   const response = await accept(
     setupApp({ context, routes: builtinConnectorsRoutes })(
@@ -117,7 +123,7 @@ async function startOauth(
       body: {
         authMethod: "oauth",
         callbackTarget: "app",
-        ...(native ? { nativeCallback: "ios-https" as const } : {}),
+        ...(nativeCallback ? { nativeCallback } : {}),
         account: { intent: "add" },
       },
     }),
@@ -366,5 +372,85 @@ describe("connector HTTPS return to iOS", () => {
     );
     expect(unclaimedUrl.searchParams.has("nativeAppAttemptId")).toBeFalsy();
     expect(unclaimedUrl.searchParams.has("nativeAppHttpsHost")).toBeFalsy();
+  });
+
+  it("returns Android native callback metadata, blocks replay, and redirects direct API-origin callbacks to the App Link URL", async () => {
+    useHostedApp();
+    mockGitHubConnectorOAuth({ login: "android-oauth" });
+    const actor = bdd.user();
+
+    const webOriginStarted = await startOauth(actor, "github", "android-https");
+    expect(webOriginStarted.nativeCallbackUrl).toBe(
+      `${APP_ORIGIN}/native/connector-authorization?attemptId=${webOriginStarted.oauthAttemptId}&platform=android`,
+    );
+    const webOriginState = stateOf(webOriginStarted.authorizationUrl);
+    const webOriginResult = await callbackResult("github", {
+      state: webOriginState,
+      code: `code-${randomUUID()}`,
+    });
+    expect(webOriginResult).toMatchObject({
+      status: "success",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: webOriginStarted.oauthAttemptId,
+        httpsHost: "app.okou.ai",
+      },
+    });
+    const receipt = await readReceipt(actor, webOriginStarted.oauthAttemptId, {
+      kind: "builtin",
+      connectorSlug: "github",
+    });
+    expect(receipt.status).toBe(200);
+    const replay = await callbackResult("github", {
+      state: webOriginState,
+      code: "replayed",
+    });
+    expect(replay.status).toBe("error");
+    expect(replay).not.toHaveProperty("nativeAppReturn");
+
+    const directStarted = await startOauth(actor, "github", "android-https");
+    const callback = setupApp({
+      baseUrl: "https://api.okou.ai",
+      context,
+      routes: builtinConnectorsSlugCallbackRoutes,
+    })(builtinConnectorsSlugCallbackContract);
+    const [direct, unclaimed] = await Promise.all([
+      accept(
+        callback.callback({
+          params: { connectorSlug: "github" },
+          query: {
+            state: stateOf(directStarted.authorizationUrl),
+            error: "access_denied",
+          },
+          headers: {},
+          extraHeaders: { "x-okou-web-origin": "https://okou.ai" },
+        }),
+        [307],
+      ),
+      accept(
+        callback.callback({
+          params: { connectorSlug: "github" },
+          query: {
+            state: `android-https-v1:${randomUUID()}`,
+            error: "access_denied",
+          },
+          headers: {},
+          extraHeaders: { "x-okou-web-origin": "https://okou.ai" },
+        }),
+        [307],
+      ),
+    ]);
+    expect(direct.headers.get("location")).toBe(
+      `${APP_ORIGIN}/native/connector-authorization?attemptId=${directStarted.oauthAttemptId}&platform=android`,
+    );
+    expect(direct.headers.get("cache-control")).toBe("no-store");
+    expect(direct.headers.get("referrer-policy")).toBe("no-referrer");
+
+    const unclaimedUrl = new URL(unclaimed.headers.get("location") ?? "");
+    expect(`${unclaimedUrl.origin}${unclaimedUrl.pathname}`).toBe(
+      `${APP_ORIGIN}/connectors/github/callback/error`,
+    );
+    expect(unclaimedUrl.searchParams.has("nativeAppAttemptId")).toBeFalsy();
+    expect(unclaimedUrl.searchParams.has("nativeAppPlatform")).toBeFalsy();
   });
 });
