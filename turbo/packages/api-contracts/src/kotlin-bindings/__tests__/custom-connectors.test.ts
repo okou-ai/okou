@@ -1,5 +1,6 @@
 import {
   customConnectorListResponseSchema,
+  customConnectorResponseSchema,
   setCustomConnectorValuesResponseSchema,
   startCustomConnectorOAuth2ResponseSchema,
 } from "../../validators/custom-connectors";
@@ -71,6 +72,7 @@ const ALL_CANONICAL_CONNECTOR_VARIANTS = [
     ...BASE_CONNECTOR,
     kind: "http",
     prefixTemplates: ["https://api.example.com"],
+    access: { mode: "editor", owner: true },
     authMode: "manual",
   },
   {
@@ -137,6 +139,7 @@ const ALL_CANONICAL_CONNECTOR_VARIANTS = [
     endpoint: "https://mcp.example.com/sse",
     transport: "streamable-http",
     prefixTemplates: [],
+    access: { mode: "viewer", owner: false },
     headerInjections: [],
     fields: [],
     iconDataUrl: null,
@@ -158,6 +161,11 @@ describe("custom connector Kotlin bindings", () => {
     const canonical = customConnectorListResponseSchema.parse(payload);
     const projected = readSchemaFor("CustomConnectors").parse(canonical) as {
       connectors: Array<{
+        kind: string;
+        endpoint?: string;
+        prefixTemplates: string[];
+        access?: { mode: string; owner: boolean };
+        headerInjections: Array<{ name: string; valueTemplate: string }>;
         authMode: string;
         oauthConfig?: { providerAdapter: string };
         connected?: boolean;
@@ -171,8 +179,36 @@ describe("custom connector Kotlin bindings", () => {
         return c.oauthConfig?.providerAdapter === "feishu";
       }),
     ).toHaveLength(2);
+    expect(projected.connectors[1]?.kind).toBe("http");
+    expect(projected.connectors[1]?.prefixTemplates).toEqual([
+      "https://api.example.com",
+    ]);
+    expect(projected.connectors[1]?.access).toEqual({
+      mode: "editor",
+      owner: true,
+    });
+    expect(projected.connectors[1]?.headerInjections).toEqual([
+      { name: "Authorization", valueTemplate: "Bearer {{api_key}}" },
+    ]);
     expect(projected.connectors[3]?.connected).toBe(true);
     expect(projected.connectors[7]?.connected).toBe(false);
+    expect(projected.connectors[8]?.kind).toBe("mcp");
+    expect(projected.connectors[8]?.endpoint).toBe(
+      "https://mcp.example.com/sse",
+    );
+    expect(projected.connectors[8]?.access).toEqual({
+      mode: "viewer",
+      owner: false,
+    });
+
+    const singleCanonical = customConnectorResponseSchema.parse(
+      ALL_CANONICAL_CONNECTOR_VARIANTS[1],
+    );
+    const singleProjected = readSchemaFor("CustomConnector").parse(
+      singleCanonical,
+    ) as { kind: string; access?: { mode: string; owner: boolean } };
+    expect(singleProjected.kind).toBe("http");
+    expect(singleProjected.access).toEqual({ mode: "editor", owner: true });
   });
 
   it("projects both authorization and connected OAuth start variants and values responses", () => {
@@ -218,7 +254,7 @@ describe("custom connector Kotlin bindings", () => {
     expect(projectedValues.authMode).toBe("manual");
   });
 
-  it("emits the optional native callback header and registers all three routes in ConnectorsApi and androidRoutes", () => {
+  it("emits the optional native callback header and registers all four routes in ConnectorsApi and androidRoutes", () => {
     const production = renderKotlinProductionFiles();
     const apiSource = production.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
@@ -230,6 +266,7 @@ describe("custom connector Kotlin bindings", () => {
       `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
     )!;
     expect(apiSource).toContain('@GET("/api/custom-connectors")');
+    expect(apiSource).toContain('@GET("/api/custom-connectors/{id}")');
     expect(apiSource).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
@@ -248,6 +285,7 @@ describe("custom connector Kotlin bindings", () => {
       }),
     );
     expect(routeKeys.has("GET /api/custom-connectors")).toBe(true);
+    expect(routeKeys.has("GET /api/custom-connectors/:id")).toBe(true);
     expect(routeKeys.has("POST /api/custom-connectors/:id/oauth2/start")).toBe(
       true,
     );

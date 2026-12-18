@@ -127,4 +127,17 @@
     <string name="connector_access_allow_day">Izinkan selama 24 jam</string>
     <string name="connector_access_allow_week">Izinkan selama 7 hari</string>
     <string name="connector_field_configured">Terkonfigurasi</string>
+    <string name="connector_custom">Kustom</string>
+    <string name="connector_empty_custom">Belum ada konektor kustom</string>
+    <string name="connector_needs_setup">Penyiapan belum lengkap</string>
+    <string name="connector_setup_unavailable">Penyiapan tidak tersedia</string>
+    <string name="connector_reconnect">Hubungkan ulang</string>
+    <string name="connector_custom_access_private">Hanya saya</string>
+    <string name="connector_custom_access_viewer">Ruang kerja · Dapat melihat</string>
+    <string name="connector_custom_access_editor">Ruang kerja · Dapat mengedit</string>
+    <string name="connector_basic_auth_toggle">Enkode nama pengguna dan kata sandi</string>
+    <string name="connector_basic_auth_description">Masukkan kredensial untuk mengenkodenya sebagai Base64 guna autentikasi HTTP Basic.</string>
+    <string name="connector_basic_auth_username">Nama pengguna</string>
+    <string name="connector_basic_auth_password">Kata sandi</string>
+    <string name="connector_basic_auth_username_colon_error">Nama pengguna tidak boleh berisi titik dua (:).</string>
 </resources>

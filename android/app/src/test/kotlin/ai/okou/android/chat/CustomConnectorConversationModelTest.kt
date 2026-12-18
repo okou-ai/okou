@@ -748,7 +748,7 @@ class CustomConnectorConversationModelTest {
                     val configured = managedConfiguredFieldKeys.jsonStrings()
                     ""","connected":$managedConnected,"connectedAccountId":$accId,"missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]"""
                 } else ""
-            return """{"id":"$customId","slug":"_crm","displayName":"$displayName","iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson$managedFields$extraFields}"""
+            return """{"id":"$customId","slug":"_crm","displayName":"$displayName","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson,"headerInjections":[]$managedFields$extraFields}"""
         }
 
         @Synchronized

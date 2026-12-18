@@ -83,9 +83,14 @@ class ConnectorsApiModelsTest {
                 "id": "40000000-0000-4000-8000-000000000001",
                 "slug": "_crm",
                 "displayName": "Internal CRM",
+                "kind": "mcp",
+                "endpoint": "https://mcp.example.com/sse",
+                "prefixTemplates": [],
+                "access": { "mode": "private", "owner": true },
                 "iconDataUrl": null,
                 "authMode": "automatic",
-                "fields": []
+                "fields": [],
+                "headerInjections": []
               }
             }
             """

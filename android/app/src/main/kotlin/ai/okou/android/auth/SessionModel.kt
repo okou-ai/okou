@@ -23,6 +23,8 @@ import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
+import ai.okou.android.connectors.ConnectorRealtimeInvalidation
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
@@ -72,6 +74,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1094,9 +1097,9 @@ class SessionModel(
                             ConnectorModel(
                                 service,
                                 authorized = { current(ticket, snapshot) },
-                                onAccountChanged = { slug, connectionId ->
+                                onAccountChanged = { target, connectionId ->
                                     entries.connectors?.invalidateExternalChange(
-                                        slug,
+                                        target,
                                         connectionId,
                                     )
                                 },
@@ -1116,8 +1119,8 @@ class SessionModel(
                             entries.settings.defaultModel.evictCatalogOptions()
                             entries.settings.defaultModel.foreground(foreground.value)
                         },
-                        onConnectorChanged = { slug, connectionId ->
-                            entries.connectors?.invalidateExternalChange(slug, connectionId)
+                        onConnectorChanged = { target, connectionId ->
+                            entries.connectors?.invalidateExternalChange(target, connectionId)
                         },
                         recovery = recovery,
                         composer = composer,
@@ -1701,6 +1704,26 @@ class SessionModel(
                         service,
                         authorized = { current(ticket, snapshot) },
                         permissionInvalidations = chats.connectorPermissionInvalidations,
+                        realtimeInvalidations =
+                            chats.chatChanges.mapNotNull { changes ->
+                                val targets =
+                                    changes.connectorSlugs
+                                        .mapNotNull(ConnectorTarget::parseWireKey)
+                                        .toSet()
+                                if (
+                                    !changes.resync &&
+                                        !changes.connectorAccountAccess &&
+                                        targets.isEmpty()
+                                ) {
+                                    null
+                                } else {
+                                    ConnectorRealtimeInvalidation(
+                                        targets = targets,
+                                        accountAccessChanged = changes.connectorAccountAccess,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            },
                         onPermissionsSaved = {
                             chats.notifyConnectorPermissionsChanged(
                                 ConnectorPermissionInvalidation.EditorSaved,

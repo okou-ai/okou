@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,7 +43,7 @@ internal class ConversationConnectorAuthorization(
         customCanDismiss = null
         connector.dismissAction()
         connector.setOpen(true, loadBrowse = false)
-        connector.select(slug)
+        connector.select(ConnectorTarget.Builtin(slug))
         return true
     }
 

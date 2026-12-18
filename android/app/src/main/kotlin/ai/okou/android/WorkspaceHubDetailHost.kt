@@ -187,9 +187,9 @@ internal fun WorkspaceHubDetailHost(
             }
         }
         HubDetailKind.Connector -> {
-            // Retain selected connector slug across the phone Pop exit.
+            // Retain selected connector target across the phone Pop exit.
             val selectedConnector =
-                retainLivePageContent(interactive, frame.hub.hubSelectedConnectorSlug)
+                retainLivePageContent(interactive, frame.hub.hubSelectedConnectorTarget)
             ConnectorDetailHost(
                 model = models.connectors,
                 state =
@@ -197,7 +197,7 @@ internal fun WorkspaceHubDetailHost(
                         ?: remember { ConnectorUiState() },
                 selected = selectedConnector,
                 filter = frame.hub.connectorBrowseFilter,
-                connectedOnly = frame.connectorConnectedOnly,
+                scope = frame.connectorScope,
                 wide = frame.listWidth != null,
                 detailAnnouncements = chrome.connectorDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,

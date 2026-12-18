@@ -127,4 +127,17 @@
     <string name="connector_access_allow_day">允許 24 小時</string>
     <string name="connector_access_allow_week">允許 7 天</string>
     <string name="connector_field_configured">已配置</string>
+    <string name="connector_custom">自訂</string>
+    <string name="connector_empty_custom">尚無自訂連接器</string>
+    <string name="connector_needs_setup">設定不完整</string>
+    <string name="connector_setup_unavailable">設定無法使用</string>
+    <string name="connector_reconnect">重新連接</string>
+    <string name="connector_custom_access_private">僅自己</string>
+    <string name="connector_custom_access_viewer">工作區 · 可檢視</string>
+    <string name="connector_custom_access_editor">工作區 · 可編輯</string>
+    <string name="connector_basic_auth_toggle">編碼使用者名稱與密碼</string>
+    <string name="connector_basic_auth_description">輸入憑證以編碼為 Base64，供 HTTP Basic 驗證使用。</string>
+    <string name="connector_basic_auth_username">使用者名稱</string>
+    <string name="connector_basic_auth_password">密碼</string>
+    <string name="connector_basic_auth_username_colon_error">使用者名稱不可包含冒號 (:)。</string>
 </resources>

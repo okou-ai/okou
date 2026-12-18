@@ -119,19 +119,30 @@ fun ConnectorDetails(
     val accountContent = state.selectedAccountContent
     val accounts = accountContent.orEmpty()
     val hasAccountContent = accountContent != null
-    val showsAddAccount = hasAccountContent && detail?.methods?.isNotEmpty() == true
+    val showsAddAccount =
+        hasAccountContent &&
+            (detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true)
     val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
-    val policyFailure = policyState.policyFailures.firstOrNull { it.value.slug == state.slug }
+    val policyFailure = policyState.policyFailures.firstOrNull { it.value.target == state.target }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
         { snackbar ->
             val shown = rememberShownPolicyFailures(model.memberPolicies::dismissPolicyFailure)
             listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
         }
-    val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
+    val renameEditor = model.renameEditor?.takeIf { it.target.target == state.target }
+    val customAuthState by model.customAuthorization.state.collectAsStateWithLifecycle()
+    val activeCustomAuth =
+        customAuthState?.takeIf { ConnectorTarget.Custom(it.connector.id) == state.target }
     var panel by remember {
-        mutableStateOf(if (renameEditor != null) ConnectorPanel.Account else null)
+        mutableStateOf(
+            when {
+                renameEditor != null -> ConnectorPanel.Account
+                activeCustomAuth != null -> ConnectorPanel.Authorize
+                else -> null
+            },
+        )
     }
-    var accountId by remember { mutableStateOf(renameEditor?.accountId) }
+    var accountId by remember { mutableStateOf(renameEditor?.accountId ?: activeCustomAuth?.connectionId) }
     var restoreAccountFocus by remember { mutableStateOf(false) }
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
@@ -141,21 +152,30 @@ fun ConnectorDetails(
     val disconnectFocus = remember { FocusRequester() }
     val account = accounts.find { it.id == accountId }
     val displayedAccount = account?.let { saved ->
-        val slug = state.slug ?: return@let saved
-        saved.copy(policy = policyState.displayedPolicy(slug, saved.id, saved.policy))
+        val target = state.target ?: return@let saved
+        saved.copy(policy = policyState.displayedPolicy(target, saved.id, saved.policy))
     }
     val disconnectImpact = state.impact?.takeIf { it.accountId == accountId }
-    val action = state.action?.takeIf { it.target.slug == state.slug }
-    val busy = action?.busy == true
+    val action = state.action?.takeIf { it.target.target == state.target }
+    val busy =
+        action?.busy == true ||
+            activeCustomAuth?.busy == true ||
+            activeCustomAuth?.reconciling == true
     val canModify = actionsEnabled && state.canChangeAccounts
+    val showsProactiveReconnect =
+        displayedAccount != null &&
+            displayedAccount.status == ConnectorAccountStatus.Connected &&
+            (detail?.customDefinition != null ||
+                detail?.methods?.any { it.id == displayedAccount.authMethod } == true)
     val color = MaterialTheme.colorScheme
     val unnamedAccount = stringResource(R.string.connector_account)
 
     fun dismissPanel() {
-        if (busy) return
+        if (busy || !model.customAuthorization.canDismiss) return
         val previous = panel
         if (disconnectImpact != null) model.clearImpact()
         model.dismissAction()
+        model.closeCustomAuthorization()
         panel =
             if (previous == ConnectorPanel.Authorize && account != null) ConnectorPanel.Account
             else null
@@ -194,6 +214,12 @@ fun ConnectorDetails(
                         authorization.externalCodeSessionId != null)
         ) {
             accountId = action.target.connectionId
+            panel = ConnectorPanel.Authorize
+        }
+    }
+    LaunchedEffect(activeCustomAuth?.connector?.id, activeCustomAuth?.connectionId) {
+        if (panel == null && activeCustomAuth != null) {
+            accountId = activeCustomAuth.connectionId
             panel = ConnectorPanel.Authorize
         }
     }
@@ -256,7 +282,7 @@ fun ConnectorDetails(
         ) {
             if (entry != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ConnectorIcon(entry.icon)
+                    ConnectorVisualIcon(entry.visual)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             entry.name,
@@ -266,7 +292,22 @@ fun ConnectorDetails(
                                 ),
                             modifier = Modifier.semantics { heading() },
                         )
-                        if (entry.description.isNotBlank()) {
+                        if (entry.isCustom) {
+                            customConnectorSubtitle(entry)?.let { subtitle ->
+                                Text(
+                                    subtitle,
+                                    style = connectorBodyType(),
+                                    color = color.onSurfaceVariant,
+                                )
+                            }
+                            entry.customAccess?.let { access ->
+                                Text(
+                                    customConnectorAccessLabel(access),
+                                    style = connectorFeedbackType(),
+                                    color = color.onSurfaceVariant,
+                                )
+                            }
+                        } else if (entry.description.isNotBlank()) {
                             Text(
                                 entry.description,
                                 style = connectorBodyType(),
@@ -344,6 +385,13 @@ fun ConnectorDetails(
                             onClick = {
                                 model.dismissAction()
                                 accountId = null
+                                if (detail.customDefinition != null) {
+                                    model.openCustomAuthorization(
+                                        connectionId = null,
+                                        addingAccount = accounts.isNotEmpty(),
+                                        proactiveReconnect = false,
+                                    )
+                                }
                                 panel = ConnectorPanel.Authorize
                             },
                             modifier = Modifier.focusRequester(addFocus),
@@ -449,6 +497,7 @@ fun ConnectorDetails(
                             ConnectorAccountActions(
                                 displayedAccount,
                                 canModify,
+                                showProactiveReconnect = showsProactiveReconnect,
                                 action?.takeIf {
                                     !confirmingDisconnect &&
                                         it.target.connectionId == displayedAccount.id
@@ -463,6 +512,15 @@ fun ConnectorDetails(
                                 },
                                 reauthorize = {
                                     model.dismissAction()
+                                    if (detail?.customDefinition != null) {
+                                        model.openCustomAuthorization(
+                                            connectionId = displayedAccount.id,
+                                            addingAccount = false,
+                                            proactiveReconnect =
+                                                displayedAccount.status !=
+                                                    ConnectorAccountStatus.Reauthorize,
+                                        )
+                                    }
                                     panel = ConnectorPanel.Authorize
                                 },
                                 disconnect = {
@@ -481,7 +539,8 @@ fun ConnectorDetails(
                                 restoreActionFocus = null
                                 if (
                                     target === primaryAccountFocus &&
-                                        !displayedAccount.status.needsAttention
+                                        !displayedAccount.status.needsAttention &&
+                                        !showsProactiveReconnect
                                 ) {
                                     renameFocus.requestFocus()
                                 } else {
@@ -491,23 +550,33 @@ fun ConnectorDetails(
                         }
                     }
                 ConnectorPanel.Authorize ->
-                    ConnectorAuthorizationSheet(
-                        model = model,
-                        service = entry.name,
-                        detail = state.detail,
-                        account = account,
-                        addingAccount = accounts.isNotEmpty(),
-                        canModify = canModify,
-                        action = action,
-                        cancel = ::dismissPanel,
-                        readFeedback =
-                            rememberConnectorReadFeedback(
-                                if (detail == null) listOfNotNull(accountNotice)
-                                else serviceNotices,
-                                announcements,
-                                policyFailureErrors,
-                            ),
-                    )
+                    if (detail?.customDefinition != null) {
+                        activeCustomAuth?.let { authState ->
+                            CustomConnectorAuthorizationSheet(
+                                authorization = model.customAuthorization,
+                                state = authState,
+                                cancel = ::dismissPanel,
+                            )
+                        }
+                    } else {
+                        ConnectorAuthorizationSheet(
+                            model = model,
+                            service = entry.name,
+                            detail = state.detail,
+                            account = account,
+                            addingAccount = accounts.isNotEmpty(),
+                            canModify = canModify,
+                            action = action,
+                            cancel = ::dismissPanel,
+                            readFeedback =
+                                rememberConnectorReadFeedback(
+                                    if (detail == null) listOfNotNull(accountNotice)
+                                    else serviceNotices,
+                                    announcements,
+                                    policyFailureErrors,
+                                ),
+                        )
+                    }
                 null -> Unit
             }
         }
@@ -593,9 +662,20 @@ private fun ConnectorSectionDivider() {
 }
 
 @Composable
+private fun customConnectorAccessLabel(access: CustomConnectorAccess): String =
+    stringResource(
+        when (access.mode) {
+            CustomConnectorAccessMode.Private -> R.string.connector_custom_access_private
+            CustomConnectorAccessMode.Viewer -> R.string.connector_custom_access_viewer
+            CustomConnectorAccessMode.Editor -> R.string.connector_custom_access_editor
+        },
+    )
+
+@Composable
 private fun ConnectorAccountActions(
     account: ConnectorSavedAccount,
     canModify: Boolean,
+    showProactiveReconnect: Boolean,
     action: ConnectorAction?,
     onPolicy: (ConnectorAccountPolicyChoice) -> Unit,
     renameFocus: FocusRequester,
@@ -623,9 +703,13 @@ private fun ConnectorAccountActions(
         if (account.status.needsAttention) {
             ConnectorAccountAction(
                 stringResource(
-                    if (account.status == ConnectorAccountStatus.UpdatePermissions)
-                        R.string.connector_update_permissions
-                    else R.string.connector_reauthorize,
+                    when (account.status) {
+                        ConnectorAccountStatus.UpdatePermissions ->
+                            R.string.connector_update_permissions
+                        ConnectorAccountStatus.SetupIncomplete,
+                        ConnectorAccountStatus.SetupUnavailable -> R.string.connector_reconnect
+                        else -> R.string.connector_reauthorize
+                    },
                 ),
                 enabled = canModify,
                 modifier = Modifier.focusRequester(primaryAccountFocus),
@@ -648,6 +732,14 @@ private fun ConnectorAccountActions(
         }
         if (account.policy != null || account.status.needsAttention) {
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        if (showProactiveReconnect) {
+            ConnectorAccountAction(
+                stringResource(R.string.connector_reconnect),
+                modifier = Modifier.focusRequester(primaryAccountFocus),
+                enabled = canModify,
+                onClick = reauthorize,
+            )
         }
         ConnectorAccountAction(
             stringResource(R.string.connector_rename),

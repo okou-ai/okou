@@ -2143,7 +2143,8 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         tag("search_type_All").assertIsSelected()
         compose.mainClock.advanceTimeBy(400)
         val hubRequests = app.fixture.requests.drop(initialRequests)
-        val blockedPrefixes = listOf("/api/workflows", "/api/connectors", "/api/artifacts")
+        val blockedPrefixes =
+            listOf("/api/workflows", "/api/connectors", "/api/custom-connectors", "/api/artifacts")
         assertTrue(
             "Expected zero remote requests on blank All, saw: ${hubRequests.map { it.requestUrl?.encodedPath }}",
             hubRequests.none { req ->
