@@ -24,7 +24,7 @@ type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
  * card opened as a whole offers its capability's kinds as the tray's tabs;
  * one of its choices opens that kind on its own.
  */
-export type HomeSwap =
+export type HomeSwap = (
   | { readonly kind: "explore"; readonly explore: HomeExploreKind }
   | {
       readonly kind: "task";
@@ -36,7 +36,15 @@ export type HomeSwap =
       readonly workflow: HomeWorkflowKind;
       readonly kinds?: boolean;
     }
-  | { readonly kind: "close" };
+  | { readonly kind: "close" }
+) & {
+  /**
+   * Run the cards-to-tray view transition when supported. Full-page surfaces
+   * that replace the greeting skip it so the old greeting and cards do not
+   * cross-fade over the new page.
+   */
+  readonly transition?: boolean;
+};
 
 /** The view transition type the home's cards-to-tray swap runs under. */
 const HOME_SWAP_TRANSITION = "capability-home";
@@ -178,6 +186,7 @@ function createHomeSwapCommand(
       }
     };
     if (
+      change.transition !== false &&
       "startViewTransition" in document &&
       CSS.supports("selector(:active-view-transition-type(a))")
     ) {

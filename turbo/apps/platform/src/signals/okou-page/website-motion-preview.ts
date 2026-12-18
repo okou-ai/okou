@@ -12,6 +12,7 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const CLIPS = "video[data-preview-url]";
 
 async function playPreview(video: HTMLVideoElement, url: string) {
+  video.dataset.active = "";
   if (!video.hasAttribute("src")) {
     video.src = url;
   }
@@ -24,6 +25,7 @@ async function playPreview(video: HTMLVideoElement, url: string) {
       return;
     }
     delete video.dataset.playing;
+    delete video.dataset.active;
     delete video.dataset.previewUrl;
   }
 }
@@ -33,6 +35,7 @@ function pause(video: HTMLVideoElement) {
     video.pause();
   }
   delete video.dataset.playing;
+  delete video.dataset.active;
 }
 
 // The scroll viewport extends under the composer. Its root represents

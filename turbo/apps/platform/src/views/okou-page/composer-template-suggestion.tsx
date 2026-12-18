@@ -15,7 +15,11 @@ function cornerTone(previewTone: "light" | "dark" | undefined) {
   return cn(
     !previewTone &&
       "bg-[rgb(0_0_0/0.45)] text-[#ffffff] hover:bg-[rgb(0_0_0/0.6)]",
-    previewTone && "border backdrop-blur-sm",
+    // Keep backdrop-filter off while the corner control is hidden at opacity-0;
+    // dozens of idle blur surfaces inside one scroll container break macOS GPU
+    // compositing.
+    previewTone &&
+      "border [@media(hover:none)]:backdrop-blur-sm [@media(hover:hover)]:group-hover/suggestion:backdrop-blur-sm [@media(hover:hover)]:group-has-[:focus-visible]/suggestion:backdrop-blur-sm",
     previewTone === "light" &&
       "border-[rgb(40_48_82/0.25)] bg-[rgb(255_255_255/0.63)] text-[#21252f] hover:bg-[rgb(255_255_255/0.85)]",
     previewTone === "dark" &&

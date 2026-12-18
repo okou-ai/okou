@@ -13,10 +13,12 @@ import {
  * It sticks to the top of the home's scroller on the page's own ground, so
  * the covers pass under it rather than through it, and it carries the 24px
  * top clearance the scroller gives up for it. It bleeds 12px past the column
- * so a cover's hover and focus ring are covered too.
+ * so a cover's hover and focus ring are covered too, and `z-30` keeps it above
+ * each cover's `z-20` corner control inside `<main>`'s stacking context
+ * without creating an isolated backdrop root per card.
  */
 const PAGE_HEADER =
-  "sticky top-0 z-10 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-6 pb-2";
+  "sticky top-0 z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-6 pb-2";
 
 /**
  * Presentation templates as a page of their own above the composer, in place
@@ -41,26 +43,6 @@ export function PresentationTemplatePage({
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
-  const grid = (panel: (typeof panels)[number]) => {
-    return (
-      <div
-        key={panel.value}
-        role="group"
-        aria-label={label}
-        aria-busy={isLoading || undefined}
-      >
-        <PresentationRail
-          signals={signals}
-          items={panel.items}
-          custom={custom}
-          all={panel.value === "all"}
-          categorized={categorized}
-          isLoading={isLoading}
-          layout="page"
-        />
-      </div>
-    );
-  };
   return (
     <section aria-label={title} className="flex min-w-0 flex-col pb-16">
       <Tabs defaultValue="all" className="flex min-w-0 flex-col gap-2">
@@ -94,19 +76,31 @@ export function PresentationTemplatePage({
             {closeButton}
           </div>
         </div>
-        {panels.length > 1
-          ? panels.map((panel) => {
-              return (
-                <TabsContent
-                  key={panel.value}
-                  value={panel.value}
-                  className="min-w-0"
-                >
-                  {grid(panel)}
-                </TabsContent>
-              );
-            })
-          : panels.map(grid)}
+        {panels.map((panel) => {
+          return (
+            <TabsContent
+              key={panel.value}
+              value={panel.value}
+              className="min-w-0"
+            >
+              <div
+                role="group"
+                aria-label={label}
+                aria-busy={isLoading || undefined}
+              >
+                <PresentationRail
+                  signals={signals}
+                  items={panel.items}
+                  custom={custom}
+                  all={panel.value === "all"}
+                  categorized={categorized}
+                  isLoading={isLoading}
+                  layout="page"
+                />
+              </div>
+            </TabsContent>
+          );
+        })}
       </Tabs>
     </section>
   );
