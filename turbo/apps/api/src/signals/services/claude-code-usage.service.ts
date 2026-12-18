@@ -32,21 +32,41 @@ import {
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
+type ClaudeCodeUsageEndpoint = "profile" | "usage";
+
 interface ClaudeCodeUsageRequestError extends Error {
   readonly name: "ClaudeCodeUsageRequestError";
+  readonly endpoint: ClaudeCodeUsageEndpoint;
   readonly status: number;
   readonly retryAfter: string | null;
 }
 
+class ClaudeCodeSubscriptionReadError extends Error {
+  readonly profileError: unknown;
+  readonly usageError: unknown;
+
+  constructor(args: {
+    readonly profileError: unknown;
+    readonly usageError: unknown;
+  }) {
+    super("Claude Code profile and usage requests failed");
+    this.name = "ClaudeCodeSubscriptionReadError";
+    this.profileError = args.profileError;
+    this.usageError = args.usageError;
+  }
+}
+
 function createClaudeCodeUsageRequestError(
+  endpoint: ClaudeCodeUsageEndpoint,
   status: number,
   retryAfter: string | null,
 ): ClaudeCodeUsageRequestError {
   const err = new Error(
-    `Claude Code usage request failed with status ${status}`,
+    `Claude Code ${endpoint} request failed with status ${status}`,
   );
   err.name = "ClaudeCodeUsageRequestError";
   return Object.assign(err, {
+    endpoint,
     status,
     retryAfter,
   }) as ClaudeCodeUsageRequestError;
@@ -62,6 +82,12 @@ export function claudeCodeUsageRetryAfterMs(
   error: unknown,
   nowMs: number,
 ): number | undefined {
+  if (error instanceof ClaudeCodeSubscriptionReadError) {
+    return (
+      claudeCodeUsageRetryAfterMs(error.usageError, nowMs) ??
+      claudeCodeUsageRetryAfterMs(error.profileError, nowMs)
+    );
+  }
   if (!isClaudeCodeUsageRequestError(error)) {
     return undefined;
   }
@@ -466,6 +492,7 @@ function subscriptionUsageFromClaudeUsage(
 
 async function fetchClaudeCodeJson(
   args: {
+    readonly endpoint: ClaudeCodeUsageEndpoint;
     readonly url: string;
     readonly headers: Record<string, string>;
   },
@@ -489,7 +516,11 @@ async function fetchClaudeCodeJson(
       if (error.response.body) {
         startUntrackedBestEffortCleanup(error.response.body.cancel());
       }
-      throw createClaudeCodeUsageRequestError(error.status, retryAfter);
+      throw createClaudeCodeUsageRequestError(
+        args.endpoint,
+        error.status,
+        retryAfter,
+      );
     }
     throw error;
   }
@@ -511,6 +542,7 @@ export async function fetchClaudeCodeProfileMetadata(
   const parsed = profileResponseSchema.safeParse(
     await fetchClaudeCodeJson(
       {
+        endpoint: "profile",
         url: CLAUDE_CODE_PROFILE_URL,
         headers: claudeCodeProfileHeaders(args.accessToken),
       },
@@ -546,6 +578,7 @@ async function fetchUsageMetadata(
   const parsed = usageResponseSchema.safeParse(
     await fetchClaudeCodeJson(
       {
+        endpoint: "usage",
         url: CLAUDE_CODE_USAGE_URL,
         headers: claudeCodeUsageHeaders(args.accessToken),
       },
@@ -587,11 +620,10 @@ export async function fetchClaudeCodeSubscriptionMetadata(
   signal.throwIfAborted();
 
   if (profile.status === "rejected" && usage.status === "rejected") {
-    const nowMs = now();
-    throw claudeCodeUsageRetryAfterMs(usage.reason, nowMs) !== undefined ||
-      claudeCodeUsageRetryAfterMs(profile.reason, nowMs) === undefined
-      ? usage.reason
-      : profile.reason;
+    throw new ClaudeCodeSubscriptionReadError({
+      profileError: profile.reason,
+      usageError: usage.reason,
+    });
   }
 
   const metadata: ClaudeCodeSubscriptionMetadata = {

@@ -2975,13 +2975,15 @@ describe("DB-backed subscription usage cache", () => {
     const profileHeaders: Headers[] = [];
     const usageHeaders: Headers[] = [];
 
-    let profileMode: "pro" | "ultra" | "empty" | "403" | "429" = "ultra";
+    let profileMode: "pro" | "ultra" | "empty" | "403" | "429" | "network" =
+      "ultra";
     let usageMode:
       | { readonly kind: "ok"; readonly utilization: number }
       | { readonly kind: "429"; readonly retryAfter?: string }
       | { readonly kind: "401" }
       | { readonly kind: "403" }
-      | { readonly kind: "500" } = {
+      | { readonly kind: "500" }
+      | { readonly kind: "network" } = {
       kind: "429",
       retryAfter: "180",
     };
@@ -2989,6 +2991,9 @@ describe("DB-backed subscription usage cache", () => {
     server.use(
       http.get("https://api.anthropic.com/api/oauth/profile", ({ request }) => {
         profileHeaders.push(request.headers);
+        if (profileMode === "network") {
+          return HttpResponse.error();
+        }
         if (profileMode === "403") {
           return HttpResponse.json({ error: "forbidden" }, { status: 403 });
         }
@@ -3022,6 +3027,9 @@ describe("DB-backed subscription usage cache", () => {
       }),
       http.get("https://api.anthropic.com/api/oauth/usage", ({ request }) => {
         usageHeaders.push(request.headers);
+        if (usageMode.kind === "network") {
+          return HttpResponse.error();
+        }
         if (usageMode.kind === "429") {
           return HttpResponse.json(
             { error: "rate_limited" },
@@ -3166,6 +3174,53 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { usedPercent: 19 } },
     });
     expect(usageHeaders).toHaveLength(8);
+
+    // 6. Both profile 429 (9000s -> 60m) and usage 429 (180s) prioritize usage Retry-After.
+    const tUsagePrecedence = tBoth429 + HOUR_MS + CACHE_TTL_MS;
+    mockNow(tUsagePrecedence);
+    profileMode = "429";
+    usageMode = { kind: "429", retryAfter: "180" };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(usageHeaders).toHaveLength(9);
+    mockNow(tUsagePrecedence + 179_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(9);
+
+    // 7. Profile 429 + usage transport failure falls back to profile 429 cooldown.
+    const tProfile429UsageNet = tUsagePrecedence + 180_000;
+    mockNow(tProfile429UsageNet);
+    profileMode = "429";
+    usageMode = { kind: "network" };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(usageHeaders).toHaveLength(10);
+    mockNow(tProfile429UsageNet + HOUR_MS - 1000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(10);
+
+    // 8. Simultaneous profile + usage transport failures apply no cooldown and recover immediately.
+    const tBothNet = tProfile429UsageNet + HOUR_MS;
+    mockNow(tBothNet);
+    profileMode = "network";
+    usageMode = { kind: "network" };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(usageHeaders).toHaveLength(11);
+
+    profileMode = "pro";
+    usageMode = { kind: "ok", utilization: 27 };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 27 } },
+    });
+    expect(usageHeaders).toHaveLength(12);
   });
 
   it("seeds Claude Code 429 backoff on device sign-in while preserving profile metadata", async () => {
