@@ -51,7 +51,7 @@ class CustomConnectorConversationModelTest {
 
             customAuth.submitValues(
                 mapOf(
-                    "api_token" to "  sk-live \n 9876 \t ",
+                    "api_token" to "\n  Bearer sk-live 9876 \t ",
                     "base_url" to "  https://crm.internal.example  ",
                 ),
             )
@@ -66,12 +66,12 @@ class CustomConnectorConversationModelTest {
                     val obj = it.jsonObject
                     obj.str("key") to (obj.str("kind") to obj.str("value"))
                 }
-            assertEquals("secret" to "sk-live9876", submitted["api_token"])
+            assertEquals("secret" to "Bearer sk-live 9876", submitted["api_token"])
             assertEquals("variable" to "https://crm.internal.example", submitted["base_url"])
 
             assertEquals("Continue with CRM", sent.single().prompt)
             assertEquals(id, sent.single().clientEventId)
-            assertFalse(model.entries.value.toString().contains("sk-live9876"))
+            assertFalse(model.entries.value.toString().contains("Bearer sk-live 9876"))
         }
 
     @Test

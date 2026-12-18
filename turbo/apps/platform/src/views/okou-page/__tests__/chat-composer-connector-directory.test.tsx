@@ -915,3 +915,57 @@ test("Dismissing the composer directory cancels pending custom consent and permi
     findFastControl("button", "Connect " + definition.displayName, reopened),
   ).resolves.toBeEnabled();
 });
+
+test("Opening a custom connector from the composer directory clears stale manual connect drafts", async () => {
+  const basicMcp = mcpCustomConnector({
+    id: ACME_CONNECTOR_ID,
+    slug: "_basic-mcp",
+    displayName: "Basic Auth MCP",
+    headerInjections: [
+      { name: "Authorization", valueTemplate: "Basic {{secrets.secret}}" },
+    ],
+  });
+  await menu({ customConnectors: [basicMcp] });
+  const directory = await openConversationConnectorDirectory();
+  click(await findFastControl("radio", "Custom", directory));
+  click(await findFastControl("button", "Connect Basic Auth MCP", directory));
+
+  const firstDialog = await screen.findByRole("dialog", {
+    name: "Connect Basic Auth MCP",
+  });
+  click(within(firstDialog).getByText("Encode username and password"));
+  await fill(within(firstDialog).getByLabelText("Username"), "bad:user");
+  await within(firstDialog).findByText("Username cannot contain a colon (:).");
+  await expect(
+    findFastControl("button", "Save", firstDialog),
+  ).resolves.toBeDisabled();
+
+  // Browser navigation unmounts the open modal without firing its cancel callback.
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(firstDialog).not.toBeInTheDocument();
+  });
+
+  click(await findFastControl("button", "Connectors"));
+  const reopenedDirectory = await openConversationConnectorDirectory();
+  click(await findFastControl("radio", "Custom", reopenedDirectory));
+  click(
+    await findFastControl(
+      "button",
+      "Connect Basic Auth MCP",
+      reopenedDirectory,
+    ),
+  );
+
+  const secondDialog = await screen.findByRole("dialog", {
+    name: "Connect Basic Auth MCP",
+  });
+  expect(within(secondDialog).getByLabelText("Secret")).toHaveValue("");
+  expect(
+    within(secondDialog).queryByText("Username cannot contain a colon (:)."),
+  ).not.toBeInTheDocument();
+  click(within(secondDialog).getByText("Encode username and password"));
+  expect(within(secondDialog).getByLabelText("Username")).toHaveValue("");
+  expect(within(secondDialog).getByLabelText("Password")).toHaveValue("");
+});
