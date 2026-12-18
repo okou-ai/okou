@@ -344,10 +344,9 @@ private class OkouDecoratedScene<T : Any>(
         val previewActive =
             layerState.dragging || layerState.previewSceneKey == layerState.currentSceneKey
         val isUnderlay = isPrevious && previewActive
-        // Non-animated snaps (including null transitions) must not compose the exiting scene's
-        // content alongside the entering scene, which could collide in SaveableStateHolder.
-        // Check SeekableTransitionState.targetState directly because childTransition.targetState
-        // lags by one pass while SeekableTransitionState.snapTo awaits composition.
+        // Drop exiting scene UI on non-animated snaps (including null transitions) as soon as
+        // SeekableTransitionState.snapTo advances targetState, avoiding an extra measure/draw pass
+        // while snapTo awaits composition before childTransition.targetState updates.
         val transitionTargetKey = layerState.transitionState?.targetState?.rawSceneKey()
         if (
             !isCurrent &&
@@ -994,6 +993,9 @@ fun <T : Any> OkouNavDisplay(
                     transitionState.snapTo(currentScene)
                 }
             } else if (transitionState.targetState != currentScene) {
+                // Rewind smoothly for both cancelled predictive drags and mid-flight reversals
+                // back to the current scene (e.g. A -> B interrupted back to A); snap directly
+                // when an animated transition is not active.
                 if (!layerState.animateCurrentTransition && !layerState.previewCancelled) {
                     transitionState.snapTo(currentScene)
                 } else {

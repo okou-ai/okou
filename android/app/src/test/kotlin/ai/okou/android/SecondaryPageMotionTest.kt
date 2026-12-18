@@ -567,12 +567,12 @@ internal class SecondaryPageDirectionTest {
                     ),
             )
         assertPushPop(chat, fullCode)
-        assertPushPop(forYou, chat.copy(origin = WorkspaceDetailOrigin.ForYou))
+        assertPushPop(forYou, chat)
         assertPushPop(
             WorkspaceDetailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact), 0, 0),
-            chat.copy(origin = WorkspaceDetailOrigin.HubArtifact),
+            chat,
         )
-        assertPushPop(chat, newChat.copy(origin = WorkspaceDetailOrigin.Recovery(original)))
+        assertPushPop(chat, newChat)
     }
 
     private fun assertPushPop(

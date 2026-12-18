@@ -1181,23 +1181,7 @@ internal fun rememberWorkspaceBackNavigation(
             activeFindVisit = findVisit.takeIf { state.showingFind },
             mainDetailPage = mainDetailPage,
         )
-    val rawDetailRoute =
-        WorkspaceDetailRoute(
-            detailPage,
-            linkDepth,
-            linkGeneration,
-            origin =
-                when {
-                    hub.artifactSource != null -> WorkspaceDetailOrigin.HubArtifact
-                    activeChatId != null && navigation.forYouReturnThread == activeChatId ->
-                        WorkspaceDetailOrigin.ForYou
-                    target is WorkspaceTarget.NewChat ->
-                        recoveryNewChatOrigin?.let { origin ->
-                            WorkspaceDetailOrigin.Recovery(navigationTarget(origin))
-                        }
-                    else -> null
-                },
-        )
+    val rawDetailRoute = WorkspaceDetailRoute(detailPage, linkDepth, linkGeneration)
     val unavailableHistoryThreads =
         if (linkReturns.isNotEmpty() && listOwner != null) {
             listOwner.history.unavailableThreads.collectAsStateWithLifecycle().value

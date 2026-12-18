@@ -230,19 +230,10 @@ internal sealed interface WorkspaceDetailPage {
     data class FullCode(val visit: ConversationCodeVisit) : WorkspaceDetailPage
 }
 
-internal sealed interface WorkspaceDetailOrigin {
-    data object ForYou : WorkspaceDetailOrigin
-
-    data object HubArtifact : WorkspaceDetailOrigin
-
-    data class Recovery(val target: WorkspaceTarget) : WorkspaceDetailOrigin
-}
-
 internal data class WorkspaceDetailRoute(
     val page: WorkspaceDetailPage,
     val linkDepth: Int,
     val linkGeneration: Int,
-    val origin: WorkspaceDetailOrigin? = null,
     val stackOccurrence: Int = 0,
 ) {
     val key: Any

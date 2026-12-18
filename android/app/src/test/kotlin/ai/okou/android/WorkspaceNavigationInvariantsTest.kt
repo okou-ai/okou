@@ -223,9 +223,8 @@ internal class WorkspaceNavigationInvariantsTest {
         val newChat = WorkspaceTarget.NewChat(null)
 
         val forYouMain = detailRoute(mainPage(WorkspaceTarget.ForYou))
-        val chatFromForYou = detailRoute(mainPage(chatA), origin = WorkspaceDetailOrigin.ForYou)
-        val recoveryFromForYou =
-            detailRoute(mainPage(newChat), origin = WorkspaceDetailOrigin.Recovery(chatA))
+        val chatFromForYou = detailRoute(mainPage(chatA))
+        val recoveryFromForYou = detailRoute(mainPage(newChat))
 
         val stepForYou = listOf(forYouMain)
         val stepForYouChat =
@@ -244,7 +243,7 @@ internal class WorkspaceNavigationInvariantsTest {
         assertDetailPushPopRoundTrip(stepForYouChat, stepForYouRecovery)
 
         val hubArtifact = detailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
-        val chatFromHub = detailRoute(mainPage(chatA), origin = WorkspaceDetailOrigin.HubArtifact)
+        val chatFromHub = detailRoute(mainPage(chatA))
         val stepHub = listOf(hubArtifact)
         val stepHubChat =
             contextualDetailStack(
@@ -485,8 +484,7 @@ internal class WorkspaceNavigationInvariantsTest {
         page: WorkspaceDetailPage,
         linkDepth: Int = 0,
         linkGeneration: Int = 0,
-        origin: WorkspaceDetailOrigin? = null,
-    ) = WorkspaceDetailRoute(page, linkDepth, linkGeneration, origin)
+    ) = WorkspaceDetailRoute(page, linkDepth, linkGeneration)
 
     private fun detailStackForLinks(
         target: WorkspaceTarget.Chat,
