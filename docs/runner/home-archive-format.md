@@ -134,21 +134,21 @@ without touching the newer committed local Home. Any validation or publication
 failure removes all staging artifacts via RAII guards and leaves **no partial
 Home available for reuse**.
 
-| Error type / variant                                     | Meaning                                                                             | Side effects on target                    |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
-| `HomeSnapshotError::EntryBusy`                           | Entry lock held by an active Run, handoff, promotion, or GC                         | None                                      |
-| `HomeSnapshotError::NotFound`                            | Cache metadata or backing generation image absent                                   | None                                      |
-| `HomeSnapshotError::GenerationMismatch`                  | Cached `imageGeneration` does not match expected `sourceRunId`                      | None                                      |
-| `HomeSnapshotError::NewerGenerationPresent`              | A newer (or equal-timestamp different) cached Home generation is already committed  | Staging removed; existing cache preserved |
-| `HomeSnapshotError::IncompatibleFormat`                  | Cache `metadata.json` has `formatVersion != 4`                                      | None                                      |
-| `HomeSnapshotError::CloneUnsupported`                    | `CloneOnly` policy on a filesystem without `FICLONE`                                | Temp snapshot removed                     |
-| `HomeSnapshotError::CopyBudgetExceeded` / `CopyTimedOut` | Fallback sparse copy exceeded byte or time bound                                    | Temp snapshot removed                     |
-| `HomeArchiveError::CorruptExt4`                          | Invalid ext4 superblock magic, CRC32C, `EXT4_ERROR_FS`, or geometry                 | None / temp image removed                 |
-| `HomeArchiveError::DirtyExt4Journal`                     | Ext4 superblock has `INCOMPAT_RECOVER` set                                          | None                                      |
-| `HomeArchiveError::IncompatibleArchive`                  | Unsupported `archiveVersion`, `homeLayout`, or `homeFormatVersion`                  | Temp image removed; target absent         |
-| `HomeArchiveError::SourceRunMismatch`                    | Embedded `sourceRunId` != expected predecessor Run ID                               | Temp image removed; target absent         |
-| `HomeArchiveError::ImageSizeMismatch`                    | Archive `logicalImageSizeBytes` != expected destination image size                  | Temp image removed; target absent         |
-| `HomeArchiveError::CorruptArchive`                       | Bad zstd/tar framing, PAX sparse map, `imageSha256`, extra entry, or trailing bytes | Temp image removed; target absent         |
-| `HomeArchiveError::SessionValidation`                    | Selected `#57033` Session extraction or source-format validation failed             | Staging removed                           |
-| `HomeArchiveError::LimitExceeded`                        | Archive exceeded compressed, decompressed, logical, or stored byte limits           | Temp image removed; target absent         |
-| `HomeArchiveError::ToolError`                            | `e2image`, `debugfs`, or `mkfs.ext4` exited non-zero or timed out                   | Staging removed                           |
+| Error type / variant                                     | Meaning                                                                                   | Side effects on target                    |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `HomeSnapshotError::EntryBusy`                           | Entry lock held by an active Run, handoff, promotion, or GC                               | None                                      |
+| `HomeSnapshotError::NotFound`                            | Cache metadata or backing generation image absent                                         | None                                      |
+| `HomeSnapshotError::GenerationMismatch`                  | Cached `imageGeneration` does not match expected `sourceRunId`                            | None                                      |
+| `HomeSnapshotError::NewerGenerationPresent`              | A newer (or equal-timestamp different) cached Home generation is already committed        | Staging removed; existing cache preserved |
+| `HomeSnapshotError::IncompatibleFormat`                  | Cache `metadata.json` has `formatVersion != 4` on export or `formatVersion > 4` on import | Staging removed; existing cache preserved |
+| `HomeSnapshotError::CloneUnsupported`                    | `CloneOnly` policy on a filesystem without `FICLONE`                                      | Temp snapshot removed                     |
+| `HomeSnapshotError::CopyBudgetExceeded` / `CopyTimedOut` | Fallback sparse copy exceeded byte or time bound                                          | Temp snapshot removed                     |
+| `HomeArchiveError::CorruptExt4`                          | Invalid ext4 superblock magic, CRC32C, `EXT4_ERROR_FS`, or geometry                       | None / temp image removed                 |
+| `HomeArchiveError::DirtyExt4Journal`                     | Ext4 superblock has `INCOMPAT_RECOVER` set                                                | None                                      |
+| `HomeArchiveError::IncompatibleArchive`                  | Unsupported `archiveVersion`, `homeLayout`, or `homeFormatVersion`                        | Temp image removed; target absent         |
+| `HomeArchiveError::SourceRunMismatch`                    | Embedded `sourceRunId` != expected predecessor Run ID                                     | Temp image removed; target absent         |
+| `HomeArchiveError::ImageSizeMismatch`                    | Archive `logicalImageSizeBytes` != expected destination image size                        | Temp image removed; target absent         |
+| `HomeArchiveError::CorruptArchive`                       | Bad zstd/tar framing, PAX sparse map, `imageSha256`, extra entry, or trailing bytes       | Temp image removed; target absent         |
+| `HomeArchiveError::SessionValidation`                    | Selected `#57033` Session extraction or source-format validation failed                   | Staging removed                           |
+| `HomeArchiveError::LimitExceeded`                        | Archive exceeded compressed, decompressed, logical, or stored byte limits                 | Temp image removed; target absent         |
+| `HomeArchiveError::ToolError`                            | `e2image`, `debugfs`, or `mkfs.ext4` exited non-zero or timed out                         | Staging removed                           |
