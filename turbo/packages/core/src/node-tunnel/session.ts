@@ -63,7 +63,19 @@ export function definedLabels(
   );
 }
 
+export interface IrohNetworkStats {
+  readonly direct: boolean;
+  readonly rttMs: number | undefined;
+  readonly homeRelay: string | undefined;
+  readonly pathRelay: string | undefined;
+}
+
+export interface IrohSessionStats extends IrohNetworkStats {
+  readonly computerRelay: string | undefined;
+}
+
 export interface NodeTunnelSession {
+  readonly networkStats?: () => IrohSessionStats;
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
   openStream(
@@ -185,12 +197,15 @@ export interface StreamChannel extends Pick<
 }
 
 export interface NativeTunnelLink extends Pick<TunnelLink, "closed" | "close"> {
+  readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
   open(): Promise<StreamChannel>;
 }
 
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
+  readonly networkStats?: NodeTunnelSession["networkStats"];
+  private computerRelay?: string;
 
   private readonly pendingControls: PendingControl[] = [];
   // Only end a probe when the link closes. Cancelling one on a live mux
@@ -201,6 +216,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private control!: StreamChannel;
 
   constructor(private readonly link: TunnelLink | NativeTunnelLink) {
+    if ("open" in link && link.networkStats) {
+      const sample = link.networkStats.bind(link);
+      this.networkStats = () => {
+        return { ...sample(), computerRelay: this.computerRelay };
+      };
+    }
     void link.closed.then(
       (reason) => {
         this.close(reason);
@@ -220,7 +241,14 @@ class TunnelSessionImpl implements NodeTunnelSession {
       const message = await this.control.readControl();
       if (!message) return this.close("Control stream closed");
       if (message.type === "goaway") this.draining = true;
-      else this.pendingControls.shift()?.resolve(message);
+      else if (message.type === "homeRelay" && this.networkStats) {
+        // Notifications never consume a pending handshake or reauth response.
+        const host = message.host;
+        this.computerRelay =
+          typeof host === "string" && /^[a-z0-9.:[\]-]{1,253}$/iu.test(host)
+            ? host
+            : undefined;
+      } else this.pendingControls.shift()?.resolve(message);
     }
   }
 
@@ -250,6 +278,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     });
     const message = await this.request({
       type: "hello",
+      ...(this.networkStats ? { watchRelay: true } : {}),
       versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
       ticket,
       client,

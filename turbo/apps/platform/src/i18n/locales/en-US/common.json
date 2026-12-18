@@ -5205,6 +5205,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatic",
+    "browserRelay": "Browser home relay",
     "buffer": "Jitter buffer",
     "clipCopy": "Copy from remote",
     "clipDisconnected": "Clipboard disconnected",
@@ -5214,6 +5215,7 @@
     "clipTooLarge": "Clipboard item too large",
     "clipTransfer": "Transferring",
     "clipTryAgain": "Copy the item again and retry the transfer.",
+    "computerRelay": "Computer home relay",
     "connecting": "Connecting to the desktop…",
     "connectionFailed": "Could not connect to the desktop. Try again.",
     "control": "Take control",
@@ -5232,6 +5234,7 @@
     "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
     "options": "Desktop options",
+    "pathRelay": "Selected path relay",
     "popout": "Open in a new tab",
     "received": "Received",
     "relay": "Relay",
@@ -5351,6 +5354,16 @@
       "network": "Network",
       "relay": "Relay",
       "relayNode": "Relay node",
+      "relayRegions": {
+        "ap-cn2": "Asia Pacific CN2",
+        "apac": "Asia Pacific",
+        "eeur": "Eastern Europe",
+        "enam": "Eastern North America",
+        "sam": "South America",
+        "us-cn2": "US CN2",
+        "weur": "Western Europe",
+        "wnam": "Western North America"
+      },
       "unavailable": "Resources unavailable",
       "unknownLocation": "Unknown",
       "upload": "↑ Upload"

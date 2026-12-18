@@ -10,6 +10,16 @@ import {
 const ENDPOINT_ID = "a".repeat(64);
 const CLIENT = { kind: "web", version: "1.0.0" } as const;
 
+function mockNetworkStats() {
+  return {
+    direct: false,
+    rttMs: 24.6,
+    homeRelay: "a.example.org",
+    pathRelay: "b.example.org",
+    free() {},
+  };
+}
+
 function makeMockBiStream(inboundChunks: Uint8Array[]): {
   readonly stream: WasmBiStreamLike;
   readonly written: Uint8Array[];
@@ -129,6 +139,7 @@ describe("createIrohWasmDialer", () => {
       return Promise.resolve();
     });
     const mockConn: WasmConnectionLike = {
+      networkStats: mockNetworkStats,
       remoteEndpointId: () => {
         return ENDPOINT_ID;
       },
@@ -170,6 +181,12 @@ describe("createIrohWasmDialer", () => {
       undefined,
     );
 
+    expect(result.link.networkStats?.()).toStrictEqual({
+      direct: false,
+      rttMs: 24.6,
+      homeRelay: "a.example.org",
+      pathRelay: "b.example.org",
+    });
     const channel = await result.link.open();
     expect(result.link.streamCount).toBe(1);
     await channel.sendHeader({ type: "hello" });
@@ -205,6 +222,7 @@ describe("createIrohWasmDialer", () => {
       },
       connectFn: () => {
         return Promise.resolve({
+          networkStats: mockNetworkStats,
           remoteEndpointId: () => {
             return "b".repeat(64);
           },
@@ -242,6 +260,7 @@ describe("createIrohWasmDialer", () => {
     });
     const connectFn = vi.fn(() => {
       return Promise.resolve({
+        networkStats: mockNetworkStats,
         remoteEndpointId: () => {
           return ENDPOINT_ID;
         },

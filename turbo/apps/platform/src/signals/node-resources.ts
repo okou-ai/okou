@@ -1,5 +1,6 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { TunnelStage } from "@okouai/core/node-tunnel/index";
+import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { command, computed, state } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
@@ -38,6 +39,7 @@ type Traffic = {
   readonly rx: number;
 };
 export type ResourceSample = Infer<typeof snapshot> & {
+  readonly network: IrohSessionStats | undefined;
   readonly traffic: readonly Traffic[];
 };
 function createViewer() {
@@ -183,6 +185,7 @@ const readResources$ = command(
           id,
           sample: {
             ...value,
+            network: session.networkStats?.(),
             traffic,
           },
         });

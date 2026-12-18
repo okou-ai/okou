@@ -5207,6 +5207,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatisch",
+    "browserRelay": "Hauptrelay des Browsers",
     "buffer": "Jitterpuffer",
     "clipCopy": "Vom Remote-Gerät kopieren",
     "clipDisconnected": "Zwischenablage getrennt",
@@ -5216,6 +5217,7 @@
     "clipTooLarge": "Inhalt der Zwischenablage zu groß",
     "clipTransfer": "Übertragung",
     "clipTryAgain": "Kopiere den Inhalt erneut und wiederhole die Übertragung.",
+    "computerRelay": "Hauptrelay des Computers",
     "connecting": "Verbindung zum Desktop wird hergestellt…",
     "connectionFailed": "Die Verbindung zum Desktop konnte nicht hergestellt werden. Versuche es erneut.",
     "control": "Übernehmen",
@@ -5234,6 +5236,7 @@
     "nativeUnavailable": "Bildschirmfreigabe fehlgeschlagen. Prüfe die Desktopsitzung und die Berechtigungen für die Fernsteuerung am Computer.",
     "offline": "Prüfe, ob das Gerät online ist.",
     "options": "Desktopoptionen",
+    "pathRelay": "Relay des aktiven Pfads",
     "popout": "In neuem Tab öffnen",
     "received": "Empfangen",
     "relay": "Relay",
@@ -5353,6 +5356,16 @@
       "network": "Netzwerk",
       "relay": "Relay",
       "relayNode": "Relay-Standort",
+      "relayRegions": {
+        "ap-cn2": "Asien-Pazifik CN2",
+        "apac": "Asien-Pazifik",
+        "eeur": "Osteuropa",
+        "enam": "Nordamerika Ost",
+        "sam": "Südamerika",
+        "us-cn2": "USA CN2",
+        "weur": "Westeuropa",
+        "wnam": "Nordamerika West"
+      },
       "unavailable": "Ressourcen nicht verfügbar",
       "unknownLocation": "Unbekannt",
       "upload": "↑ Upload"

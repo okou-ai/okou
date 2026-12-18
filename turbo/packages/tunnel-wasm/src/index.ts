@@ -1,6 +1,7 @@
 import {
   NodeTunnelError,
   type NativeTunnelLink,
+  type IrohNetworkStats,
 } from "@okouai/core/node-tunnel/session";
 import type {
   PureBrowserIrohDialParams,
@@ -32,6 +33,7 @@ export interface WasmBiStreamLike {
 }
 
 export interface WasmConnectionLike {
+  networkStats(): IrohNetworkStats & { free(): void };
   remoteEndpointId(): string;
   openBiStream(): Promise<WasmBiStreamLike>;
   sendDatagram(payload: Uint8Array): void;
@@ -323,6 +325,15 @@ function wrapConnection(
 
   const link: NativeTunnelLink = {
     closed,
+    networkStats() {
+      const snapshot = conn.networkStats();
+      try {
+        const { direct, rttMs, homeRelay, pathRelay } = snapshot;
+        return { direct, rttMs, homeRelay, pathRelay };
+      } finally {
+        snapshot.free();
+      }
+    },
     get streamCount() {
       return activeStreams;
     },

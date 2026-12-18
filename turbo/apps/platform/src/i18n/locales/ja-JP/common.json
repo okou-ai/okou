@@ -5177,6 +5177,7 @@
   },
   "remoteDesktop": {
     "automatic": "自動",
+    "browserRelay": "ブラウザーのホームリレー",
     "buffer": "ジッターバッファ",
     "clipCopy": "リモートからコピー",
     "clipDisconnected": "クリップボードの接続が切れました",
@@ -5186,6 +5187,7 @@
     "clipTooLarge": "クリップボードの内容が大きすぎます",
     "clipTransfer": "転送中",
     "clipTryAgain": "もう一度コピーして転送し直してください。",
+    "computerRelay": "コンピューターのホームリレー",
     "connecting": "デスクトップに接続しています…",
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
@@ -5204,6 +5206,7 @@
     "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
     "options": "デスクトップのオプション",
+    "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
     "received": "受信済み",
     "relay": "リレー",
@@ -5323,6 +5326,16 @@
       "network": "ネットワーク",
       "relay": "中継",
       "relayNode": "中継ノード",
+      "relayRegions": {
+        "ap-cn2": "アジア太平洋 CN2",
+        "apac": "アジア太平洋",
+        "eeur": "東欧",
+        "enam": "北米東部",
+        "sam": "南米",
+        "us-cn2": "米国 CN2",
+        "weur": "西欧",
+        "wnam": "北米西部"
+      },
       "unavailable": "リソース情報を取得できません",
       "unknownLocation": "不明",
       "upload": "↑ アップロード"

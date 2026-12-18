@@ -79,6 +79,7 @@ fn spawn_server_inner(
             };
 
             let ctx_conn = ctx.clone();
+            let endpoint = loop_endpoint.clone();
             let local_id = local_endpoint_id.clone();
             let publication_conn = sandbox_publication.clone();
             tokio::spawn(async move {
@@ -132,7 +133,7 @@ fn spawn_server_inner(
                     Some(publication) => {
                         session::run_iroh_sandbox(conn, ctx_conn, publication).await
                     }
-                    None => session::run_iroh(conn, ctx_conn).await,
+                    None => session::run_iroh(conn, ctx_conn, endpoint).await,
                 };
                 path_monitor.abort();
                 tracing::info!(

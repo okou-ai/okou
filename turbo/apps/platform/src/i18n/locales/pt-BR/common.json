@@ -5266,6 +5266,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automática",
+    "browserRelay": "Relay principal do navegador",
     "buffer": "Buffer de jitter",
     "clipCopy": "Copiar do computador remoto",
     "clipDisconnected": "Área de transferência desconectada",
@@ -5275,6 +5276,7 @@
     "clipTooLarge": "Item da área de transferência muito grande",
     "clipTransfer": "Transferindo",
     "clipTryAgain": "Copie o conteúdo novamente e repita a transferência.",
+    "computerRelay": "Relay principal do computador",
     "connecting": "Conectando à área de trabalho…",
     "connectionFailed": "Não foi possível conectar à área de trabalho. Tente novamente.",
     "control": "Assumir controle",
@@ -5293,6 +5295,7 @@
     "nativeUnavailable": "Não foi possível compartilhar a tela. Confira a sessão da área de trabalho e as permissões de controle no computador.",
     "offline": "Confira se o dispositivo está online.",
     "options": "Opções da área de trabalho",
+    "pathRelay": "Relay da rota ativa",
     "popout": "Abrir em nova guia",
     "received": "Recebido",
     "relay": "Retransmissão",
@@ -5412,6 +5415,16 @@
       "network": "Rede",
       "relay": "Retransmissão",
       "relayNode": "Nó de retransmissão",
+      "relayRegions": {
+        "ap-cn2": "Ásia-Pacífico CN2",
+        "apac": "Ásia-Pacífico",
+        "eeur": "Europa Oriental",
+        "enam": "Leste da América do Norte",
+        "sam": "América do Sul",
+        "us-cn2": "EUA CN2",
+        "weur": "Europa Ocidental",
+        "wnam": "Oeste da América do Norte"
+      },
       "unavailable": "Recursos indisponíveis",
       "unknownLocation": "Desconhecido",
       "upload": "↑ Envio"

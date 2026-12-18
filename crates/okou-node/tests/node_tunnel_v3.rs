@@ -717,6 +717,85 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
     let _ = relay.shutdown().await;
 }
 
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn control_subscriber_follows_the_computer_home_relay_on_a_live_connection() {
+    use okou_node::node::frame::{read_json, write_json};
+    use okou_node::node::iroh::{TUNNEL_V3_ALPN, stream::IrohBiStream};
+
+    ensure_crypto_provider();
+    let signer = TestSigner::new([66; 32], "relay-watch");
+    let temp = tempfile::tempdir().unwrap();
+    let identity = IrohIdentity::ephemeral();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-watch".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
+    let config = IrohEndpointConfig {
+        bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+        accept_inbound: true,
+        ..Default::default()
+    };
+    let host = build_endpoint(&identity, &config).await.unwrap();
+    let server = spawn_server(host.clone(), ctx, CancellationToken::new());
+    let client = build_endpoint(&IrohIdentity::ephemeral(), &config)
+        .await
+        .unwrap();
+    let conn = client.connect(host.addr(), TUNNEL_V3_ALPN).await.unwrap();
+    let ticket = signer.sign_jws(
+        &json!({"alg":"EdDSA", "typ":TICKET_TYPE, "kid":signer.kid}),
+        &json!({
+            "iss":"okou-api", "aud":"node-watch", "sub":"org_test:user_test",
+            "owner":true, "scope":["svc:control"], "operations":["resources"],
+            "exp":now_unix()+300, "jti":uuid::Uuid::new_v4().to_string(),
+            "eid":identity.endpoint_id_hex()
+        }),
+    );
+    let (send, recv) = conn.open_bi().await.unwrap();
+    let mut stream = IrohBiStream::new(send, recv);
+    write_json(
+        &mut stream,
+        &json!({
+            "type":"hello", "versions":[2,2], "ticket":ticket,
+            "client":{"kind":"web","version":"test"}, "watchRelay":true
+        }),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        assert_eq!(
+            read_json::<Value>(&mut stream).await.unwrap()["type"],
+            "welcome"
+        );
+        assert_eq!(
+            read_json::<Value>(&mut stream).await.unwrap(),
+            json!({"type":"homeRelay","host":null})
+        );
+        let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+            .await
+            .unwrap();
+        apply_relay_urls(&host, &[relay.url()], None).await.unwrap();
+        loop {
+            let notification = read_json::<Value>(&mut stream).await.unwrap();
+            assert_eq!(notification["type"], "homeRelay");
+            if !notification["host"].is_null() {
+                assert_eq!(notification["host"], "127.0.0.1");
+                break;
+            }
+        }
+        let _ = relay.shutdown().await;
+    })
+    .await
+    .unwrap();
+    server.shutdown().await;
+    client.close().await;
+    host.close().await;
+}
+
 #[tokio::test]
 async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
     ensure_crypto_provider();

@@ -77,6 +77,15 @@ pub enum Control {
         versions: [u32; 2],
         ticket: String,
         client: ClientInfo,
+        #[serde(
+            default,
+            rename = "watchRelay",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        watch_relay: bool,
+    },
+    HomeRelay {
+        host: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     Welcome {
