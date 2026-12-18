@@ -148,7 +148,7 @@ export function ChatComputersAction({
     return null;
   }
   const label = t(($) => {
-    return $.computers.title;
+    return $.remoteDevices.title;
   });
   const pressed = target?.type === "remote-access";
   function select() {

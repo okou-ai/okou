@@ -254,11 +254,13 @@ function LabeledRailLink({
         )}
       </span>
       <span
-        className={`max-w-full truncate px-0.5 text-[10px] font-medium leading-[14px] ${
+        className={cn(
+          "max-w-full truncate text-[10px] font-medium leading-[14px]",
+          id !== "computers" && "px-0.5",
           isActive
             ? "text-nav-copy"
-            : "text-[color:var(--nav-copy-muted,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]"
-        }`}
+            : "text-[color:var(--nav-copy-muted,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]",
+        )}
       >
         {caption}
       </span>
