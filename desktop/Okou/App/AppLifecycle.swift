@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private static let backgroundUpdateVersionKey = "desktopBackgroundUpdateRelaunchVersion"
   private var wordmarkView: NSImageView?
   private var modeSwitchControl: NSSegmentedControl?
+  private static let compactSize = NSSize(width: 640, height: 700)
+  private var logsSize = NSSize(width: 1024, height: 700)
   private var window: NSWindow!
   private var model: DesktopModel!
   private var statusItem: NSStatusItem!
@@ -79,11 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
       model = desktopModel
       window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        contentRect: NSRect(origin: .zero, size: Self.compactSize),
+        styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
         backing: .buffered,
         defer: false)
-      window.minSize = NSSize(width: 840, height: 580)
       window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Okou"
       window.titleVisibility = .hidden
       window.toolbarStyle = .unifiedCompact
@@ -100,11 +101,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       let hostingView = NSHostingView(rootView: DesktopView(model: model))
       // Prevent SwiftUI intrinsic content size from expanding NSWindow beyond screen/Metal limits.
       hostingView.sizingOptions = []
-      window.contentView = hostingView
-      // Enforce minimum window size after assigning NSHostingView so users cannot drag it smaller.
-      window.contentMinSize = NSSize(width: 840, height: 580)
-      window.minSize = NSSize(width: 840, height: 580)
+      // Keep AppKit in charge of the window limits when the hosting view changes tabs.
+      let contentView = window.contentView!
+      hostingView.frame = contentView.bounds
+      hostingView.autoresizingMask = [.width, .height]
+      contentView.addSubview(hostingView)
       window.titlebarSeparatorStyle = .none
+      fitWindow(Self.compactSize, relativeTo: window.frame)
       window.center()
       // Older releases leave this one-shot flag when replacing the app in the background.
       let backgroundUpdateVersion = UserDefaults.standard.string(
@@ -336,9 +339,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     item.isBordered = false
     return item
   }
+  private func syncWindowSize(showingLogs: Bool) {
+    guard window.styleMask.contains(.resizable) != showingLogs else { return }
+
+    let previous = window.frame
+    if showingLogs {
+      window.styleMask.insert(.resizable)
+      window.contentMinSize = NSSize(width: 840, height: 580)
+    } else {
+      logsSize = previous.size
+      window.contentMinSize = .zero
+      window.styleMask.remove(.resizable)
+    }
+
+    fitWindow(showingLogs ? logsSize : Self.compactSize, relativeTo: previous)
+  }
+  // Keep the centered tab control under the pointer unless the screen edge intervenes.
+  private func fitWindow(_ requested: NSSize, relativeTo previous: NSRect) {
+    var size = requested
+    let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+    if let visible {
+      size.width = min(size.width, visible.width)
+      size.height = min(size.height, visible.height)
+    }
+    var origin = NSPoint(
+      x: (previous.midX - size.width / 2).rounded(), y: previous.maxY - size.height)
+    if let visible {
+      origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
+      origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
+    }
+    let frame = NSRect(origin: origin, size: size)
+    if frame != window.frame { window.setFrame(frame, display: window.isVisible) }
+  }
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
     let shouldShow = model.ready && !model.preparing && !model.compatibility.required
+    syncWindowSize(showingLogs: shouldShow && model.windowMode == .logs)
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
       if existingIndex == nil {
