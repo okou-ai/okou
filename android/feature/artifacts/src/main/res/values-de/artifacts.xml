@@ -89,4 +89,12 @@
     <string name="artifact_zip_too_large">Archive über 32 MB können nicht in der Vorschau angezeigt werden</string>
     <string name="artifact_zip_invalid">Dieses ZIP-Archiv konnte nicht geöffnet werden</string>
     <string name="artifact_zip_too_many_entries">Dieses Archiv enthält zu viele Dateien für die Vorschau</string>
+    <string name="artifact_text_truncated_of_total_exportable">Die ersten %1$s von %2$s werden angezeigt. Speichere oder öffne die Datei für den vollständigen Inhalt.</string>
+    <string name="artifact_text_truncated_of_total">Die ersten %1$s von %2$s werden angezeigt.</string>
+    <string name="artifact_text_truncated_exportable">Die ersten %1$s werden angezeigt. Speichere oder öffne die Datei für den vollständigen Inhalt.</string>
+    <string name="artifact_text_truncated">Die ersten %1$s werden angezeigt.</string>
+    <string name="artifact_table_truncated_of_total_exportable">Die ersten %1$s Zeilen von %2$s werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
+    <string name="artifact_table_truncated_of_total">Die ersten %1$s Zeilen von %2$s werden angezeigt.</string>
+    <string name="artifact_table_truncated_exportable">Die ersten %1$s Zeilen werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
+    <string name="artifact_table_truncated">Die ersten %1$s Zeilen werden angezeigt.</string>
 </resources>

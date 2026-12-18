@@ -87,4 +87,12 @@
     <string name="artifact_zip_too_large">Arsip di atas 32 MB tidak dapat dipratinjau</string>
     <string name="artifact_zip_invalid">Arsip ZIP ini tidak dapat dibuka</string>
     <string name="artifact_zip_too_many_entries">Arsip ini memiliki terlalu banyak file untuk dipratinjau</string>
+    <string name="artifact_text_truncated_of_total_exportable">Menampilkan %1$s pertama dari %2$s. Simpan atau buka file untuk melihat isi lengkap.</string>
+    <string name="artifact_text_truncated_of_total">Menampilkan %1$s pertama dari %2$s.</string>
+    <string name="artifact_text_truncated_exportable">Menampilkan %1$s pertama. Simpan atau buka file untuk melihat isi lengkap.</string>
+    <string name="artifact_text_truncated">Menampilkan %1$s pertama.</string>
+    <string name="artifact_table_truncated_of_total_exportable">Menampilkan %1$s baris pertama dari %2$s. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_table_truncated_of_total">Menampilkan %1$s baris pertama dari %2$s.</string>
+    <string name="artifact_table_truncated_exportable">Menampilkan %1$s baris pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_table_truncated">Menampilkan %1$s baris pertama.</string>
 </resources>

@@ -308,28 +308,40 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
 
     @Test
     fun unpreviewableAndOverLimitMailAttachmentsStayInSettingsSheet() {
+        val hugeTextSize = MAX_TEXT_BYTES + 20_000L
         withAttachmentPanel(
             att("bundle.bin", "application/octet-stream", 64L, "bin-1"),
-            att("huge.txt", "text/plain", MAX_TEXT_BYTES + 16L, "big-txt"),
+            att("huge.txt", "text/plain", hugeTextSize, "big-txt"),
             att("archive.mp4", "video/mp4", MaxChatAttachmentBytes + 1L, "too-big"),
             configure = { fixture ->
                 fixture.downloadPartHandler = { _, partId, file, _ ->
                     when (partId) {
                         "bin-1" -> file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-                        "big-txt" -> file.writeText("oversized text body")
+                        "big-txt" -> {
+                            val header = "oversized mail text header\n"
+                            file.writeText(
+                                header + "a".repeat((hugeTextSize - header.length).toInt()),
+                            )
+                        }
                         else -> error("Should not download oversized attachment $partId")
                     }
                 }
             },
         ) {
-            for (name in listOf("bundle.bin", "huge.txt")) {
-                openAttachment(name)
-                waitExists(hasText("Open with"))
-                text("Save").assertIsDisplayed()
-                tag("artifact_image_toolbar").assertDoesNotExist()
-                text("Close").performClick()
-                compose.waitForIdle()
-            }
+            openAttachment("bundle.bin")
+            waitExists(hasText("Open with"))
+            text("Save").assertIsDisplayed()
+            tag("artifact_image_toolbar").assertDoesNotExist()
+            text("Close").performClick()
+            compose.waitForIdle()
+
+            openAttachment("huge.txt")
+            waitExists(hasTestTag("artifact_text_truncation_notice"))
+            tag("artifact_image_toolbar").assertIsDisplayed()
+            compose
+                .onNodeWithText("oversized mail text header", substring = true)
+                .assertIsDisplayed()
+            closeViewerAndAssertPanel()
 
             openAttachment("archive.mp4")
             waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)

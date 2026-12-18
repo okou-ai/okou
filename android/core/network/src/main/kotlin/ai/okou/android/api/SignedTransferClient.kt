@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -18,6 +19,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
     IOException("Signed transfer failed with HTTP $status")
 
+class BoundedBytes(
+    val bytes: ByteArray,
+    val truncated: Boolean,
+    val totalBytes: Long? = null,
+)
+
 /** Signed assets/storage have no access to API tokens, cookies or client identity. */
 class SignedTransferClient(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -32,6 +39,43 @@ class SignedTransferClient(
         withContext(dispatcher) {
             require(maximumBytes in 1..Int.MAX_VALUE.toLong())
             execute(Request.Builder().url(url).build(), maximumBytes)
+        }
+
+    /**
+     * Reads up to [maximumBytes] from the beginning of [url] using HTTP Range (`bytes=0-N`,
+     * requesting one probe byte beyond [maximumBytes] to distinguish exact-limit files from
+     * truncated files even when the origin ignores `Range`). Treats `416` with a zero-length
+     * `Content-Range` as an empty file and retries once without `Range` on other `416` rejections.
+     */
+    suspend fun downloadPrefix(url: HttpUrl, maximumBytes: Long): BoundedBytes =
+        withContext(dispatcher) {
+            require(maximumBytes in 1..(Int.MAX_VALUE - 1).toLong())
+            currentCoroutineContext().ensureActive()
+            check(!closed.get()) { "Transfer owner has closed" }
+            validateTransportUrl(url, allowLoopbackCleartext)
+            try {
+                readPrefix(
+                    Request.Builder().url(url).header("Range", "bytes=0-$maximumBytes").build(),
+                    maximumBytes,
+                )
+            } catch (error: IOException) {
+                currentCoroutineContext().ensureActive()
+                val rejection = error.httpRejection()
+                if (rejection?.status == 416) {
+                    if (isZeroLengthContentRange(rejection.contentRange)) {
+                        BoundedBytes(byteArrayOf(), truncated = false, totalBytes = 0L)
+                    } else {
+                        try {
+                            readPrefix(Request.Builder().url(url).build(), maximumBytes)
+                        } catch (retryError: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            throw retryError.asSignedTransferFailure()
+                        }
+                    }
+                } else {
+                    throw error.asSignedTransferFailure()
+                }
+            }
         }
 
     suspend fun <T> download(url: HttpUrl, read: (InputStream) -> T): T = download(url, null, read)
@@ -99,10 +143,82 @@ class SignedTransferClient(
         }
     }
 
+    private suspend fun readPrefix(request: Request, maximumBytes: Long): BoundedBytes {
+        val call = http.newCall(request)
+        return call.awaitResponse { response ->
+            val body = checkNotNull(response.body)
+            val probeLimit = maximumBytes + 1L
+            val output = ByteArrayOutputStream()
+            val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
+            var kept = 0L
+            var totalRead = 0L
+            val declaredBodyLength = body.contentLength()
+            var sawMoreBytes = false
+            body.byteStream().use { stream ->
+                while (totalRead < probeLimit) {
+                    val toRead = minOf(chunk.size.toLong(), probeLimit - totalRead).toInt()
+                    val read = stream.read(chunk, 0, toRead)
+                    if (read < 0) break
+                    if (read > 0) {
+                        val keep = minOf(read.toLong(), maximumBytes - kept).toInt()
+                        if (keep > 0) {
+                            output.write(chunk, 0, keep)
+                            kept += keep
+                        }
+                        totalRead += read
+                    }
+                }
+                sawMoreBytes = totalRead > maximumBytes
+                if (sawMoreBytes && declaredBodyLength != totalRead) {
+                    call.cancel()
+                }
+            }
+            val encoding = response.header("Content-Encoding")?.trim()
+            val uncompressed =
+                encoding.isNullOrEmpty() || encoding.equals("identity", ignoreCase = true)
+            if (response.code == 206) {
+                val contentRange = response.header("Content-Range")?.trim()
+                val match = contentRange?.let { partialContentRangePattern.matchEntire(it) }
+                if (contentRange != null && match == null) {
+                    throw IOException("Unexpected partial content range: $contentRange")
+                }
+                val parsedTotal = match?.groupValues?.get(2)?.takeIf { it != "*" }?.toLongOrNull()
+                val totalBytes = parsedTotal?.takeIf { uncompressed && it >= totalRead }
+                val truncated = sawMoreBytes || totalBytes == null || totalBytes > kept
+                BoundedBytes(
+                    bytes = output.toByteArray(),
+                    truncated = truncated,
+                    totalBytes = totalBytes,
+                )
+            } else {
+                val headerLength =
+                    if (uncompressed) {
+                        response.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf {
+                            it >= 0L
+                        }
+                    } else null
+                val totalBytes = headerLength?.takeIf { it >= totalRead }
+                val truncated = sawMoreBytes || (totalBytes != null && totalBytes > kept)
+                BoundedBytes(
+                    bytes = output.toByteArray(),
+                    truncated = truncated,
+                    totalBytes = totalBytes,
+                )
+            }
+        }
+    }
+
     override fun close() {
         if (closed.compareAndSet(false, true)) http.closeTransport()
     }
 }
+
+private val partialContentRangePattern =
+    Regex("^bytes\\s+0-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
+private val zeroLengthContentRangePattern = Regex("^bytes\\s+\\*/0$", RegexOption.IGNORE_CASE)
+
+private fun isZeroLengthContentRange(value: String?): Boolean =
+    value != null && zeroLengthContentRangePattern.matches(value.trim())
 
 private fun IOException.asSignedTransferFailure(): IOException =
     httpRejection()?.let { SignedTransferHttpException(it.status, retryAfter(it.retryAfter)) }
