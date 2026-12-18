@@ -126,7 +126,7 @@ describe("createIrohWasmDialer", () => {
 
   it("wraps WASM QUIC bidirectional streams as framed StreamChannels and verifies remoteEndpointId", async () => {
     const mockBi = makeMockBiStream([
-      frameJson({ type: "welcome", version: 2 }),
+      frameJson({ type: "welcome", version: 3 }),
       new TextEncoder().encode("hello-quic"),
     ]);
     let resolveClosed!: (reason: string) => void;
@@ -191,7 +191,7 @@ describe("createIrohWasmDialer", () => {
     expect(mockBi.written.length).toBe(1);
 
     const header = await channel.readHeader();
-    expect(header).toStrictEqual({ type: "welcome", version: 2 });
+    expect(header).toStrictEqual({ type: "welcome", version: 3 });
 
     const body = channel.body();
     const reader = body.readable.getReader();
@@ -199,6 +199,11 @@ describe("createIrohWasmDialer", () => {
     expect(new TextDecoder().decode(first.value)).toBe("hello-quic");
     const eof = await reader.read();
     expect(eof.done).toBe(true);
+    expect(result.link.streamCount).toBe(1);
+    const writer = body.writable.getWriter();
+    await writer.write(new Uint8Array([42]));
+    await writer.close();
+    expect(mockBi.finished.value).toBe(true);
     expect(result.link.streamCount).toBe(0);
 
     result.link.close("bye");

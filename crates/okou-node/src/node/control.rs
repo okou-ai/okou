@@ -214,7 +214,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let ready = serde_json::json!({
         "type": "ready",
-        "tunnelV3": true,
+        "tunnelV3Version": super::iroh::CONTROL_VERSION,
         "endpointId": iroh_runtime.identity.endpoint_id_hex(),
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });

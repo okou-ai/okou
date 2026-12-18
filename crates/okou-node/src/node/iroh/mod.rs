@@ -13,6 +13,9 @@ pub mod relay_server;
 pub mod server;
 pub mod stream;
 
+/// Native control handshake. Never negotiate down to a Pipe session.
+pub const CONTROL_VERSION: u32 = 3;
+
 /// Dedicated ALPN for Okou Tunnel v3 over native `iroh` QUIC.
 pub const TUNNEL_V3_ALPN: &[u8] = b"okou/tunnel/3";
 

@@ -235,6 +235,8 @@ function wrapBiStream(
   onClosed: () => void,
 ): ByteDuplexStream {
   let closed = false;
+  let readFinished = false;
+  let writeFinished = false;
   const closeListeners: (() => void)[] = [];
   const notifyClosed = () => {
     if (closed) return;
@@ -245,6 +247,7 @@ function wrapBiStream(
     }
   };
   const abortStream = () => {
+    if (closed) return;
     notifyClosed();
     void bi.reset(0).catch(() => {
       // ignore stream already reset/closed
@@ -256,13 +259,14 @@ function wrapBiStream(
       try {
         const chunk = await bi.readChunk(DEFAULT_READ_CHUNK_BYTES);
         if (chunk === undefined) {
-          notifyClosed();
+          readFinished = true;
+          if (writeFinished) notifyClosed();
           controller.close();
           return;
         }
         controller.enqueue(chunk);
       } catch (error) {
-        notifyClosed();
+        abortStream();
         controller.error(error);
       }
     },
@@ -273,10 +277,22 @@ function wrapBiStream(
 
   const writable = new WritableStream<Uint8Array>({
     async write(chunk) {
-      await bi.writeBytes(chunk);
+      try {
+        await bi.writeBytes(chunk);
+      } catch (error) {
+        abortStream();
+        throw error;
+      }
     },
     async close() {
-      await bi.finishWrite();
+      try {
+        await bi.finishWrite();
+      } catch (error) {
+        abortStream();
+        throw error;
+      }
+      writeFinished = true;
+      if (readFinished) notifyClosed();
     },
     abort() {
       abortStream();
@@ -403,7 +419,17 @@ export function createIrohWasmDialer(
     params.signal.throwIfAborted();
 
     const conn = await raceWithAbort(
-      dial(params.target.endpointId, relayUrls, params.target.relayToken),
+      dial(params.target.endpointId, relayUrls, params.target.relayToken).then(
+        (opened) => {
+          // The pending dial outlives the abort race. Dispose its result even
+          // when the caller already left.
+          if (params.signal.aborted) {
+            void opened.close("aborted").catch(() => {});
+            params.signal.throwIfAborted();
+          }
+          return opened;
+        },
+      ),
       params.signal,
     );
     if (params.signal.aborted) {

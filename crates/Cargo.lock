@@ -4089,6 +4089,7 @@ dependencies = [
  "futures-util",
  "iroh",
  "js-sys",
+ "tokio-util",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",

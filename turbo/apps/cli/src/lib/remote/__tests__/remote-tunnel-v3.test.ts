@@ -5,7 +5,7 @@ import type {
   NodeTunnelSession,
   NodeTunnelWelcome,
 } from "@okouai/core/node-tunnel/session";
-import type { IrohV3Dial } from "@okouai/core/node-tunnel/guest-relay";
+import type { IrohV3Dial } from "@okouai/core/node-tunnel/v3/local";
 import { server } from "../../../mocks/server";
 import { openCliTunnel, openSandboxTunnel, type CliTunnel } from "../tunnel";
 
@@ -116,6 +116,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
       .mockResolvedValue(makeFakeSession(["svc:control"]));
 
     tunnel = await openCliTunnel({
+      v3: true,
       service: "control",
       connectionId: CONNECTION_ID,
       services: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
@@ -163,6 +164,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     );
     vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
     tunnel = await openCliTunnel({
+      v3: true,
       service: "control",
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
@@ -185,6 +187,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
 
   it.each([
     [403, "FORBIDDEN", "Access denied"],
+    [409, "HOST_UNSUPPORTED", "Host does not support V3"],
     [409, "HOST_OFFLINE", "Host is offline"],
     [
       503,
@@ -217,6 +220,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
 
       await expect(
         openCliTunnel({
+          v3: true,
           connectionId: CONNECTION_ID,
           services: ["svc:exec"],
           dialV3: vi.fn(),
@@ -258,6 +262,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
 
     await expect(
       openCliTunnel({
+        v3: true,
         connectionId: CONNECTION_ID,
         services: ["svc:exec"],
         dialV3,
@@ -279,15 +284,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             ticketExp,
             nodeId: NODE_ID,
             localPort: null,
-          },
-          grant: {
-            mode: "tunnel",
-            pipeId: "A".repeat(43),
-            sub: "org_test:user_test",
-            port: 1,
-            exp: ticketExp,
-            clientSig: "C".repeat(43),
-            relayUrl: "wss://relay.okou.ai",
           },
           v3: {
             target: {

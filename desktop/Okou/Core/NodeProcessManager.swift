@@ -69,7 +69,13 @@ public enum NodeControlMessage: Sendable, Equatable {
 
   public static func isReady(_ line: Data) -> Bool {
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line),
-      value["type"].string == "ready",
+      value["type"].string == "ready"
+    else { return false }
+    return value["tunnelV3Version"].number == 3 || supportsV2(value)
+  }
+
+  static func supportsV2(_ value: JSONValue) -> Bool {
+    guard
       let minimum = value["protocol"]["min"].number,
       let maximum = value["protocol"]["max"].number,
       minimum <= 2, maximum >= 2
@@ -144,6 +150,7 @@ public actor NodeProcessManager {
   private var v3Channel: String?
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   private var nodeEvents: AsyncStream<String>.Continuation?
+  public private(set) var supportsTunnelV2 = false
   public private(set) var supportsTunnelV3 = false
   public private(set) var irohTransport: JSONValue?
   private var hostId: String?
@@ -273,6 +280,7 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
+    supportsTunnelV2 = false
     supportsTunnelV3 = false
     irohTransport = nil
     irohRelays = []
@@ -426,7 +434,8 @@ public actor NodeProcessManager {
       return
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
-    supportsTunnelV3 = value["tunnelV3"].bool == true
+    supportsTunnelV2 = NodeControlMessage.supportsV2(value)
+    supportsTunnelV3 = value["tunnelV3Version"].number == 3
     isReady = true
     if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     notifyReadinessObserver()
@@ -444,6 +453,7 @@ public actor NodeProcessManager {
     nodeEvents = nil
     let wasReady = isReady
     isReady = false
+    supportsTunnelV2 = false
     supportsTunnelV3 = false
     irohTransport = nil
     irohRelayToken = nil

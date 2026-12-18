@@ -15,7 +15,7 @@ import {
   type NodeHandlers,
 } from "./test-node";
 import { nodeTunnelFetch } from "../http";
-import type { TunnelLink } from "../links";
+import { yamuxSessionLink, type TunnelLink } from "../links";
 import { NodeTunnelError, startTunnelSession } from "../session";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -75,7 +75,7 @@ function fakeNode(open?: NodeHandlers["open"], welcome: unknown = WELCOME) {
 }
 
 function start(link: TunnelLink) {
-  return startTunnelSession(link, {
+  return startTunnelSession(yamuxSessionLink(link), {
     ticket: "ticket",
     client: { kind: "cli", version: "test" },
     expectedNodeId: NODE_ID,

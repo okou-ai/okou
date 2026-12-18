@@ -1,4 +1,7 @@
-import { supportsServiceSessions } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  supportsServiceSessions,
+  supportsV3ServiceSessions,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   checkReverification$,
   verificationDecision$,
@@ -301,7 +304,8 @@ const notifyDesktopHostsAccessChanged$ = command(
         publishComputerUseAccessRevokedSafely({
           ...target,
           agentsOnly: true,
-          ...(supportsServiceSessions(host.supportedCapabilities) &&
+          ...((supportsServiceSessions(host.supportedCapabilities) ||
+            supportsV3ServiceSessions(host.supportedCapabilities)) &&
           network !== control
             ? { service: network ? ("network" as const) : ("control" as const) }
             : {}),

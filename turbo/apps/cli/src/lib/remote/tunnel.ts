@@ -3,10 +3,10 @@ import { recordComputer } from "./run-computers";
 import { decodeSandboxTokenPayload } from "../api/config";
 import {
   dialGuestIrohV3,
-  dialGuestRelay,
   dialProcessIrohV3,
   type IrohV3Dial,
-} from "@okouai/core/node-tunnel/guest-relay";
+} from "@okouai/core/node-tunnel/v3/local";
+import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
 import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type {
@@ -19,7 +19,6 @@ import {
   connectNodeTunnelV3,
   createNodeTunnelPipe,
   createNodeTunnelTicket,
-  tryConnectNodeTunnelV3,
 } from "../api/domains/node-tunnel";
 
 declare const __CLI_VERSION__: string;
@@ -160,6 +159,7 @@ async function openCliTunnelV3(options: {
 }
 
 export async function openCliTunnel(options: {
+  readonly v3?: boolean;
   readonly service?: "control" | "network";
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
@@ -176,15 +176,13 @@ export async function openCliTunnel(options: {
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
 
-  // Probe Tunnel v3 first. Only explicit `409 HOST_UNSUPPORTED` selects legacy V2;
-  // any other V3 error or native QUIC dial failure fails closed with zero V2 fallback.
-  const probed = await tryConnectNodeTunnelV3(body, options.service);
-  if (probed.supported) {
+  if (options.v3) {
+    const issuedV3 = await connectNodeTunnelV3(body, options.service);
     return openCliTunnelV3({
       service: options.service,
       connectionId: options.connectionId,
       body,
-      issuedV3: probed.response,
+      issuedV3,
       runId,
       started,
       log: options.log,

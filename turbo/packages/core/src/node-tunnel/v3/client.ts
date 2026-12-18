@@ -66,18 +66,9 @@ export async function connectNodeTunnelV3(
     ticket: connect.ticket,
     client,
     expectedNodeId: connect.target.nodeId,
+    expectedEndpointId: connect.target.endpointId,
     signal,
   });
-  if (
-    session.welcome.endpointId &&
-    session.welcome.endpointId !== connect.target.endpointId
-  ) {
-    session.close("Endpoint ID mismatch");
-    throw new NodeTunnelError(
-      "endpoint_mismatch",
-      "Target node answered with an unexpected iroh EndpointId",
-    );
-  }
   return {
     session,
     transport: "pure-browser-iroh",

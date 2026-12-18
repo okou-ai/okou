@@ -114,7 +114,6 @@ type NodeAccess =
       readonly webRtc: boolean;
       readonly rendezvous: boolean;
       readonly trickle: boolean;
-      readonly v3: boolean;
       readonly v3Presence: boolean;
       readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
@@ -157,10 +156,11 @@ const resolveNodeAccess$ = command(
     const v3Presence = options.v3Presence === true;
     const terminal = purpose === "terminal";
     const service = selectedService(purpose);
+    const transportCapability = v3Presence
+      ? NODE_TUNNEL_V3_CAPABILITY
+      : NODE_TUNNEL_CAPABILITY;
     const requiredCapability =
-      purpose === "delegate"
-        ? NODE_DELEGATE_CAPABILITY
-        : NODE_TUNNEL_CAPABILITY;
+      purpose === "delegate" ? NODE_DELEGATE_CAPABILITY : transportCapability;
     const isBrowserSession =
       auth.tokenType === "session" &&
       requiredCapability !== NODE_DELEGATE_CAPABILITY;
@@ -183,7 +183,7 @@ const resolveNodeAccess$ = command(
             userId: auth.userId,
             targetHostId: connectionId,
             terminal,
-            requiredCapability: NODE_TUNNEL_CAPABILITY,
+            requiredCapability: transportCapability,
             services: effectiveServices,
             v3Presence,
           },
@@ -230,7 +230,6 @@ const resolveNodeAccess$ = command(
       webRtc: access.webRtc,
       rendezvous: access.rendezvous,
       trickle: access.trickle,
-      v3: access.v3,
       v3Presence: access.v3Presence,
       irohTransport: access.irohTransport,
       maxTtlSeconds:
@@ -498,7 +497,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (service && !access.serviceSessions) {
     return hostUnsupported;
   }
-  if (!access.v3) {
+  if (!access.v3Presence) {
     return v3HostUnsupported();
   }
   if (!access.irohTransport?.endpointId) {
@@ -700,6 +699,18 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     ),
   );
   signal.throwIfAborted();
+  // Pair only on the transport that opened this Control session.
+  if (v3 !== (body.data.transport === "iroh")) {
+    return {
+      status: 409 as const,
+      body: {
+        error: {
+          code: "TRANSPORT_MISMATCH",
+          message: "The selected transport changed. Open a new session.",
+        },
+      },
+    };
+  }
   const result = await set(
     authorizeInteractive$,
     body.data.connectionId,
@@ -718,7 +729,10 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   const pairId = randomUUID();
   const target = terminal ? "svc:terminal" : "svc:screen";
   const ticketId = `${auth.orgId}:${auth.userId}:owner/${body.data.sessionId}/${target}/${pairId}`;
-  if (v3 && access.v3Presence) {
+  if (v3) {
+    if (!access.v3Presence) {
+      return v3HostUnsupported();
+    }
     const pairingKey = await set(issueStreamPairing$, access, ticketId, signal);
     await recordAccess(200);
     signal.throwIfAborted();

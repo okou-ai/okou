@@ -4,7 +4,27 @@ import { AbstractMessageStream } from "@libp2p/utils";
 import { yamux } from "@libp2p/yamux";
 import type { Uint8ArrayList } from "uint8arraylist";
 
-export const MAX_STREAMS = 128;
+import { MAX_STREAMS } from "./protocol";
+import { Channel } from "./frames";
+import type { NativeTunnelLink } from "./session";
+
+export function yamuxSessionLink(link: TunnelLink): NativeTunnelLink {
+  return {
+    closed: link.closed,
+    close: (reason, mode) => {
+      link.close(reason, mode);
+    },
+    get streamCount() {
+      return link.mux.streams.length;
+    },
+    async open() {
+      return new Channel(await link.mux.createStream());
+    },
+    ping(signal) {
+      return link.mux.ping({ signal });
+    },
+  };
+}
 
 export interface RelayLinkOptions {
   /** The relay accepted the WebSocket. The other peer may still be absent. */

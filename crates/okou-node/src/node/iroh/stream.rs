@@ -50,6 +50,9 @@ impl AsyncRead for IrohBiStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if buf.remaining() == 0 {
+            return Poll::Ready(Ok(()));
+        }
         let before = buf.filled().len();
         match Pin::new(&mut self.recv).poll_read(cx, buf) {
             Poll::Ready(Ok(())) => {
@@ -92,5 +95,45 @@ impl AsyncWrite for IrohBiStream {
             }
             Poll::Pending => Poll::Pending,
         }
+    }
+}
+
+/// A Unix socket has no RESET_STREAM. A local record with length zero is
+/// an explicit FIN. Loss of the socket before that record cancels the stream.
+/// Only payload bytes cross the QUIC connection.
+#[cfg(unix)]
+pub(crate) async fn bridge_local(
+    mut socket: tokio::net::UnixStream,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut local_in, mut local_out) = socket.split();
+    let upload = async {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let len = local_in.read_u32().await? as usize;
+            if len == 0 {
+                return send.finish().map_err(io::Error::other);
+            }
+            let chunk = buf.get_mut(..len).ok_or(io::ErrorKind::InvalidData)?;
+            local_in.read_exact(chunk).await?;
+            send.write_all(chunk).await.map_err(io::Error::other)?;
+        }
+    };
+    let download = async {
+        let mut buf = vec![0u8; 64 * 1024];
+        while let Some(n) = recv.read(&mut buf).await.map_err(io::Error::other)? {
+            let chunk = buf.get(..n).ok_or(io::ErrorKind::InvalidData)?;
+            local_out.write_u32(n as u32).await?;
+            local_out.write_all(chunk).await?;
+        }
+        local_out.write_u32(0).await?;
+        local_out.shutdown().await
+    };
+    if tokio::try_join!(upload, download).is_err() {
+        let code = iroh::endpoint::VarInt::from_u32(1);
+        let _ = recv.stop(code);
+        let _ = send.reset(code);
     }
 }

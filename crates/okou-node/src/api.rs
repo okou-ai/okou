@@ -144,6 +144,7 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
+    #[serde(default)]
     pub rendezvous: bool,
     pub v3_channel: Option<String>,
     pub host_id: String,

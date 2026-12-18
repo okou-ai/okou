@@ -13,6 +13,8 @@ import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
+  NODE_V3_PRESENCE,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
@@ -327,7 +329,8 @@ export const changeRemoteService$ = command(
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
-        AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
+        AND (${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
+          OR ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text))
         AND ${eq(hosts.connectionGeneration, host.generation)}
         AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE

@@ -866,10 +866,15 @@ describe("Native Computer Use session authentication", () => {
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
-    const pair = () => {
+    const pair = (transport?: "iroh") => {
       return node.pairStream({
         headers,
-        body: { connectionId, operation: "terminal", sessionId: randomUUID() },
+        body: {
+          connectionId,
+          operation: "terminal",
+          sessionId: randomUUID(),
+          transport,
+        },
       });
     };
     signInDesktop(recipient);
@@ -898,8 +903,10 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    await accept(pair(), [200]);
+    await accept(pair("iroh"), [200]);
     signInDesktop(owner);
+    const mismatch = await accept(pair("iroh"), [409]);
+    expect(mismatch.body.error.code).toBe("TRANSPORT_MISMATCH");
     const offline = await accept(pair(), [409]);
     expect(offline.body.error.code).toBe("HOST_OFFLINE");
   });

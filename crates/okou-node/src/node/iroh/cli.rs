@@ -22,7 +22,7 @@ use super::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
 use super::relay_server::LocalIrohRelay;
 use super::server::spawn_server;
-use super::stream::IrohBiStream;
+use super::stream::bridge_local;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::session::MAX_STREAMS;
@@ -496,6 +496,7 @@ async fn run_mux(
     let path_info = describe_connection_path(&conn);
     let ready = json!({
         "type": "ready",
+        "streamProtocol": 3,
         "path": sock_path,
         "remoteEndpointId": conn.remote_id().to_string(),
         "transportPath": path_info.transport_path,
@@ -513,12 +514,9 @@ async fn run_mux(
             _ = conn.closed() => break,
             Some(_) = streams.join_next() => {},
             accepted = listener.accept(), if streams.len() <= MAX_STREAMS => {
-                let Ok((mut local, _)) = accepted else { break; };
+                let Ok((local, _)) = accepted else { break; };
                 let Ok((send, recv)) = conn.open_bi().await else { break; };
-                let mut remote = IrohBiStream::new(send, recv);
-                streams.spawn(async move {
-                    let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
-                });
+                streams.spawn(bridge_local(local,send,recv));
             }
         }
     }

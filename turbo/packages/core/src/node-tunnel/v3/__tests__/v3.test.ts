@@ -68,7 +68,7 @@ describe("Tunnel v3 pure-browser connector", () => {
                   controller.enqueue(
                     frameJson({
                       type: "welcome",
-                      version: 2,
+                      version: 3,
                       nodeId,
                       kind: "standalone",
                       nodeVersion: "1.27.0",
@@ -156,7 +156,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
                 controller.enqueue(
                   frameJson({
                     type: "welcome",
-                    version: 2,
+                    version: 3,
                     nodeId,
                     kind: "standalone",
                     nodeVersion: "1.27.0",
@@ -199,6 +199,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
       },
       {
         ticket: "signed-ticket",
+        expectedEndpointId: endpointId,
         client: { kind: "web", version: "test" },
         expectedNodeId: nodeId,
         signal: AbortSignal.timeout(5000),

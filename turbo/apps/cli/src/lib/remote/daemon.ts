@@ -141,12 +141,24 @@ function parseFirstLine(
   });
 }
 
-async function daemonKey(id: string, service?: DaemonService) {
-  if (!service) return id;
+async function daemonKey(
+  id: string,
+  service: DaemonService | undefined,
+  v3: boolean,
+) {
+  if (!service && !v3) return id;
   const token = await getActiveToken();
   if (!token) throw new Error("Not authenticated");
   return createHash("sha256")
-    .update(JSON.stringify([await getBaseUrl(), token, id, service]))
+    .update(
+      JSON.stringify([
+        await getBaseUrl(),
+        token,
+        id,
+        service,
+        v3 ? "v3" : "v2",
+      ]),
+    )
     .digest("hex")
     .slice(0, 32);
 }
@@ -210,17 +222,18 @@ export interface RemoteDaemonHandle {
 
 /**
  * Serves local Unix-socket requests for one remote Desktop/Node connection
- * over a shared persistent Yamux session.
+ * over a persistent session scoped to its transport.
  */
 export async function serveRemoteDaemon(
   connectionId: string,
   tunnel: CliTunnel,
   service?: DaemonService,
+  v3 = false,
 ): Promise<RemoteDaemonHandle> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
-  const key = await daemonKey(connectionId, service);
+  const key = await daemonKey(connectionId, service, v3);
   const dir = connectionDir(key);
   ensurePrivateDir(dir);
   const sockPath = daemonSocketPath(key);
@@ -280,6 +293,7 @@ export async function serveRemoteDaemon(
             tunnel.managed && !service
               ? await openCliTunnel({
                   connectionId,
+                  v3,
                   services: ["svc:exec", "svc:fs"],
                   log,
                 })
@@ -346,6 +360,7 @@ export async function serveRemoteDaemon(
 export async function runRemoteDaemonProcess(
   connectionId: string,
   service?: string,
+  v3 = false,
 ): Promise<void> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
@@ -360,6 +375,7 @@ export async function runRemoteDaemonProcess(
     throw new Error("Invalid daemon service");
   const tunnel = await openCliTunnel({
     connectionId,
+    v3,
     service:
       service === "network" ? "network" : service ? "control" : undefined,
     services:
@@ -372,7 +388,7 @@ export async function runRemoteDaemonProcess(
             : ["svc:exec"],
     log,
   });
-  const handle = await serveRemoteDaemon(connectionId, tunnel, service);
+  const handle = await serveRemoteDaemon(connectionId, tunnel, service, v3);
   const stopTunnel = () => {
     tunnel.close("Remote daemon terminated");
   };
@@ -422,6 +438,7 @@ export async function pingDaemon(sockPath: string): Promise<boolean> {
 function daemonEntryArgs(
   connectionId: string,
   service?: DaemonService,
+  v3 = false,
 ): string[] {
   const entry = process.argv[1];
   if (!entry) {
@@ -433,6 +450,7 @@ function daemonEntryArgs(
     "__daemon",
     connectionId,
     ...(service ? [service] : []),
+    ...(v3 ? ["--v3"] : []),
   ];
 }
 
@@ -524,8 +542,9 @@ function formatDaemonStartupError(
 export async function ensureRemoteDaemon(
   connectionId: string,
   service?: DaemonService,
+  v3 = false,
 ): Promise<string> {
-  const key = await daemonKey(connectionId, service);
+  const key = await daemonKey(connectionId, service, v3);
   const sockPath = daemonSocketPath(key);
   if (await pingDaemon(sockPath)) {
     return sockPath;
@@ -555,7 +574,7 @@ export async function ensureRemoteDaemon(
       try {
         child = spawn(
           process.execPath,
-          daemonEntryArgs(connectionId, service),
+          daemonEntryArgs(connectionId, service, v3),
           {
             detached: true,
             stdio: ["ignore", logFd, logFd],
@@ -608,10 +627,12 @@ export async function requestDaemon(
   id: string,
   req: Extract<DaemonRequest, { type: "resources" | "forward" }>,
   onReady?: () => void,
+  v3 = false,
 ): Promise<unknown> {
   const path = await ensureRemoteDaemon(
     id,
     req.type === "resources" ? "control" : "network",
+    v3,
   );
   const socket = createConnection({ path });
   const stop = () => {

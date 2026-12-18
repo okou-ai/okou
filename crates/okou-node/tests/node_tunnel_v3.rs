@@ -252,6 +252,44 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
     assert!(exec_out.stdout.contains("iroh-v3-ok"), "{exec_out:?}");
 
+    // The child produces output before consuming its input. Queue more than the
+    // exec stdin budget while the two QUIC halves flow independently.
+    tokio::time::timeout(Duration::from_secs(15), async {
+        use okou_node::node::exec_codec::{self, Decoder};
+        let mut stream = session.open_target(&OpenPayload {
+            target: "svc:exec".into(), pair_id: None, operation: None,
+            address: None, reason: None, thread_id: None, thread_title: None,
+        }).await.unwrap();
+        let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
+        let req = format!("POST /v1/exec HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: Upgrade\r\nUpgrade: okou-exec/1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let (send,recv) = stream.into_split();
+        let mut reader = tokio::io::BufReader::new(recv);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert!(line.starts_with("HTTP/1.1 101"),"{line}");
+        while line != "\r\n" {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(),0);
+        }
+        let mut send = send;
+        let input = exec_codec::encode(exec_codec::STDIN,&vec![7;65536]);
+        for _ in 0..64 { send.write_all(&input).await.unwrap(); }
+        send.write_all(&exec_codec::encode(exec_codec::STDIN_EOF,&[])).await.unwrap();
+        let mut decoder = Decoder::default();
+        let mut stdout = Vec::new();
+        let mut buf = vec![0;65536];
+        loop {
+            let n = reader.read(&mut buf).await.unwrap();
+            if n==0 { break; }
+            decoder.push(&buf[..n]);
+            while let Some((kind, payload))=decoder.next_message().unwrap(){
+                if kind == exec_codec::STDOUT { stdout.extend_from_slice(&payload); }
+            }
+        }
+        assert_eq!(std::str::from_utf8(&stdout[2097152..]).unwrap().trim(),"4194304");
+    }).await.expect("QUIC exec must resume when the child drains stdin");
+
     // Revoking access closes the QUIC connection immediately.
     let closed_fut = session.connection().closed();
     ctx.revoke_all();
@@ -506,7 +544,7 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         .unwrap();
     let v3_ready: Value = serde_json::from_str(&v3_ready_line).unwrap();
     assert_eq!(v3_ready["type"], "ready");
-    assert_eq!(v3_ready["tunnelV3"], true);
+    assert_eq!(v3_ready["tunnelV3Version"], 3);
     let endpoint_id_hex = v3_ready["endpointId"].as_str().unwrap().to_string();
 
     // Send Configure with installationId -> node emits signed irohTransport.
@@ -760,7 +798,7 @@ async fn control_subscriber_follows_the_computer_home_relay_on_a_live_connection
     write_json(
         &mut stream,
         &json!({
-            "type":"hello", "versions":[2,2], "ticket":ticket,
+            "type":"hello", "versions":[3,3], "ticket":ticket,
             "client":{"kind":"web","version":"test"}, "watchRelay":true
         }),
     )

@@ -60,6 +60,28 @@ pub enum LinkKind {
     Sandbox(Arc<super::sandbox::Publication>),
 }
 
+impl LinkKind {
+    pub(super) fn control_version(&self) -> u32 {
+        match self {
+            Self::Iroh { .. } => super::iroh::CONTROL_VERSION,
+            Self::Sandbox(publication) if publication.endpoint_id().is_some() => {
+                super::iroh::CONTROL_VERSION
+            }
+            _ => PROTOCOL_VERSION,
+        }
+    }
+
+    pub(super) fn node_kind(&self, kind: super::context::NodeKind) -> &'static str {
+        if self.control_version() == super::iroh::CONTROL_VERSION
+            && kind == super::context::NodeKind::Standalone
+        {
+            "standalone"
+        } else {
+            kind.as_str()
+        }
+    }
+}
+
 /// One Desktop activity record per destination, from first open to session end.
 #[derive(Default)]
 struct ForwardActivity(HashMap<String, PipeActivityRecord>);
@@ -349,6 +371,15 @@ async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String 
     format!("rejected: {code}")
 }
 
+// Sandbox and stand-alone test endpoints have no host presence channel.
+async fn service_revoked(receiver: &mut Option<tokio::sync::watch::Receiver<()>>) {
+    if let Some(receiver) = receiver {
+        let _ = receiver.changed().await;
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
 async fn serve_session(
     mut incoming: mpsc::Receiver<TunnelStream>,
     ctx: Arc<NodeContext>,
@@ -370,20 +401,21 @@ async fn serve_session(
     else {
         return reject_session(&mut control, "protocol_error", "Expected hello").await;
     };
-    if let Err(err) = policy::validate_hello(versions, &client) {
+    let version = kind.control_version();
+    if let Err(err) = policy::validate_hello(versions, &client, version) {
         return reject_session(&mut control, err.code, &err.message).await;
     }
     let mut revoked = ctx.agent_revocations.subscribe();
-    let (mut control_revoked, mut network_revoked) = if matches!(kind, LinkKind::Iroh { .. })
-        && let Some(client) = ctx.v3()
-    {
-        (client.control.subscribe(), client.network.subscribe())
-    } else {
-        (
+    let revocations = match &control {
+        TunnelStream::Iroh(_) => ctx
+            .v3()
+            .map(|client| (client.control.subscribe(), client.network.subscribe())),
+        TunnelStream::Yamux(_) => Some((
             ctx.control_revocations.subscribe(),
             ctx.network_revocations.subscribe(),
-        )
+        )),
     };
+    let (mut control_revoked, mut network_revoked) = revocations.unzip();
     let claims = match ctx.verify_ticket(&ticket).await {
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
@@ -428,7 +460,7 @@ async fn serve_session(
     .fuse();
     let mut goaway = ctx.goaway_receiver();
     tracing::info!(
-        protocol = PROTOCOL_VERSION,
+        protocol = version,
         service_version = u8::from(policy.claims().service.is_some()),
         service = ?policy.claims().service,
         transport,
@@ -437,9 +469,9 @@ async fn serve_session(
         "Tunnel session admitted"
     );
     let welcome = Control::Welcome {
-        version: PROTOCOL_VERSION,
+        version,
         node_id,
-        kind: ctx.kind.as_str().to_string(),
+        kind: policy.link().node_kind(ctx.kind).to_string(),
         node_version: ctx.node_version(),
         screen_features: if services
             .iter()
@@ -493,8 +525,8 @@ async fn serve_session(
                 }
                 tokio::select! {
                     // Delegated sessions have a dedicated Worker revocation channel.
-                    _ = control_revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().scope.iter().any(|s|s!=super::ticket::SCOPE_TCP) => return "access_revoked".into(),
-                    _ = network_revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().allows(super::ticket::SCOPE_TCP) => return "access_revoked".into(),
+                    _ = service_revoked(&mut control_revoked), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().scope.iter().any(|s|s!=super::ticket::SCOPE_TCP) => return "access_revoked".into(),
+                    _ = service_revoked(&mut network_revoked), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().allows(super::ticket::SCOPE_TCP) => return "access_revoked".into(),
                     _ = revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) => return "access_revoked".into(),
                     _ = &mut drain, if draining => return "going_away".into(),
                     Some(result) = tasks.join_next(), if !tasks.is_empty() => {
@@ -696,13 +728,12 @@ async fn serve_stream(
                         return Ok(());
                     }
                 };
-                let secret = if shared
-                    && matches!(&stream, TunnelStream::Iroh(_))
-                    && let Some(client) = ctx.v3()
-                {
-                    client.pair(id).await
-                } else {
-                    ctx.desktops.take(&id).await
+                let secret = match &stream {
+                    TunnelStream::Iroh(_) => match ctx.v3() {
+                        Some(client) if shared => client.pair(id).await,
+                        _ => None,
+                    },
+                    TunnelStream::Yamux(_) => ctx.desktops.take(&id).await,
                 };
                 let Some(secret) = secret else {
                     reject(&mut stream, "unauthorized", "Missing service pairing").await;
@@ -740,25 +771,29 @@ async fn serve_stream(
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
             let kind = policy.link().clone();
-            if scope != super::ticket::SCOPE_META
+            // Only legacy streams may enter the local Yamux worker.
+            if matches!(&stream, TunnelStream::Yamux(_))
+                && scope != super::ticket::SCOPE_META
                 && let Some(worker) = ctx.worker()
             {
                 let channel = worker.open(&ctx, scope, kind).await?;
-                match stream {
-                    TunnelStream::Iroh(quic) if scope == super::ticket::SCOPE_EXEC => {
-                        super::worker::forward_quic_exec(quic, channel).await?;
-                    }
-                    TunnelStream::Yamux(_) if scope == super::ticket::SCOPE_EXEC => {
-                        let forward = ForwardStream {
-                            inner: stream,
-                            write_finished: false,
-                        };
-                        super::worker::forward_yamux_exec(forward, channel).await?;
-                    }
-                    _ => super::worker::forward(stream, channel).await?,
+                if scope == super::ticket::SCOPE_EXEC {
+                    let forward = ForwardStream {
+                        inner: stream,
+                        write_finished: false,
+                    };
+                    super::worker::forward_yamux_exec(forward, channel).await?;
+                } else {
+                    super::worker::forward(stream, channel).await?;
                 }
             } else {
-                services::serve_tunnel(stream, ctx, scope, kind).await?;
+                let peer = match &stream {
+                    TunnelStream::Iroh(quic) => {
+                        super::exec::Peer::Quic(Box::pin(quic.send_finished()))
+                    }
+                    TunnelStream::Yamux(_) => super::exec::Peer::Yamux,
+                };
+                services::serve_tunnel(stream, ctx, scope, kind, peer).await?;
             }
         }
     }

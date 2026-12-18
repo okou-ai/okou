@@ -15,6 +15,7 @@ dev-relay = []
 url = { workspace = true, features = ["std"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+tokio-util = { workspace = true, features = ["rt"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
 iroh = { workspace = true, features = ["tls-ring"] }
 js-sys = { workspace = true }

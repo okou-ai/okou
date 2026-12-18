@@ -234,16 +234,18 @@ pub async fn run_node_service(
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
 
-    if !registration.rendezvous {
+    if !registration.rendezvous && registration.v3_channel.is_none() {
         node.shutdown();
         let _ = api.stop_host(&host_id, generation).await;
-        return Err("Registration did not enable Node rendezvous".into());
+        return Err("Registration did not enable a host transport".into());
     }
     // The local status byte describes the node as a whole. Each protocol
     // independently controls admission and reports its own readiness.
     let (ready, mut readiness) = tokio::sync::watch::channel((false, false));
+    let update_requested = Arc::new(tokio::sync::Notify::new());
     let _presence = registration.v3_channel.map(|channel| {
         let ready = ready.clone();
+        let update_requested = update_requested.clone();
         let (client, mut requests, subscription) = crate::node::v3_presence::Client::start(channel);
         node.set_v3(client);
         let api = api.clone();
@@ -251,6 +253,7 @@ pub async fn run_node_service(
         let api_task = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
             while let Some(request) = requests.recv().await {
                 match request.route {
+                    "updateRequested" => update_requested.notify_one(),
                     "v3Ready" => ready.send_modify(|(_, v3)| *v3 = true),
                     "v3Offline" => ready.send_modify(|(_, v3)| *v3 = false),
                     _ => api.v3_request(&host, generation, request).await,
@@ -323,7 +326,6 @@ pub async fn run_node_service(
 
     // A request lives only as long as this registration. Foreground nodes
     // have no service manager to restart them and never advertise updates.
-    let update_requested = Arc::new(tokio::sync::Notify::new());
     let updates = service.map(|exe| {
         let requests = update_requested.clone();
         let config = options.config_path.clone();
@@ -542,28 +544,31 @@ pub async fn run_node_service(
     let mut wakes = WakeDispatcher::new(node.clone(), true);
     {
         let serve = async {
-            match api.rendezvous(&host_id, generation).await {
-                Ok(credentials) => {
-                    let mut connection = crate::node::rendezvous::Connection::start(credentials);
-                    loop {
-                        match connection.next(&node, &mut wakes, true).await {
-                            "ready" => {
-                                ready.send_modify(|(v2, _)| *v2 = true);
+            if registration.rendezvous {
+                match api.rendezvous(&host_id, generation).await {
+                    Ok(credentials) => {
+                        let mut connection =
+                            crate::node::rendezvous::Connection::start(credentials);
+                        loop {
+                            match connection.next(&node, &mut wakes, true).await {
+                                "ready" => {
+                                    ready.send_modify(|(v2, _)| *v2 = true);
+                                }
+                                "updateRequested" => update_requested.notify_one(),
+                                "disconnected" => {
+                                    ready.send_modify(|(v2, _)| *v2 = false);
+                                    break;
+                                }
+                                _ => {}
                             }
-                            "updateRequested" => update_requested.notify_one(),
-                            "disconnected" => {
-                                ready.send_modify(|(v2, _)| *v2 = false);
-                                break;
-                            }
-                            _ => {}
                         }
                     }
+                    Err(err) if is_fatal_authority(&err) => {
+                        *fatal_tx.lock().await = Some(err.to_string());
+                        return;
+                    }
+                    Err(err) => tracing::warn!(error=%err, "V2 rendezvous unavailable"),
                 }
-                Err(err) if is_fatal_authority(&err) => {
-                    *fatal_tx.lock().await = Some(err.to_string());
-                    return;
-                }
-                Err(err) => tracing::warn!(error=%err, "V2 rendezvous unavailable"),
             }
             if node.v3().is_some() {
                 runtime_cancel.cancelled().await;

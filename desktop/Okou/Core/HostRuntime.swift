@@ -93,11 +93,14 @@ public actor HostRuntime {
   private struct Connection: Sendable {
     let hostId: String
     let generation: Int
+    let rendezvous: Bool
     init?(registration: ComputerUseHostRegistration) {
-      guard registration.rendezvous, UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
+      guard registration.rendezvous || registration.v3Channel != nil,
+        UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
       hostId = registration.hostId
       generation = registration.connectionGeneration
+      rendezvous = registration.rendezvous
     }
     func body(_ value: JSONValue) -> JSONValue {
       guard case .object(var fields) = value else { return value }
@@ -182,10 +185,14 @@ public actor HostRuntime {
       refreshIrohProof
       ? await executor.node.freshIrohTransport()
       : await executor.node.irohTransport
-    var capabilities = await executor.supportedCapabilities()
+    var capabilities = await executor.supportedCapabilities(includeV2: connection?.rendezvous ?? true)
     if requestUpdate != nil { capabilities.append("node.update.v1") }
-    capabilities.append("node.rendezvous.v1")
-    capabilities.append("node.v3.presence.v1")
+    if capabilities.contains(NodeProcessManager.nodeTunnelCapability) {
+      capabilities.append("node.rendezvous.v1")
+    }
+    if capabilities.contains(NodeProcessManager.nodeTunnelV3Capability) {
+      capabilities.append("node.v3.presence.v1")
+    }
     var fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
@@ -264,10 +271,10 @@ public actor HostRuntime {
   private func register(generation current: Int) async throws {
     let advertised = await body()
     var registrationBody = advertised
-    // The first rendezvous API requires these fields to activate the socket.
+    // Each host generation keeps the transport selected at registration.
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
-    registrationBody["rendezvous"] = .bool(true)
+    registrationBody["rendezvous"] = .bool(await executor.node.supportsTunnelV2)
     try checkGeneration(current)
     let response = try await api.authenticatedRequest(
       ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
@@ -349,8 +356,10 @@ public actor HostRuntime {
     guard running, acceptingCommands, generation == current else { return }
     await refreshAdvertisement()
     guard running, acceptingCommands, generation == current else { return }
-    notificationTask = Task {
-      await self.nodeLoop(generation: current, connection: connection)
+    if registration.rendezvous {
+      notificationTask = Task {
+        await self.nodeLoop(generation: current, connection: connection)
+      }
     }
     if presenceTask == nil {
       requestWorkspaceSync(generation: current, connection: connection)
@@ -552,6 +561,9 @@ public actor HostRuntime {
       return
     case "accessChanged":
       requestAccessSync(generation: current, connection: connection)
+      return
+    case "updateRequested":
+      await requestUpdate?()
       return
     case "workspacesChanged":
       requestWorkspaceSync(generation: current, connection: connection)

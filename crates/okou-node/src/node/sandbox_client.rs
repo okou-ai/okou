@@ -1,5 +1,5 @@
 //! A CLI client owns one control socket. Every connection to its private
-//! listener is a distinct Yamux stream, including the first (control) stream.
+//! listener is a distinct stream, including the first (control) stream.
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use super::{
             IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
         },
         identity::IrohIdentity,
-        stream::IrohBiStream,
+        stream::bridge_local,
     },
     link_relay, link_ws,
     mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
@@ -37,6 +37,14 @@ pub(super) struct DialV3Target {
 /// accepted connection on the private `streams.sock` directly to a native QUIC
 /// bidirectional stream (zero Yamux, zero WebRTC).
 pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Result<(), String> {
+    let result = connect_v3(&mut control, target).await;
+    if let Err(message) = &result {
+        let _ = write_json(&mut control, &serde_json::json!({"error":message})).await;
+    }
+    result
+}
+
+async fn connect_v3(control: &mut UnixStream, target: DialV3Target) -> Result<(), String> {
     let target_id = EndpointId::from_str(&target.endpoint_id)
         .map_err(|err| format!("Invalid target endpoint ID '{}': {err}", target.endpoint_id))?;
     let identity = IrohIdentity::ephemeral();
@@ -78,8 +86,9 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind stream socket")?;
     let path_info = describe_connection_path(&conn);
     write_json(
-        &mut control,
+        control,
         &serde_json::json!({
+            "streamProtocol": 3,
             "path": path,
             "transportPath": path_info.transport_path,
             "remoteAddr": path_info.remote_addr,
@@ -95,12 +104,9 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
             Some(_) = streams.join_next() => {},
             _ = conn.closed() => break,
             result = listener.accept(), if streams.len() <= MAX_STREAMS => {
-                let Ok((mut socket, _)) = result else { break; };
+                let Ok((socket, _)) = result else { break; };
                 let Ok((send, recv)) = conn.open_bi().await else { break; };
-                let mut remote = IrohBiStream::new(send, recv);
-                streams.spawn(async move {
-                    let _ = tokio::io::copy_bidirectional(&mut socket, &mut remote).await;
-                });
+                streams.spawn(bridge_local(socket,send,recv));
             }
         }
     }
