@@ -469,7 +469,8 @@ pub fn import_home_archive_to_staged_home<R: Read>(
                             )));
                         }
                         let (segments, _map_bytes, data_bytes) =
-                            read_pax_sparse_map(&mut entry, sparse.real_size, entry_payload_size)?;
+                            read_pax_sparse_map(&mut entry, sparse.real_size, entry_payload_size)
+                                .map_err(|err| classify_limit_override(err, &limit_hit))?;
                         check_byte_budgets(
                             &entries_hasher,
                             sparse.real_size,
@@ -487,7 +488,8 @@ pub fn import_home_archive_to_staged_home<R: Read>(
                             &mut file,
                             sparse.real_size,
                             &segments,
-                        )?;
+                        )
+                        .map_err(|err| classify_limit_override(err, &limit_hit))?;
                         apply_file_mode_and_mtime(&file, preserved_mode, mtime_secs, mtime_nanos)?;
                         extracted_sparse_files.insert(rel_path.clone());
                         extracted_regular_or_sparse.insert(rel_path.clone());
@@ -1678,6 +1680,16 @@ fn map_read_error(
     limit_hit: &Rc<Cell<Option<LimitKind>>>,
     context: &str,
 ) -> HomeArchiveError {
+    classify_limit_override(
+        HomeArchiveError::CorruptArchive(format!("{context}: {error}")),
+        limit_hit,
+    )
+}
+
+fn classify_limit_override(
+    error: HomeArchiveError,
+    limit_hit: &Rc<Cell<Option<LimitKind>>>,
+) -> HomeArchiveError {
     match limit_hit.get() {
         Some(LimitKind::Compressed) => {
             HomeArchiveError::LimitExceeded("home archive exceeded compressed byte limit".into())
@@ -1685,7 +1697,7 @@ fn map_read_error(
         Some(LimitKind::Decompressed) => {
             HomeArchiveError::LimitExceeded("home archive exceeded decompressed byte limit".into())
         }
-        None => HomeArchiveError::CorruptArchive(format!("{context}: {error}")),
+        None => error,
     }
 }
 

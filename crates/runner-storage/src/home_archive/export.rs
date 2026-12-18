@@ -383,11 +383,20 @@ fn export_ext4_full<W: Write>(
         let rel_path = validate_home_relative_path(&entry.relative_path)?;
 
         // Omit Antigravity transient WAL/SHM/empty-journal sidecars once their DB is consolidated.
+        // Fail closed if a transient sidecar is hardlinked elsewhere in Home so we never emit
+        // a dangling hardlink targeting a skipped entry.
         if let Some(parent_db) = is_antigravity_transient_sidecar(&rel_path) {
             if validated_sessions
                 .antigravity_copies
                 .contains_key(&parent_db)
             {
+                let inode = image.read_inode(entry.ino)?;
+                if !inode.is_reg() || inode.links_count != 1 {
+                    return Err(HomeArchiveError::SessionValidation(format!(
+                        "Antigravity transient sidecar {} must be a single-link regular file",
+                        rel_path.display()
+                    )));
+                }
                 continue;
             }
             // Reject non-empty orphan rollback journals.
@@ -656,6 +665,24 @@ fn walk_and_export_dir<W: Write>(
                 .antigravity_copies
                 .contains_key(&parent_db)
         {
+            let name_cstr = CString::new(name.as_bytes()).map_err(|_| {
+                HomeArchiveError::InvalidPath(format!("NUL byte in name {}", child_rel.display()))
+            })?;
+            let sidecar_stat = rustix::fs::statat(
+                dir.as_file(),
+                name_cstr.as_c_str(),
+                AtFlags::SYMLINK_NOFOLLOW,
+            )
+            .map_err(|error| {
+                HomeArchiveError::Io(format!("stat {}: {error}", child_rel.display()))
+            })?;
+            if (sidecar_stat.st_mode & libc::S_IFMT) != libc::S_IFREG || sidecar_stat.st_nlink != 1
+            {
+                return Err(HomeArchiveError::SessionValidation(format!(
+                    "Antigravity transient sidecar {} must be a single-link regular file",
+                    child_rel.display()
+                )));
+            }
             continue;
         }
 
