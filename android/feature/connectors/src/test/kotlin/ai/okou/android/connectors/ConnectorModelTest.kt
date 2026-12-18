@@ -1182,8 +1182,9 @@ internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixtur
             assertFalse(model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999"))
             assertNull(model.uiState.value.action?.result)
 
-            fixture.oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
+            fixture.authorizeGmail()
             assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT.uppercase()))
-            model.awaitAuthorized()
+            val confirmed = model.awaitAuthorized()
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
         }
 }
