@@ -416,8 +416,7 @@ class AnimatedImageSupportTest {
                 loader,
             )
         assertTrue(webpDecoder is AnimatedImageDecoder)
-        val heifDecoder =
-            enabledFactory.create(fetchResult(animatedHeif), optedInOptions, loader)
+        val heifDecoder = enabledFactory.create(fetchResult(animatedHeif), optedInOptions, loader)
         assertTrue(heifDecoder is AnimatedImageDecoder)
         assertNull(
             enabledFactory.create(

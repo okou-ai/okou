@@ -66,8 +66,8 @@ fun supplementalMediaMimeTypeForExtension(extension: String): String? =
     supplementalMediaExtensionMimeTypes[extension.lowercase(Locale.ROOT)]
 
 /**
- * Queries Android's platform [MimeTypeMap] for media (`image/*`, `video/*`, `audio/*`) extensions.
- * Callers should check document/code extensions (such as `.ts`) before falling back here.
+ * Queries Android's platform [MimeTypeMap] for image, video, and audio extensions. Callers should
+ * check document/code extensions (such as `.ts`) before falling back here.
  */
 fun platformMediaMimeTypeFromOs(extension: String): String? {
     val ext = extension.lowercase(Locale.ROOT)
@@ -77,10 +77,11 @@ fun platformMediaMimeTypeFromOs(extension: String): String? {
         ?.substringBefore(';')
         ?.trim()
         ?.lowercase(Locale.ROOT)
-        ?.takeIf {
-            it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/")
-        }
+        ?.takeIf(::isMediaMimeType)
 }
+
+private fun isMediaMimeType(mime: String): Boolean =
+    mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/")
 
 data class ProbedImageHeader(
     val isAnimated: Boolean,
