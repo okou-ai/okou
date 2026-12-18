@@ -349,6 +349,7 @@ jobs:
             .github/scripts/neon-preview-branch.sh \
             .github/scripts/release/pass-release-pr-ci-gates.sh \
             .github/scripts/release/publish-okou-app-assets.sh \
+            .github/scripts/release/publish-okou-node-r2.sh \
             .github/scripts/runner/reconcile-and-start-runner-groups.sh \
             .github/actions/report-memory-peak/report.sh \
             .github/scripts/report-sccache-stats.sh \
@@ -385,6 +386,7 @@ jobs:
             .github/scripts/tests/deploy-okou-app-worker-workflow-test.sh \
             .github/scripts/tests/deploy-pipe-worker-workflow-test.sh \
             .github/scripts/tests/publish-okou-app-assets-test.sh \
+            .github/scripts/tests/publish-okou-node-r2-test.sh \
             .github/scripts/tests/download-verified-test.sh \
             .github/scripts/tests/fetch-okou-desktop-artifact-test.sh \
             crates/nbd-cow/tests/infrastructure/nbd-cow-upload-test.sh \

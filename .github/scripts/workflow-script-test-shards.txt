@@ -91,6 +91,7 @@
 4 resolve-production-rollback-target-test.sh
 4 rollback-app-production-test.sh
 4 publish-desktop-manifest-r2-test.sh
+4 publish-okou-node-r2-test.sh
 4 crates/runner/tests/behavior/tests/runner-behavior-keep-alive-preflight-test.sh
 4 crates/sandbox-firecracker/tests/native/tests/runner-behavior-host-cpu-fairness-test.sh
 4 crates/runner/tests/behavior/tests/runner-behavior-durable-test.sh

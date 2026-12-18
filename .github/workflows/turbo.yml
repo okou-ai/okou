@@ -1285,6 +1285,11 @@ jobs:
       - name: Test App Worker
         working-directory: turbo
         run: pnpm -F @okouai/app-worker test
+      - name: Build and test Node Install Worker
+        working-directory: turbo
+        run: |
+          pnpm --filter @okouai/node-install-worker run build
+          pnpm -F @okouai/node-install-worker test
       - name: Test artifact OG in Workers runtime
         working-directory: turbo
         run: pnpm test:artifact-og-workers
