@@ -2,9 +2,10 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use guest_contracts::home_mount::HOME_DEFAULTS;
 use guest_contracts::session_source::SessionSource;
 use runner_types::ids::RunId;
 use sha2::{Digest, Sha256};
@@ -199,6 +200,8 @@ fn export_validated_session_image<W: Write>(
         sha256: hex::encode(copy.sha256),
     };
 
+    seed_pristine_home_defaults(copy.home.path())?;
+
     let session_img_path = work_dir.join("session.ext4");
     run_mkfs_ext4(
         copy.home.path(),
@@ -226,6 +229,39 @@ fn export_validated_session_image<W: Write>(
         request,
         writer,
     )
+}
+
+/// Seed the same public initial shell defaults and empty `workspace` directory that
+/// `guest-home-mount` initializes on a pristine cold-sandbox Home drive.
+fn seed_pristine_home_defaults(staged_root: &Path) -> Result<(), HomeArchiveError> {
+    let workspace = staged_root.join("workspace");
+    std::fs::create_dir(&workspace).map_err(|error| {
+        HomeArchiveError::Io(format!("create session home workspace dir: {error}"))
+    })?;
+    std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o755)).map_err(
+        |error| HomeArchiveError::Io(format!("chmod session home workspace dir: {error}")),
+    )?;
+
+    for (name, content) in HOME_DEFAULTS {
+        let target = staged_root.join(name);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&target)
+            .map_err(|error| {
+                HomeArchiveError::Io(format!("create session home default {name}: {error}"))
+            })?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o644))
+            .map_err(|error| {
+                HomeArchiveError::Io(format!("chmod session home default {name}: {error}"))
+            })?;
+        file.write_all(content).map_err(|error| {
+            HomeArchiveError::Io(format!("write session home default {name}: {error}"))
+        })?;
+    }
+    Ok(())
 }
 
 fn write_sparse_ext4_archive<W: Write>(

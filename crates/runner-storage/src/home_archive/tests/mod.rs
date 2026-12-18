@@ -6,6 +6,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use guest_contracts::home_mount::HOME_DEFAULTS;
 use guest_contracts::session_source::SessionSource;
 use runner_types::ids::RunId;
 use rusqlite::Connection;
@@ -404,6 +405,38 @@ fn session_only_round_trips_all_four_clis_from_ext4_and_directory_and_restores_d
         assert_eq!(restored_bytes.len() as u64, proof.stored_bytes);
         assert!(debugfs_cat(&restored, "/workspace/unrelated.txt").is_none());
 
+        // Clean session-only ext4 matches cold sandbox home defaults + empty workspace dir.
+        for (name, expected_bytes) in HOME_DEFAULTS {
+            let abs_default = format!("/{name}");
+            assert_eq!(
+                debugfs_cat(&restored, &abs_default).as_deref(),
+                Some(expected_bytes),
+                "session-only home must include default {abs_default}"
+            );
+            let default_stat = Command::new("debugfs")
+                .args(["-R", &format!("stat \"{abs_default}\"")])
+                .arg(&restored)
+                .output()
+                .unwrap();
+            assert!(default_stat.status.success());
+            let default_stat_text = String::from_utf8_lossy(&default_stat.stdout);
+            assert!(
+                default_stat_text.contains("Mode:  0644"),
+                "expected 0644 on {abs_default}, got:\n{default_stat_text}"
+            );
+        }
+        let ws_stat = Command::new("debugfs")
+            .args(["-R", "stat \"/workspace\""])
+            .arg(&restored)
+            .output()
+            .unwrap();
+        assert!(ws_stat.status.success());
+        let ws_stat_text = String::from_utf8_lossy(&ws_stat.stdout);
+        assert!(
+            ws_stat_text.contains("Type: directory") && ws_stat_text.contains("Mode:  0755"),
+            "expected 0755 directory /workspace, got:\n{ws_stat_text}"
+        );
+
         // For Claude, verify source mtime survived ext4 session extraction via `debugfs dump -p`.
         if matches!(session, SessionSource::ClaudeCode(_)) {
             let stat_out = Command::new("debugfs")
@@ -465,6 +498,13 @@ fn session_only_round_trips_all_four_clis_from_ext4_and_directory_and_restores_d
     .unwrap();
     assert_eq!(dir_hdr, dir_exported.header);
     assert_e2fsck_clean(&dir_restored);
+    for (name, expected_bytes) in HOME_DEFAULTS {
+        assert_eq!(
+            debugfs_cat(&dir_restored, &format!("/{name}")).as_deref(),
+            Some(expected_bytes)
+        );
+    }
+    assert!(debugfs_cat(&dir_restored, "/workspace/unrelated.txt").is_none());
 }
 
 #[test]
