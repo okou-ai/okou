@@ -1,4 +1,4 @@
-import { piControlFixture } from "../test/fixtures/pi-control";
+import { agentContextFixture } from "../test/fixtures/agent-context";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   execFile,
@@ -833,122 +833,20 @@ describe("sandbox Pi agent loop", () => {
     }
   });
 
-  it("keeps Pi diagnostics available while delegation is disabled", async () => {
-    const node = await piControlFixture();
+  it("streams Pi diagnostics over the Run context", async () => {
+    const node = await agentContextFixture();
     const host = await startSandboxHost({
       root: launchPayloadDirectory,
       providerBaseUrl: "http://127.0.0.1:1",
-      liveEnv: { ...node.env, OKOU_PI_DELEGATION: undefined },
+      liveEnv: node.env,
     });
     try {
       await node.register();
       await host.state("ready");
       const progress = node.connect("S");
-      expect(await progress.next(undefined)).toMatchObject({
+      expect(await progress.next()).toMatchObject({
         context: { runtime: "pi" },
       });
-      await expect(node.connect().next("subagents")).rejects.toThrow(
-        "Context stream closed",
-      );
-    } finally {
-      await host.terminate();
-    }
-  });
-
-  it("admits authenticated svc:agent steering only during the active Pi turn", async () => {
-    const node = await piControlFixture();
-    const provider = await ProviderHarness.start();
-    const host = await startSandboxHost({
-      root: launchPayloadDirectory,
-      providerBaseUrl: provider.baseUrl,
-      liveEnv: node.env,
-    });
-    try {
-      await node.register();
-      host.send({ id: "first", type: "prompt", message: "start" });
-      const first = await provider.nextRequest();
-      const delegate =
-        JSON.stringify({
-          type: "delegate",
-          requestId: "edit",
-          target: "main",
-          message: "use Tuesday",
-        }) + "\n";
-      const untrusted = node.connect("D" + "0".repeat(36) + delegate);
-      await expect(untrusted.next("delegate")).rejects.toThrow(
-        "Context stream closed",
-      );
-      const viewer = node.connect();
-      expect(await viewer.next("subagents")).toMatchObject({ subagents: [] });
-      viewer.socket.write(delegate.slice(0, 12));
-      viewer.socket.write(delegate.slice(12));
-      expect(await viewer.next("delegate")).toMatchObject({
-        requestId: "edit",
-        status: "accepted",
-      });
-      first.respond("checking");
-      const second = await provider.nextRequest();
-      expect(occurrences(JSON.stringify(second.body), "use Tuesday")).toBe(1);
-      second.respond("done");
-      await host.waitFor((event) => {
-        return event.type === "agent_settled";
-      });
-      viewer.socket.write(delegate.replace("edit", "late"));
-      expect(await viewer.next("delegate")).toMatchObject({
-        requestId: "late",
-        status: "rejected",
-      });
-    } finally {
-      await host.terminate();
-      await provider.close();
-    }
-  }, 20_000);
-
-  it("limits Pi result snapshots to bounded final text and safe failure descriptions", async () => {
-    const node = await piControlFixture();
-    for (const [id, stopReason] of [
-      ["1", "stop"],
-      ["2", "error"],
-    ] as const) {
-      const dir = join(launchPayloadDirectory, node.env.OKOU_RUN_ID, id);
-      await mkdir(dir, { recursive: true });
-      const message = {
-        role: "assistant",
-        stopReason,
-        errorMessage: "provider details",
-        content: [
-          { type: "thinking", thinking: "private" },
-          { type: "toolCall", arguments: { input: "tool details" } },
-          { type: "text", text: "🌤".repeat(600) },
-        ],
-      };
-      await writeFile(
-        join(dir, "stdout"),
-        JSON.stringify({ type: "message_end", message }) +
-          '\n{"type":"agent_end"}\n',
-      );
-    }
-    const host = await startSandboxHost({
-      root: launchPayloadDirectory,
-      providerBaseUrl: "http://127.0.0.1:1",
-      liveEnv: { ...node.env, OKOU_PI_RUNTIME_ROOT: launchPayloadDirectory },
-    });
-    try {
-      await node.register();
-      await host.state("ready");
-      const viewer = node.connect();
-      let frame = await viewer.next("subagents");
-      if (Array.isArray(frame.subagents) && !frame.subagents.length)
-        frame = await viewer.next("subagents");
-      expect(frame.subagents).toMatchObject([
-        { status: "completed", result: "🌤".repeat(511) + "…" },
-        { status: "failed", result: "Subagent failed." },
-      ]);
-      expect(JSON.stringify(frame)).not.toMatch(/private|details/u);
-      viewer.socket.write("x".repeat(8193));
-      await expect(viewer.next("delegate")).rejects.toThrow(
-        "Context stream closed",
-      );
     } finally {
       await host.terminate();
     }

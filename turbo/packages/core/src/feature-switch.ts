@@ -83,12 +83,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.PiDelegation]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description:

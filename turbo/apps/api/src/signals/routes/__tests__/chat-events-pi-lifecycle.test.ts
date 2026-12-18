@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -532,35 +530,16 @@ describe("chat-events-pi-lifecycle", () => {
     };
   }
 
-  it.each([false, true])(
-    "applies the Pi delegation switch (%s) without disabling Run diagnostics",
-    async (enabled) => {
-      const chat = await createPiActor();
-      const { actor } = chat;
-      await chat.run(async () => {
-        if (!actor.orgId) {
-          throw new Error("Expected an organization member");
-        }
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId: actor.orgId },
-          {
-            [FeatureSwitchKey.PiDelegation]: enabled,
-          },
-        );
-      });
-      const { runId } = await chat.sendChatRun(actor, {
-        model: null,
-        prompt: "Start Pi",
-      });
-      const { execution } = await chat.runExecution(runId);
-      expect(execution.cliAgentType).toBe("pi");
-      expect(execution.platformEnvironment.OKOU_SANDBOX_NODE).toBe("1");
-      expect(execution.platformEnvironment.OKOU_PI_DELEGATION).toBe(
-        enabled ? "1" : undefined,
-      );
-    },
-  );
+  it("enables Run diagnostics for Pi", async () => {
+    const chat = await createPiActor();
+    const { runId } = await chat.sendChatRun(chat.actor, {
+      model: null,
+      prompt: "Start Pi",
+    });
+    const { execution } = await chat.runExecution(runId);
+    expect(execution.cliAgentType).toBe("pi");
+    expect(execution.platformEnvironment.OKOU_SANDBOX_NODE).toBe("1");
+  });
 
   async function publishPiMemoryVersion(args: {
     readonly actor: ApiTestUser;

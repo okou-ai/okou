@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1324.0](https://github.com/okou-ai/okou/compare/app-v0.1323.0...app-v0.1324.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add eight material & finish cube covers and move screen print to poster ([#57474](https://github.com/okou-ai/okou/issues/57474)) ([131796f](https://github.com/okou-ai/okou/commit/131796fa6bcafc4b9a497157390374a4411df7cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.997.0
+    * @okouai/ui bumped to 1.32.9
+
 ## [0.1323.0](https://github.com/okou-ai/okou/compare/app-v0.1322.2...app-v0.1323.0) (2026-12-18)
 
 

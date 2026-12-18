@@ -26,7 +26,6 @@ export interface AdmittedExecutionFacts {
     readonly agentLiveProgress: boolean;
   };
   readonly nodeAccess: boolean;
-  readonly piDelegation: boolean;
   readonly okouToken: string;
   readonly workspaceMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;
