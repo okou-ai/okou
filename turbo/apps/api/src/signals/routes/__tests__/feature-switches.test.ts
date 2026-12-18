@@ -70,7 +70,6 @@ const realAgent = FeatureSwitchKey.RealAgentInPreview;
 const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 const mailBatchSend = FeatureSwitchKey.MailBatchSend;
-const mailBatchSendOwnerId = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
 
 describe("/api/feature-switches", () => {
   it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
@@ -223,9 +222,9 @@ describe("/api/feature-switches", () => {
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
   });
 
-  it("pf-357 allows lab overrides for mailBatchSend", async () => {
+  it("pf-357 enables mailBatchSend for all workspaces and honors lab overrides", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
-    signIn(mailBatchSendOwnerId, staffOrgId, "org:member");
+    signIn(newUser(), staffOrgId, "org:member");
 
     await expect(effective(mailBatchSend)).resolves.toBeTruthy();
     const optedOut = await update({ [mailBatchSend]: false });
@@ -239,16 +238,13 @@ describe("/api/feature-switches", () => {
     await reset();
     await expect(effective(mailBatchSend)).resolves.toBeTruthy();
 
-    signIn(newUser(), staffOrgId, "org:member");
+    signIn(newUser(), newOrg(), "org:admin");
     await expect(effective(mailBatchSend)).resolves.toBeTruthy();
     expect(
       (await update({ [mailBatchSend]: false })).effectiveSwitches[
         mailBatchSend
       ],
     ).toBeFalsy();
-
-    signIn(newUser(), newOrg(), "org:admin");
-    await expect(effective(mailBatchSend)).resolves.toBeFalsy();
     const optedIn = await update({ [mailBatchSend]: true });
     expect(optedIn.effectiveSwitches[mailBatchSend]).toBeTruthy();
   });

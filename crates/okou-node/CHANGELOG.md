@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.0](https://github.com/okou-ai/okou/compare/okou-node-v1.28.0...okou-node-v1.29.0) (2026-12-18)
+
+
+### Features
+
+* **node,desktop:** enable tunnel v3 by default on hosts ([#57432](https://github.com/okou-ai/okou/issues/57432)) ([54cad6f](https://github.com/okou-ai/okou/commit/54cad6f0b06f606bd99a831c01a0adc34e4eeb0f))
+
 ## [1.28.0](https://github.com/okou-ai/okou/compare/okou-node-v1.27.1...okou-node-v1.28.0) (2026-12-17)
 
 
