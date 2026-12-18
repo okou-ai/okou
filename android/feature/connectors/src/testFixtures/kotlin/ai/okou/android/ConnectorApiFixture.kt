@@ -86,61 +86,62 @@ data class FixtureCustomConnector(
     val managedConnected: Boolean = false,
     val managedAccountId: String? = null,
 ) {
-    fun toJson(extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()): JsonObject =
-        buildJsonObject {
-            put("id", id)
-            put("slug", slug)
-            put("displayName", displayName)
-            put("kind", kind)
-            endpoint?.let { put("endpoint", it) }
-            put("prefixTemplates", JsonArray(prefixTemplates.map(::JsonPrimitive)))
-            if (accessMode != null && providerAdapter != "feishu") {
-                put(
-                    "access",
-                    buildJsonObject {
-                        put("mode", accessMode)
-                        put("owner", accessOwner)
-                    },
-                )
-            }
-            if (iconDataUrl != null) put("iconDataUrl", iconDataUrl)
-            put("authMode", authMode)
+    fun toJson(
+        extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+    ): JsonObject = buildJsonObject {
+        put("id", id)
+        put("slug", slug)
+        put("displayName", displayName)
+        put("kind", kind)
+        endpoint?.let { put("endpoint", it) }
+        put("prefixTemplates", JsonArray(prefixTemplates.map(::JsonPrimitive)))
+        if (accessMode != null && providerAdapter != "feishu") {
             put(
-                "fields",
-                JsonArray(
-                    fields.map { field ->
-                        buildJsonObject {
-                            put("key", field.key)
-                            put("label", field.label)
-                            put("kind", field.kind)
-                            put("required", field.required)
-                            field.description?.let { put("description", it) }
-                        }
-                    },
-                ),
+                "access",
+                buildJsonObject {
+                    put("mode", accessMode)
+                    put("owner", accessOwner)
+                },
             )
-            put(
-                "headerInjections",
-                JsonArray(
-                    headerInjections.map { injection ->
-                        buildJsonObject {
-                            put("name", injection.name)
-                            put("valueTemplate", injection.valueTemplate)
-                        }
-                    },
-                ),
-            )
-            if (providerAdapter != null) {
-                put("oauthConfig", buildJsonObject { put("providerAdapter", providerAdapter) })
-            }
-            if (providerAdapter == "feishu") {
-                put("connected", managedConnected)
-                managedAccountId?.let { put("connectedAccountId", it) }
-                put("missingRequiredFields", JsonArray(emptyList()))
-                put("configuredFieldKeys", JsonArray(emptyList()))
-            }
-            for ((k, v) in extra) put(k, v)
         }
+        if (iconDataUrl != null) put("iconDataUrl", iconDataUrl)
+        put("authMode", authMode)
+        put(
+            "fields",
+            JsonArray(
+                fields.map { field ->
+                    buildJsonObject {
+                        put("key", field.key)
+                        put("label", field.label)
+                        put("kind", field.kind)
+                        put("required", field.required)
+                        field.description?.let { put("description", it) }
+                    }
+                },
+            ),
+        )
+        put(
+            "headerInjections",
+            JsonArray(
+                headerInjections.map { injection ->
+                    buildJsonObject {
+                        put("name", injection.name)
+                        put("valueTemplate", injection.valueTemplate)
+                    }
+                },
+            ),
+        )
+        if (providerAdapter != null) {
+            put("oauthConfig", buildJsonObject { put("providerAdapter", providerAdapter) })
+        }
+        if (providerAdapter == "feishu") {
+            put("connected", managedConnected)
+            managedAccountId?.let { put("connectedAccountId", it) }
+            put("missingRequiredFields", JsonArray(emptyList()))
+            put("configuredFieldKeys", JsonArray(emptyList()))
+        }
+        for ((k, v) in extra) put(k, v)
+    }
 }
 
 class ConnectorApiFixture(
@@ -738,7 +739,8 @@ class ConnectorApiFixture(
                 request.method == "GET" -> {
                 if (denyCustomConnectors) return rejected(403)
                 if (failCustomConnectors) return rejected(503).setHeader("Retry-After", 0)
-                val connector = synchronized(accounts) { customConnectors[parts[2]] } ?: return rejected(404)
+                val connector =
+                    synchronized(accounts) { customConnectors[parts[2]] } ?: return rejected(404)
                 json(connector.toJson())
             }
             parts.size == 4 &&
@@ -746,16 +748,16 @@ class ConnectorApiFixture(
                 parts[1] == "custom-connectors" &&
                 parts[3] == "values" &&
                 request.method == "PUT" -> {
-                val connector = synchronized(accounts) { customConnectors[parts[2]] } ?: return rejected(404)
+                val connector =
+                    synchronized(accounts) { customConnectors[parts[2]] } ?: return rejected(404)
                 val requestBody = body(request)
                 customValuesWrites += connector.id to requestBody
                 val accountSpec = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val intent = accountSpec["intent"]?.jsonPrimitive?.contentOrNull
                 val submittedKeys =
-                    requestBody["values"]
-                        ?.jsonArray
-                        .orEmpty()
-                        .mapNotNull { it.jsonObject["key"]?.jsonPrimitive?.contentOrNull }
+                    requestBody["values"]?.jsonArray.orEmpty().mapNotNull {
+                        it.jsonObject["key"]?.jsonPrimitive?.contentOrNull
+                    }
                 val connectionId =
                     synchronized(accounts) {
                         if (intent == "reconnect") {
@@ -1013,8 +1015,10 @@ class ConnectorApiFixture(
                             if (queryCustomId == null) return rejected(400)
                             accounts
                                 .filterValues {
-                                    it.customConnectorId?.equals(queryCustomId, ignoreCase = true) ==
-                                        true
+                                    it.customConnectorId?.equals(
+                                        queryCustomId,
+                                        ignoreCase = true,
+                                    ) == true
                                 }
                                 .map { (id, account) -> account.row(id) }
                         }
@@ -1048,8 +1052,10 @@ class ConnectorApiFixture(
                         "custom" ->
                             accounts
                                 .filterValues {
-                                    it.customConnectorId?.equals(queryCustomId, ignoreCase = true) ==
-                                        true
+                                    it.customConnectorId?.equals(
+                                        queryCustomId,
+                                        ignoreCase = true,
+                                    ) == true
                                 }
                                 .keys
                         else -> return rejected(403)

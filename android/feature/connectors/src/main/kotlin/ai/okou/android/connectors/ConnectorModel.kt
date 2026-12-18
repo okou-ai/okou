@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -107,7 +108,8 @@ class ConnectorModel(
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
     private val onPermissionsSaved: () -> Unit = {},
-    private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)? = null,
+    private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)? =
+        null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectorUiState())
@@ -248,10 +250,28 @@ class ConnectorModel(
                     return@collect
                 }
                 val target = ConnectorTarget.Custom(snapshot.connector.id)
-                customAuthorization.clear()
+                val refreshedAccounts =
+                    try {
+                        readAccounts(target)
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        if (error is ApiFailure && error.isWorkspaceSessionFailure()) {
+                            reportSessionFailure(error)
+                            customAuthorization.clear()
+                            return@collect
+                        }
+                        null
+                    }
+                if (!authorized()) {
+                    customAuthorization.clear()
+                    return@collect
+                }
                 invalidateConnectionReads()
                 recentServices.remove(target)
                 memberPolicies.cancelAccount(target, receipt)
+                if (refreshedAccounts != null) {
+                    publishAccounts(target, refreshedAccounts)
+                }
                 mutableState.update {
                     it.copy(
                         action =
@@ -261,10 +281,13 @@ class ConnectorModel(
                             ),
                     )
                 }
+                customAuthorization.clear()
                 onAccountChanged?.invoke(target, receipt)
                 if (canLoad()) {
                     refreshDirectory(browse = false)
-                    if (mutableState.value.target == target) refreshDetail()
+                    if (mutableState.value.target == target && refreshedAccounts == null) {
+                        refreshDetail()
+                    }
                 }
             }
         }
@@ -451,7 +474,9 @@ class ConnectorModel(
                             state.copy(
                                 customConnectors = read.retaining(state.customConnectors),
                                 selectedPreview =
-                                    state.selectedPreview?.takeUnless { unavailable && it.isCustom },
+                                    state.selectedPreview?.takeUnless {
+                                        unavailable && it.isCustom
+                                    },
                             )
                         }
                     }
@@ -495,9 +520,13 @@ class ConnectorModel(
                         mutableState.update { state ->
                             val connected = value?.mapValues { (target, service) ->
                                 val statuses =
-                                    state.connected.data?.get(target)?.accounts.orEmpty().associate {
-                                        it.id to it.status
-                                    }
+                                    state.connected.data
+                                        ?.get(target)
+                                        ?.accounts
+                                        .orEmpty()
+                                        .associate {
+                                            it.id to it.status
+                                        }
                                 service.withStatuses(statuses)
                             }
                             state.copy(
@@ -871,10 +900,16 @@ class ConnectorModel(
     ) {
         if (!authorization.canStart()) return
         val state = mutableState.value
-        val definition = state.detail.data?.customDefinition ?: return
+        val definition =
+            state.detail.data?.customDefinition
+                ?: (state.target as? ConnectorTarget.Custom)?.let {
+                    state.userCustomByTarget?.get(it)
+                }
+                ?: return
         val account =
             if (connectionId != null) {
-                val saved = state.accounts.data?.firstOrNull { it.id == connectionId } ?: return
+                val saved =
+                    state.selectedAccountContent?.firstOrNull { it.id == connectionId } ?: return
                 CustomConnectorAccountReview(
                     id = saved.id,
                     label = saved.displayName ?: saved.identity,
@@ -1081,7 +1116,11 @@ class ConnectorModel(
             )
         }
         if (canLoad()) {
-            refreshDirectory(browse = false, accounts = true, custom = target is ConnectorTarget.Custom)
+            refreshDirectory(
+                browse = false,
+                accounts = true,
+                custom = target is ConnectorTarget.Custom,
+            )
             if (selected) refreshDetail()
         }
     }
@@ -1241,8 +1280,7 @@ class ConnectorModel(
             else account
         }
 
-        val restartAccounts =
-            mutableState.value.target == target && accountsJob?.isActive == true
+        val restartAccounts = mutableState.value.target == target && accountsJob?.isActive == true
         if (restartAccounts) {
             accountsJob?.cancel()
             accountsJob = null

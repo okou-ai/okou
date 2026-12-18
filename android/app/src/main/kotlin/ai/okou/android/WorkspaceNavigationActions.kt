@@ -1566,8 +1566,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 state.connectorDirectory.scope
             }
         if (
-            state.connectorDirectory.category != next ||
-                state.connectorDirectory.scope != nextScope
+            state.connectorDirectory.category != next || state.connectorDirectory.scope != nextScope
         ) {
             chrome.connectorOpeningRow = null
             chrome.connectorPosition.requestScrollToItem(0)

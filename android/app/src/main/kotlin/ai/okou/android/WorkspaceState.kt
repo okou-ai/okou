@@ -242,7 +242,8 @@ internal class WorkspaceChromeState(
     var shareEpoch by mutableIntStateOf(0)
 
     var chatScoped by mutableStateOf(WorkspaceChatScopedState())
-    var connectorScoped by mutableStateOf(WorkspaceConnectorScopedState(false))
+    var connectorScoped by
+        mutableStateOf(WorkspaceConnectorScopedState(ConnectorDirectoryScope.All))
     var conversationScoped by mutableStateOf(WorkspaceConversationScopedState())
     var unavailableTriggerLinksState by mutableStateOf(mutableStateOf(emptySet<ConversationLink>()))
     var artifactRefreshAnnouncements by mutableStateOf(PaneReadAnnouncements())

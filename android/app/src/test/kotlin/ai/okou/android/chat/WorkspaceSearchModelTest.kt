@@ -441,11 +441,18 @@ class WorkspaceSearchModelTest {
             ConnectorUiState(
                 connected = ConnectorRead(emptyMap()),
                 customConnectors = ConnectorRead(listOf(visibleCustom, managedFeishu)),
-                matches = ConnectorMatches(filter, ConnectorRead(ConnectorBrowse(emptyList(), emptySet()))),
+                matches =
+                    ConnectorMatches(
+                        filter,
+                        ConnectorRead(ConnectorBrowse(emptyList(), emptySet())),
+                    ),
             )
 
         val searchHits = state.searchCatalog("billing") as SearchRead.Ready
-        assertEquals(listOf(ConnectorTarget.Custom("custom-billing")), searchHits.rows.map { it.target })
+        assertEquals(
+            listOf(ConnectorTarget.Custom("custom-billing")),
+            searchHits.rows.map { it.target },
+        )
 
         val customScope =
             checkNotNull(
@@ -457,7 +464,10 @@ class WorkspaceSearchModelTest {
                     query = "",
                 ),
             )
-        assertEquals(listOf(ConnectorTarget.Custom("custom-billing")), customScope.discover.map { it.target })
+        assertEquals(
+            listOf(ConnectorTarget.Custom("custom-billing")),
+            customScope.discover.map { it.target },
+        )
         assertNull(customScope.discoverHeading)
     }
 

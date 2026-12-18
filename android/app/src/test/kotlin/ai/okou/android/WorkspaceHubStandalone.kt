@@ -585,7 +585,10 @@ internal fun WorkspaceHubStandalone(
                             connectorOpeningRow = null
                             connectorPosition.requestScrollToItem(0)
                             connectorDirectory.category = next
-                            if (next != null && connectorDirectory.scope == ConnectorDirectoryScope.Custom) {
+                            if (
+                                next != null &&
+                                    connectorDirectory.scope == ConnectorDirectoryScope.Custom
+                            ) {
                                 connectorDirectory.scope = ConnectorDirectoryScope.All
                             }
                         }

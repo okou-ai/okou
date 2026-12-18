@@ -770,7 +770,10 @@ fun ConnectorCatalogBody(
                                     stringResource(sections.discoverHeading),
                                     Modifier.padding(horizontal = 16.dp),
                                     topPadding =
-                                        if (sections.connected.isEmpty() && sections.custom.isEmpty())
+                                        if (
+                                            sections.connected.isEmpty() &&
+                                                sections.custom.isEmpty()
+                                        )
                                             8.dp
                                         else 12.dp,
                                 )
@@ -1090,11 +1093,7 @@ fun customConnectorSubtitle(entry: ConnectorEntry): String? {
 }
 
 internal fun formatCustomTargetDisplay(raw: String): String =
-    raw.trim()
-        .removePrefix("https://")
-        .removePrefix("http://")
-        .trimEnd('/')
-        .ifEmpty { raw.trim() }
+    raw.trim().removePrefix("https://").removePrefix("http://").trimEnd('/').ifEmpty { raw.trim() }
 
 @Composable
 fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, accountCount: Int) {

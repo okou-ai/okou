@@ -131,8 +131,9 @@ fun ConnectorDetails(
         }
     val renameEditor = model.renameEditor?.takeIf { it.target.target == state.target }
     val customAuthState by model.customAuthorization.state.collectAsStateWithLifecycle()
-    val activeCustomAuth =
-        customAuthState?.takeIf { ConnectorTarget.Custom(it.connector.id) == state.target }
+    val activeCustomAuth = customAuthState?.takeIf {
+        ConnectorTarget.Custom(it.connector.id) == state.target
+    }
     var panel by remember {
         mutableStateOf(
             when {
@@ -142,7 +143,10 @@ fun ConnectorDetails(
             },
         )
     }
-    var accountId by remember { mutableStateOf(renameEditor?.accountId ?: activeCustomAuth?.connectionId) }
+    var accountId by remember {
+        mutableStateOf(renameEditor?.accountId ?: activeCustomAuth?.connectionId)
+    }
+    var awaitingCustomAuth by remember { mutableStateOf(false) }
     var restoreAccountFocus by remember { mutableStateOf(false) }
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
@@ -173,6 +177,7 @@ fun ConnectorDetails(
     fun dismissPanel() {
         if (busy || !model.customAuthorization.canDismiss) return
         val previous = panel
+        awaitingCustomAuth = false
         if (disconnectImpact != null) model.clearImpact()
         model.dismissAction()
         model.closeCustomAuthorization()
@@ -218,9 +223,27 @@ fun ConnectorDetails(
         }
     }
     LaunchedEffect(activeCustomAuth?.connector?.id, activeCustomAuth?.connectionId) {
-        if (panel == null && activeCustomAuth != null) {
-            accountId = activeCustomAuth.connectionId
-            panel = ConnectorPanel.Authorize
+        if (activeCustomAuth != null) {
+            awaitingCustomAuth = false
+            if (panel == null) {
+                accountId = activeCustomAuth.connectionId
+                panel = ConnectorPanel.Authorize
+            }
+        }
+    }
+    val customDefinition =
+        detail?.customDefinition
+            ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
+    LaunchedWhenInteractive(awaitingCustomAuth, customDefinition) {
+        if (awaitingCustomAuth && customDefinition != null) {
+            awaitingCustomAuth = false
+            model.openCustomAuthorization(
+                connectionId = accountId,
+                addingAccount = accountId == null && accounts.isNotEmpty(),
+                proactiveReconnect =
+                    accountId != null &&
+                        displayedAccount?.status != ConnectorAccountStatus.Reauthorize,
+            )
         }
     }
 
@@ -253,6 +276,7 @@ fun ConnectorDetails(
                 }
             }
             ConnectorResult.Authorized -> {
+                awaitingCustomAuth = false
                 if (panel == ConnectorPanel.Authorize) {
                     if (account != null) {
                         panel = ConnectorPanel.Account
@@ -385,12 +409,16 @@ fun ConnectorDetails(
                             onClick = {
                                 model.dismissAction()
                                 accountId = null
-                                if (detail.customDefinition != null) {
-                                    model.openCustomAuthorization(
-                                        connectionId = null,
-                                        addingAccount = accounts.isNotEmpty(),
-                                        proactiveReconnect = false,
-                                    )
+                                if (entry.isCustom) {
+                                    if (customDefinition != null) {
+                                        model.openCustomAuthorization(
+                                            connectionId = null,
+                                            addingAccount = accounts.isNotEmpty(),
+                                            proactiveReconnect = false,
+                                        )
+                                    } else {
+                                        awaitingCustomAuth = true
+                                    }
                                 }
                                 panel = ConnectorPanel.Authorize
                             },
@@ -512,14 +540,18 @@ fun ConnectorDetails(
                                 },
                                 reauthorize = {
                                     model.dismissAction()
-                                    if (detail?.customDefinition != null) {
-                                        model.openCustomAuthorization(
-                                            connectionId = displayedAccount.id,
-                                            addingAccount = false,
-                                            proactiveReconnect =
-                                                displayedAccount.status !=
-                                                    ConnectorAccountStatus.Reauthorize,
-                                        )
+                                    if (entry.isCustom) {
+                                        if (customDefinition != null) {
+                                            model.openCustomAuthorization(
+                                                connectionId = displayedAccount.id,
+                                                addingAccount = false,
+                                                proactiveReconnect =
+                                                    displayedAccount.status !=
+                                                        ConnectorAccountStatus.Reauthorize,
+                                            )
+                                        } else {
+                                            awaitingCustomAuth = true
+                                        }
                                     }
                                     panel = ConnectorPanel.Authorize
                                 },
@@ -550,13 +582,70 @@ fun ConnectorDetails(
                         }
                     }
                 ConnectorPanel.Authorize ->
-                    if (detail?.customDefinition != null) {
-                        activeCustomAuth?.let { authState ->
+                    if (entry.isCustom) {
+                        if (activeCustomAuth != null) {
                             CustomConnectorAuthorizationSheet(
                                 authorization = model.customAuthorization,
-                                state = authState,
+                                state = activeCustomAuth,
                                 cancel = ::dismissPanel,
                             )
+                        } else {
+                            val titleAction =
+                                when {
+                                    account == null && accounts.isNotEmpty() ->
+                                        R.string.connector_add
+                                    account == null -> R.string.connector_connect
+                                    account.status == ConnectorAccountStatus.Reauthorize ->
+                                        R.string.connector_reauthorize
+                                    else -> R.string.connector_reconnect
+                                }
+                            SettingsSheet(
+                                stringResource(
+                                    R.string.connector_authorization,
+                                    stringResource(titleAction),
+                                    entry.name,
+                                ),
+                                ::dismissPanel,
+                                modifier = Modifier.testTag("connector-sheet"),
+                                pinActions = true,
+                                animateSize = true,
+                                fullScreenInShortWindow = true,
+                                dismissible = !busy,
+                                actions = {
+                                    ConnectorButton(
+                                        stringResource(UiR.string.settings_cancel),
+                                        ::dismissPanel,
+                                        enabled = !busy,
+                                        treatment = ConnectorButtonTreatment.Outline,
+                                    )
+                                },
+                                feedback =
+                                    SettingsSheetFeedback(
+                                        rememberConnectorReadFeedback(
+                                            if (detail == null) listOfNotNull(accountNotice)
+                                            else serviceNotices,
+                                            announcements,
+                                            policyFailureErrors,
+                                        ),
+                                        SettingsSheetFeedbackPlacement.OutsidePanel,
+                                        manageTimeout = false,
+                                    ),
+                            ) {
+                                ConnectorAuthorizationAccount(account?.label())
+                                when {
+                                    detailFailure != null ->
+                                        ConnectorStatusBanner(
+                                            R.string.connector_load_failed,
+                                            error = true,
+                                        )
+                                    rememberContentReadSkeleton(state.detail.startedAt) ->
+                                        ConnectorSkeleton(
+                                            stringResource(R.string.connector_loading),
+                                            rows = 1,
+                                            visible = true,
+                                        )
+                                }
+                            }
                         }
                     } else {
                         ConnectorAuthorizationSheet(

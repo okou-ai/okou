@@ -535,9 +535,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             val id = CONNECTOR_CALENDAR_PRIMARY
             fun directoryPolicy() = model.uiState.value.account(CONNECTOR_CALENDAR, id).policy
             fun displayedDirectoryEnabled() =
-                policies.state.value
-                    .displayedPolicy(calendarTarget, id, directoryPolicy())
-                    ?.enabled
+                policies.state.value.displayedPolicy(calendarTarget, id, directoryPolicy())?.enabled
 
             withLatch({ fixture.policyWriteReplyGate = it }) {
                 model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
@@ -619,16 +617,10 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             fixture.icons = mapOf(CONNECTOR_CALENDAR to FixtureConnectorIcon(updatedAsset))
             model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
             val updated = model.await {
-                it.connected.data
-                    ?.get(calendarTarget)
-                    ?.entry
-                    ?.icon
-                    ?.url
-                    ?.pathSegments
-                    ?.last() == "$updatedAsset.svg"
+                it.connected.data?.get(calendarTarget)?.entry?.icon?.url?.pathSegments?.last() ==
+                    "$updatedAsset.svg"
             }
-            val updatedIcon =
-                checkNotNull(updated.connected.data?.get(calendarTarget)?.entry?.icon)
+            val updatedIcon = checkNotNull(updated.connected.data?.get(calendarTarget)?.entry?.icon)
 
             withLatch({ fixture.detailReplyGate = it }) {
                 model.select(null)

@@ -40,9 +40,10 @@ class ConnectorServiceTest {
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
             assertEquals(
                 saved,
-                service.accountPolicies(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))[
-                    CONNECTOR_CALENDAR_SECONDARY,
-                ],
+                service
+                    .accountPolicies(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))[
+                        CONNECTOR_CALENDAR_SECONDARY,
+                    ],
             )
         }
     }
@@ -77,7 +78,9 @@ class ConnectorServiceTest {
 
             assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
             val connected =
-                checkNotNull(service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon)
+                checkNotNull(
+                    service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon,
+                )
             assertEquals("slack-v1.svg", connected.url.pathSegments.last())
             assertTrue(connected.invertInDarkMode)
             assertEquals(2.2f, connected.scale, 0f)

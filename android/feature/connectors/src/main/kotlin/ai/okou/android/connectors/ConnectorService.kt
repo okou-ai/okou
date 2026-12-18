@@ -1590,10 +1590,8 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
                         when (wireAccess.mode) {
                             WireCustomConnectorAccessMode.PRIVATE ->
                                 CustomConnectorAccessMode.Private
-                            WireCustomConnectorAccessMode.VIEWER ->
-                                CustomConnectorAccessMode.Viewer
-                            WireCustomConnectorAccessMode.EDITOR ->
-                                CustomConnectorAccessMode.Editor
+                            WireCustomConnectorAccessMode.VIEWER -> CustomConnectorAccessMode.Viewer
+                            WireCustomConnectorAccessMode.EDITOR -> CustomConnectorAccessMode.Editor
                         },
                     owner = wireAccess.owner,
                 )

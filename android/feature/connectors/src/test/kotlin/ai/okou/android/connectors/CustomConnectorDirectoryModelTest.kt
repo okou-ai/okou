@@ -150,7 +150,10 @@ internal class CustomConnectorDirectoryModelTest {
             assertTrue(ConnectorTarget.Custom(CUSTOM_HTTP_ID) in visibleConnected)
             assertFalse(ConnectorTarget.Custom(CUSTOM_FEISHU_ID) in visibleConnected)
 
-            val directError = runCatching { fixture.service.customDetail(CUSTOM_FEISHU_ID) }.exceptionOrNull()
+            val directError = runCatching {
+                fixture.service.customDetail(CUSTOM_FEISHU_ID)
+            }
+                .exceptionOrNull()
             assertEquals(404, (directError as? ApiFailure.Http)?.status)
 
             model.select(ConnectorTarget.Custom(CUSTOM_FEISHU_ID))
@@ -253,24 +256,16 @@ internal class CustomConnectorDirectoryModelTest {
         ) { fixture, model ->
             val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
             model.select(target)
-            model.await { it.target == target && it.detail.data != null && it.accounts.data != null }
+            model.await {
+                it.target == target && it.detail.data != null && it.accounts.data != null
+            }
 
             model.openCustomAuthorization(connectionId = null, addingAccount = false)
             assertNotNull(model.customAuthorization.state.value)
-            model.customAuthorization.submitValues(
-                listOf(
-                    CustomConnectorFieldValue(
-                        key = "api_key",
-                        kind = CustomConnectorFieldKind.Secret,
-                        value = "YWxpY2U6c2VjcmV0",
-                    ),
-                ),
-            )
-            val authorized = model.await {
-                it.action?.result == ConnectorResult.Authorized &&
-                    it.accounts.data?.size == 1 &&
-                    it.visibleConnected?.containsKey(target) == true
-            }
+            model.customAuthorization.submitValues(mapOf("api_key" to "YWxpY2U6c2VjcmV0"))
+            val authorized = model.await { it.action?.result == ConnectorResult.Authorized }
+            assertEquals(1, authorized.accounts.data?.size)
+            assertTrue(authorized.visibleConnected?.containsKey(target) == true)
             val accountId = checkNotNull(authorized.accounts.data).single().id
             assertEquals(accountId, authorized.action?.target?.connectionId)
             assertEquals(1, fixture.customValuesWrites.size)
@@ -325,8 +320,8 @@ internal class CustomConnectorDirectoryModelTest {
             val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
             realtime.emit(ConnectorRealtimeInvalidation(targets = setOf(target)))
             model.await {
-                it.userCustomConnectors?.any { connector -> connector.id == CUSTOM_HTTP_ID } == true &&
-                    it.visibleConnected?.containsKey(target) == true
+                it.userCustomConnectors?.any { connector -> connector.id == CUSTOM_HTTP_ID } ==
+                    true && it.visibleConnected?.containsKey(target) == true
             }
 
             model.select(target)

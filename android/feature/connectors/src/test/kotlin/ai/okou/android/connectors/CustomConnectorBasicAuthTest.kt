@@ -52,7 +52,10 @@ internal class CustomConnectorBasicAuthTest {
                 kind = CustomConnectorKind.Http,
                 headerInjections =
                     listOf(
-                        CustomConnectorHeaderInjection("Authorization", "Basic {{secrets.api_auth}}"),
+                        CustomConnectorHeaderInjection(
+                            "Authorization",
+                            "Basic {{secrets.api_auth}}",
+                        ),
                         CustomConnectorHeaderInjection("X-Alt", "  basic   {{ secrets.token_1 }} "),
                         CustomConnectorHeaderInjection("X-Bearer", "Bearer {{secrets.bearer_key}}"),
                         CustomConnectorHeaderInjection("X-Var", "Basic {{variables.user_pair}}"),

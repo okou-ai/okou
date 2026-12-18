@@ -41,9 +41,9 @@ sealed interface ConnectorTarget {
                 raw.startsWith(BUILTIN_PREFIX) ->
                     raw.removePrefix(BUILTIN_PREFIX).takeIf(String::isNotEmpty)?.let(::Builtin)
                 raw.startsWith(CUSTOM_PREFIX) ->
-                    raw.removePrefix(CUSTOM_PREFIX)
-                        .takeIf(String::isNotEmpty)
-                        ?.let { Custom(it.lowercase(Locale.ROOT)) }
+                    raw.removePrefix(CUSTOM_PREFIX).takeIf(String::isNotEmpty)?.let {
+                        Custom(it.lowercase(Locale.ROOT))
+                    }
                 raw.isNotEmpty() -> Builtin(raw)
                 else -> null
             }

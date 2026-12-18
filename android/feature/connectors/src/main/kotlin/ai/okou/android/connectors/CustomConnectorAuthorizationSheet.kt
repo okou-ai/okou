@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,19 +52,17 @@ import java.util.Base64
 private val basicAuthSecretTemplateRegex =
     Regex("""^Basic\s+\{\{\s*secrets\.([a-z][a-z0-9_]*)\s*\}\}$""", RegexOption.IGNORE_CASE)
 
-internal fun basicAuthSecretKeys(connector: CustomConnectorDefinition): Set<String> =
-    buildSet {
-        for (injection in connector.headerInjections) {
-            val match = basicAuthSecretTemplateRegex.matchEntire(injection.valueTemplate.trim())
-            val key = match?.groupValues?.getOrNull(1)
-            if (key != null) add(key)
-        }
+internal fun basicAuthSecretKeys(connector: CustomConnectorDefinition): Set<String> = buildSet {
+    for (injection in connector.headerInjections) {
+        val match = basicAuthSecretTemplateRegex.matchEntire(injection.valueTemplate.trim())
+        val key = match?.groupValues?.getOrNull(1)
+        if (key != null) add(key)
     }
+}
 
 internal fun encodeBasicAuthCredentials(username: String, password: String): String? {
     if (username.contains(':') || (username.isEmpty() && password.isEmpty())) return null
-    return Base64.getEncoder()
-        .encodeToString("$username:$password".toByteArray(Charsets.UTF_8))
+    return Base64.getEncoder().encodeToString("$username:$password".toByteArray(Charsets.UTF_8))
 }
 
 private class BasicAuthDraftState(
@@ -126,7 +125,7 @@ fun CustomConnectorAuthorizationSheet(
         remember(connector.id, connector.headerInjections) { basicAuthSecretKeys(connector) }
     val hasSecretField =
         !isOAuth && connector.fields.any { it.kind == CustomConnectorFieldKind.Secret }
-    val idle = !state.busy
+    val idle = !state.busy && state.authorizedConnectionId == null
     val canDismiss = state.canDismissConversationPanel
     val step = state.step
     val browserOpened = state.browserOpened
@@ -210,8 +209,7 @@ fun CustomConnectorAuthorizationSheet(
                 fieldStates.mapValues { it.value.text.toString() },
             )
         } else emptyList()
-    val hasInvalidBasicAuth =
-        basicAuthDrafts.values.any { it.username.text.contains(':') }
+    val hasInvalidBasicAuth = basicAuthDrafts.values.any { it.username.text.contains(':') }
     val canSubmitValues =
         !isOAuth &&
             !hasInvalidBasicAuth &&
@@ -223,7 +221,8 @@ fun CustomConnectorAuthorizationSheet(
     val directSubmission = !isOAuth || connector.authMode == CustomConnectorAuthMode.Automatic
     val checkingAuthorization =
         !idle &&
-            (browserVerification ||
+            (state.authorizedConnectionId != null ||
+                browserVerification ||
                 step is CustomConnectorAuthorizationStep.Receipt ||
                 step == null && directSubmission)
     val startingAuthorization = !idle && !checkingAuthorization
@@ -417,7 +416,8 @@ private fun BasicAuthHelperSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier =
-                Modifier.clip(RoundedCornerShape(8.dp))
+                Modifier.heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button) { draft.expanded = !expanded }
                     .padding(vertical = 4.dp)
                     .semantics {

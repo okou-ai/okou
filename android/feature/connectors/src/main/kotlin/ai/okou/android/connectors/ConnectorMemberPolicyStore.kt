@@ -59,7 +59,9 @@ class ConnectorMemberPolicyStore(
     private val authorized: () -> Boolean,
     private val wallClock: Clock = Clock.System,
     private val onUnauthenticated: (Job?) -> Unit = {},
-    private val onPolicySaved: (ConnectorTarget, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
+    private val onPolicySaved: (ConnectorTarget, String, ConnectorMemberPolicy) -> Unit =
+        { _, _, _ ->
+        },
     private val onPolicyAccountMissing: (ConnectorTarget, String) -> Unit = { _, _ -> },
     private val onPolicyInvalidated: (ConnectorTarget, String, Boolean) -> Unit = { _, _, _ -> },
     private val canReportPolicyFailure: (ConnectorTarget) -> Boolean = { true },
