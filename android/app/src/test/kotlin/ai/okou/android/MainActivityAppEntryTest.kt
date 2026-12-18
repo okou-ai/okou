@@ -435,6 +435,9 @@ class MainActivityAppEntryTest {
 
     @Test
     fun coldStartWithStaleWidgetSnapshotForAnotherWorkspaceClearsBeforeNewWorkspaceConfirms() {
+        val shortcutStore = RecordingShortcutStore()
+        shortcutStore.latest =
+            listOf(DynamicChatShortcut("user-a", "org-stale", THREAD_B, "Stale org secret"))
         val widgetStore = RecordingWidgetSnapshotStore()
         widgetStore.latest =
             StatusChatsWidgetSnapshot(
@@ -454,6 +457,7 @@ class MainActivityAppEntryTest {
                         ),
                     ),
             )
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(shortcutStore) { "New chat" }
         app.widgetSnapshotStoreOverride = widgetStore
         app.widgetSnapshotPublisherOverride =
             StatusChatsWidgetPublisher(
@@ -478,12 +482,19 @@ class MainActivityAppEntryTest {
             )
         try {
             withMainController { _, _ ->
-                waitUntilIdle { widgetStore.clearCount == 1 && widgetStore.latest == null }
+                waitUntilIdle {
+                    shortcutStore.clearCount == 1 &&
+                        shortcutStore.latest.isEmpty() &&
+                        widgetStore.clearCount == 1 &&
+                        widgetStore.latest == null
+                }
+                assertTrue(shortcutStore.latest.isEmpty())
                 assertNull(widgetStore.latest)
 
                 allowChatEvents.complete(Unit)
                 waitUntilIdle {
-                    widgetStore.latest?.workspaceId == "org-a" &&
+                    shortcutStore.latest.map { it.threadId } == listOf(THREAD_A) &&
+                        widgetStore.latest?.workspaceId == "org-a" &&
                         widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_A)
                 }
             }
@@ -551,6 +562,14 @@ class MainActivityAppEntryTest {
         override fun clear() {
             latest = emptyList()
             clearCount++
+        }
+
+        override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
+            if (latest.isEmpty()) return false
+            val mismatched = latest.any { it.userId != userId || it.workspaceId != workspaceId }
+            if (!mismatched) return false
+            clear()
+            return true
         }
     }
 

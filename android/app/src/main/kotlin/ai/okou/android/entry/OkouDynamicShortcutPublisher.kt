@@ -26,6 +26,8 @@ interface DynamicShortcutStore {
     fun setDynamicShortcuts(entries: List<DynamicChatShortcut>)
 
     fun clear()
+
+    fun clearIfMismatch(userId: String, workspaceId: String): Boolean
 }
 
 /**
@@ -129,6 +131,28 @@ class OkouDynamicShortcutPublisher(
             store.clear()
         }
     }
+
+    fun clearIfMismatch(identity: WorkspaceIdentity) {
+        synchronized(lock) {
+            val published = lastPublished
+            if (published != null) {
+                if (
+                    published.isEmpty() ||
+                        published.all {
+                            it.userId == identity.userId && it.workspaceId == identity.workspaceId
+                        }
+                ) {
+                    return
+                }
+                lastPublished = emptyList()
+                store.clear()
+                return
+            }
+            if (store.clearIfMismatch(identity.userId, identity.workspaceId)) {
+                lastPublished = emptyList()
+            }
+        }
+    }
 }
 
 class AndroidDynamicShortcutStore(private val context: Context) : DynamicShortcutStore {
@@ -164,5 +188,24 @@ class AndroidDynamicShortcutStore(private val context: Context) : DynamicShortcu
         } catch (_: RuntimeException) {
             // Best-effort launcher IPC must never disrupt sign-out or workspace teardown.
         }
+    }
+
+    override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
+        val existing =
+            try {
+                ShortcutManagerCompat.getDynamicShortcuts(context)
+            } catch (_: RuntimeException) {
+                return false
+            }
+        if (existing.isEmpty()) return false
+        val mismatched = existing.any { shortcut ->
+            val action =
+                extractAppEntryRequest(shortcut.intents.lastOrNull())?.action
+                    as? AppEntryAction.OpenChat
+            action == null || action.userId != userId || action.workspaceId != workspaceId
+        }
+        if (!mismatched) return false
+        clear()
+        return true
     }
 }

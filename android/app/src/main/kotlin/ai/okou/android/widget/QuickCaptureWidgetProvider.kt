@@ -20,7 +20,7 @@ internal enum class QuickCaptureWidgetSize {
 
 internal fun selectQuickCaptureWidgetSize(widthDp: Int, heightDp: Int): QuickCaptureWidgetSize {
     if (widthDp <= 0 && heightDp <= 0) return QuickCaptureWidgetSize.Size4x1
-    return if (heightDp >= 100) {
+    return if (heightDp >= 110) {
         if (widthDp >= 220) QuickCaptureWidgetSize.Size4x2 else QuickCaptureWidgetSize.Size2x2
     } else {
         when {
@@ -109,9 +109,9 @@ internal fun buildQuickCaptureRemoteViews(context: Context, options: Bundle?): R
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size4x1),
                 SizeF(310f, 40f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size5x1),
-                SizeF(110f, 100f) to
+                SizeF(110f, 110f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size2x2),
-                SizeF(220f, 100f) to
+                SizeF(220f, 110f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size4x2),
             ),
         )

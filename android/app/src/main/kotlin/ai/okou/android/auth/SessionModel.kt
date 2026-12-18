@@ -653,6 +653,7 @@ class SessionModel(
         val previousScope = observedShortcutScope
         if (previousScope == null) {
             observedShortcutScope = activeScope
+            shortcutPublisher?.clearIfMismatch(activeIdentity)
             if (snapshotPublisher != null) {
                 enqueueWidgetMaintenance { snapshotPublisher.clearIfMismatch(activeIdentity) }
             }

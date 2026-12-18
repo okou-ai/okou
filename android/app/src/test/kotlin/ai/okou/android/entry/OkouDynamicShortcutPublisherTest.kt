@@ -227,16 +227,57 @@ class OkouDynamicShortcutPublisherTest {
         assertEquals(1, store.clearCount)
     }
 
+    @Test
+    fun publisherClearIfMismatchPreservesMatchingScopeAndClearsStaleWorkspaceOrUser() {
+        val store = RecordingDynamicShortcutStore()
+        store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
+
+        // Cold start matching persisted scope keeps launcher shortcuts intact.
+        publisher.clearIfMismatch(identity)
+        assertEquals(0, store.clearCount)
+        assertEquals(1, store.persisted.size)
+
+        // Cold start into another workspace clears stale persisted shortcuts immediately.
+        publisher.clearIfMismatch(identity.copy(workspaceId = "org-b"))
+        assertEquals(1, store.clearCount)
+        assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
+
+        // Warm publisher clears when identity changes to another user.
+        val confirmed =
+            ChatListUiState(
+                threads = listOf(chat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z")),
+                confirmedAt = 1_000L,
+            )
+        publisher.publish(identity, confirmed)
+        publisher.clearIfMismatch(identity)
+        assertEquals(1, store.clearCount)
+        publisher.clearIfMismatch(identity.copy(userId = "user-b"))
+        assertEquals(2, store.clearCount)
+        assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
+    }
+
     private class RecordingDynamicShortcutStore : DynamicShortcutStore {
         val publishCalls = mutableListOf<List<DynamicChatShortcut>>()
+        var persisted: List<DynamicChatShortcut> = emptyList()
         var clearCount = 0
 
         override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
             publishCalls += entries
+            persisted = entries
         }
 
         override fun clear() {
+            persisted = emptyList()
             clearCount++
+        }
+
+        override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
+            if (persisted.isEmpty()) return false
+            val mismatched = persisted.any { it.userId != userId || it.workspaceId != workspaceId }
+            if (!mismatched) return false
+            clear()
+            return true
         }
     }
 }

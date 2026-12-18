@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.LocaleList
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -224,6 +225,31 @@ class AppEntryActionTest {
                     value.isNotBlank() && value != english.getString(id),
                 )
             }
+        }
+    }
+
+    @Test
+    fun androidDynamicShortcutStoreClearsOnlyMismatchedPersistedShortcuts() {
+        val store = AndroidDynamicShortcutStore(context)
+        try {
+            store.setDynamicShortcuts(
+                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha")),
+            )
+            assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
+
+            assertFalse(store.clearIfMismatch("user-a", "org-a"))
+            assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
+
+            assertTrue(store.clearIfMismatch("user-a", "org-b"))
+            assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).isEmpty())
+
+            store.setDynamicShortcuts(
+                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha")),
+            )
+            assertTrue(store.clearIfMismatch("user-b", "org-a"))
+            assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).isEmpty())
+        } finally {
+            store.clear()
         }
     }
 

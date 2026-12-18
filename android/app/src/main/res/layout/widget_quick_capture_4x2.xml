@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
-    android:padding="10dp">
+    android:padding="6dp">
 
     <LinearLayout
         android:id="@+id/widget_qc_new_chat"
@@ -44,7 +44,7 @@
         android:layout_height="match_parent"
         android:layout_below="@id/widget_qc_new_chat"
         android:layout_alignParentBottom="true"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
         android:baselineAligned="false"
         android:orientation="horizontal">
 
@@ -59,7 +59,7 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="4dp"
+            android:padding="2dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
@@ -94,7 +94,7 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="4dp"
+            android:padding="2dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
@@ -129,7 +129,7 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="4dp"
+            android:padding="2dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
@@ -164,7 +164,7 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="4dp"
+            android:padding="2dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView

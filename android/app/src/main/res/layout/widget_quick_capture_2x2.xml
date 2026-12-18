@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
-    android:padding="10dp">
+    android:padding="6dp">
 
     <LinearLayout
         android:id="@+id/widget_qc_new_chat"
@@ -46,10 +46,11 @@
         android:layout_height="match_parent"
         android:layout_below="@id/widget_qc_new_chat"
         android:layout_alignParentBottom="true"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <ImageView
+        <FrameLayout
             android:id="@+id/widget_qc_voice"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -57,13 +58,19 @@
             android:background="@drawable/bg_widget_tonal_tile"
             android:contentDescription="@string/shortcut_voice_long"
             android:minWidth="48dp"
-            android:minHeight="48dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_mic"
-            android:tint="@color/okou_widget_on_secondary_container"
-            tools:ignore="UseAppTint" />
+            android:minHeight="48dp">
 
-        <ImageView
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_mic"
+                android:tint="@color/okou_widget_on_secondary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
             android:id="@+id/widget_qc_camera"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -72,13 +79,19 @@
             android:background="@drawable/bg_widget_tonal_tile"
             android:contentDescription="@string/shortcut_camera_long"
             android:minWidth="48dp"
-            android:minHeight="48dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_photo_camera"
-            android:tint="@color/okou_widget_on_secondary_container"
-            tools:ignore="UseAppTint" />
+            android:minHeight="48dp">
 
-        <ImageView
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_photo_camera"
+                android:tint="@color/okou_widget_on_secondary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
             android:id="@+id/widget_qc_search"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -87,10 +100,16 @@
             android:background="@drawable/bg_widget_tonal_tile"
             android:contentDescription="@string/widget_action_search"
             android:minWidth="48dp"
-            android:minHeight="48dp"
-            android:padding="12dp"
-            android:src="@drawable/okou_ic_search"
-            android:tint="@color/okou_widget_on_secondary_container"
-            tools:ignore="UseAppTint" />
+            android:minHeight="48dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/okou_ic_search"
+                android:tint="@color/okou_widget_on_secondary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
     </LinearLayout>
 </RelativeLayout>
