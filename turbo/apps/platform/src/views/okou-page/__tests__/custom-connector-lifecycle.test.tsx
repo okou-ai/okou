@@ -333,3 +333,141 @@ test("custom-connector-delete-lifecycle-001 a late delete result updates the dir
   expect(next).toBeInTheDocument();
   expect(field).toHaveValue("Second API draft");
 });
+
+test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and supports public OAuth creation without a client secret", async () => {
+  const submitted = context.mocks.deferred<unknown>();
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [] });
+  });
+  context.mocks.api(customConnectorsContract.create, ({ body, respond }) => {
+    submitted.resolve(body);
+    return respond(
+      201,
+      customConnector({
+        displayName: body.displayName,
+        authMode: "oauth",
+        oauthConfig:
+          body.authMode === "oauth" && body.oauthConfig
+            ? {
+                providerAdapter: body.oauthConfig.providerAdapter,
+                clientId: body.oauthConfig.clientId,
+                authorizationUrl: body.oauthConfig.authorizationUrl,
+                tokenUrl: body.oauthConfig.tokenUrl,
+                tokenEndpointAuthMethod:
+                  body.oauthConfig.tokenEndpointAuthMethod,
+                pkceMethod: body.oauthConfig.pkceMethod,
+                scopes: [...body.oauthConfig.scopes],
+                authorizationParams: {
+                  ...body.oauthConfig.authorizationParams,
+                },
+              }
+            : undefined,
+      }),
+    );
+  });
+
+  await setupPage({ context, path });
+  click(await findFastControl("button", "New custom connector"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "New custom connector",
+  });
+  await fill(within(dialog).getByPlaceholderText("Acme API"), "Public OAuth");
+  await fill(
+    within(dialog).getByPlaceholderText("https://api.acme.com/v1/"),
+    "https://api.public.test/v1/",
+  );
+  await chooseConnectorAuthentication(dialog, "Custom OAuth app");
+  await fill(
+    within(dialog).getByLabelText("Authorization URL"),
+    "https://auth.public.test/authorize",
+  );
+  await fill(
+    within(dialog).getByLabelText("Token URL"),
+    "https://auth.public.test/token",
+  );
+  await fill(within(dialog).getByLabelText("Client ID"), "public-client-id");
+
+  expect(within(dialog).getByLabelText("Client secret")).toBeInTheDocument();
+  expect(getConnectorAction("button", "Create", dialog)).toBeDisabled();
+
+  click(
+    within(dialog).getByRole("combobox", {
+      name: "Token endpoint authentication",
+    }),
+  );
+  click(await screen.findByRole("option", { name: "None (public client)" }));
+
+  expect(
+    within(dialog).queryByLabelText("Client secret"),
+  ).not.toBeInTheDocument();
+  const createButton = getConnectorAction("button", "Create", dialog);
+  expect(createButton).toBeEnabled();
+
+  click(createButton);
+  const payload = await submitted.promise;
+  expect(payload).toMatchObject({
+    authMode: "oauth",
+    oauthConfig: {
+      clientId: "public-client-id",
+      tokenEndpointAuthMethod: "none",
+      pkceMethod: "S256",
+    },
+  });
+  expect(payload).not.toMatchObject({
+    oauthConfig: { clientSecret: expect.anything() },
+  });
+});
+
+test("custom-connector-oauth-public-client-002 requires entering a secret when switching a public client to confidential", async () => {
+  const existing = customConnector({
+    displayName: "Public OAuth",
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "public-client-id",
+      authorizationUrl: "https://auth.public.test/authorize",
+      tokenUrl: "https://auth.public.test/token",
+      tokenEndpointAuthMethod: "none",
+      pkceMethod: "S256",
+      scopes: ["read"],
+      authorizationParams: {},
+    },
+  });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [existing] });
+  });
+
+  await setupPage({ context, path });
+  await screen.findByText("Public OAuth");
+  click(await findFastControl("button", "More options"));
+  click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
+  const dialog = await screen.findByRole("dialog");
+
+  expect(
+    within(dialog).queryByLabelText("Client secret"),
+  ).not.toBeInTheDocument();
+  expect(getConnectorAction("button", "Save", dialog)).toBeEnabled();
+
+  click(
+    within(dialog).getByRole("combobox", {
+      name: "Token endpoint authentication",
+    }),
+  );
+  click(
+    await screen.findByRole("option", {
+      name: "Client secret in request body",
+    }),
+  );
+
+  const secretInput = within(dialog).getByLabelText("Client secret");
+  expect(secretInput).toBeInTheDocument();
+  expect(
+    within(dialog).queryByText(
+      "Leave the client secret blank to keep the stored value.",
+    ),
+  ).not.toBeInTheDocument();
+  expect(getConnectorAction("button", "Save", dialog)).toBeDisabled();
+
+  await fill(secretInput, "new-confidential-secret");
+  expect(getConnectorAction("button", "Save", dialog)).toBeEnabled();
+});

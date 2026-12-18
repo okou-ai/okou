@@ -226,7 +226,7 @@ export interface CustomConnectorOAuthConfigRow {
   readonly orgId: string;
   readonly providerAdapter: OrgCustomConnectorOAuthProviderAdapter;
   readonly clientId: string;
-  readonly encryptedClientSecret: string;
+  readonly encryptedClientSecret: string | null;
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly tokenEndpointAuthMethod: OrgCustomConnectorOAuthTokenEndpointAuthMethod;
@@ -1415,6 +1415,44 @@ function validateOAuth2Endpoint(
   return url;
 }
 
+function validateOAuthClientCredentials(
+  config: CustomConnectorOAuthConfigInput,
+):
+  | { readonly clientId: string; readonly clientSecret?: string }
+  | BadRequestResponse {
+  const clientId = config.clientId.trim();
+  if (clientId.length === 0 || clientId.length > 255) {
+    return badRequestMessage("OAuth client ID is invalid");
+  }
+  if (
+    config.tokenEndpointAuthMethod === "client_secret_basic" &&
+    clientId.includes(":")
+  ) {
+    return badRequestMessage(
+      "OAuth client ID must not contain a colon when using HTTP Basic authentication",
+    );
+  }
+  const clientSecret = config.clientSecret;
+  if (config.tokenEndpointAuthMethod === "none") {
+    if (config.pkceMethod !== "S256") {
+      return badRequestMessage("Public OAuth clients require PKCE S256");
+    }
+    if (clientSecret !== undefined) {
+      return badRequestMessage(
+        "Public OAuth clients must not include a client secret",
+      );
+    }
+    return { clientId };
+  }
+  if (
+    clientSecret !== undefined &&
+    (clientSecret.trim().length === 0 || clientSecret.length > 4096)
+  ) {
+    return badRequestMessage("OAuth client secret is invalid");
+  }
+  return clientSecret === undefined ? { clientId } : { clientId, clientSecret };
+}
+
 function validateOAuthConfigInput(
   config: CustomConnectorOAuthConfigInput,
 ): CustomConnectorOAuthConfigInput | BadRequestResponse {
@@ -1452,24 +1490,9 @@ function validateOAuthConfigInput(
   if (new Set(scopes).size !== scopes.length) {
     return badRequestMessage("OAuth scopes must be unique");
   }
-  const clientId = config.clientId.trim();
-  if (clientId.length === 0 || clientId.length > 255) {
-    return badRequestMessage("OAuth client ID is invalid");
-  }
-  if (
-    config.tokenEndpointAuthMethod === "client_secret_basic" &&
-    clientId.includes(":")
-  ) {
-    return badRequestMessage(
-      "OAuth client ID must not contain a colon when using HTTP Basic authentication",
-    );
-  }
-  const clientSecret = config.clientSecret;
-  if (
-    clientSecret !== undefined &&
-    (clientSecret.trim().length === 0 || clientSecret.length > 4096)
-  ) {
-    return badRequestMessage("OAuth client secret is invalid");
+  const credentials = validateOAuthClientCredentials(config);
+  if (isBadRequest(credentials)) {
+    return credentials;
   }
   const authorizationParams: Record<string, string> = {};
   const allowedAuthorizationParamNames = new Set([
@@ -1498,14 +1521,16 @@ function validateOAuthConfigInput(
   }
   return {
     providerAdapter: config.providerAdapter,
-    clientId,
+    clientId: credentials.clientId,
     authorizationUrl: authorizationUrl.toString(),
     tokenUrl: tokenUrl.toString(),
     tokenEndpointAuthMethod: config.tokenEndpointAuthMethod,
     pkceMethod: config.pkceMethod,
     scopes,
     authorizationParams,
-    ...(clientSecret === undefined ? {} : { clientSecret }),
+    ...(credentials.clientSecret === undefined
+      ? {}
+      : { clientSecret: credentials.clientSecret }),
   };
 }
 
@@ -1537,7 +1562,11 @@ function validateOAuthConfigUpdate(args: {
   if (isBadRequest(config)) {
     return config;
   }
-  if (config.clientSecret === undefined && !args.existingConfig) {
+  if (
+    config.tokenEndpointAuthMethod !== "none" &&
+    config.clientSecret === undefined &&
+    !args.existingConfig?.encryptedClientSecret
+  ) {
     return badRequestMessage("OAuth client secret is required");
   }
   const { clientSecret, ...publicConfig } = config;
@@ -2042,6 +2071,15 @@ export function customConnectorCreateSource(
   };
 }
 
+function oauthConfigSecretMatchesAuthMethod(
+  tokenEndpointAuthMethod: OrgCustomConnectorOAuthTokenEndpointAuthMethod,
+  encryptedClientSecret: string | null,
+): boolean {
+  return tokenEndpointAuthMethod === "none"
+    ? encryptedClientSecret === null
+    : encryptedClientSecret !== null;
+}
+
 export function customConnectorOAuthCreateSource(
   connectorId: SQL,
   orgId: string,
@@ -2049,7 +2087,7 @@ export function customConnectorOAuthCreateSource(
     ValidatedOAuthConfigUpdate,
     { readonly kind: "upsert" }
   >["config"],
-  encryptedClientSecret: string,
+  encryptedClientSecret: string | null,
 ) {
   return {
     connectorId: connectorId.as("connector_id"),
@@ -2064,10 +2102,12 @@ export function customConnectorOAuthCreateSource(
       sql`${sql.param(config.clientId, orgCustomConnectorOauthConfigs.clientId)}`
         .mapWith(orgCustomConnectorOauthConfigs.clientId)
         .as("client_id"),
-    encryptedClientSecret:
-      sql`${sql.param(encryptedClientSecret, orgCustomConnectorOauthConfigs.encryptedClientSecret)}`
-        .mapWith(orgCustomConnectorOauthConfigs.encryptedClientSecret)
-        .as("encrypted_client_secret"),
+    encryptedClientSecret: (encryptedClientSecret === null
+      ? sql`NULL::text`
+      : sql`${sql.param(encryptedClientSecret, orgCustomConnectorOauthConfigs.encryptedClientSecret)}`
+    )
+      .mapWith(orgCustomConnectorOauthConfigs.encryptedClientSecret)
+      .as("encrypted_client_secret"),
     authorizationUrl:
       sql`${sql.param(config.authorizationUrl, orgCustomConnectorOauthConfigs.authorizationUrl)}`
         .mapWith(orgCustomConnectorOauthConfigs.authorizationUrl)
@@ -2115,7 +2155,11 @@ const persistCustomConnectorCreate$ = command(
   > => {
     const db = set(writeDb$);
     const oauth =
-      args.oauthConfigUpdate.kind === "upsert" && args.encryptedClientSecret
+      args.oauthConfigUpdate.kind === "upsert" &&
+      oauthConfigSecretMatchesAuthMethod(
+        args.oauthConfigUpdate.config.tokenEndpointAuthMethod,
+        args.encryptedClientSecret,
+      )
         ? {
             config: args.oauthConfigUpdate.config,
             secret: args.encryptedClientSecret,
@@ -2316,7 +2360,12 @@ function nextOAuthConfigForUpdate(args: {
   if (args.update.kind === "preserve") {
     return args.update.config;
   }
-  if (!args.encryptedClientSecret) {
+  if (
+    !oauthConfigSecretMatchesAuthMethod(
+      args.update.config.tokenEndpointAuthMethod,
+      args.encryptedClientSecret,
+    )
+  ) {
     return null;
   }
   return {
@@ -2374,8 +2423,14 @@ function customConnectorUpdatePublicationPlan(
   args: PersistCustomConnectorUpdateArgs,
 ) {
   const oauth = args.oauthConfigUpdate;
-  if (oauth.kind === "upsert" && !args.encryptedClientSecret) {
-    throw new Error("Expected encrypted OAuth client secret");
+  if (
+    oauth.kind === "upsert" &&
+    !oauthConfigSecretMatchesAuthMethod(
+      oauth.config.tokenEndpointAuthMethod,
+      args.encryptedClientSecret,
+    )
+  ) {
+    throw new Error("OAuth client secret does not match token auth method");
   }
   if ((args.definition.authMode === "oauth") !== (oauth.kind !== "none")) {
     throw new Error("custom connector OAuth mode and config do not match");
@@ -2505,7 +2560,7 @@ function publishedCustomConnectorUpdate(
 
 function customConnectorOAuthUpdateValues(
   config: CustomConnectorOAuthConfig,
-  secret: string,
+  secret: string | null,
 ) {
   return {
     ...config,
@@ -2539,7 +2594,13 @@ function customConnectorOAuthUpdateCreateSource(
   connectorId: SQLWrapper,
 ) {
   const oauth = args.oauthConfigUpdate;
-  if (oauth.kind !== "upsert" || !args.encryptedClientSecret) {
+  if (
+    oauth.kind !== "upsert" ||
+    !oauthConfigSecretMatchesAuthMethod(
+      oauth.config.tokenEndpointAuthMethod,
+      args.encryptedClientSecret,
+    )
+  ) {
     throw new Error("Expected a prepared OAuth client configuration");
   }
   return customConnectorOAuthCreateSource(
@@ -2614,7 +2675,11 @@ const persistCustomConnectorUpdate$ = command(
     );
     ctes.push(updated);
     const config =
-      oauth.kind === "upsert" && args.encryptedClientSecret
+      oauth.kind === "upsert" &&
+      oauthConfigSecretMatchesAuthMethod(
+        oauth.config.tokenEndpointAuthMethod,
+        args.encryptedClientSecret,
+      )
         ? db.$with("custom_connector_oauth_result").as(
             db
               .insert(orgCustomConnectorOauthConfigs)
@@ -2779,6 +2844,7 @@ function resolveCustomConnectorUpdateWrite(args: {
     previous &&
     nextOAuthConfig &&
     args.oauthConfigUpdate.kind === "upsert" &&
+    nextOAuthConfig.tokenEndpointAuthMethod !== "none" &&
     !args.oauthConfigUpdate.clientSecret &&
     (previous.clientId !== nextOAuthConfig.clientId ||
       previous.tokenUrl !== nextOAuthConfig.tokenUrl ||
@@ -2866,7 +2932,10 @@ export const updateCustomConnectorDefinition$ = command(
       return invalidPermissionBundle;
     }
     let encryptedClientSecret =
-      existingConnector.oauthConfig?.encryptedClientSecret ?? null;
+      prepared.oauthConfigUpdate.kind === "upsert" &&
+      prepared.oauthConfigUpdate.config.tokenEndpointAuthMethod === "none"
+        ? null
+        : (existingConnector.oauthConfig?.encryptedClientSecret ?? null);
     if (
       prepared.oauthConfigUpdate.kind === "upsert" &&
       prepared.oauthConfigUpdate.clientSecret

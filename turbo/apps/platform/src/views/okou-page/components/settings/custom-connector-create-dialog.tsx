@@ -576,9 +576,10 @@ function customConnectorOAuthCallbackUrl(): string {
 function OAuth2ClientFields({
   form,
   setField,
-  editing,
-}: CreateFormFieldProps & { readonly editing: boolean }) {
+  hasStoredClientSecret,
+}: CreateFormFieldProps & { readonly hasStoredClientSecret: boolean }) {
   const { t } = useTranslation();
+  const publicClient = form.oauthClientAuthentication === "none";
   return (
     <>
       <ConnectorField
@@ -590,35 +591,40 @@ function OAuth2ClientFields({
           return $.connectors.custom.create.clientId;
         })}
       />
-      <ConnectorField
-        id="cc-oauth-client-secret"
-        field="oauthClientSecret"
-        form={form}
-        setField={setField}
-        type="password"
-        label={
-          editing
-            ? t(($) => {
-                return $.connectors.custom.create.newClientSecret;
-              })
-            : t(($) => {
-                return $.connectors.custom.create.clientSecret;
-              })
-        }
-        placeholder={
-          editing
-            ? t(($) => {
-                return $.connectors.custom.create.keepClientSecretPlaceholder;
-              })
-            : undefined
-        }
-      />
-      {editing && (
-        <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.connectors.custom.create.keepClientSecret;
-          })}
-        </p>
+      {!publicClient && (
+        <>
+          <ConnectorField
+            id="cc-oauth-client-secret"
+            field="oauthClientSecret"
+            form={form}
+            setField={setField}
+            type="password"
+            label={
+              hasStoredClientSecret
+                ? t(($) => {
+                    return $.connectors.custom.create.newClientSecret;
+                  })
+                : t(($) => {
+                    return $.connectors.custom.create.clientSecret;
+                  })
+            }
+            placeholder={
+              hasStoredClientSecret
+                ? t(($) => {
+                    return $.connectors.custom.create
+                      .keepClientSecretPlaceholder;
+                  })
+                : undefined
+            }
+          />
+          {hasStoredClientSecret && (
+            <p className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.connectors.custom.create.keepClientSecret;
+              })}
+            </p>
+          )}
+        </>
       )}
     </>
   );
@@ -664,15 +670,18 @@ function OAuth2RedirectUrlField() {
 
 function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
   const { t } = useTranslation();
-  const pkceItems = [
-    {
-      value: "none" as const,
-      label: t(($) => {
-        return $.connectors.custom.create.none;
-      }),
-    },
-    { value: "S256" as const, label: "S256" },
-  ];
+  const pkceItems =
+    form.oauthClientAuthentication === "none"
+      ? [{ value: "S256" as const, label: "S256" }]
+      : [
+          {
+            value: "none" as const,
+            label: t(($) => {
+              return $.connectors.custom.create.none;
+            }),
+          },
+          { value: "S256" as const, label: "S256" },
+        ];
   return (
     <details className="group">
       <summary className="flex cursor-default list-none items-center gap-2 rounded-lg py-2.5 text-sm font-medium text-foreground hover:bg-state-hover">
@@ -757,8 +766,10 @@ function OAuth2AuthenticationFields({
   form,
   setField,
   editing,
+  hasStoredClientSecret,
 }: CreateFormFieldProps & {
   readonly editing: boolean;
+  readonly hasStoredClientSecret: boolean;
 }) {
   const { t } = useTranslation();
   const tokenEndpointAuthLabel = t(($) => {
@@ -775,6 +786,12 @@ function OAuth2AuthenticationFields({
       value: "client_secret_basic" as const,
       label: t(($) => {
         return $.connectors.custom.create.httpBasicAuthentication;
+      }),
+    },
+    {
+      value: "none" as const,
+      label: t(($) => {
+        return $.connectors.custom.create.publicClientNoSecret;
       }),
     },
   ];
@@ -806,7 +823,11 @@ function OAuth2AuthenticationFields({
         })}
         placeholder="https://provider.example.com/oauth/token"
       />
-      <OAuth2ClientFields form={form} setField={setField} editing={editing} />
+      <OAuth2ClientFields
+        form={form}
+        setField={setField}
+        hasStoredClientSecret={hasStoredClientSecret}
+      />
       <ConnectorField
         id="cc-oauth-scopes"
         field="oauthScopesRaw"
@@ -828,6 +849,10 @@ function OAuth2AuthenticationFields({
         value={form.oauthClientAuthentication}
         onSelect={(value) => {
           setField("oauthClientAuthentication", value);
+          if (value === "none") {
+            setField("oauthPkceMethod", "S256");
+            setField("oauthClientSecret", "");
+          }
         }}
       />
       <OAuth2RedirectUrlField />
@@ -991,7 +1016,8 @@ function oauthConfigFromForm(
     pkceMethod: form.oauthPkceMethod,
     scopes: splitNonEmpty(form.oauthScopesRaw, /\s+/u),
     authorizationParams: oauthAuthorizationParamsFromForm(form, connector),
-    ...(form.oauthClientSecret.trim().length > 0
+    ...(form.oauthClientAuthentication !== "none" &&
+    form.oauthClientSecret.trim().length > 0
       ? { clientSecret: form.oauthClientSecret }
       : {}),
   };
@@ -1132,17 +1158,22 @@ function formCanSubmit(
         !hasDuplicateInjections(form.injections))
     );
   }
+  const hasStoredClientSecret =
+    connector?.oauthConfig !== undefined &&
+    connector.oauthConfig.tokenEndpointAuthMethod !== "none";
   return (
     form.oauthAuthorizationUrl.trim().length > 0 &&
     form.oauthTokenUrl.trim().length > 0 &&
     form.oauthClientId.trim().length > 0 &&
-    (Boolean(connector?.oauthConfig) ||
+    (form.oauthClientAuthentication === "none" ||
+      hasStoredClientSecret ||
       form.oauthClientSecret.trim().length > 0)
   );
 }
 
 interface AuthenticationFieldsProps extends CreateFormFieldProps {
   readonly editing: boolean;
+  readonly hasStoredClientSecret: boolean;
   readonly advancedApiDefinition: boolean;
   readonly selectAuthMethod: (type: CustomConnectorAuthMethodType) => void;
   readonly addInjection: () => void;
@@ -1159,6 +1190,7 @@ function AuthenticationFields({
   form,
   setField,
   editing,
+  hasStoredClientSecret,
   advancedApiDefinition,
   selectAuthMethod,
   addInjection,
@@ -1239,6 +1271,7 @@ function AuthenticationFields({
           form={form}
           setField={setField}
           editing={editing}
+          hasStoredClientSecret={hasStoredClientSecret}
         />
       )}
     </>
@@ -1304,6 +1337,10 @@ function CustomConnectorFormBody({
         form={form}
         setField={setField}
         editing={editing}
+        hasStoredClientSecret={
+          connector?.oauthConfig !== undefined &&
+          connector.oauthConfig.tokenEndpointAuthMethod !== "none"
+        }
         advancedApiDefinition={connectorHasAdvancedApiDefinition(connector)}
         selectAuthMethod={selectAuthMethod}
         addInjection={addInjection}

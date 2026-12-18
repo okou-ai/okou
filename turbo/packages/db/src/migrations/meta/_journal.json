@@ -5006,6 +5006,13 @@
       "when": 1797570292987,
       "tag": "1793_cn2_relay_entitlement",
       "breakpoints": true
+    },
+    {
+      "idx": 1794,
+      "version": "7",
+      "when": 1797574070041,
+      "tag": "1794_custom_oauth_public_clients",
+      "breakpoints": true
     }
   ]
 }

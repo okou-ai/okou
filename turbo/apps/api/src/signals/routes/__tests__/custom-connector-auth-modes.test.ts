@@ -813,6 +813,127 @@ describe("Custom connector authentication modes", () => {
       ),
     });
   });
+
+  it("custom-connector-auth-modes-034 supports public PKCE OAuth clients and confidential transitions", async () => {
+    const admin = bdd.user();
+    const endpoint = `https://${uniqueHost("public-mcp")}/mcp`;
+    const publicBase = {
+      kind: "mcp" as const,
+      displayName: "Public PKCE MCP",
+      endpoint,
+      transport: "streamable-http" as const,
+      authMode: "oauth" as const,
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+    };
+    const publicOAuth = {
+      ...oauthConfig(),
+      tokenEndpointAuthMethod: "none" as const,
+      pkceMethod: "S256" as const,
+      authorizationParams: { resource: endpoint },
+    };
+
+    const rejectedWithoutPkce = await connectors.requestCreateCustomConnector(
+      admin,
+      { ...publicBase, oauthConfig: { ...publicOAuth, pkceMethod: "none" } },
+      [400],
+    );
+    expect(errorOf(rejectedWithoutPkce.body).message).toBe(
+      "Public OAuth clients require PKCE S256",
+    );
+
+    const rejectedWithSecret = await connectors.requestCreateCustomConnector(
+      admin,
+      {
+        ...publicBase,
+        oauthConfig: { ...publicOAuth, clientSecret: "unexpected-secret" },
+      },
+      [400],
+    );
+    expect(errorOf(rejectedWithSecret.body).message).toBe(
+      "Public OAuth clients must not include a client secret",
+    );
+
+    const created = await createMcp(admin, {
+      ...publicBase,
+      oauthConfig: publicOAuth,
+    });
+    expect(created.oauthConfig).toMatchObject({
+      clientId: "auth-modes-client",
+      tokenEndpointAuthMethod: "none",
+      pkceMethod: "S256",
+      authorizationParams: { resource: endpoint },
+    });
+
+    const rotatedClientId = await updateMcp(admin, created.id, {
+      ...publicBase,
+      oauthConfig: { ...publicOAuth, clientId: "rotated-public-client" },
+    });
+    expect(rotatedClientId.oauthConfig?.clientId).toBe("rotated-public-client");
+
+    const missingSecretOnConfidential =
+      await connectors.requestUpdateCustomConnector(
+        admin,
+        created.id,
+        {
+          ...publicBase,
+          oauthConfig: {
+            ...publicOAuth,
+            clientId: "rotated-public-client",
+            tokenEndpointAuthMethod: "client_secret_post",
+          },
+        },
+        [400],
+      );
+    expect(errorOf(missingSecretOnConfidential.body).message).toBe(
+      "OAuth client secret is required",
+    );
+
+    const confidential = await updateMcp(admin, created.id, {
+      ...publicBase,
+      oauthConfig: {
+        ...publicOAuth,
+        clientId: "rotated-public-client",
+        tokenEndpointAuthMethod: "client_secret_post",
+        clientSecret: `secret-${randomUUID()}`,
+      },
+    });
+    expect(confidential.oauthConfig?.tokenEndpointAuthMethod).toBe(
+      "client_secret_post",
+    );
+
+    const backToPublic = await updateMcp(admin, created.id, {
+      ...publicBase,
+      oauthConfig: {
+        ...publicOAuth,
+        clientId: "rotated-public-client",
+      },
+    });
+    expect(backToPublic.oauthConfig?.tokenEndpointAuthMethod).toBe("none");
+
+    const requiresSecretAgain = await connectors.requestUpdateCustomConnector(
+      admin,
+      created.id,
+      {
+        ...publicBase,
+        oauthConfig: {
+          ...publicOAuth,
+          clientId: "rotated-public-client",
+          tokenEndpointAuthMethod: "client_secret_basic",
+        },
+      },
+      [400],
+    );
+    expect(errorOf(requiresSecretAgain.body).message).toBe(
+      "OAuth client secret is required",
+    );
+  });
 });
 
 function httpOAuthBodyFor(prefixTemplates: string[]): HttpCreateBody {

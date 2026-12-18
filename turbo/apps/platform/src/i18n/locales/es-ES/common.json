@@ -3360,6 +3360,7 @@
         },
         "prefixes": "Prefijos",
         "prefixesHint": "(uno por línea, solo HTTPS)",
+        "publicClientNoSecret": "Ninguna (cliente público)",
         "queryParamName": "Nombre del parámetro de consulta",
         "queryParamTemplate": "Plantilla de valor",
         "recommended": "(Recomendado)",

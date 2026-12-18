@@ -3286,6 +3286,7 @@
         },
         "prefixes": "プレフィックス",
         "prefixesHint": "(1 行に 1 つ、https のみ)",
+        "publicClientNoSecret": "なし（パブリッククライアント）",
         "queryParamName": "クエリパラメータ名",
         "queryParamTemplate": "値テンプレート",
         "recommended": "（推奨）",

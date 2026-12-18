@@ -254,6 +254,9 @@ interface CustomConnectorOAuth2ProviderOptions {
   readonly authorizationCodeScopes?: readonly string[];
   readonly initialRefreshToken?: string | null;
   readonly initialScope?: string;
+  readonly exchangeResponse?: (
+    body: URLSearchParams,
+  ) => Response | Promise<Response>;
   readonly refreshResponse?: (attempt: number) => Response | Promise<Response>;
   readonly identity?: OAuthIdentityFixtureOptions;
   readonly refreshIdentity?: OAuthIdentityFixtureOptions;
@@ -353,6 +356,9 @@ export function mockCustomConnectorOAuth2Provider(
           expires_in: 3600,
           ...(idToken ? { id_token: idToken } : {}),
         });
+      }
+      if (options.exchangeResponse) {
+        return await options.exchangeResponse(body);
       }
       const idToken = options.identity
         ? await oauthIdentityIdToken(

@@ -3286,6 +3286,7 @@
         },
         "prefixes": "前缀",
         "prefixesHint": "（每行一个，仅支持 https）",
+        "publicClientNoSecret": "无（公开客户端）",
         "queryParamName": "查询参数名称",
         "queryParamTemplate": "值模板",
         "recommended": "（推荐）",

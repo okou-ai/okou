@@ -44,6 +44,7 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
+  mockCustomConnectorOAuth2Provider,
   mockOAuthProviderDns,
 } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -1454,6 +1455,110 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         "Bearer automatic-refreshed-access-token",
       );
       expect(postProbeCountDuringReauthAndRefresh).toBe(0);
+    },
+  );
+
+  it(
+    "mcp-connectors-012 reauthorizes static OAuth MCP connectors with merged scopes, PKCE, and resource",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
+      mockEnv("APP_URL", "https://app.okou.ai");
+
+      const envSetup = prepareMcpRunEnv();
+      const { actor } = envSetup;
+      const endpoint = `https://static-oauth-mcp-${randomUUID().slice(0, 8)}.example.test/mcp`;
+      const provider = mockCustomConnectorOAuth2Provider(context, {
+        initialExpiresIn: 3600,
+      });
+
+      const connector = await connectors.createCustomConnector(actor, {
+        kind: "mcp",
+        displayName: "Static OAuth MCP",
+        endpoint,
+        transport: "streamable-http",
+        authMode: "oauth",
+        fields: [],
+        headerInjections: [
+          {
+            name: "Authorization",
+            valueTemplate: "Bearer {{oauth.access_token}}",
+          },
+        ],
+        queryInjections: [],
+        oauthConfig: {
+          providerAdapter: "standard",
+          clientId: "static-mcp-client",
+          authorizationUrl: provider.authorizationUrl,
+          tokenUrl: provider.tokenUrl,
+          tokenEndpointAuthMethod: "none",
+          pkceMethod: "S256",
+          scopes: ["mcp.read"],
+          authorizationParams: { resource: endpoint },
+        },
+      });
+      const initialAuthUrl = await connectors.startCustomConnectorOAuth2(
+        actor,
+        connector.id,
+      );
+      const initialState = new URL(initialAuthUrl).searchParams.get("state");
+      if (!initialState) {
+        throw new Error("Expected initial state");
+      }
+      const initialCallback =
+        await connectors.completeCustomConnectorOAuth2CallbackResult({
+          state: initialState,
+          code: "initial-code",
+        });
+      expect(initialCallback.body.status).toBe("success");
+      const [initialAccount] = await connectors.listCustomConnectorAccounts(
+        actor,
+        connector.id,
+      );
+      if (!initialAccount) {
+        throw new Error("Expected connected static OAuth MCP account");
+      }
+
+      const started = await envSetup.startRun({
+        prompt: "Use static OAuth MCP",
+      });
+      const reauth = await accept(
+        mcpApi.reauthorizeOAuth({
+          headers: bearerHeaders(started.okouToken),
+          body: {
+            target: { kind: "custom", customConnectorId: connector.id },
+            scopes: ["mcp.write"],
+          },
+        }),
+        [200],
+      );
+      expect(reauth.body.kind).toBe("oauth");
+      const reauthUrl = new URL(reauth.body.authorizationUrl);
+      expect(reauthUrl.searchParams.get("scope")).toBe("mcp.read mcp.write");
+      expect(reauthUrl.searchParams.get("resource")).toBe(endpoint);
+      expect(reauthUrl.searchParams.get("code_challenge_method")).toBe("S256");
+      const reauthState = reauthUrl.searchParams.get("state");
+      if (!reauthState) {
+        throw new Error("Expected reauthorization state");
+      }
+
+      const completed =
+        await connectors.completeCustomConnectorOAuth2CallbackResult({
+          state: reauthState,
+          code: "step-up-code",
+        });
+      expect(completed.body.status).toBe("success");
+
+      const updatedAccounts = await connectors.listCustomConnectorAccounts(
+        actor,
+        connector.id,
+      );
+      expect(updatedAccounts).toHaveLength(1);
+      expect(updatedAccounts[0]).toMatchObject({
+        id: initialAccount.id,
+        connectionStatus: "connected",
+        oauthScopes: ["mcp.read", "mcp.write"],
+      });
     },
   );
 });

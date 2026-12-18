@@ -321,6 +321,21 @@ function limitResponse(response: Response): Response {
   });
 }
 
+function isReplayableRequestBody(
+  body: RequestInit["body"] | undefined,
+): boolean {
+  return (
+    body === undefined ||
+    body === null ||
+    typeof body === "string" ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    body instanceof URLSearchParams ||
+    body instanceof Blob ||
+    body instanceof FormData
+  );
+}
+
 function createMcpFetch(
   connectorId: string,
   deadlineSignal: AbortSignal,
@@ -329,16 +344,39 @@ function createMcpFetch(
   return async (url: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set(CONNECTOR_INTENT_HEADER, connectorId);
-    if (confirmationId && headers.get("Mcp-Method") === "tools/call") {
+    const hasOneTimeConfirmation = Boolean(
+      confirmationId && headers.get("Mcp-Method") === "tools/call",
+    );
+    if (hasOneTimeConfirmation && confirmationId) {
       headers.set("X-Okou-Mcp-Confirmation", confirmationId);
     }
-    const request = new Request(url, {
-      ...init,
-      headers,
-      redirect: "error",
-    });
-    const signal = AbortSignal.any([request.signal, deadlineSignal]);
-    const response = await globalThis.fetch(request, { signal });
+    const buildRequest = () => {
+      return new Request(url, {
+        ...init,
+        headers: new Headers(headers),
+        redirect: "error",
+      });
+    };
+    const firstRequest = buildRequest();
+    const signal = AbortSignal.any([firstRequest.signal, deadlineSignal]);
+    const response = await globalThis.fetch(firstRequest, { signal });
+    if (
+      response.status === 401 &&
+      !signal.aborted &&
+      !hasOneTimeConfirmation &&
+      isReplayableRequestBody(init?.body)
+    ) {
+      cancelResponse(response, new Error("Retrying MCP request after 401"));
+      const retryRequest = buildRequest();
+      const retrySignal = AbortSignal.any([
+        retryRequest.signal,
+        deadlineSignal,
+      ]);
+      const retryResponse = await globalThis.fetch(retryRequest, {
+        signal: retrySignal,
+      });
+      return limitResponse(retryResponse);
+    }
     return limitResponse(response);
   };
 }
@@ -517,6 +555,14 @@ async function safeMcpError(
     );
   }
   if (error instanceof SdkHttpError) {
+    if (error.status === 401) {
+      return new McpCallFailure(
+        "transport",
+        "unauthorized",
+        "MCP server rejected authentication (HTTP 401). Reconnect the connector account and try again.",
+        false,
+      );
+    }
     return new McpCallFailure(
       "transport",
       sdkErrorCode(error.code),

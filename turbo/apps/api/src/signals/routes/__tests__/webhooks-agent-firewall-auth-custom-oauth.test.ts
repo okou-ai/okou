@@ -118,8 +118,9 @@ async function connectConfiguredApi(
     readonly clientId?: string;
     readonly clientSecret?: string;
     readonly tokenEndpointAuthMethod?:
-      "client_secret_basic" | "client_secret_post";
-    readonly refreshToken?: string;
+      "none" | "client_secret_basic" | "client_secret_post";
+    readonly authorizationParams?: Readonly<Record<string, string>>;
+    readonly refreshToken?: string | null;
     readonly refresh?: Refresh;
     readonly identity?: OAuthIdentityFixtureOptions;
     readonly refreshIdentity?: OAuthIdentityFixtureOptions;
@@ -128,7 +129,7 @@ async function connectConfiguredApi(
   mockOAuthProviderDns(context, [API_BASE]);
   const provider = mockCustomConnectorOAuth2Provider(context, {
     initialExpiresIn: 3600,
-    ...(options.refreshToken
+    ...(options.refreshToken !== undefined
       ? { initialRefreshToken: options.refreshToken }
       : {}),
     ...(options.refresh ? { refreshResponse: options.refresh } : {}),
@@ -137,6 +138,8 @@ async function connectConfiguredApi(
       ? { refreshIdentity: options.refreshIdentity }
       : {}),
   });
+  const tokenEndpointAuthMethod =
+    options.tokenEndpointAuthMethod ?? "client_secret_post";
   const connector = await createConnectorBddApi(context).createCustomConnector(
     fixture.actor,
     {
@@ -154,14 +157,18 @@ async function connectConfiguredApi(
       oauthConfig: {
         providerAdapter: "standard",
         clientId: options.clientId ?? "branded-oauth-client-id",
-        clientSecret: options.clientSecret ?? "branded-oauth-client-secret",
+        ...(tokenEndpointAuthMethod === "none"
+          ? {}
+          : {
+              clientSecret:
+                options.clientSecret ?? "branded-oauth-client-secret",
+            }),
         authorizationUrl: provider.authorizationUrl,
         tokenUrl: provider.tokenUrl,
-        tokenEndpointAuthMethod:
-          options.tokenEndpointAuthMethod ?? "client_secret_post",
+        tokenEndpointAuthMethod,
         pkceMethod: "S256",
         scopes: ["records.read"],
-        authorizationParams: {},
+        authorizationParams: { ...options.authorizationParams },
       },
     },
   );
@@ -637,6 +644,63 @@ test(
         `Basic ${Buffer.from("redirect-client:redirect-client-secret").toString("base64")}`,
       );
       expect(redirectTargetCalls).toBe(0);
+    });
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-custom-oauth-037 forwards RFC 8707 resource on static OAuth refresh for public PKCE clients",
+  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture = await ownedOrganization();
+    await fixture.run(async () => {
+      const resource = "https://custom-oauth.example.test/";
+      const { connector, provider, refreshes } = await connectConfiguredApi(
+        fixture,
+        {
+          clientId: "public-refresh-client",
+          tokenEndpointAuthMethod: "none",
+          authorizationParams: { resource, prompt: "consent" },
+          refreshToken: "public-refresh-token",
+        },
+      );
+      const run = await connectorRun(fixture, connector.id);
+
+      const refreshed = await run.authorize(true);
+      expect(refreshed).toMatchObject(
+        authorizedWith("custom-oauth-refreshed-access-token"),
+      );
+      expect(provider.authorizationHeaders.at(-1)).toBeNull();
+      const refreshForm = refreshes().at(-1);
+      expect(refreshForm?.get("client_id")).toBe("public-refresh-client");
+      expect(refreshForm?.get("client_secret")).toBeNull();
+      expect(refreshForm?.get("refresh_token")).toBe("public-refresh-token");
+      expect(refreshForm?.get("resource")).toBe(resource);
+      expect(refreshForm?.get("prompt")).toBeNull();
+    });
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-custom-oauth-038 forceRefresh does not poison a non-expired custom OAuth account without a refresh token",
+  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture = await ownedOrganization();
+    await fixture.run(async () => {
+      const { connector, refreshes } = await connectConfiguredApi(fixture, {
+        refreshToken: null,
+      });
+      const run = await connectorRun(fixture, connector.id);
+
+      const forced = await run.authorize(true);
+      expect(forced).toMatchObject(
+        authorizedWith("custom-oauth-initial-access-token"),
+      );
+      expect(refreshes()).toHaveLength(0);
+      await expect(accountOf(fixture, connector.id)).resolves.toMatchObject({
+        connectionStatus: "connected",
+        reconnectReason: null,
+      });
     });
   },
 );

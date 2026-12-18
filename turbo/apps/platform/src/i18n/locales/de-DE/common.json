@@ -3312,6 +3312,7 @@
         },
         "prefixes": "Präfixe",
         "prefixesHint": "(eine pro Zeile, nur https)",
+        "publicClientNoSecret": "Keine (öffentlicher Client)",
         "queryParamName": "Name des Abfrageparameters",
         "queryParamTemplate": "Wertvorlage",
         "recommended": "(Empfohlen)",
