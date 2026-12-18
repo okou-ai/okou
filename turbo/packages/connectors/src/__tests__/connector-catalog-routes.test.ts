@@ -13,7 +13,10 @@ import {
 } from "../connector-catalog/artifacts/loader";
 import { projectRunnerConnectorFirewall } from "../firewall-metadata/runner-runtime-catalog";
 import { connectorCatalogEntryColumns } from "../connector-catalog/entry-columns";
-import { eligiblePresets } from "../connector-catalog/artifacts/tool-policy";
+import {
+  eligiblePresets,
+  productAllowsTool,
+} from "../connector-catalog/artifacts/tool-policy";
 
 function catalog() {
   const value: unknown = JSON.parse(
@@ -370,6 +373,23 @@ describe("Connector catalog firewalls", () => {
         },
       });
     }).toThrow();
+  });
+
+  it("prevents standalone Gmail MCP grants from bypassing review or replacing draft attachments", () => {
+    for (const name of [
+      "send_message",
+      "reply",
+      "forward",
+      "update_draft",
+      "batch_request",
+      "create_forwarding_address",
+    ]) {
+      expect(productAllowsTool("google-gmail-mcp", name)).toBe(false);
+    }
+    for (const name of ["search_threads", "get_message", "create_draft"]) {
+      expect(productAllowsTool("google-gmail-mcp", name)).toBe(true);
+    }
+    expect(productAllowsTool("gmail", "update_draft")).toBe(true);
   });
 
   it("keeps a Gmail HTTP permission editable when a blocked tool has the same name", () => {

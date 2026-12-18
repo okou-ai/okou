@@ -175,7 +175,7 @@ export function permitsToolArguments(
   slug: string,
   input: Record<string, unknown>,
 ): boolean {
-  if (slug !== "gmail") {
+  if (slug !== "gmail" && slug !== "google-gmail-mcp") {
     return true;
   }
   const todo: unknown[] = [input];
