@@ -2251,6 +2251,141 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
       ).toStrictEqual(["connected"]);
     },
   );
+
+  it("chat-threads.bdd-077 distinguishes account-scope 403s from other upload refusals and preserves retry safety", async () => {
+    const actor = fixture.bdd.user();
+    const storage = fixture.chatCallbacks.acceptChatObjectStorage();
+    installHostedUploadTransport(context, storage);
+    const [thread] = await Promise.all([
+      createThread(actor),
+      connectDrive(actor, "upload-403-owner"),
+    ]);
+
+    const source = simpleWordDocument();
+    const memberHeaders = fixture.sessionHeaders(actor);
+    const prepared = await accept(
+      uploads.prepare({
+        headers: memberHeaders,
+        body: {
+          filename: "report.docx",
+          contentType: wordMime,
+          size: source.byteLength,
+        },
+      }),
+      [200],
+    );
+    if (!("uploadUrl" in prepared.body)) {
+      throw new Error("Expected a direct upload URL for report.docx");
+    }
+    const transfer = await fetch(prepared.body.uploadUrl, {
+      method: "PUT",
+      headers: prepared.body.uploadHeaders,
+      body: new Uint8Array(source),
+    });
+    expect(transfer.status).toBe(200);
+    await accept(
+      uploads.complete({
+        headers: memberHeaders,
+        body: { id: prepared.body.id, contentType: wordMime },
+      }),
+      [200],
+    );
+    const artifactId = prepared.body.id;
+
+    const [account, ...others] =
+      await fixture.connectors.listBuiltinConnectorAccounts(
+        actor,
+        "google-drive",
+      );
+    if (!account || others.length > 0) {
+      throw new Error("Expected exactly one connected Drive account");
+    }
+
+    const expectedReconnectBody = {
+      error: {
+        code: "GOOGLE_DRIVE_SCOPE_REQUIRED",
+        message:
+          "Reconnect Google Drive and allow Drive access before uploading artifacts. No file was uploaded.",
+      },
+      recovery: { action: "reconnect", connectionId: account.id },
+    };
+
+    const uploadedFile = {
+      id: "retried-report-id",
+      name: "report.docx",
+      mimeType: wordMime,
+    };
+
+    let contentOutcome: "scope" | "quota" | "ok" = "scope";
+    mockGoogleDriveArtifactUpload(uploadedFile, {
+      contentResponse: () => {
+        if (contentOutcome === "scope") {
+          return HttpResponse.json(
+            {
+              error: {
+                details: [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }],
+              },
+            },
+            { status: 403 },
+          );
+        }
+        if (contentOutcome === "quota") {
+          return HttpResponse.json(
+            {
+              error: {
+                errors: [{ reason: "storageQuotaExceeded" }],
+              },
+            },
+            { status: 403 },
+          );
+        }
+        return HttpResponse.json(uploadedFile);
+      },
+    });
+
+    const scopeDenied = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [403],
+      ),
+      [403],
+    );
+    expect(scopeDenied.body).toStrictEqual(expectedReconnectBody);
+
+    contentOutcome = "quota";
+    const quotaDenied = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [400],
+      ),
+      [400],
+    );
+    expect(quotaDenied.body).toStrictEqual({
+      error: {
+        code: "BAD_REQUEST",
+        message: "Google Drive upload failed with HTTP 403",
+      },
+    });
+
+    contentOutcome = "ok";
+    const retried = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [200],
+      ),
+      [200],
+    );
+    expect(retried.body).toStrictEqual({
+      ...uploadedFile,
+      webViewLink: null,
+    });
+  });
 });
 
 describe("CHAT-01 execution token sync and sort touches", () => {
