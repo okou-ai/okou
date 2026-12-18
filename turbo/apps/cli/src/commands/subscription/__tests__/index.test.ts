@@ -188,6 +188,14 @@ describe("okou subscription", () => {
     expect(url.searchParams.get("idempotencyKey")).toMatch(/^[0-9a-f-]{36}$/);
     expect(result.requiresUserConfirmation).toBe(true);
     expect(resetRequests).toBe(0);
+
+    log.mockClear();
+    await subscriptionCommand.parseAsync(["node", "okou", "reset-link", A]);
+    const textOutput = output();
+    expect(textOutput).toContain(
+      "Return the exact URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn. Opening it does not reset usage; the user must click Reset.",
+    );
+    expect(resetRequests).toBe(0);
   });
 
   it("switches the exact Google AI account and explains the scope of the change", async () => {
