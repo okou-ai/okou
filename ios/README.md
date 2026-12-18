@@ -413,9 +413,18 @@ root files. Keep this selection in sync with native inputs. Merge groups retain
 the full checkout for historical evidence lookup.
 
 Manual runs and release-only groups that require fresh tests compile on the
-simulator runner before booting, with package tests on their own runner. App
-tests retain a 30-minute limit, and the package and device archive jobs each
-retain a 15-minute limit. Measure from the first required job to the gate.
+simulator runner before booting, with package tests on their own runner.
+The hosted `build-test` job has a 30-minute limit. The
+[simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
+limit, including setup and cleanup. Package tests and device archiving each
+have a 15-minute limit.
+
+To see where a merge group ran, open `select-simulator` in the
+[iOS workflow](../.github/workflows/ios.yml) and follow the worker link
+if present. Check the runner name and test step in that run. The parent
+`build-test-mini` job only imports verified results on Linux. A hosted
+fallback runs in the parent's `build-test` job. Measure elapsed time from
+the first required job through `ci-gate-ios`.
 Compilation and simulator startup may overlap, and a build-cache hit still runs
 the tests.
 Release-only merge groups can reuse App test evidence only when exact input fingerprints match
