@@ -396,7 +396,6 @@ class ConnectorModel(
 
     fun resume() {
         foreground = true
-        customAuthorization.resume()
         if (open) refreshVisible()
     }
 
@@ -426,6 +425,7 @@ class ConnectorModel(
         if (permissions.requested) permissions.refresh()
         mutableState.value.impact?.let { refreshImpact(it.accountId) }
         authorization.refreshPendingVerification()
+        customAuthorization.resume()
     }
 
     private fun refreshDirectory(
@@ -963,8 +963,11 @@ class ConnectorModel(
 
     fun checkAuthorization() = authorization.checkAuthorization()
 
-    fun onNativeAuthorizationReturn(attemptId: String): Boolean =
-        authorization.onNativeAuthorizationReturn(attemptId)
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        val builtin = authorization.onNativeAuthorizationReturn(attemptId)
+        val custom = open && customAuthorization.onNativeAuthorizationReturn(attemptId)
+        return builtin || custom
+    }
 
     fun dismissAction() = authorization.dismissAction()
 

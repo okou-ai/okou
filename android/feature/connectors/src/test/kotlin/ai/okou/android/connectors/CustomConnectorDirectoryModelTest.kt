@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -459,5 +461,57 @@ internal class CustomConnectorDirectoryModelTest {
                 fixture.onAccountListReply = null
                 readbackGate.countDown()
             }
+        }
+
+    @Test
+    fun directoryCustomOAuthNativeReturnWakesReceiptCheckAndReconcilesAccount() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        authMode = "oauth",
+                        fields = emptyList(),
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(target)
+            model.await {
+                it.target == target && it.detail.data != null && it.accounts.data != null
+            }
+
+            model.openCustomAuthorization(connectionId = null, addingAccount = false)
+            model.customAuthorization.startOAuth()
+            val browserStep =
+                withTimeout(10.seconds) {
+                    model.customAuthorization.state
+                        .mapNotNull { it?.step as? CustomConnectorAuthorizationStep.Browser }
+                        .first()
+                }
+            assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
+            model.customAuthorization.openBrowser { true }
+
+            assertFalse(model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999"))
+            assertNull(model.uiState.value.action?.result)
+
+            fixture.addCustomAccount(
+                connectionId = CUSTOM_HTTP_ACCOUNT,
+                customConnectorId = CUSTOM_HTTP_ID,
+                name = "OAuth Billing",
+                authMethod = "oauth",
+            )
+            fixture.oauthCompletion = CUSTOM_HTTP_ACCOUNT
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT.uppercase()))
+
+            val authorized = model.await { it.action?.result == ConnectorResult.Authorized }
+            assertEquals(target, authorized.action?.target?.target)
+            assertEquals(CUSTOM_HTTP_ACCOUNT, authorized.action?.target?.connectionId)
+            assertEquals(listOf(CUSTOM_HTTP_ACCOUNT), authorized.accounts.data?.map { it.id })
+            assertTrue(authorized.visibleConnected?.containsKey(target) == true)
+            assertNull(model.customAuthorization.state.value)
         }
 }

@@ -804,6 +804,8 @@ class ConnectorApiFixture(
                 parts[4] == "start" &&
                 request.method == "POST" -> {
                 val connector = customConnectors[parts[2]] ?: return rejected(404)
+                if (request.getHeader("x-okou-native-connector-callback") != "android-https")
+                    return rejected(400)
                 oauthStartRequests.incrementAndGet()
                 val requestBody = body(request)
                 val accountSpec = requestBody["account"]?.jsonObject ?: return rejected(400)
