@@ -54,6 +54,10 @@ Clerk's `/.well-known/assetlinks.json` (proxied from `clerk.okou.ai`), and
 HTTPS App Link matching in `AndroidManifest.xml` strictly to the exact path
 `/native/connector-authorization` on `app.okou.ai` (`ConnectorAuthorizationCallbackActivity`),
 keeping all other `app.okou.ai` browser OAuth callbacks and web links in the browser.
+For Android-initiated Web-origin connector callbacks (`state` prefixed with
+`android-https-v1:`), `app-worker` returns a stateless HTTP `307` redirect to
+the matching API callback endpoint so the API completes the grant and redirects
+straight to `/native/connector-authorization` without booting the web SPA.
 `AndroidManifest.xml` also declares the matching `asset_statements` metadata
 (`@string/asset_statements`) for `https://okou.ai` and `https://app.okou.ai`. A debug
 certificate, a production certificate and successful iOS authentication are different

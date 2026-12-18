@@ -3,6 +3,14 @@ const APP_ID = "C5UWSXYB67.ai.okou.ios";
 const ANDROID_PACKAGE_NAME = "ai.okou.android";
 const ANDROID_RELEASE_SHA256 =
   "FA:3D:67:27:D9:03:07:2B:35:2F:CA:62:1F:BC:4F:21:8B:20:4A:DC:6E:F7:DE:D2:A1:5F:23:B1:2C:31:C9:F1";
+const NATIVE_HTTPS_RETURN_HOSTS = new Set([
+  "app.okou.ai",
+  "staging-app.omby.ai",
+]);
+const ANDROID_HTTPS_STATE_PREFIX = "android-https-v1:";
+const CONNECTOR_CALLBACK_PATH =
+  /^\/connectors\/([a-z0-9][a-z0-9-]{0,63})\/callback$/iu;
+const NON_CONNECTOR_CALLBACK_SLUGS = new Set(["automatic", "feishu", "link"]);
 const ASSOCIATION = JSON.stringify({
   applinks: {
     details: [
@@ -39,7 +47,82 @@ const ATTEMPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const NATIVE_PLATFORMS = new Set(["ios", "android"]);
 
-export function nativeConnectorAuthorizationResponse(request, url) {
+export function androidConnectorCallbackApiPath(url) {
+  if (
+    url.protocol !== "https:" ||
+    url.port !== "" ||
+    !NATIVE_HTTPS_RETURN_HOSTS.has(url.hostname)
+  ) {
+    return null;
+  }
+  const match = CONNECTOR_CALLBACK_PATH.exec(url.pathname);
+  if (!match) {
+    return null;
+  }
+  const slug = match[1].toLowerCase();
+  if (
+    NON_CONNECTOR_CALLBACK_SLUGS.has(slug) ||
+    url.searchParams.has("integration") ||
+    url.searchParams.has("responseMode")
+  ) {
+    return null;
+  }
+  const states = url.searchParams.getAll("state");
+  if (
+    states.length !== 1 ||
+    !states[0].startsWith(ANDROID_HTTPS_STATE_PREFIX) ||
+    states[0].length <= ANDROID_HTTPS_STATE_PREFIX.length
+  ) {
+    return null;
+  }
+  return slug === "custom"
+    ? "/api/custom-connectors/oauth2/callback"
+    : `/api/connectors/${slug}/callback`;
+}
+
+function androidConnectorCallbackRedirectResponse(
+  request,
+  url,
+  resolveApiOrigin,
+) {
+  if (request.method !== "GET") {
+    return null;
+  }
+  const apiPath = androidConnectorCallbackApiPath(url);
+  if (apiPath === null) {
+    return null;
+  }
+  // Forward Android Web-origin connector OAuth callbacks straight to the
+  // API so the browser completes the grant in a single HTTP redirect chain
+  // and lands on the verified App Link without booting the SPA.
+  const target = new globalThis.URL(apiPath, resolveApiOrigin(url));
+  target.search = url.search;
+  return new globalThis.Response(null, {
+    status: 307,
+    headers: {
+      Location: target.toString(),
+      "Cache-Control": "no-store",
+      "CDN-Cache-Control": "no-store",
+      "Cloudflare-CDN-Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow",
+    },
+  });
+}
+
+export function nativeConnectorAuthorizationResponse(
+  request,
+  url,
+  resolveApiOrigin,
+) {
+  const androidCallbackRedirect = androidConnectorCallbackRedirectResponse(
+    request,
+    url,
+    resolveApiOrigin,
+  );
+  if (androidCallbackRedirect) {
+    return androidCallbackRedirect;
+  }
   const association =
     url.pathname === "/.well-known/apple-app-site-association";
   const assetLinks = url.pathname === "/.well-known/assetlinks.json";

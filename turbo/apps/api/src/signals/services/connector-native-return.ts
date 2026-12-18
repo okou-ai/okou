@@ -74,7 +74,7 @@ export function connectorHttpsReturn(
     : undefined;
 }
 
-/** Direct API-origin Android callbacks redirect to the verified App Link host. */
+/** Direct Android callbacks redirect to the verified App Link host. */
 export function connectorNativeDirectCallbackUrl(
   result: ConnectorOauthCallbackResult,
 ): string | undefined {
