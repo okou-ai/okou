@@ -413,7 +413,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                                     }
                                     "/api/custom-connectors/$customId/values" ->
                                         jsonResponse(
-                                            """{"id":"$customId","slug":"_crm","displayName":"CRM","iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"connectionId":"$customConnectionId"}""",
+                                            """{"id":"$customId","slug":"_crm","displayName":"CRM","kind":"http","prefixTemplates":[],"iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"headerInjections":[],"connectionId":"$customConnectionId"}""",
                                         )
                                     "/api/connector-accounts/$customConnectionId" -> {
                                         readbackCount.incrementAndGet()
