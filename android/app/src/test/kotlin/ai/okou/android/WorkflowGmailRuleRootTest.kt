@@ -1,11 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchBody
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchCc
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchFrom
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchTo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -77,27 +71,27 @@ internal class WorkflowGmailRuleRootTest : WorkflowRootTestFixture() {
             app.fixture.gmailConfig.copy(
                 threadId = "release-thread-64",
                 match =
-                    WorkflowAutomationVariant3EventConfigMatch(
+                    WorkflowGmailFixtureMatch(
                         from =
-                            WorkflowAutomationVariant3EventConfigMatchFrom(
+                            WorkflowGmailFixtureTextMatch(
                                 contains = "release@example.test",
                             ),
                         subject =
-                            WorkflowAutomationVariant3EventConfigMatchSubject(
+                            WorkflowGmailFixtureTextMatch(
                                 contains = "Release",
                                 doesNotContain = "newsletter",
                             ),
                         body =
-                            WorkflowAutomationVariant3EventConfigMatchBody(
+                            WorkflowGmailFixtureTextMatch(
                                 doesNotContainAny = listOf("draft, only", "internal"),
                             ),
                         to =
-                            WorkflowAutomationVariant3EventConfigMatchTo(
+                            WorkflowGmailFixtureTextMatch(
                                 contains = "team@example.test",
                                 containsAny = listOf("release@example.test", "ops@example.test"),
                             ),
                         cc =
-                            WorkflowAutomationVariant3EventConfigMatchCc(
+                            WorkflowGmailFixtureTextMatch(
                                 doesNotContain = "archive@example.test",
                             ),
                     ),

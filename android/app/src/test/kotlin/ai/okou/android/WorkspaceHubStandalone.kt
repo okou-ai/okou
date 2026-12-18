@@ -31,6 +31,7 @@ import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.workflows.WorkflowDetailHost
 import ai.okou.android.workflows.WorkflowModel
+import ai.okou.android.workflows.WorkflowUseTarget
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
@@ -85,7 +86,7 @@ internal fun WorkspaceHubStandalone(
     onClose: () -> Unit = {},
     onSource: (ArtifactChatSourceRequest) -> Unit = {},
     onCreateWorkflow: (Boolean) -> Unit = {},
-    onUseWorkflow: (ai.okou.android.api.generated.WorkflowDetail, Boolean) -> Unit = { _, _ -> },
+    onUseWorkflow: (WorkflowUseTarget, Boolean) -> Unit = { _, _ -> },
     onViewConnection: ((String, String?) -> Unit)? = null,
 ) {
     val searchState = rememberChatSearchHost(initialType = initialType).visit
@@ -276,11 +277,11 @@ internal fun WorkspaceHubStandalone(
     fun guardWorkflowEdit(action: () -> Unit): Boolean {
         val current = workflowInput?.value
         if (current?.writing == true) return false
-        if (current?.editing?.draft?.changed == true) {
+        if (current?.hasUnsavedEdits == true) {
             pendingDiscard = action
             return false
         }
-        if (current?.editing != null) workflows.edit(null)
+        if (current?.isEditing == true) workflows.clearEdit()
         action()
         return true
     }
@@ -396,7 +397,7 @@ internal fun WorkspaceHubStandalone(
         activeDetail == HubDetailKind.Workflow &&
             (!wide ||
                 searchState.type == WorkspaceSearchType.All ||
-                workflowInput?.value?.editing != null)
+                workflowInput?.value?.isEditing == true)
     BackHandler(enabled = !phoneDetailVisible && !workflowHandlesBack) {
         if (wide && artifactPage.selectedId != null) {
             closeArtifactDetail()
@@ -431,8 +432,7 @@ internal fun WorkspaceHubStandalone(
                     searchState,
                     searchInputFocus,
                     onClose = { guardWorkflowEdit { onClose() } },
-                    enabled =
-                        workflowInput?.value?.let { it.editing == null && !it.writing } ?: true,
+                    enabled = workflowInput?.value?.let { !it.isEditing && !it.writing } ?: true,
                 )
                 WorkspaceHubPane(
                     listState = listState,

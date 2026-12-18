@@ -4,28 +4,28 @@ package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1Kind
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.WorkflowAutomationVariant3
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigEvent
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigProvider
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventType
-import ai.okou.android.api.generated.WorkflowAutomationVariant3Kind
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
-import ai.okou.android.api.generated.WorkspaceWorkflowAutomations
-import ai.okou.android.api.generated.WorkspaceWorkflowAutomationsItem
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Kind
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigEvent
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatchSubject
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigProvider
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.api.generated.workflows.WorkflowSummary
+import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
+import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomationsItem
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
@@ -67,7 +67,13 @@ internal abstract class WorkflowModelTestFixture {
                 store,
                 viewModelFactory {
                     initializer {
-                        WorkflowModel(service, { true }, { throw it }) { testScheduler.currentTime }
+                        WorkflowModel(
+                            WorkflowService(service),
+                            { true },
+                            { throw it },
+                        ) {
+                            testScheduler.currentTime
+                        }
                     }
                 },
             )[WorkflowModel::class.java]
@@ -132,7 +138,7 @@ internal abstract class WorkflowModelTestFixture {
 
     protected fun WorkflowAutomationVariant1.paused() = copy(enabled = false, nextRunAt = null)
 
-    protected class Service : WorkflowService {
+    protected class Service : WorkflowOperations {
         val summary =
             WorkflowSummary(
                 id = "a1111111-1111-4111-8111-111111111111",
@@ -261,6 +267,9 @@ internal abstract class WorkflowModelTestFixture {
             return connectionsRead()
         }
 
+        override suspend fun workflowAutomation(id: String): WorkflowAutomation =
+            error("Unexpected automation read")
+
         override suspend fun updateWorkflow(
             id: String,
             request: UpdateWorkflowRequest,
@@ -348,7 +357,7 @@ private fun assertCatalogState(
     refreshing: Boolean,
     failed: Boolean = false,
 ) {
-    assertEquals(catalog, model.ui.catalog)
+    assertEquals(catalog?.map(WorkflowSummary::toCatalogItem), model.ui.catalog)
     assertEquals(refreshing, model.ui.catalogRefreshing)
     if (failed) assertTrue(model.ui.catalogFailure is WorkflowReadFailure.Failed)
     else assertNull(model.ui.catalogFailure)
@@ -387,7 +396,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         }
 
         reopen(model)
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
         assertTrue(model.ui.rules?.isEmpty() == true)
         assertEquals(setOf("gmail"), model.ui.connections)
         assertEquals(service.detail, model.ui.detail)
@@ -397,7 +406,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(2, service.detailReads)
 
         advanceTimeBy(597_000)
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
         reopen(model)
         assertNull(model.ui.catalog)
         assertTrue(model.ui.rules?.isEmpty() == true)
@@ -419,7 +428,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         reopen(model)
         assertNull(model.ui.detail)
         release(refresh)
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
         assertEquals(service.detail, model.ui.detail)
     }
 
@@ -555,14 +564,14 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertCatalogState(model, null, refreshing = true)
 
         completeAndRun(response, listOf(service.summary))
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
         assertNull(model.ui.catalogFailure)
     }
 
     @Test
     fun foregroundingRefreshesTheFailedCatalogWhileOnlySearchIsOpen() = check { service, model ->
         openSearch(model)
-        val saved = listOf(service.summary)
+        val saved = listOf(service.summary.toCatalogItem())
         assertEquals(saved, model.ui.catalog)
         model.searchVisibilityChanged(false)
 
@@ -584,7 +593,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         service.catalogRead = { refreshed }
         reforeground(model)
         assertEquals(8, service.catalogReads)
-        assertEquals(refreshed, model.ui.catalog)
+        assertEquals(refreshed.map(WorkflowSummary::toCatalogItem), model.ui.catalog)
         assertNull(model.ui.catalogFailure)
         assertEquals(0, service.ruleReads)
         assertEquals(0, service.connectionReads)
@@ -632,7 +641,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
             advance(5_999)
             assertEquals(listOf(0L, 3_000L), catalogAttempts)
-            assertEquals(listOf(service.summary), model.ui.catalog)
+            assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
             assertNull(model.ui.catalogFailure)
             assertNull(model.ui.detailFailure)
             assertEquals(editing, model.ui.editor)
@@ -640,7 +649,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
             advance(1)
             assertTrue(model.ui.catalogFailure is WorkflowReadFailure.Failed)
-            assertEquals(listOf(service.summary), model.ui.catalog)
+            assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
             assertEquals(editing, model.ui.editor)
             advance(60_000)
             assertEquals(listOf(0L, 3_000L, 6_000L), catalogAttempts)
@@ -664,7 +673,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         service.catalogRead = { listOf(service.summary) }
         showDirectory(model)
         assertEquals(2, service.catalogReads)
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
     }
 
     @Test
@@ -677,7 +686,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
         openWorkflow(model, service.summary.id)
         assertNull(model.ui.detail)
-        assertEquals(listOf(latestSummary), model.ui.catalog)
+        assertEquals(listOf(latestSummary.toCatalogItem()), model.ui.catalog)
         assertEquals(listOf(active), model.ui.rules?.get(service.summary.id))
 
         completeAndRun(
@@ -685,7 +694,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             service.detail.copy(automations = listOf(active.copy(enabled = false))),
         )
         assertEquals(latestSummary.displayName, model.ui.detail?.displayName)
-        assertEquals(listOf(latestSummary), model.ui.catalog)
+        assertEquals(listOf(latestSummary.toCatalogItem()), model.ui.catalog)
         assertEquals(listOf(active), model.ui.detail?.automations)
         assertEquals(listOf(active), model.ui.rules?.get(service.summary.id))
     }
@@ -728,7 +737,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     @Test
     fun directoryKeepsConfirmedSummaryWhenOlderCatalogArrives() = check { service, model ->
         showDirectory(model)
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
 
         val catalog = service.holdCatalog()
         advanceTimeBy(600_000)
@@ -750,12 +759,12 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(published.displayName, model.ui.detail?.displayName)
         model.select(null)
         completeAndRun(catalog, listOf(service.summary))
-        assertEquals(listOf(published), model.ui.catalog)
+        assertEquals(listOf(published.toCatalogItem()), model.ui.catalog)
 
         model.visibilityChanged(false)
         advanceTimeBy(600_000)
         showDirectory(model)
-        assertEquals(listOf(service.summary), model.ui.catalog)
+        assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
     }
 
     @Test
@@ -764,7 +773,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         val previous = listOf(service.summary, other)
         service.catalogRead = { previous }
         showDirectory(model)
-        assertEquals(previous, model.ui.catalog)
+        assertEquals(previous.map(WorkflowSummary::toCatalogItem), model.ui.catalog)
 
         val catalog = service.holdCatalog()
         advanceTimeBy(600_000)
@@ -773,11 +782,11 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         service.detailRead = { throw httpError(404) }
         selectAndRun(model, service.summary.id)
         assertEquals(WorkflowReadFailure.Unavailable, model.ui.detailFailure)
-        assertEquals(listOf(other), model.ui.catalog)
+        assertEquals(listOf(other.toCatalogItem()), model.ui.catalog)
         model.select(null)
 
         completeAndRun(catalog, previous)
-        assertEquals(listOf(other), model.ui.catalog)
+        assertEquals(listOf(other.toCatalogItem()), model.ui.catalog)
     }
 
     @Test
@@ -792,7 +801,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         model.visibilityChanged(false)
         advanceTimeBy(540_000)
         showDirectory(model)
-        assertEquals(emptyList<WorkflowSummary>(), model.ui.catalog)
+        assertEquals(emptyList<WorkflowCatalogItem>(), model.ui.catalog)
         assertEquals(1, service.detailReads)
 
         service.detailRead = { throw httpError(404) }
@@ -823,7 +832,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
             editAndSave(model, model.editableInstructions().withInstruction("Confirmed"))
 
             assertEquals("Confirmed", model.ui.detail?.instruction)
-            assertEquals(listOf(service.summary), model.ui.catalog)
+            assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
             assertTrue(model.ui.rules?.isEmpty() == true)
             assertEquals(1, service.connectionReads)
             completeAndRun(connections, setOf("gmail"))

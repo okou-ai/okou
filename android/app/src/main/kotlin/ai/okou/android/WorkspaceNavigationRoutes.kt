@@ -428,7 +428,7 @@ internal data class WorkspaceWorkflowGuards(
 )
 
 internal fun WorkflowState.workspaceGuards() =
-    WorkspaceWorkflowGuards(editing != null, writing, editing?.draft?.changed == true)
+    WorkspaceWorkflowGuards(isEditing, writing, hasUnsavedEdits)
 
 @Composable
 internal fun WorkspaceSearchLifecycleEffect(

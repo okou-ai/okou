@@ -4,8 +4,6 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.EmptyWorkspaceSearchService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
@@ -26,8 +24,10 @@ import ai.okou.android.connectors.CustomConnectorKind
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.state.ConnectorDirectoryScope
+import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
+import ai.okou.android.workflows.WorkflowVisibility
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -477,10 +477,10 @@ class WorkspaceSearchModelTest {
             WorkflowState(
                 catalog =
                     listOf(
-                        workflowSummary("team-a", WorkflowSummaryVisibility.PUBLIC),
-                        workflowSummary("team-b", WorkflowSummaryVisibility.PUBLIC),
-                        workflowSummary("team-c", WorkflowSummaryVisibility.PUBLIC),
-                        workflowSummary("mine", WorkflowSummaryVisibility.PRIVATE),
+                        workflowSummary("team-a", WorkflowVisibility.Public),
+                        workflowSummary("team-b", WorkflowVisibility.Public),
+                        workflowSummary("team-c", WorkflowVisibility.Public),
+                        workflowSummary("mine", WorkflowVisibility.Private),
                     ),
             )
         val result = state.searchCatalog("daily") as SearchRead.Ready
@@ -540,17 +540,16 @@ class WorkspaceSearchModelTest {
         val shared =
             workflowSummary(
                 id = "shared-wf",
-                visibility = WorkflowSummaryVisibility.PUBLIC,
+                visibility = WorkflowVisibility.Public,
                 name = "release-shared",
                 displayName = "Shared release",
                 description = "Shared release notes",
-                ownerUserId = "user-b",
                 canManage = false,
             )
         val privateWorkflow =
             workflowSummary(
                 id = "private-wf",
-                visibility = WorkflowSummaryVisibility.PRIVATE,
+                visibility = WorkflowVisibility.Private,
                 name = "release-private",
                 displayName = "Private release",
                 description = "Personal checklist",
@@ -682,25 +681,19 @@ class WorkspaceSearchModelTest {
 
     private fun workflowSummary(
         id: String,
-        visibility: WorkflowSummaryVisibility,
+        visibility: WorkflowVisibility,
         name: String = id,
         displayName: String = "Daily $id",
         description: String = "Automate $id",
-        ownerUserId: String = "user-a",
         canManage: Boolean = true,
     ) =
-        WorkflowSummary(
+        WorkflowCatalogItem(
             id = id,
             name = name,
             displayName = displayName,
             description = description,
             visibility = visibility,
-            ownerUserId = ownerUserId,
-            createdAt = CHAT_DATE,
             canManage = canManage,
-            canPublish = canManage,
-            official = null,
-            importSource = null,
         )
 
     private suspend fun withStore(file: File, run: suspend (SearchRecentChatsStore) -> Unit) =

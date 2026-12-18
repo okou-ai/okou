@@ -38,6 +38,8 @@ include(":core:api-push")
 
 include(":core:api-remote-devices")
 
+include(":core:api-workflows")
+
 include(":core:auth")
 
 include(":core:markdown")
