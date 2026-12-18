@@ -87,7 +87,9 @@ const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
   scope: literal("sandbox"),
   threadId: uuid().nullable(),
   threadHidden: boolean().optional(),
-  // Require once tokens from pre-claim API deployments have expired (3h).
+  // Draining Runners can still present a token from a pre-claim API.
+  // Require this after old issuers leave service and rollback, their last
+  // tokens expire (3h), and the affected Runs finish finalization.
   launchFramework: string().min(1).optional(),
   modelBillable: boolean(),
   modelUsageProvider: string().min(1).nullable(),
