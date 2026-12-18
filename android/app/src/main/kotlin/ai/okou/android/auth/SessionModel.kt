@@ -357,7 +357,7 @@ class SessionModel(
     private val appEntrySwitch = ExternalWorkspaceSwitchState()
     private var observedShortcutScope: Pair<String, String>? = null
     private var shortcutSyncJob: Job? = null
-    private var shortcutSyncIdentity: WorkspaceIdentity? = null
+    private var shortcutSyncChats: ChatListModel? = null
     private val resolvedHomeScreenMaintenance by lazy {
         homeScreenMaintenance ?: HomeScreenMaintenance(viewModelScope)
     }
@@ -425,6 +425,7 @@ class SessionModel(
         }
         generation++
         pushForeground?.clearWorkspace(this)
+        cancelShortcutSync()
         entrySelection = null
         workspaceSwitchJob?.cancel()
         workspaceSwitchJob = null
@@ -646,6 +647,12 @@ class SessionModel(
         syncDynamicShortcuts(state)
     }
 
+    private fun cancelShortcutSync() {
+        shortcutSyncJob?.cancel()
+        shortcutSyncJob = null
+        shortcutSyncChats = null
+    }
+
     private fun enqueueHomeScreenMaintenance(action: suspend () -> Unit): Job =
         resolvedHomeScreenMaintenance.enqueue(action)
 
@@ -662,9 +669,7 @@ class SessionModel(
                 state.stage == SessionStage.AccessRemoved ||
                 state.stage == SessionStage.UpdateRequired
         if (shouldClear) {
-            shortcutSyncJob?.cancel()
-            shortcutSyncJob = null
-            shortcutSyncIdentity = null
+            cancelShortcutSync()
             observedShortcutScope = null
             enqueueHomeScreenMaintenance {
                 shortcutPublisher?.clear()
@@ -673,8 +678,7 @@ class SessionModel(
             return
         }
         if (activeIdentity == null) {
-            shortcutSyncJob?.cancel()
-            shortcutSyncJob = null
+            cancelShortcutSync()
             return
         }
         val activeScope = activeIdentity.userId to activeIdentity.workspaceId
@@ -686,9 +690,7 @@ class SessionModel(
                 snapshotPublisher?.clearIfMismatch(activeIdentity)
             }
         } else if (previousScope != activeScope) {
-            shortcutSyncJob?.cancel()
-            shortcutSyncJob = null
-            shortcutSyncIdentity = null
+            cancelShortcutSync()
             observedShortcutScope = activeScope
             enqueueHomeScreenMaintenance {
                 shortcutPublisher?.clear()
@@ -696,9 +698,9 @@ class SessionModel(
             }
         }
         val ready = state.ready ?: return
-        if (shortcutSyncIdentity == ready.identity && shortcutSyncJob?.isActive == true) return
-        shortcutSyncJob?.cancel()
-        shortcutSyncIdentity = ready.identity
+        if (shortcutSyncChats === ready.chats && shortcutSyncJob?.isActive == true) return
+        cancelShortcutSync()
+        shortcutSyncChats = ready.chats
         val targetIdentity = ready.identity
         val chats = ready.chats
         val composer = ready.composer
@@ -2407,9 +2409,7 @@ class SessionModel(
                     notificationTaps?.clear()
                     appEntries?.clear()
                     if (dynamicShortcuts != null || widgetSnapshot != null) {
-                        shortcutSyncJob?.cancel()
-                        shortcutSyncJob = null
-                        shortcutSyncIdentity = null
+                        cancelShortcutSync()
                         observedShortcutScope = null
                         val clearJob = enqueueHomeScreenMaintenance {
                             dynamicShortcuts?.clear()
@@ -2471,9 +2471,6 @@ class SessionModel(
         pushForeground?.clearOwner(this)
         cancelNotificationSwitch()
         cancelAppEntrySwitch()
-        shortcutSyncJob?.cancel()
-        shortcutSyncJob = null
-        shortcutSyncIdentity = null
         observedShortcutScope = null
         cancelSignOut()
         retire()

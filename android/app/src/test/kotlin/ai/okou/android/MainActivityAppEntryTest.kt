@@ -767,6 +767,61 @@ class MainActivityAppEntryTest {
     }
 
     @Test
+    fun reboundSameWorkspaceRestartsShortcutAndWidgetSyncOnNewChatModel() {
+        val store = RecordingShortcutStore()
+        val widgetStore = RecordingWidgetSnapshotStore()
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+                    ),
+            )
+        withMainController { activity, _ ->
+            waitUntilIdle {
+                store.latest.map { it.threadId } == listOf(THREAD_A) &&
+                    widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_A)
+            }
+            val model = sessionModel(activity)
+            val initialReady = requireNotNull(model.uiState.value.ready)
+
+            // Rebind the exact same WorkspaceIdentity with a new ChatListModel via retry().
+            app.chatServicesByWorkspace =
+                mapOf(
+                    "org-a" to
+                        workspaceChatService(
+                            listOf(
+                                Triple(THREAD_A, "Thread A", RUN_A to "Answer A"),
+                                Triple(THREAD_B, "Thread B", RUN_B to "Answer B"),
+                            ),
+                        ),
+                )
+            model.retry(model.uiState.value.generation)
+
+            waitUntilIdle {
+                val rebound = model.uiState.value.ready
+                rebound != null &&
+                    rebound.chats !== initialReady.chats &&
+                    store.latest.map { it.threadId } == listOf(THREAD_A, THREAD_B) &&
+                    widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_A, THREAD_B)
+            }
+            val reboundReady = requireNotNull(model.uiState.value.ready)
+            assertEquals(initialReady.identity, reboundReady.identity)
+            assertTrue(reboundReady.chats !== initialReady.chats)
+            assertEquals(0, store.clearCount)
+            assertEquals(0, widgetStore.clearCount)
+        }
+    }
+
+    @Test
     fun crossInboxEntriesClearStalePendingSharesAndCancelPendingWorkspaceSwitch() {
         // ShareEntryActivity clears stale pending notification taps and app entries on submit.
         app.notificationTaps.submit(
