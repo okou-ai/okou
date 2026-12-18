@@ -7,8 +7,12 @@ import type {
 } from "@okouai/core/node-tunnel/session";
 import type { IrohV3Dial } from "@okouai/core/node-tunnel/v3/local";
 import { server } from "../../../mocks/server";
+import { testContext } from "../../../test/cli-context";
+import { deferred } from "../../../test-fixtures/ably-realtime";
+import { pingDaemon, requestDaemon, serveRemoteDaemon } from "../daemon";
 import { openCliTunnel, openSandboxTunnel, type CliTunnel } from "../tunnel";
 
+const cli = testContext();
 const BASE_URL = "http://localhost:3000";
 const CONNECT_V3_URL = `${BASE_URL}/api/node-tunnel/v3/connect`;
 const TICKETS_URL = `${BASE_URL}/api/node-tunnel/tickets`;
@@ -23,6 +27,7 @@ const TARGET_RUN_ID = "33333333-3333-4333-8333-333333333333";
 function makeFakeSession(
   services: string[],
   kind: NodeTunnelWelcome["kind"] = "standalone",
+  ticketExp = Math.floor(Date.now() / 1000) + 300,
 ): NodeTunnelSession {
   let resolveClosed!: (reason: string) => void;
   const closed = new Promise<string>((resolve) => {
@@ -30,14 +35,14 @@ function makeFakeSession(
   });
   return {
     welcome: {
-      version: 2,
+      version: 3,
       nodeId: NODE_ID,
       kind,
       nodeVersion: "1.27.0",
       services,
       limits: { maxStreams: 128 },
       sessionId: "v3-session-1",
-      ticketExp: Math.floor(Date.now() / 1000) + 300,
+      ticketExp,
       endpointId: ENDPOINT_ID,
       transportPath: "direct",
     },
@@ -183,6 +188,102 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     expect(session.reauth).toHaveBeenCalledWith("ticket-2");
     expect(grants).toBe(2);
     expect(tunnel.ticket()).toBe("ticket-1");
+  });
+
+  it("retires the expired daemon after a 503 without interrupting its work or unlinking the replacement", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("TMPDIR", await cli.directory());
+    const expiry = Math.floor(Date.now() / 1000) + 61;
+    let grants = 0;
+    server.use(
+      http.post(CONNECT_V3_URL, () => {
+        grants += 1;
+        if (grants === 2) {
+          return HttpResponse.json(
+            { error: { code: "SERVICE_UNAVAILABLE", message: "Brief outage" } },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json({
+          service: "control",
+          ticket: `ticket-${grants}`,
+          ticketExp: grants === 1 ? expiry : expiry + 300,
+          target: {
+            nodeId: NODE_ID,
+            endpointId: ENDPOINT_ID,
+            relayUrls: [],
+            directAddrs: ["127.0.0.1:9000"],
+          },
+        });
+      }),
+    );
+    const log = vi.fn();
+    const start = async (session: NodeTunnelSession) => {
+      const device = await openCliTunnel({
+        v3: true,
+        service: "control",
+        connectionId: CONNECTION_ID,
+        services: ["svc:resources"],
+        dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
+        log,
+      });
+      const handle = await serveRemoteDaemon(
+        CONNECTION_ID,
+        device,
+        "control",
+        true,
+      );
+      onTestFinished(handle.close);
+      return handle.socketPath;
+    };
+    const session = makeFakeSession(["svc:control"], "standalone", expiry);
+    const path = await start(session);
+    await vi.waitFor(
+      () => {
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining("Brief outage"),
+        );
+      },
+      { timeout: 3000 },
+    );
+    expect(await pingDaemon(path)).toBe(true);
+    const started = deferred<void>();
+    const reply = deferred<void>();
+    onTestFinished(() => {
+      reply.resolve();
+    });
+    vi.mocked(session.openStream).mockResolvedValue({
+      writable: new WritableStream({ close: started.resolve }),
+      readable: new ReadableStream({
+        async start(controller) {
+          await reply.promise;
+          controller.enqueue(
+            new TextEncoder().encode(
+              "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}",
+            ),
+          );
+          controller.close();
+        },
+      }),
+      reset: vi.fn(),
+    });
+    const snapshot = requestDaemon(
+      CONNECTION_ID,
+      { type: "resources", reason: "Inspect CPU" },
+      undefined,
+      true,
+    );
+    await started.promise;
+    using _clock = vi.spyOn(Date, "now").mockReturnValue(expiry * 1000);
+    expect(await pingDaemon(path)).toBe(false);
+    const next = await start(makeFakeSession(["svc:control"]));
+    expect(next).toBe(path);
+    reply.resolve();
+    await expect(snapshot).resolves.toEqual({});
+    await session.closed;
+    expect(await pingDaemon(next)).toBe(true);
+    expect(grants).toBe(3);
   });
 
   it.each([

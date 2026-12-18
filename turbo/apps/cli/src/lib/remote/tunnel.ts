@@ -28,7 +28,7 @@ declare const __CLI_VERSION__: string;
 // 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
 // open gives up after 90 s, the legacy pipe's pairing timeout.
 const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
-// Renew once a minute before expiry. A failed renewal leaves open streams intact.
+// Renew one minute before expiry. A failed renewal leaves open streams intact.
 const V2_RENEW_RETRY_MS = 15_000;
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
@@ -38,6 +38,8 @@ export interface CliTunnel {
   readonly session: NodeTunnelSession;
   /** Ticket for service request headers; renewed while the tunnel is open. */
   ticket(): string;
+  /** Stop issuing new credentials while the daemon drains admitted work. */
+  stopRenewal?(): void;
   /** The calling run's chat thread, for the Desktop activity log. */
   readonly managed?: boolean;
   readonly thread: {
@@ -280,6 +282,7 @@ function manageTunnel(
       .then(async (next) => {
         if (!renewing) return;
         await opened.reauth(next.ticket);
+        if (!renewing) return;
         ticket = next.ticket;
         scheduleFromExpiry(next.ticketExp);
       })
@@ -303,6 +306,7 @@ function manageTunnel(
 
   return {
     session: opened,
+    stopRenewal,
     ticket: () => {
       return ticket;
     },
