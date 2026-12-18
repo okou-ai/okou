@@ -79,6 +79,9 @@ class MainActivity : AppCompatActivity() {
     private val pushRegistrar
         get() = (application as OkouApplication).pushRegistrar
 
+    private val incomingShares
+        get() = (application as OkouApplication).incomingShares
+
     private val notificationTaps
         get() = (application as OkouApplication).notificationTaps
 
@@ -132,6 +135,7 @@ class MainActivity : AppCompatActivity() {
                     appEntries = app.appEntries,
                     dynamicShortcuts = app.dynamicShortcuts,
                     widgetSnapshot = app.widgetSnapshotPublisher,
+                    homeScreenScope = app.homeScreenScope,
                     defaultWorkspaceName = {
                         ContextCompat.getString(app, R.string.auth_default_workspace_name)
                     },
@@ -162,7 +166,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        val incomingShares = (application as OkouApplication).incomingShares
         if (savedInstanceState == null) keepColdStartWindow(authentication)
         setContent {
             val sessionState by authentication.uiState.collectAsStateWithLifecycle()
@@ -397,6 +400,7 @@ class MainActivity : AppCompatActivity() {
         clearNotificationDestinationExtras(intent)
         if (destination != null) {
             appEntries.clear()
+            incomingShares.clear()
             notificationTaps.submit(destination)
             return true
         }
@@ -408,6 +412,7 @@ class MainActivity : AppCompatActivity() {
         clearAppEntryExtras(intent)
         if (request != null) {
             notificationTaps.clear()
+            incomingShares.clear()
             appEntries.submit(request)
             return true
         }

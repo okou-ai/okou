@@ -10,11 +10,15 @@ import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -365,6 +369,136 @@ class StatusChatsWidgetSnapshotTest {
         assertFalse(publisher.onRunPushReceived(payload(userId = "user-b", workspaceId = "org-a")))
         assertFalse(publisher.onRunPushReceived(payload(userId = "user-a", workspaceId = "org-b")))
         assertEquals(0, refreshes)
+    }
+
+    @Test
+    fun pushReceiptUpgradesUntitledChatTitleAcrossLocaleChangeWhilePreservingExplicitTitles() {
+        val state =
+            ChatListUiState(
+                threads =
+                    listOf(
+                        chat("t-untitled", title = "  ", sortAt = "2026-12-17T10:00:00Z"),
+                        chat("t-explicit", title = "New chat", sortAt = "2026-12-17T09:00:00Z"),
+                    ),
+                confirmedAt = 1_000L,
+                indicators =
+                    Indicators(
+                        threads = mapOf("t-untitled" to IndicatorsThreadsValue.ACTIVE),
+                        unreadAt = emptyMap(),
+                    ),
+            )
+        val snapshot =
+            projectStatusChatsWidgetSnapshot(
+                identity = identity,
+                state = state,
+                draftThreadIds = emptySet(),
+                untitledLabel = { "New chat" },
+                nowMillis = 5_000L,
+            )
+        val untitledRow = snapshot.chats.first { it.threadId == "t-untitled" }
+        val explicitRow = snapshot.chats.first { it.threadId == "t-explicit" }
+        assertEquals("New chat", untitledRow.title)
+        assertTrue(untitledRow.untitled)
+        assertEquals("New chat", explicitRow.title)
+        assertFalse(explicitRow.untitled)
+
+        // Blank push title refreshes the localized untitled label and keeps untitled = true.
+        val afterBlankPush =
+            checkNotNull(
+                applyPushReceiptToSnapshot(
+                    current = snapshot,
+                    payload = payload(threadId = "t-untitled", title = "   "),
+                    untitledLabel = { "新对话" },
+                    nowMillis = 6_000L,
+                ),
+            )
+        val refreshedUntitled = afterBlankPush.chats.first { it.threadId == "t-untitled" }
+        assertEquals("新对话", refreshedUntitled.title)
+        assertTrue(refreshedUntitled.untitled)
+
+        // Real generated title upgrades the untitled row even though the locale changed.
+        val afterGeneratedTitle =
+            checkNotNull(
+                applyPushReceiptToSnapshot(
+                    current = afterBlankPush,
+                    payload = payload(threadId = "t-untitled", title = "Q4 Launch Plan"),
+                    untitledLabel = { "新对话" },
+                    nowMillis = 7_000L,
+                ),
+            )
+        val upgraded = afterGeneratedTitle.chats.first { it.threadId == "t-untitled" }
+        assertEquals("Q4 Launch Plan", upgraded.title)
+        assertFalse(upgraded.untitled)
+
+        // An explicitly titled chat named "New chat" keeps its explicit title.
+        val afterExplicitPush =
+            checkNotNull(
+                applyPushReceiptToSnapshot(
+                    current = afterGeneratedTitle,
+                    payload = payload(threadId = "t-explicit", title = "Ignored push title"),
+                    untitledLabel = { "新对话" },
+                    nowMillis = 8_000L,
+                ),
+            )
+        val preserved = afterExplicitPush.chats.first { it.threadId == "t-explicit" }
+        assertEquals("New chat", preserved.title)
+        assertFalse(preserved.untitled)
+    }
+
+    @Test
+    fun publisherClearCompletesUnderNonCancellableEvenWhenCallerCancelsWaitingForLock() = runTest {
+        val writeStarted = CompletableDeferred<Unit>()
+        val allowWriteFinish = CompletableDeferred<Unit>()
+        val store =
+            object : WidgetSnapshotStore {
+                var current: StatusChatsWidgetSnapshot? = null
+                var clearCount = 0
+
+                override val hasCachedValue: Boolean = true
+
+                override fun peekCached(): StatusChatsWidgetSnapshot? = current
+
+                override suspend fun read(): StatusChatsWidgetSnapshot? = current
+
+                override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
+                    writeStarted.complete(Unit)
+                    allowWriteFinish.await()
+                    current = snapshot
+                }
+
+                override suspend fun clear() {
+                    current = null
+                    clearCount++
+                }
+            }
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val publisher =
+            StatusChatsWidgetPublisher(
+                store = store,
+                untitledLabel = { "New chat" },
+                onChanged = { refreshes += it },
+                ioDispatcher = Dispatchers.Unconfined,
+            )
+        val confirmed =
+            ChatListUiState(
+                threads = listOf(chat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z")),
+                confirmedAt = 1_000L,
+            )
+
+        val publishJob =
+            launch(start = CoroutineStart.UNDISPATCHED) { publisher.publish(identity, confirmed) }
+        writeStarted.await()
+
+        val clearJob = launch(start = CoroutineStart.UNDISPATCHED) { publisher.clear() }
+        clearJob.cancel()
+
+        allowWriteFinish.complete(Unit)
+        publishJob.join()
+        clearJob.join()
+
+        assertEquals(1, store.clearCount)
+        assertNull(store.read())
+        assertNull(refreshes.last())
     }
 
     @Test

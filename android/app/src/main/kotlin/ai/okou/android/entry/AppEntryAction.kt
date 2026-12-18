@@ -1,21 +1,15 @@
 package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
+import ai.okou.android.push.MAX_EXTERNAL_IDENTIFIER_LENGTH
+import ai.okou.android.push.isValidExternalUuid
+import ai.okou.android.push.safeIntentStringExtra
 import android.content.Context
 import android.content.Intent
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-private const val UUID_HEX = "[0-9a-fA-F]"
-private val EntryUuidPattern =
-    Regex(
-        "$UUID_HEX{8}-$UUID_HEX{4}-[1-8]$UUID_HEX{3}-[89abAB]$UUID_HEX{3}-$UUID_HEX{12}|" +
-            "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff",
-    )
-
-private const val MAX_ENTRY_IDENTIFIER_LENGTH = 512
 
 const val ACTION_ENTRY_NEW_CHAT = "ai.okou.android.action.ENTRY_NEW_CHAT"
 const val ACTION_ENTRY_VOICE_INPUT = "ai.okou.android.action.ENTRY_VOICE_INPUT"
@@ -213,13 +207,13 @@ fun clearAppEntryExtras(intent: Intent?) {
 }
 
 private fun extractOpenChatAction(intent: Intent): AppEntryAction.OpenChat? {
-    val userId = safeStringExtra(intent, EXTRA_ENTRY_USER_ID) ?: return null
-    val workspaceId = safeStringExtra(intent, EXTRA_ENTRY_WORKSPACE_ID) ?: return null
-    val threadId = safeStringExtra(intent, EXTRA_ENTRY_THREAD_ID) ?: return null
+    val userId = safeIntentStringExtra(intent, EXTRA_ENTRY_USER_ID) ?: return null
+    val workspaceId = safeIntentStringExtra(intent, EXTRA_ENTRY_WORKSPACE_ID) ?: return null
+    val threadId = safeIntentStringExtra(intent, EXTRA_ENTRY_THREAD_ID) ?: return null
     if (
-        userId.length > MAX_ENTRY_IDENTIFIER_LENGTH ||
-            workspaceId.length > MAX_ENTRY_IDENTIFIER_LENGTH ||
-            !EntryUuidPattern.matches(threadId)
+        userId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH ||
+            workspaceId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH ||
+            !isValidExternalUuid(threadId)
     ) {
         return null
     }
@@ -229,10 +223,3 @@ private fun extractOpenChatAction(intent: Intent): AppEntryAction.OpenChat? {
         threadId = threadId,
     )
 }
-
-private fun safeStringExtra(intent: Intent, name: String): String? =
-    try {
-        intent.getStringExtra(name)?.trim()?.takeIf { it.isNotEmpty() }
-    } catch (_: RuntimeException) {
-        null
-    }

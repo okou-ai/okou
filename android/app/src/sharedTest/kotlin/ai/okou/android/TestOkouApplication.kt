@@ -118,6 +118,7 @@ open class TestOkouApplication : OkouApplication() {
 
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
+        incomingShares.clear()
         notificationTaps.clear()
         appEntries.clear()
         dynamicShortcutsOverride = null

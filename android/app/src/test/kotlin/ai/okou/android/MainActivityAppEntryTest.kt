@@ -22,11 +22,15 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction
+import ai.okou.android.entry.AppEntryRequest
 import ai.okou.android.entry.DynamicChatShortcut
 import ai.okou.android.entry.DynamicShortcutStore
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.entry.buildAppEntryIntent
 import ai.okou.android.entry.extractAppEntryRequest
+import ai.okou.android.push.NotificationDestination
+import ai.okou.android.push.PushNotificationRenderer
+import ai.okou.android.share.IncomingShare
 import ai.okou.android.widget.StatusChatsWidgetPublisher
 import ai.okou.android.widget.StatusChatsWidgetSnapshot
 import ai.okou.android.widget.WidgetChatRow
@@ -34,6 +38,7 @@ import ai.okou.android.widget.WidgetChatState
 import ai.okou.android.widget.WidgetSnapshotStore
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -44,15 +49,20 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -90,6 +100,7 @@ class MainActivityAppEntryTest {
 
     @After
     fun resetFixture() {
+        app.incomingShares.clear()
         app.appEntries.clear()
         app.notificationTaps.clear()
         app.dynamicShortcutsOverride = null
@@ -531,9 +542,286 @@ class MainActivityAppEntryTest {
         }
     }
 
+    @Test
+    fun composerKeystrokesDoNotRepublishDynamicShortcutsOrWidgetSnapshots() {
+        val store = RecordingShortcutStore()
+        val widgetStore = RecordingWidgetSnapshotStore()
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+                    ),
+            )
+        withMainController { _, _ ->
+            waitUntilIdle { store.setCount == 1 && widgetStore.writeCount == 1 }
+
+            compose.onNodeWithText("New chat").performClick()
+            waitForNode(hasTestTag("message_input"))
+            compose.onNodeWithTag("message_input").performTextInput("Hello")
+            compose.onNodeWithTag("message_input").performTextInput(" ")
+            compose.onNodeWithTag("message_input").performTextInput("world")
+            waitForText("Hello world")
+            assertEquals(1, store.setCount)
+            assertEquals(1, widgetStore.writeCount)
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("Thread A")
+            compose.onNodeWithText("Thread A").performClick()
+            waitForText("Answer A", substring = true)
+            waitForNode(hasTestTag("message_input"))
+            val setsBeforeDraft = store.setCount
+            val writesBeforeDraft = widgetStore.writeCount
+
+            // First character flips hasDraft false -> true (widget updates once, shortcuts skip).
+            compose.onNodeWithTag("message_input").performTextInput("Draft")
+            waitUntilIdle {
+                widgetStore.writeCount == writesBeforeDraft + 1 &&
+                    widgetStore.latest?.chats?.firstOrNull()?.hasDraft == true
+            }
+            assertEquals(setsBeforeDraft, store.setCount)
+
+            // Additional keystrokes inside the same thread trigger zero shortcut or widget writes.
+            compose.onNodeWithTag("message_input").performTextInput(" one")
+            compose.onNodeWithTag("message_input").performTextInput(" two")
+            waitForText("Draft one two")
+            assertEquals(setsBeforeDraft, store.setCount)
+            assertEquals(writesBeforeDraft + 1, widgetStore.writeCount)
+        }
+    }
+
+    @Test
+    fun privacyClearCompletesAfterActivityDestroyedMidSignOut() {
+        val clearStarted = CompletableDeferred<Unit>()
+        val allowClearFinish = CompletableDeferred<Unit>()
+        val clearCompleted = CountDownLatch(1)
+        val store = RecordingShortcutStore()
+        val widgetStore =
+            RecordingWidgetSnapshotStore().apply {
+                onClear = {
+                    clearStarted.complete(Unit)
+                    allowClearFinish.await()
+                }
+                afterClear = { clearCompleted.countDown() }
+            }
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+                    ),
+            )
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        var destroyed = false
+        try {
+            controller.setup()
+            waitUntilIdle { store.setCount == 1 && widgetStore.writeCount == 1 }
+
+            val model = sessionModel(controller.get())
+            model.signOut(model.uiState.value.generation)
+            waitUntilIdle { clearStarted.isCompleted }
+
+            // Destroy Activity and SessionModel while widget clear is still suspended.
+            controller.pause().stop().destroy()
+            destroyed = true
+
+            allowClearFinish.complete(Unit)
+            assertTrue(clearCompleted.await(5, TimeUnit.SECONDS))
+            assertTrue(store.clearCount >= 1)
+            assertTrue(widgetStore.clearCount >= 1)
+            assertTrue(store.latest.isEmpty())
+            assertNull(widgetStore.latest)
+        } finally {
+            allowClearFinish.complete(Unit)
+            if (!destroyed) controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun crossInboxEntriesClearStalePendingSharesAndCancelPendingWorkspaceSwitch() {
+        // ShareEntryActivity clears stale pending notification taps and app entries on submit.
+        app.notificationTaps.submit(
+            NotificationDestination(
+                userId = "user-a",
+                workspaceId = "org-b",
+                threadId = THREAD_B,
+                runId = RUN_B,
+                notificationId = "stale-notif",
+            ),
+        )
+        app.appEntries.submit(
+            AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", THREAD_B)),
+        )
+        val shareIntent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "From share sheet")
+            }
+        Robolectric.buildActivity(ShareEntryActivity::class.java, shareIntent).create().destroy()
+        assertNull(app.notificationTaps.pending.value)
+        assertNull(app.appEntries.pending.value)
+        assertEquals("From share sheet", app.incomingShares.pending.value?.text)
+        app.incomingShares.clear()
+
+        val auth = app.authentication as TestAuthentication
+        val switchStarted = CompletableDeferred<Unit>()
+        val allowSwitchFinish = CompletableDeferred<Unit>()
+        auth.selectAction = { _, _ ->
+            switchStarted.complete(Unit)
+            allowSwitchFinish.await()
+        }
+        auth.state.value =
+            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
+                .copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                )
+        auth.cachedMembership = { WorkspaceMembership("org-a", "Workspace A", "org:member") }
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+                    ),
+                "org-b" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_B, "Thread B", RUN_B to "Answer B")),
+                    ),
+            )
+        try {
+            withMainController { activity, sendNewIntent ->
+                waitUntilIdle { readyWorkspaceId(activity) == "org-a" }
+
+                // Start a cross-workspace OpenChat switch and supersede it with an incoming share.
+                sendNewIntent(
+                    buildAppEntryIntent(
+                        app,
+                        AppEntryAction.OpenChat("user-a", "org-b", THREAD_B),
+                    ),
+                )
+                waitUntilIdle { switchStarted.isCompleted }
+
+                app.incomingShares.submit(IncomingShare(text = "Share cancels switch"))
+                waitForText("Share cancels switch")
+                assertNull(app.appEntries.pending.value)
+                assertEquals("org-a", readyWorkspaceId(activity))
+
+                // Incoming notification tap or app entry clears any pending incoming share.
+                app.incomingShares.submit(IncomingShare(text = "Stale share before app entry"))
+                assertNotNull(app.incomingShares.pending.value)
+                sendNewIntent(buildAppEntryIntent(app, AppEntryAction.Search))
+                assertNull(app.incomingShares.pending.value)
+                waitForNode(hasTestTag("chat_search_query"))
+
+                app.incomingShares.submit(IncomingShare(text = "Stale share before notification"))
+                assertNotNull(app.incomingShares.pending.value)
+                val notificationIntent =
+                    Intent(app, MainActivity::class.java).apply {
+                        putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
+                        putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "org-a")
+                        putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, THREAD_A)
+                        putExtra(PushNotificationRenderer.EXTRA_RUN_ID, RUN_A)
+                        putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "notif-a")
+                    }
+                sendNewIntent(notificationIntent)
+                assertNull(app.incomingShares.pending.value)
+                waitForText("Answer A", substring = true)
+            }
+        } finally {
+            allowSwitchFinish.complete(Unit)
+        }
+    }
+
+    @Test
+    fun openChatDeepLinkDismissesNonRouteSheetOpenedDuringThreadResolution() {
+        val resolveStarted = CompletableDeferred<Unit>()
+        val allowResolveFinish = CompletableDeferred<Unit>()
+        val openChatSent = AtomicBoolean(false)
+        val delegate =
+            workspaceChatService(
+                listOf(
+                    Triple(THREAD_A, "Thread A", RUN_A to "Answer A"),
+                    Triple(THREAD_B, "Thread B", RUN_B to "Answer B"),
+                ),
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    object : ChatListService by delegate {
+                        override suspend fun chatEvents(since: Long?): ChatEvents {
+                            if (since == null) {
+                                val firstOnly = delegate.chatEvents(null)
+                                return ChatEvents(
+                                    events = firstOnly.events.take(1),
+                                    hasMore = false,
+                                )
+                            }
+                            if (!openChatSent.get()) return ChatEvents(emptyList(), hasMore = false)
+                            resolveStarted.complete(Unit)
+                            allowResolveFinish.await()
+                            return delegate.chatEvents(since)
+                        }
+                    },
+            )
+        try {
+            withMainController { activity, sendNewIntent ->
+                waitForText("Thread A")
+
+                openChatSent.set(true)
+                sendNewIntent(
+                    buildAppEntryIntent(
+                        app,
+                        AppEntryAction.OpenChat("user-a", "org-a", THREAD_B),
+                    ),
+                )
+                waitUntilIdle { resolveStarted.isCompleted }
+
+                // Open a non-route dialog (Rename chat) while resolveThread is suspended.
+                compose
+                    .onNodeWithText("Thread A")
+                    .performSemanticsAction(SemanticsActions.OnLongClick)
+                waitForText("Rename chat")
+                compose.onNodeWithText("Rename chat").performClick()
+                waitForText("Rename")
+                assertNotNull(sessionModel(activity).uiState.value.ready?.namePresentation?.editor)
+
+                allowResolveFinish.complete(Unit)
+                waitForText("Answer B", substring = true)
+                compose.onNodeWithText("Rename").assertDoesNotExist()
+                assertNull(sessionModel(activity).uiState.value.ready?.namePresentation?.editor)
+                assertNull(app.appEntries.pending.value)
+            }
+        } finally {
+            allowResolveFinish.complete(Unit)
+        }
+    }
+
     private class RecordingWidgetSnapshotStore : WidgetSnapshotStore {
         @Volatile var latest: StatusChatsWidgetSnapshot? = null
+        @Volatile var writeCount: Int = 0
         @Volatile var clearCount: Int = 0
+        var onClear: (suspend () -> Unit)? = null
+        var afterClear: (() -> Unit)? = null
 
         override val hasCachedValue: Boolean = true
 
@@ -543,20 +831,25 @@ class MainActivityAppEntryTest {
 
         override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
             latest = snapshot
+            writeCount++
         }
 
         override suspend fun clear() {
+            onClear?.invoke()
             latest = null
             clearCount++
+            afterClear?.invoke()
         }
     }
 
     private class RecordingShortcutStore : DynamicShortcutStore {
         @Volatile var latest: List<DynamicChatShortcut> = emptyList()
+        @Volatile var setCount: Int = 0
         @Volatile var clearCount: Int = 0
 
         override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
             latest = entries
+            setCount++
         }
 
         override fun clear() {

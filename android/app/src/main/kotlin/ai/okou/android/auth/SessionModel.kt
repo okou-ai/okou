@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
@@ -12,6 +13,8 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -20,13 +23,18 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
-import ai.okou.android.chat.draftThreadIdsForList
+import ai.okou.android.chat.draftThreadIdsFromFlags
+import ai.okou.android.chat.projectUnreadChatIds
+import ai.okou.android.chat.threadDraftFlags
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
+import ai.okou.android.entry.MAX_DYNAMIC_SHORTCUTS
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
+import ai.okou.android.entry.PriorityChatProjection
+import ai.okou.android.entry.projectPriorityChats
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.preferences.CachedMemberPreferences
@@ -42,6 +50,7 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.share.IncomingShareInbox
+import ai.okou.android.widget.MAX_WIDGET_CHATS
 import ai.okou.android.widget.StatusChatsWidgetPublisher
 import ai.okou.android.workflows.WorkflowModel
 import androidx.lifecycle.ViewModel
@@ -53,6 +62,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +80,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -279,6 +291,13 @@ private data class ExternalWorkspaceSwitchRequest(
     val consume: () -> Boolean,
 )
 
+private data class HomeScreenChatInput(
+    val threads: List<ConfirmedChat>,
+    val projects: List<ConfirmedProject>,
+    val indicators: Map<String, IndicatorsThreadsValue>,
+    val unreadChatIds: Set<String>,
+)
+
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
     this?.sessionId == other?.sessionId && this?.userId == other?.userId
 
@@ -306,6 +325,7 @@ class SessionModel(
     private val appEntries: AppEntryInbox? = null,
     private val dynamicShortcuts: OkouDynamicShortcutPublisher? = null,
     private val widgetSnapshot: StatusChatsWidgetPublisher? = null,
+    private val homeScreenScope: CoroutineScope? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
     @Volatile private var generation = 0L
@@ -338,7 +358,7 @@ class SessionModel(
     private var observedShortcutScope: Pair<String, String>? = null
     private var shortcutSyncJob: Job? = null
     private var shortcutSyncIdentity: WorkspaceIdentity? = null
-    private var widgetClearJob: Job? = null
+    private var homeScreenMaintenanceJob: Job? = null
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -369,6 +389,18 @@ class SessionModel(
             viewModelScope.launch {
                 combine(appEntries.pending, mutable) { pending, state -> pending to state }
                     .collect { (pending, state) -> handleAppEntry(pending, state) }
+            }
+        }
+        if (incomingShares != null && (notificationTaps != null || appEntries != null)) {
+            viewModelScope.launch {
+                incomingShares.pending.collect { pending ->
+                    if (pending != null) {
+                        cancelNotificationSwitch()
+                        cancelAppEntrySwitch()
+                        notificationTaps?.clear()
+                        appEntries?.clear()
+                    }
+                }
             }
         }
     }
@@ -612,9 +644,10 @@ class SessionModel(
         syncDynamicShortcuts(state)
     }
 
-    private fun enqueueWidgetMaintenance(action: suspend () -> Unit) {
-        val previous = widgetClearJob
-        widgetClearJob = viewModelScope.launch {
+    private fun enqueueHomeScreenMaintenance(action: suspend () -> Unit) {
+        val previous = homeScreenMaintenanceJob
+        val scope = homeScreenScope ?: viewModelScope
+        homeScreenMaintenanceJob = scope.launch {
             previous?.join()
             action()
         }
@@ -637,9 +670,9 @@ class SessionModel(
             shortcutSyncJob = null
             shortcutSyncIdentity = null
             observedShortcutScope = null
-            shortcutPublisher?.clear()
-            if (snapshotPublisher != null) {
-                enqueueWidgetMaintenance { snapshotPublisher.clear() }
+            enqueueHomeScreenMaintenance {
+                shortcutPublisher?.clear()
+                snapshotPublisher?.clear()
             }
             return
         }
@@ -652,18 +685,18 @@ class SessionModel(
         val previousScope = observedShortcutScope
         if (previousScope == null) {
             observedShortcutScope = activeScope
-            shortcutPublisher?.clearIfMismatch(activeIdentity)
-            if (snapshotPublisher != null) {
-                enqueueWidgetMaintenance { snapshotPublisher.clearIfMismatch(activeIdentity) }
+            enqueueHomeScreenMaintenance {
+                shortcutPublisher?.clearIfMismatch(activeIdentity)
+                snapshotPublisher?.clearIfMismatch(activeIdentity)
             }
         } else if (previousScope != activeScope) {
             shortcutSyncJob?.cancel()
             shortcutSyncJob = null
             shortcutSyncIdentity = null
             observedShortcutScope = activeScope
-            shortcutPublisher?.clear()
-            if (snapshotPublisher != null) {
-                enqueueWidgetMaintenance { snapshotPublisher.clear() }
+            enqueueHomeScreenMaintenance {
+                shortcutPublisher?.clear()
+                snapshotPublisher?.clear()
             }
         }
         val ready = state.ready ?: return
@@ -673,24 +706,64 @@ class SessionModel(
         val targetIdentity = ready.identity
         val chats = ready.chats
         val composer = ready.composer
-        val pendingClear = widgetClearJob
+        val pendingMaintenance = homeScreenMaintenanceJob
         shortcutSyncJob = viewModelScope.launch {
-            pendingClear?.join()
+            pendingMaintenance?.join()
+            val projectionLimit =
+                if (snapshotPublisher != null) MAX_WIDGET_CHATS else MAX_DYNAMIC_SHORTCUTS
+            val projectionFlow =
+                chats.uiState
+                    .filter { it.confirmedAt != null }
+                    .map { chatState ->
+                        HomeScreenChatInput(
+                            threads = chatState.threads,
+                            projects = chatState.projects,
+                            indicators = chatState.indicators?.threads.orEmpty(),
+                            unreadChatIds = chatState.projectUnreadChatIds(),
+                        )
+                    }
+                    .distinctUntilChanged()
+                    .map { input ->
+                        projectPriorityChats(
+                            threads = input.threads,
+                            projects = input.projects,
+                            indicators = input.indicators,
+                            unreadChatIds = input.unreadChatIds,
+                            limit = projectionLimit,
+                        )
+                    }
+                    .flowOn(dispatcher)
             if (snapshotPublisher == null) {
-                chats.uiState.collect { chatState ->
-                    shortcutPublisher?.publish(targetIdentity, chatState)
+                projectionFlow.collect { projection ->
+                    shortcutPublisher?.publish(targetIdentity, projection)
                 }
             } else {
-                combine(chats.uiState, composer.uiState) { chatState, composerState ->
-                        chatState to
-                            draftThreadIdsForList(
-                                chatState.draftThreadIds,
-                                composerState.journal?.drafts.orEmpty(),
-                            )
+                val localThreadDraftFlagsFlow =
+                    composer.uiState
+                        .map { composerState ->
+                            threadDraftFlags(composerState.journal?.drafts.orEmpty())
+                        }
+                        .distinctUntilChanged()
+                val confirmedDraftIdsFlow =
+                    chats.uiState.map { it.draftThreadIds }.distinctUntilChanged()
+                val draftIdsFlow =
+                    combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) {
+                            confirmedIds,
+                            localFlags ->
+                            draftThreadIdsFromFlags(confirmedIds, localFlags)
+                        }
+                        .distinctUntilChanged()
+                        .flowOn(dispatcher)
+                var lastProjection: PriorityChatProjection? = null
+                combine(projectionFlow, draftIdsFlow) { projection, draftIds ->
+                        projection to draftIds
                     }
-                    .collect { (chatState, draftIds) ->
-                        shortcutPublisher?.publish(targetIdentity, chatState)
-                        snapshotPublisher.publish(targetIdentity, chatState, draftIds)
+                    .collect { (projection, draftIds) ->
+                        if (projection !== lastProjection) {
+                            lastProjection = projection
+                            shortcutPublisher?.publish(targetIdentity, projection)
+                        }
+                        snapshotPublisher.publish(targetIdentity, projection, draftIds)
                     }
             }
         }
@@ -2336,8 +2409,17 @@ class SessionModel(
                     cancelAppEntrySwitch()
                     notificationTaps?.clear()
                     appEntries?.clear()
-                    dynamicShortcuts?.clear()
-                    widgetSnapshot?.clear()
+                    if (dynamicShortcuts != null || widgetSnapshot != null) {
+                        shortcutSyncJob?.cancel()
+                        shortcutSyncJob = null
+                        shortcutSyncIdentity = null
+                        observedShortcutScope = null
+                        enqueueHomeScreenMaintenance {
+                            dynamicShortcuts?.clear()
+                            widgetSnapshot?.clear()
+                        }
+                        homeScreenMaintenanceJob?.join()
+                    }
                     if (activeSession != null) notificationReconciler?.clearSession(activeSession)
                     if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
                     currentCoroutineContext().ensureActive()
@@ -2396,7 +2478,7 @@ class SessionModel(
         shortcutSyncJob = null
         shortcutSyncIdentity = null
         observedShortcutScope = null
-        widgetClearJob = null
+        homeScreenMaintenanceJob = null
         cancelSignOut()
         retire()
     }
