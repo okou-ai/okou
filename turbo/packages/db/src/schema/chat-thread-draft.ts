@@ -4,6 +4,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  integer,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -21,7 +22,7 @@ import type {
  * workloads contend for one tuple. This table is the only draft store the API
  * reads and writes; see the parent issue #36173.
  *
- * A saved draft is one row and a cleared draft is no row, the same shape as
+ * In legacy mode a saved draft is one row and a cleared draft is no row, the same shape as
  * `agent_drafts`. There is deliberately no foreign key to `chat_threads`: a
  * draft write must not lock the thread row. Thread deletion removes the row
  * itself; a row left behind by another deletion path is unreachable and is
@@ -49,6 +50,10 @@ export const chatThreadDrafts = pgTable(
      */
     draftAttachments:
       jsonb("draft_attachments").$type<ChatThreadDraftAttachments>(),
+    // Only realtime drafts retain an empty row. Its epoch fences late pre-send writes.
+    draftYdoc: text("draft_ydoc"),
+    draftEpoch: integer("draft_epoch").notNull().default(0),
+    draftRevision: integer("draft_revision").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

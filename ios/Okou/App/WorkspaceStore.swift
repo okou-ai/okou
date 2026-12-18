@@ -503,6 +503,8 @@ final class WorkspaceStore {
       let conversation = conversation(for: created.id)
     else { return }
     newModelSelection.connectors.consumeNewChatOptions()
+    let submittedDraft = wasAwaitingComposer ? newComposer : sourceComposer
+    submittedDraft.beginDraftSubmission()
     sourceComposer.move(to: conversation.composer)
     if wasAwaitingComposer && newComposer !== sourceComposer {
       newComposer.clear()
@@ -512,6 +514,7 @@ final class WorkspaceStore {
     await conversation.send(
       initialMessage: submission.message,
       initialComputerAccess: options.computerAccess,
+      sourceDraft: submittedDraft,
       willSend: { [weak self] id in
         guard let submission = self?.newChatSubmission, submission.message.id == id else { return }
         submission.isReadyForConversation = true
@@ -541,6 +544,14 @@ final class WorkspaceStore {
   func notificationReadStateChanged() {
     notificationReadRevision += 1
     didRefreshReadState()
+  }
+
+  func refreshDraft(_ id: String) {
+    if id == "new" {
+      newComposer.remoteDraftChanged()
+    } else {
+      conversations[id]?.composer.remoteDraftChanged()
+    }
   }
 
   /// Sidebar activation observes the cached draft resource without invalidating it.

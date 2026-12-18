@@ -62,6 +62,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RealtimeDrafts]: {
+    maintainer: "ethan@okou.ai",
+    description: "Sync chat drafts across devices while typing.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:

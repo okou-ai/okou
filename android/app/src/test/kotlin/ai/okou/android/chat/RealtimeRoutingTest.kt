@@ -45,6 +45,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class RealtimeRoutingTest {
+    @Test
+    fun draftNotificationsRetainBothTargetsWithoutInvalidatingHistory() {
+        val fresh = checkNotNull(chatChanges("draftChanged:new"))
+        val thread = checkNotNull(chatChanges("draftChanged:$CHAT_PERSONAL"))
+        assertEquals(ChatChanges(draftTargets = setOf("new", CHAT_PERSONAL)), fresh + thread)
+        assertNull(chatChanges("draftChanged:invalid"))
+    }
+
     @get:Rule val temporary = TemporaryFolder()
 
     private val threadPath = "/api/chat-threads/$CHAT_PERSONAL"

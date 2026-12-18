@@ -22,6 +22,7 @@ export const composerDraftContract: ClientDescriptor<
     method: "PATCH",
     path: "/api/chat-drafts/composer",
     statuses: {
+      200: true,
       204: true,
       400: true,
       401: true,

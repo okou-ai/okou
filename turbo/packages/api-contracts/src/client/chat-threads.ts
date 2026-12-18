@@ -102,6 +102,7 @@ export const chatThreadByIdContract: ClientDescriptor<
     method: "PATCH",
     path: "/api/chat-threads/:id",
     statuses: {
+      200: true,
       204: true,
       400: true,
       401: true,
@@ -200,6 +201,7 @@ export const chatThreadDraftContract: ClientDescriptor<
     method: "PATCH",
     path: "/api/chat-threads/:id/composer-draft",
     statuses: {
+      200: true,
       204: true,
       400: true,
       401: true,

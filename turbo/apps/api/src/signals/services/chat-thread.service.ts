@@ -267,6 +267,7 @@ export function chatThreadDraftIds(args: {
       .where(
         and(
           eq(chatThreadDrafts.userId, args.userId),
+          sql`jsonb_array_length(${chatThreadDrafts.draftUserMessage}->'parts') > 0`,
           chatThreadOrganizationPredicate(args.orgId),
         ),
       );

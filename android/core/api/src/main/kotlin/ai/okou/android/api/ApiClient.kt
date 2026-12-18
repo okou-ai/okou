@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
+import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.FollowupSuggestionRequest
 import ai.okou.android.api.generated.ForYouCardsQuery
 import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
@@ -218,20 +219,32 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     }
 
     suspend fun saveComposerDocument(target: ServerDraftTarget, body: JsonObject) {
-        writeNoContent {
-            if (target.threadId != null)
-                saveThreadDraft(
-                    it,
-                    target.threadId,
-                    transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
-                )
-            else
-                saveWorkspaceDraft(
-                    it,
-                    transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
-                )
-        }
+        saveDraft(target, body, 204)
     }
+
+    suspend fun commitDraft(target: ServerDraftTarget, body: JsonObject): DraftReceipt =
+        saveDraft(target, body, 200) ?: throw ApiFailure.IncompatibleResponse()
+
+    private suspend fun saveDraft(
+        target: ServerDraftTarget,
+        body: JsonObject,
+        status: Int,
+    ): DraftReceipt? =
+        transport
+            .sendWrite(service, status, renewOnUnauthorized = false) {
+                if (target.threadId != null)
+                    saveThreadDraft(
+                        it,
+                        target.threadId,
+                        transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
+                    )
+                else
+                    saveWorkspaceDraft(
+                        it,
+                        transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                    )
+            }
+            .body()
 
     /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
     suspend fun transcribeVoice(body: MultipartBody): String? {

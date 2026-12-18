@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -5,6 +6,7 @@ import { expect, test } from "vitest";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
   chatThreadByIdContract,
+  chatEventsContract,
   chatThreadDraftContract,
   chatThreadRenameContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -606,3 +608,105 @@ test.each(["deliver", "withhold"] as const)(
     }
   },
 );
+
+test("realtime new chat applies remote input and saves the next edit against that full snapshot", async () => {
+  const sync = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "AAA=",
+    signature: "1".repeat(64),
+  };
+  const remote = {
+    ...sync,
+    revision: 2,
+    ydoc: "second",
+    signature: "2".repeat(64),
+  };
+  const saved = context.mocks.deferred<ComposerDraftRequest>();
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, { ...textContinuityDraft("First"), sync });
+  });
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    saved.resolve(body);
+    return respond(200, { sync: { ...remote, revision: 3 }, refresh: false });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First");
+  });
+  context.mocks.ably.trigger("draftChanged:new", {
+    ...textContinuityDraft("From phone"),
+    sync: remote,
+  });
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("From phone");
+  });
+  await fill(editor, "From phone and web");
+  await expect(saved.promise).resolves.toMatchObject({
+    sync: remote,
+    sent: false,
+    draftUserMessage: { parts: [{ type: "text", text: "From phone and web" }] },
+  });
+});
+
+test("realtime thread waits for message acceptance before starting the next draft epoch", async () => {
+  const first = continuityThread(770, 1, "Deliver report");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 770,
+    threads: [first],
+  });
+  const initial = {
+    epoch: 2,
+    revision: 4,
+    ydoc: "full",
+    signature: "3".repeat(64),
+  };
+  const received = context.mocks.deferred<void>();
+  const pending = context.mocks.deferred<void>();
+  const resets: number[] = [];
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      ...textContinuityDraft("Ready to send"),
+      sync: initial,
+    });
+  });
+  context.mocks.api(chatThreadByIdContract.patch, ({ body, respond }) => {
+    if (body.sent && body.sync) {
+      resets.push(body.sync.epoch);
+    }
+    return respond(200, {
+      sync: { ...initial, ydoc: "AAA=", revision: 5, epoch: 3 },
+      refresh: false,
+    });
+  });
+  context.mocks.api(
+    chatEventsContract.send,
+    async ({ respond, withSignal }) => {
+      received.resolve();
+      await withSignal(pending.promise);
+      return respond(201, { threadId: first.id });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + first.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Ready to send");
+  });
+  click(await findFastControl("button", "Send"));
+  await received.promise;
+  expect(resets).toStrictEqual([]);
+  pending.resolve();
+  await waitFor(() => {
+    expect(resets).toStrictEqual([2]);
+  });
+});

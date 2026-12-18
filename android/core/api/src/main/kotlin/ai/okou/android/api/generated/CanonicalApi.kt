@@ -255,14 +255,14 @@ interface CanonicalApi {
     suspend fun `saveWorkspaceDraft`(
         @Header("Authorization") token: String,
         @Body body: SaveWorkspaceDraft,
-    ): Response<Unit>
+    ): Response<DraftReceipt>
 
     @PATCH("/api/chat-threads/{id}")
     suspend fun `saveThreadDraft`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
         @Body body: SaveThreadDraft,
-    ): Response<Unit>
+    ): Response<DraftReceipt>
 
     @GET("/api/v2/models")
     suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>

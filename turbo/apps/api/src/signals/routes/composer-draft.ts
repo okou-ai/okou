@@ -5,6 +5,11 @@ import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-
 import { composerDrafts } from "@okouai/db/schema/composer-draft";
 import { and, eq } from "drizzle-orm";
 
+import {
+  realtimeDrafts$,
+  realtimeDraft,
+  commitDraft$,
+} from "../services/realtime-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
@@ -16,6 +21,15 @@ import type { RouteEntry } from "../route-entry";
 
 const getComposerDraft$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
+  if (await get(realtimeDrafts$)) {
+    const draft = await get(
+      realtimeDraft({ threadId: null, orgId: auth.orgId, userId: auth.userId }),
+    );
+    if (!draft) {
+      return notFound("Draft unavailable");
+    }
+    return { status: 200 as const, body: draft };
+  }
   const [draft] = await get(db$)
     .select({
       draftUserMessage: composerDrafts.draftUserMessage,
@@ -53,6 +67,12 @@ const patchComposerDraft$ = command(
     }
     signal.throwIfAborted();
 
+    if (await get(realtimeDrafts$)) {
+      return set(commitDraft$, { threadId: null }, bodyResult.data, signal);
+    }
+    if (bodyResult.data.sync || bodyResult.data.sent) {
+      return notFound("Reload the draft before editing");
+    }
     const draftAttachments = bodyResult.data.draftAttachments ?? null;
     const draftUserMessage = bodyResult.data.draftUserMessage;
     const writeDb = set(writeDb$);
@@ -78,7 +98,14 @@ const patchComposerDraft$ = command(
         })
         .onConflictDoUpdate({
           target: [composerDrafts.userId, composerDrafts.orgId],
-          set: { draftUserMessage, draftAttachments, updatedAt },
+          set: {
+            draftUserMessage,
+            draftAttachments,
+            updatedAt,
+            draftYdoc: null,
+            draftRevision: 0,
+            draftEpoch: 0,
+          },
         });
     }
     signal.throwIfAborted();

@@ -50,7 +50,7 @@ export const sendRawEvent$ = command(
     {
       clearDraft,
       ...request
-    }: UserMessageRequest & { clearDraft?: Promise<void> },
+    }: UserMessageRequest & { clearDraft?: Promise<unknown> },
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();

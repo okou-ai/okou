@@ -21,7 +21,10 @@ export interface WorkspaceDraftEntry {
   readonly load$: Command<Promise<void>, [AbortSignal]>;
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly cancelDraftSync$: Command<void, []>;
-  readonly flushDraftClear$: Command<Promise<void>, [AbortSignal]>;
+  readonly flushDraftClear$: Command<
+    Promise<void>,
+    [Promise<void>, AbortSignal]
+  >;
 }
 
 const workspaceDraftCache$ = state(new Map<string, WorkspaceDraftEntry>());
@@ -29,7 +32,9 @@ const workspaceDraftCache$ = state(new Map<string, WorkspaceDraftEntry>());
 export function createWorkspaceDraftSignals(): WorkspaceDraftEntry {
   const draft = createDraftSignals();
   const sync = createDraftSync(draft, null);
-  const load$ = createWorkspaceDraftLoad(draft, sync.queueDraftSync$);
+  const load$ = sync.withRealtime(
+    createWorkspaceDraftLoad(draft, sync.queueDraftSync$),
+  );
   return { draft, load$, ...sync };
 }
 
@@ -188,6 +193,6 @@ export const clearComposerDraft$ = command(
   async ({ set }, signal: AbortSignal) => {
     const entry = await set(ensureDraft$, signal);
     set(entry.draft.clear$);
-    await set(entry.flushDraftClear$, signal);
+    await set(entry.flushDraftClear$, Promise.resolve(), signal);
   },
 );

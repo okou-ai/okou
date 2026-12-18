@@ -17,7 +17,10 @@ import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
-import { clearComposerDraft$ } from "../okou-page/workspace-draft.ts";
+import {
+  clearComposerDraft$,
+  ensureDraft$,
+} from "../okou-page/workspace-draft.ts";
 import {
   talkDraft$,
   type DraftSignals,
@@ -363,6 +366,7 @@ const clearSubmittedNewThreadDraft$ = command(
     args: {
       readonly request: SendNewThreadMessageRequest;
       readonly draft: DraftSignals;
+      readonly realtime: boolean;
       readonly submittedInput: string;
       readonly submittedDocument: EditorDocumentSnapshot | null;
       readonly submittedAttachments: readonly ChatAttachment[];
@@ -379,8 +383,14 @@ const clearSubmittedNewThreadDraft$ = command(
     }
     set(draft.clear$);
     if (!request.forward && !request.preserveWorkspaceDraft) {
+      if (args.realtime) {
+        const entry = await set(ensureDraft$, signal);
+        set(entry.cancelDraftSync$);
+        return entry;
+      }
       await set(clearComposerDraft$, signal);
     }
+    return undefined;
   },
 );
 
@@ -508,11 +518,12 @@ const sendNewThreadMessage$ = command(
       signal,
     );
     request.onOptimisticSend?.(threadId);
-    const clearDraftResult = set(
+    const cleared = set(
       clearSubmittedNewThreadDraft$,
       {
         request,
         draft,
+        realtime: features[FeatureSwitchKey.RealtimeDrafts],
         submittedInput,
         submittedDocument,
         submittedAttachments,
@@ -522,12 +533,12 @@ const sendNewThreadMessage$ = command(
     if (createFirst) {
       set(draft.confirmThreadIdentity$, threadId);
     }
-    const sendResult = customDirection
-      ? clearDraftResult
+    const sent = customDirection
+      ? Promise.resolve()
       : set(
           sendRawEvent$,
           {
-            clearDraft: clearDraftResult,
+            clearDraft: cleared,
             body: sendBody,
             direction,
             creation: createFirst
@@ -536,6 +547,14 @@ const sendNewThreadMessage$ = command(
           },
           signal,
         );
+    const sendResult = (async () => {
+      const entry = await cleared;
+      if (entry) {
+        await set(entry.flushDraftClear$, sent, signal);
+      } else {
+        await sent;
+      }
+    })();
     return { threadId, sendResult };
   },
 );

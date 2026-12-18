@@ -4,6 +4,10 @@ import {
   chatThreadDraftContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 
+import {
+  realtimeDrafts$,
+  commitDraft$,
+} from "../services/realtime-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -31,6 +35,17 @@ function patchDraft(
       return badRequestMessage("Projects unavailable");
     }
     signal.throwIfAborted();
+    if (await get(realtimeDrafts$)) {
+      return set(
+        commitDraft$,
+        { threadId: params.id, legacyMemberDraft },
+        bodyResult.data,
+        signal,
+      );
+    }
+    if (bodyResult.data.sync || bodyResult.data.sent) {
+      return badRequestMessage("Reload the draft before editing");
+    }
     const saved = await set(
       updateChatThreadDraft$,
       {

@@ -51,6 +51,8 @@ import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { hostedArtifactKindSchema } from "./host";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 import {
+  draftWriteFields,
+  draftReceiptSchema,
   CHAT_THREAD_USAGE_RUN_LIMIT,
   imageAnnotationMarkSchema,
   imageAnnotationSchema,
@@ -676,10 +678,12 @@ export const chatThreadByIdContract = c.router({
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
       suggestionPreset: suggestionPresetSchema.optional(),
+      ...draftWriteFields,
       draftUserMessage: userMessageInputDocumentSchema.nullable(),
       draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
     }).superRefine(requireUserMessageForDraftAttachments),
     responses: {
+      200: draftReceiptSchema,
       204: c.noBody(),
       400: apiErrorSchema,
       401: apiErrorSchema,

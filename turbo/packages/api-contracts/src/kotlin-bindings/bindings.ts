@@ -663,13 +663,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "saveWorkspaceDraft",
     request: "SaveWorkspaceDraft",
-    response: "Unit",
+    response: "DraftReceipt",
     route: composerDraftContract.patch,
   },
   {
     name: "saveThreadDraft",
     request: "SaveThreadDraft",
-    response: "Unit",
+    response: "DraftReceipt",
     route: chatThreadByIdContract.patch,
   },
   {
@@ -1739,6 +1739,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: chatThreadDraftContract.get.responses[200],
     direction: "output",
     representation: "raw-object",
+  },
+  {
+    name: "DraftReceipt",
+    schema: composerDraftContract.patch.responses[200],
+    direction: "output",
   },
   {
     name: "SaveWorkspaceDraft",

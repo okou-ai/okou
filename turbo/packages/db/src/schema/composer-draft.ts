@@ -4,6 +4,7 @@ import {
   jsonb,
   pgTable,
   text,
+  integer,
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -22,6 +23,10 @@ export const composerDrafts = pgTable(
       jsonb("draft_user_message").$type<ComposerDraftUserMessage>(),
     draftAttachments:
       jsonb("draft_attachments").$type<ComposerDraftAttachments>(),
+    // Only realtime drafts retain an empty row. Its epoch fences late pre-send writes.
+    draftYdoc: text("draft_ydoc"),
+    draftEpoch: integer("draft_epoch").notNull().default(0),
+    draftRevision: integer("draft_revision").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

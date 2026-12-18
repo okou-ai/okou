@@ -635,6 +635,7 @@ class ChatListModel(
     private var pendingListRead: ListReadBatch? = null
     private val acceptedChatsToVerify = mutableSetOf<String>()
     private val verifyingAcceptedChats = mutableSetOf<String>()
+    internal var onDraftChanged: ((String) -> Unit)? = null
     internal var onAcceptedChatMissing: ((String) -> Unit)? = null
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
@@ -704,6 +705,8 @@ class ChatListModel(
             foregroundChanged = warming::foreground,
         ) { changes ->
             if (current()) {
+                changes.draftTargets.forEach { onDraftChanged?.invoke(it) }
+                if (changes.draftTargets.any { it != "new" }) refreshDraftIndex()
                 if (changes.resync || changes.forYou) invalidateForYou()
                 if (!mutableChatChanges.tryEmit(changes)) {
                     viewModelScope.launch { mutableChatChanges.emit(changes) }

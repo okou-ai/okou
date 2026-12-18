@@ -5797,6 +5797,28 @@ typealias ComposerDraft = Map<String, JsonElement>
 
 typealias ThreadDraft = Map<String, JsonElement>
 
+@Serializable
+data class DraftReceiptSync(
+    val `epoch`: Long,
+    val `revision`: Long,
+    val `ydoc`: String,
+    val `signature`: String,
+)
+
+@Serializable
+data class DraftReceipt(
+    val `sync`: DraftReceiptSync,
+    val `refresh`: Boolean,
+)
+
+@Serializable
+data class SaveWorkspaceDraftSync(
+    val `epoch`: Long,
+    val `revision`: Long,
+    val `ydoc`: String,
+    val `signature`: String,
+)
+
 @Serializable(with = SaveWorkspaceDraftDraftUserMessagePartsItemSerializer::class)
 sealed interface SaveWorkspaceDraftDraftUserMessagePartsItem
 
@@ -7773,6 +7795,8 @@ data class SaveWorkspaceDraftDraftAttachmentsItem(
 
 @Serializable
 data class SaveWorkspaceDraft(
+    val `sync`: SaveWorkspaceDraftSync? = null,
+    val `sent`: Boolean? = null,
     val `draftUserMessage`: SaveWorkspaceDraftDraftUserMessage?,
     val `draftAttachments`: CanonicalOptional<List<SaveWorkspaceDraftDraftAttachmentsItem>?> =
         CanonicalOptional.Absent,
@@ -7784,6 +7808,14 @@ data class SaveThreadDraftSuggestionPreset(
     val `impression_id`: String,
     val `option_id`: String,
     val `option_position`: Long,
+)
+
+@Serializable
+data class SaveThreadDraftSync(
+    val `epoch`: Long,
+    val `revision`: Long,
+    val `ydoc`: String,
+    val `signature`: String,
 )
 
 @Serializable(with = SaveThreadDraftDraftUserMessagePartsItemSerializer::class)
@@ -9725,6 +9757,8 @@ data class SaveThreadDraftDraftAttachmentsItem(
 @Serializable
 data class SaveThreadDraft(
     val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
+    val `sync`: SaveThreadDraftSync? = null,
+    val `sent`: Boolean? = null,
     val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
     val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
         CanonicalOptional.Absent,

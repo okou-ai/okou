@@ -229,6 +229,7 @@ final class WorkspaceSynchronization {
       add(.models)
       add(.projects)
       add(.integrations)
+    case .draft(let id): workspace?.refreshDraft(id)
     case .threadList:
       add(.chats)
       add(.models)

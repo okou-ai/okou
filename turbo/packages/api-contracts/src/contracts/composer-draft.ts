@@ -5,6 +5,10 @@ import {
   persistedAttachmentSchema,
   userMessageInputDocumentSchema,
 } from "./chat-threads";
+import {
+  draftWriteFields,
+  draftReceiptSchema,
+} from "../validators/chat-threads";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { apiErrorSchema } from "./errors";
 import { composerDraftResponseSchema } from "../validators/composer-draft";
@@ -14,6 +18,7 @@ export { composerDraftResponseSchema } from "../validators/composer-draft";
 const c = initContract();
 
 export const composerDraftRequestSchema = object({
+  ...draftWriteFields,
   draftUserMessage: userMessageInputDocumentSchema.nullable(),
   draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
 }).superRefine(requireUserMessageForDraftAttachments);
@@ -38,6 +43,7 @@ export const composerDraftContract = c.router({
     headers: authHeadersSchema,
     body: composerDraftRequestSchema,
     responses: {
+      200: draftReceiptSchema,
       204: c.noBody(),
       400: apiErrorSchema,
       401: apiErrorSchema,
