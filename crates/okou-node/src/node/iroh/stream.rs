@@ -30,7 +30,15 @@ impl IrohBiStream {
         (self.send, self.recv)
     }
 
-    /// Returns whether both halves have closed or the peer abruptly reset the stream.
+    /// Completes on a peer STOP_SENDING, connection loss, or acknowledgement of our FIN.
+    pub(crate) fn send_finished(&self) -> impl Future<Output = ()> + use<> {
+        let stopped = self.send.stopped();
+        async move {
+            let _ = stopped.await;
+        }
+    }
+
+    /// Returns whether both halves have closed.
     pub fn is_closed(&self) -> bool {
         self.send_closed && self.recv_closed
     }

@@ -11,7 +11,6 @@ use super::{
         TUNNEL_V3_ALPN,
         endpoint::{
             IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
-            wait_relay_online,
         },
         identity::IrohIdentity,
         stream::IrohBiStream,
@@ -52,10 +51,6 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
         },
     )
     .await?;
-
-    if !target.relay_urls.is_empty() {
-        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
-    }
 
     let addr = build_endpoint_addr(target_id, &target.relay_urls, &target.direct_addrs)?;
     let conn = tokio::select! {

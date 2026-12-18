@@ -18,7 +18,6 @@ use super::identity::IrohIdentity;
 
 const MAX_CONCURRENT_BIDI_STREAMS: u32 = 256;
 const MAX_CONCURRENT_UNI_STREAMS: u32 = 64;
-const DATAGRAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 const STREAM_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
 const CONNECTION_RECEIVE_WINDOW: u32 = 64 * 1024 * 1024;
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
@@ -86,8 +85,6 @@ pub fn quic_transport_config() -> QuicTransportConfig {
         .receive_window(VarInt::from_u32(CONNECTION_RECEIVE_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(MAX_CONCURRENT_BIDI_STREAMS))
         .max_concurrent_uni_streams(VarInt::from_u32(MAX_CONCURRENT_UNI_STREAMS))
-        .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
-        .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
         .keep_alive_interval(KEEP_ALIVE_INTERVAL)
         .max_idle_timeout(Some(VarInt::from_u32(MAX_IDLE_TIMEOUT_MS).into()))
         .build()
@@ -265,28 +262,41 @@ pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]
     ordered
 }
 
+// The WebSocket upgrade precedes the iroh relay handshake. A gateway can
+// reject a bearer token here, before auth_denied_reason() is available.
+fn unauthorized_upgrade(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |err| err.source()).any(|cause| {
+        matches!(
+            cause.downcast_ref::<tokio_websockets::upgrade::Error>(),
+            Some(tokio_websockets::upgrade::Error::DidNotSwitchProtocols(401))
+        )
+    })
+}
+
+fn relay_auth_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<String> {
+    if statuses.iter().any(|s| s.is_connected()) {
+        return None;
+    }
+    statuses.iter().find_map(|status| {
+        if let Some(reason) = status.auth_denied_reason() {
+            return Some(format!("auth denied ({reason})"));
+        }
+        let error = status.last_error()?;
+        unauthorized_upgrade(error).then(|| format!("{error:#}"))
+    })
+}
+
+pub(crate) fn relay_auth_denied(endpoint: &Endpoint) -> bool {
+    relay_auth_failure(&endpoint.home_relay_status().get()).is_some()
+}
+
 /// Only an explicit authentication rejection needs new credentials. Leave
 /// connectivity changes, timeouts and transport errors to iroh itself.
 pub async fn wait_relay_auth_failure(endpoint: &Endpoint) -> Option<String> {
     let mut watcher = endpoint.home_relay_status().stream();
     while let Some(statuses) = watcher.next().await {
-        if statuses.iter().any(|s| s.is_connected()) {
-            continue;
-        }
-        for status in statuses.iter() {
-            if let Some(reason) = status.auth_denied_reason() {
-                return Some(format!("auth denied ({reason})"));
-            }
-            if let Some(error) = status.last_error() {
-                let message = format!("{error:#}");
-                if message.contains("status code 401")
-                    || message.contains("401 Unauthorized")
-                    || message.contains("denied our auth")
-                    || message.contains("auth denied")
-                {
-                    return Some(message);
-                }
-            }
+        if let Some(reason) = relay_auth_failure(&statuses) {
+            return Some(reason);
         }
     }
     None
@@ -437,6 +447,16 @@ fn is_unspecified_ip(ip: IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_http_unauthorized_upgrade_requests_credentials() {
+        use tokio_websockets::{Error::Upgrade, upgrade::Error::DidNotSwitchProtocols};
+        assert!(unauthorized_upgrade(&Upgrade(DidNotSwitchProtocols(401))));
+        assert!(!unauthorized_upgrade(&Upgrade(DidNotSwitchProtocols(503))));
+        assert!(!unauthorized_upgrade(&std::io::Error::other(
+            "timeout at port 4010"
+        )));
+    }
 
     #[test]
     fn validate_relay_url_enforces_https_blocks_n0_and_userinfo() {

@@ -446,7 +446,12 @@ available.
 A direct session can request up to 3840 × 2160 at 120 Hz. Actual cadence
 depends on display changes, refresh rate and encoder capacity.
 
-The browser sends a big-endian u32 length and UTF-8 SDP offer, or zero for
+Tunnel v3 carries video on this reliable stream. The browser sends a
+big-endian u32 zero, followed by no offer. The node starts with the latency
+probe. For a legacy nonzero v3 selector the node first replies with a single
+zero byte to decline the alternate mode.
+
+On v2 the browser sends a big-endian u32 length and UTF-8 SDP offer, or zero for
 in-stream video. Only a direct tunnel with a compatible video receiver
 offers a track. The node answers a nonempty offer with a length-prefixed
 SDP answer or zero to decline. After a nonempty answer the browser sends
@@ -484,11 +489,6 @@ The browser uses `pixelScroll` to select the host's wheel input format.
   pixels and signed big-endian i16 horizontal and vertical scroll distances
   in CSS pixels. Positive values scroll right and down. Linux uses the wheel
   button bits of command 3 for discrete scrolling.
-- Command 6 (zero payload bytes) requests an immediate encoder keyframe (`I\n`)
-  over the reliable `OKS2` stream. Tunnel v3 QUIC datagram video receivers emit
-  command 6 (rate-limited to at most once per 300 ms, retried after 500 ms)
-  whenever packet loss exceeds Reed-Solomon FEC recovery capacity and dependent
-  inter-frames are dropped.
 
 Only coalesce adjacent unsent moves with unchanged buttons or adjacent
 unsent pixel scrolls. Keep the newest position and sum both scroll axes.

@@ -6,7 +6,7 @@ use super::{
     iroh::{
         endpoint::{
             IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-            is_home_relay_connected, ordered_host_relay_urls, wait_relay_online,
+            ordered_host_relay_urls, relay_auth_denied, wait_relay_online,
         },
         identity::IrohIdentity,
         server::spawn_server_sandbox,
@@ -312,6 +312,7 @@ impl Node {
         let mut lease = Instant::now() + Duration::from_secs(15);
         let mut previous: Option<String> = None;
         let mut v3_relay_urls = self.iroh_relay_urls.clone();
+        let mut v3_relay_token = None;
         let v3_identity = self.tunnel_v3.then(IrohIdentity::ephemeral);
         let mut v3_endpoint = if let Some(identity) = &v3_identity {
             let ep = build_endpoint(
@@ -423,9 +424,12 @@ impl Node {
                         .await
                         {
                             v3_relay_urls = applied;
+                            v3_relay_token = offer.iroh_relay_token;
                             let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                         }
-                    } else if !is_home_relay_connected(endpoint)
+                    } else if offer.iroh_relay_token.is_some()
+                        && offer.iroh_relay_token != v3_relay_token
+                        && relay_auth_denied(endpoint)
                         && let Ok(rebound) = build_endpoint(
                             identity,
                             &IrohEndpointConfig {
@@ -444,6 +448,7 @@ impl Node {
                         let old_ep = std::mem::replace(endpoint, rebound);
                         let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
                         v3_relay_urls = offer.iroh_relays.clone();
+                        v3_relay_token = offer.iroh_relay_token;
                         let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                     }
                 }

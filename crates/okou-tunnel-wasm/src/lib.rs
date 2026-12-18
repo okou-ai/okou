@@ -255,15 +255,6 @@ mod wasm_client {
             })
         }
 
-        /// Sends an unreliable QUIC datagram over the connection.
-        #[wasm_bindgen(js_name = sendDatagram)]
-        pub fn send_datagram(&self, payload: Uint8Array) -> Result<(), JsValue> {
-            let bytes = payload.to_vec();
-            self.conn
-                .send_datagram(bytes.into())
-                .map_err(|err| js_err(format!("iroh-wasm send_datagram failed: {err}")))
-        }
-
         /// Resolves with a reason string once the QUIC connection closes.
         #[wasm_bindgen(js_name = waitClosed)]
         pub async fn wait_closed(&self) -> String {

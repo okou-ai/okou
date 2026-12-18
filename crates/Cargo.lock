@@ -4071,6 +4071,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "tokio-websockets",
  "tracing",
  "tracing-subscriber",
  "url",

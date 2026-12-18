@@ -36,7 +36,6 @@ export interface WasmConnectionLike {
   networkStats(): IrohNetworkStats & { free(): void };
   remoteEndpointId(): string;
   openBiStream(): Promise<WasmBiStreamLike>;
-  sendDatagram(payload: Uint8Array): void;
   waitClosed(): Promise<string>;
   close(reason: string): Promise<void>;
 }
@@ -305,7 +304,6 @@ function wrapConnection(
   expectedEndpointId: string,
 ): {
   readonly link: NativeTunnelLink;
-  readonly sendDatagram: (payload: Uint8Array) => void;
 } {
   const actualEndpointId = conn.remoteEndpointId().toLowerCase();
   if (actualEndpointId !== expectedEndpointId.toLowerCase()) {
@@ -356,12 +354,7 @@ function wrapConnection(
     },
   };
 
-  return {
-    link,
-    sendDatagram(payload: Uint8Array) {
-      conn.sendDatagram(payload);
-    },
-  };
+  return { link };
 }
 
 /**

@@ -170,7 +170,7 @@ impl Interactive {
     }
 }
 
-struct ForwardStream {
+pub(super) struct ForwardStream {
     inner: TunnelStream,
     write_finished: bool,
 }
@@ -215,7 +215,7 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
     config.set_max_num_streams(MAX_STREAMS + 1);
     let mut connection = Connection::new(io.compat(), config, Mode::Server);
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
-    let session = serve_session(incoming, ctx, kind, None, None);
+    let session = serve_session(incoming, ctx, kind, None);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -296,7 +296,7 @@ async fn run_iroh_connection(
     } else {
         session_token.clone()
     };
-    let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()), endpoint);
+    let session = serve_session(incoming, ctx.clone(), kind, endpoint);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -310,9 +310,6 @@ async fn run_iroh_connection(
                 return reason.to_string();
             }
             reason = &mut session => {
-                // Allow a final Control::Error / Goaway frame on the QUIC control stream to
-                // flush to the peer before sending CONNECTION_CLOSE.
-                let _ = timeout(Duration::from_millis(75), conn.closed()).await;
                 conn.close(iroh::endpoint::VarInt::from_u32(0), reason.as_bytes());
                 return reason;
             }
@@ -336,6 +333,16 @@ fn error(code: &str, message: &str) -> Control {
     }
 }
 
+// CONNECTION_CLOSE can discard unacknowledged stream bytes. Only final control
+// frames need a delivery barrier. Other streams end independently of the link.
+async fn reject_session(stream: &mut TunnelStream, code: &str, message: &str) -> String {
+    let reason = reject(stream, code, message).await;
+    if let TunnelStream::Iroh(control) = stream {
+        let _ = timeout(HANDSHAKE_TIMEOUT, control.send_finished()).await;
+    }
+    reason
+}
+
 async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String {
     let _ = write_json(stream, &error(code, message)).await;
     let _ = stream.shutdown().await;
@@ -346,7 +353,6 @@ async fn serve_session(
     mut incoming: mpsc::Receiver<TunnelStream>,
     ctx: Arc<NodeContext>,
     kind: LinkKind,
-    iroh_conn: Option<iroh::endpoint::Connection>,
     endpoint: Option<iroh::Endpoint>,
 ) -> String {
     let started = Instant::now();
@@ -362,10 +368,10 @@ async fn serve_session(
         watch_relay,
     })) = hello
     else {
-        return reject(&mut control, "protocol_error", "Expected hello").await;
+        return reject_session(&mut control, "protocol_error", "Expected hello").await;
     };
     if let Err(err) = policy::validate_hello(versions, &client) {
-        return reject(&mut control, err.code, &err.message).await;
+        return reject_session(&mut control, err.code, &err.message).await;
     }
     let mut revoked = ctx.agent_revocations.subscribe();
     let (mut control_revoked, mut network_revoked) = if matches!(kind, LinkKind::Iroh { .. })
@@ -380,14 +386,14 @@ async fn serve_session(
     };
     let claims = match ctx.verify_ticket(&ticket).await {
         Ok(claims) => claims,
-        Err(err) => return reject(&mut control, err.code(), &err.to_string()).await,
+        Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
-        Err(err) => return reject(&mut control, err.code, &err.message).await,
+        Err(err) => return reject_session(&mut control, err.code, &err.message).await,
     };
     let Some(node_id) = ctx.node_id() else {
-        return reject(&mut control, "ticket_invalid", "Node is not registered").await;
+        return reject_session(&mut control, "ticket_invalid", "Node is not registered").await;
     };
     let services = policy.advertised_services(&ctx.services());
     let interactive = Interactive {
@@ -463,6 +469,10 @@ async fn serve_session(
         if write_json(&mut control, &welcome).await.is_err() {
             return "link closed".into();
         }
+        let delivered = match &control {
+            TunnelStream::Iroh(stream) => Some(stream.send_finished()),
+            TunnelStream::Yamux(_) => None,
+        };
         let (mut reader, mut writer) = tokio::io::split(control);
         let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
 
@@ -475,6 +485,10 @@ async fn serve_session(
             tokio::pin!(request);
             let ticket = loop {
                 if draining && tasks.is_empty() {
+                    if let Some(delivered) = delivered {
+                        let _ = writer.shutdown().await;
+                        let _ = tokio::time::timeout_at(drain.deadline(), delivered).await;
+                    }
                     return "going_away".into();
                 }
                 tokio::select! {
@@ -532,7 +546,6 @@ async fn serve_session(
                             policy.clone(),
                             forwards.clone(),
                             interactive.clone(),
-                            iroh_conn.clone(),
                             draining,
                         ));
                     }
@@ -593,7 +606,6 @@ async fn serve_stream(
     policy: SessionPolicy,
     forwards: Arc<Mutex<ForwardActivity>>,
     interactive: Interactive,
-    iroh_conn: Option<iroh::endpoint::Connection>,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
@@ -685,7 +697,7 @@ async fn serve_stream(
                     }
                 };
                 let secret = if shared
-                    && iroh_conn.is_some()
+                    && matches!(&stream, TunnelStream::Iroh(_))
                     && let Some(client) = ctx.v3()
                 {
                     client.pair(id).await
@@ -704,7 +716,7 @@ async fn serve_stream(
                 if !*enabled.borrow_and_update() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                let capture = super::desktop::serve(stream, secret, iroh_conn, |sender| {
+                let capture = super::desktop::serve(stream, secret, |sender| {
                     *interactive
                         .clipboard
                         .lock()
@@ -731,14 +743,19 @@ async fn serve_stream(
             if scope != super::ticket::SCOPE_META
                 && let Some(worker) = ctx.worker()
             {
-                if scope == super::ticket::SCOPE_EXEC {
-                    let forward = ForwardStream {
-                        inner: stream,
-                        write_finished: false,
-                    };
-                    worker.serve(forward, &ctx, scope, kind).await?;
-                } else {
-                    worker.serve(stream, &ctx, scope, kind).await?;
+                let channel = worker.open(&ctx, scope, kind).await?;
+                match stream {
+                    TunnelStream::Iroh(quic) if scope == super::ticket::SCOPE_EXEC => {
+                        super::worker::forward_quic_exec(quic, channel).await?;
+                    }
+                    TunnelStream::Yamux(_) if scope == super::ticket::SCOPE_EXEC => {
+                        let forward = ForwardStream {
+                            inner: stream,
+                            write_finished: false,
+                        };
+                        super::worker::forward_yamux_exec(forward, channel).await?;
+                    }
+                    _ => super::worker::forward(stream, channel).await?,
                 }
             } else {
                 services::serve_tunnel(stream, ctx, scope, kind).await?;

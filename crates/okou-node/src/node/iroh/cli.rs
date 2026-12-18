@@ -344,10 +344,6 @@ async fn run_dial(
     )
     .await?;
 
-    if !relay_urls.is_empty() {
-        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
-    }
-
     let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
     let session = IrohSession::connect(&endpoint, addr, &ticket, "cli").await?;
     let path = if wait_direct_ms > 0 {
@@ -481,10 +477,6 @@ async fn run_mux(
         },
     )
     .await?;
-
-    if !relay_urls.is_empty() {
-        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
-    }
 
     let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
     let conn = tokio::time::timeout(
