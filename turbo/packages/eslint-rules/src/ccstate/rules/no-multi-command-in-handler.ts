@@ -41,16 +41,18 @@ interface ExprResult {
   readonly call: CallHit | null;
 }
 
+type PathState = { readonly call: CallHit | null } | null;
+
 interface StmtResult {
   readonly violation: Violation | null;
   /** `null` when control flow never falls through (always returns/throws/breaks/continues). */
-  readonly fallthrough: { readonly call: CallHit | null } | null;
-  /** Non-null if any path inside exits the enclosing function via `return`/`throw` after a call. */
-  readonly exitCall: CallHit | null;
+  readonly fallthrough: PathState;
+  /** Non-null if any path inside exits the enclosing function via `return`/`throw`. */
+  readonly exit: PathState;
   /** Non-null if any path exits the innermost switch/loop via unlabelled `break`. */
-  readonly breakOut: { readonly call: CallHit | null } | null;
+  readonly breakOut: PathState;
   /** Non-null if any path jumps to the next iteration via unlabelled `continue`. */
-  readonly continueLoop: { readonly call: CallHit | null } | null;
+  readonly continueLoop: PathState;
 }
 
 type PropSource =
@@ -450,6 +452,7 @@ function buildComponentInfo(
   node: FunctionNode,
   name: string | null,
   hooks: HookBindings,
+  isTsxFile: boolean,
   visitorKeys: Readonly<Record<string, readonly string[] | undefined>>,
 ): ComponentInfo {
   const directSetters = new Set<string>();
@@ -486,7 +489,11 @@ function buildComponentInfo(
     insideNestedFunction: boolean,
   ): void {
     if (current !== node && isFunctionNode(current)) {
-      // Do not collect hook bindings from nested functions, but still scan
+      // A nested component/hook owns its own hook bindings and JSX edges.
+      if (resolveComponentOrHookName(current, isTsxFile).isTarget) {
+        return;
+      }
+      // Do not collect hook bindings from nested callbacks, but still scan
       // JSX returned inside `.map(...)` callbacks for same-file prop forwarding.
       scanRenderNode(current.body, true);
       return;
@@ -749,10 +756,20 @@ const EMPTY_EXPR: ExprResult = { violation: null, call: null };
 const EMPTY_STMT: StmtResult = {
   violation: null,
   fallthrough: { call: null },
-  exitCall: null,
+  exit: null,
   breakOut: null,
   continueLoop: null,
 };
+
+function violationResult(violation: Violation): StmtResult {
+  return {
+    violation,
+    fallthrough: null,
+    exit: null,
+    breakOut: null,
+    continueLoop: null,
+  };
+}
 
 function combineCalls(
   first: CallHit | null,
@@ -767,10 +784,7 @@ function combineCalls(
   return { violation: null, call: first ?? second };
 }
 
-function mergeBranchPath(
-  a: { readonly call: CallHit | null } | null,
-  b: { readonly call: CallHit | null } | null,
-): { readonly call: CallHit | null } | null {
+function mergeBranchPath(a: PathState, b: PathState): PathState {
   if (a === null) {
     return b;
   }
@@ -787,58 +801,24 @@ function prependCallToStmt(
   if (stmt.violation || !prefix) {
     return stmt;
   }
-  if (stmt.exitCall) {
-    return {
-      violation: { kind: "sequence", first: prefix, second: stmt.exitCall },
-      fallthrough: null,
-      exitCall: prefix,
-      breakOut: null,
-      continueLoop: null,
-    };
-  }
-  if (stmt.breakOut?.call) {
-    return {
-      violation: {
+  for (const branch of [
+    stmt.exit,
+    stmt.breakOut,
+    stmt.continueLoop,
+    stmt.fallthrough,
+  ]) {
+    if (branch?.call) {
+      return violationResult({
         kind: "sequence",
         first: prefix,
-        second: stmt.breakOut.call,
-      },
-      fallthrough: null,
-      exitCall: null,
-      breakOut: { call: prefix },
-      continueLoop: null,
-    };
-  }
-  if (stmt.continueLoop?.call) {
-    return {
-      violation: {
-        kind: "sequence",
-        first: prefix,
-        second: stmt.continueLoop.call,
-      },
-      fallthrough: null,
-      exitCall: null,
-      breakOut: null,
-      continueLoop: { call: prefix },
-    };
-  }
-  if (stmt.fallthrough?.call) {
-    return {
-      violation: {
-        kind: "sequence",
-        first: prefix,
-        second: stmt.fallthrough.call,
-      },
-      fallthrough: { call: prefix },
-      exitCall: null,
-      breakOut: null,
-      continueLoop: null,
-    };
+        second: branch.call,
+      });
+    }
   }
   return {
     violation: null,
     fallthrough: stmt.fallthrough ? { call: prefix } : null,
-    exitCall: stmt.fallthrough ? null : prefix,
+    exit: stmt.exit ? { call: prefix } : null,
     breakOut: stmt.breakOut ? { call: prefix } : null,
     continueLoop: stmt.continueLoop ? { call: prefix } : null,
   };
@@ -958,9 +938,9 @@ function analyzeHandlerBody(
   function analyzeStmtList(stmts: readonly TSESTree.Statement[]): StmtResult {
     let curCall: CallHit | null = null;
     let reachable = true;
-    let exitCall: CallHit | null = null;
-    let breakOut: { readonly call: CallHit | null } | null = null;
-    let continueLoop: { readonly call: CallHit | null } | null = null;
+    let exit: PathState = null;
+    let breakOut: PathState = null;
+    let continueLoop: PathState = null;
 
     for (const stmt of stmts) {
       if (!reachable) {
@@ -970,42 +950,24 @@ function analyzeHandlerBody(
       if (res.violation) {
         return res;
       }
-      if (res.exitCall) {
-        const comb = combineCalls(curCall, res.exitCall);
+      if (res.exit) {
+        const comb = combineCalls(curCall, res.exit.call);
         if (comb.violation) {
-          return {
-            violation: comb.violation,
-            fallthrough: null,
-            exitCall: comb.call,
-            breakOut: null,
-            continueLoop: null,
-          };
+          return violationResult(comb.violation);
         }
-        exitCall = exitCall ?? comb.call;
+        exit = mergeBranchPath(exit, { call: comb.call });
       }
       if (res.breakOut) {
         const comb = combineCalls(curCall, res.breakOut.call);
         if (comb.violation) {
-          return {
-            violation: comb.violation,
-            fallthrough: null,
-            exitCall: null,
-            breakOut: { call: comb.call },
-            continueLoop: null,
-          };
+          return violationResult(comb.violation);
         }
         breakOut = mergeBranchPath(breakOut, { call: comb.call });
       }
       if (res.continueLoop) {
         const comb = combineCalls(curCall, res.continueLoop.call);
         if (comb.violation) {
-          return {
-            violation: comb.violation,
-            fallthrough: null,
-            exitCall: null,
-            breakOut: null,
-            continueLoop: { call: comb.call },
-          };
+          return violationResult(comb.violation);
         }
         continueLoop = mergeBranchPath(continueLoop, { call: comb.call });
       }
@@ -1014,13 +976,7 @@ function analyzeHandlerBody(
       } else {
         const comb = combineCalls(curCall, res.fallthrough.call);
         if (comb.violation) {
-          return {
-            violation: comb.violation,
-            fallthrough: { call: comb.call },
-            exitCall: null,
-            breakOut: null,
-            continueLoop: null,
-          };
+          return violationResult(comb.violation);
         }
         curCall = comb.call;
       }
@@ -1029,128 +985,89 @@ function analyzeHandlerBody(
     return {
       violation: null,
       fallthrough: reachable ? { call: curCall } : null,
-      exitCall,
+      exit,
       breakOut,
       continueLoop,
     };
   }
 
-  function analyzeLoop(
-    prefixExprs: readonly (TSESTree.Node | null | undefined)[],
-    body: TSESTree.Statement,
-    updateExpr?: TSESTree.Expression | null,
-  ): StmtResult {
-    let prefixCall: CallHit | null = null;
-    for (const expr of prefixExprs) {
-      const res = analyzeExpr(expr);
-      if (res.violation) {
-        return {
-          violation: res.violation,
-          fallthrough: null,
-          exitCall: null,
-          breakOut: null,
-          continueLoop: null,
-        };
-      }
-      const comb = combineCalls(prefixCall, res.call);
-      if (comb.violation) {
-        return {
-          violation: comb.violation,
-          fallthrough: null,
-          exitCall: null,
-          breakOut: null,
-          continueLoop: null,
-        };
-      }
-      prefixCall = comb.call;
+  function analyzeLoop(args: {
+    readonly initExpr?: TSESTree.Node | null;
+    readonly testExpr?: TSESTree.Expression | null;
+    readonly updateExpr?: TSESTree.Expression | null;
+    readonly body: TSESTree.Statement;
+  }): StmtResult {
+    const initRes = analyzeExpr(args.initExpr);
+    if (initRes.violation) {
+      return violationResult(initRes.violation);
+    }
+    const testRes = analyzeExpr(args.testExpr);
+    if (testRes.violation) {
+      return violationResult(testRes.violation);
+    }
+    const initAndTest = combineCalls(initRes.call, testRes.call);
+    if (initAndTest.violation) {
+      return violationResult(initAndTest.violation);
     }
 
-    const bodyRes = analyzeStmt(body);
+    const bodyRes = analyzeStmt(args.body);
     if (bodyRes.violation) {
       return bodyRes;
     }
 
-    const updateRes = analyzeExpr(updateExpr);
+    const updateRes = analyzeExpr(args.updateExpr);
     if (updateRes.violation) {
-      return {
-        violation: updateRes.violation,
-        fallthrough: null,
-        exitCall: null,
-        breakOut: null,
-        continueLoop: null,
-      };
+      return violationResult(updateRes.violation);
     }
 
-    // Any path that loops back (fallthrough or continue) with a tracked call
-    // can invoke that setter on multiple iterations.
+    // Any path that loops back (fallthrough or continue) evaluates test/body/update
+    // across multiple iterations; any tracked call on that cycle fires repeatedly.
     const nextIterPath = mergeBranchPath(
       bodyRes.fallthrough,
       bodyRes.continueLoop,
     );
     if (nextIterPath) {
-      const iterCombined = combineCalls(nextIterPath.call, updateRes.call);
+      const testAndBody = combineCalls(testRes.call, nextIterPath.call);
+      if (testAndBody.violation) {
+        return violationResult(testAndBody.violation);
+      }
+      const iterCombined = combineCalls(testAndBody.call, updateRes.call);
       if (iterCombined.violation) {
-        return {
-          violation: iterCombined.violation,
-          fallthrough: null,
-          exitCall: null,
-          breakOut: null,
-          continueLoop: null,
-        };
+        return violationResult(iterCombined.violation);
       }
       if (iterCombined.call) {
-        return {
-          violation: {
-            kind: "loop",
-            first: iterCombined.call,
-            second: iterCombined.call,
-          },
-          fallthrough: null,
-          exitCall: null,
-          breakOut: null,
-          continueLoop: null,
-        };
+        return violationResult({
+          kind: "loop",
+          first: iterCombined.call,
+          second: iterCombined.call,
+        });
       }
     }
 
-    // Loop finishes via normal termination (0+ iterations) or `break`.
+    // First-iteration exit via `break` or `return`/`throw` combines with init + test.
+    const entryCall = initAndTest.call;
+    if (bodyRes.breakOut) {
+      const comb = combineCalls(entryCall, bodyRes.breakOut.call);
+      if (comb.violation) {
+        return violationResult(comb.violation);
+      }
+    }
+    if (bodyRes.exit) {
+      const comb = combineCalls(entryCall, bodyRes.exit.call);
+      if (comb.violation) {
+        return violationResult(comb.violation);
+      }
+    }
+
     const postLoopFallthrough = mergeBranchPath(
-      { call: prefixCall },
-      bodyRes.breakOut
-        ? { call: combineCalls(prefixCall, bodyRes.breakOut.call).call }
-        : null,
+      { call: entryCall },
+      bodyRes.breakOut ? { call: entryCall ?? bodyRes.breakOut.call } : null,
     );
-    if (prefixCall && bodyRes.breakOut?.call) {
-      return {
-        violation: {
-          kind: "sequence",
-          first: prefixCall,
-          second: bodyRes.breakOut.call,
-        },
-        fallthrough: null,
-        exitCall: null,
-        breakOut: null,
-        continueLoop: null,
-      };
-    }
-    if (prefixCall && bodyRes.exitCall) {
-      return {
-        violation: {
-          kind: "sequence",
-          first: prefixCall,
-          second: bodyRes.exitCall,
-        },
-        fallthrough: null,
-        exitCall: prefixCall,
-        breakOut: null,
-        continueLoop: null,
-      };
-    }
 
     return {
       violation: null,
       fallthrough: postLoopFallthrough,
-      exitCall: bodyRes.exitCall,
+      exit: bodyRes.exit ? { call: entryCall ?? bodyRes.exit.call } : null,
       breakOut: null,
       continueLoop: null,
     };
@@ -1171,10 +1088,13 @@ function analyzeHandlerBody(
 
       case AST_NODE_TYPES.ExpressionStatement: {
         const res = analyzeExpr(stmt.expression);
+        if (res.violation) {
+          return violationResult(res.violation);
+        }
         return {
-          violation: res.violation,
+          violation: null,
           fallthrough: { call: res.call },
-          exitCall: null,
+          exit: null,
           breakOut: null,
           continueLoop: null,
         };
@@ -1185,30 +1105,18 @@ function analyzeHandlerBody(
         for (const decl of stmt.declarations) {
           const res = analyzeExpr(decl.init);
           if (res.violation) {
-            return {
-              violation: res.violation,
-              fallthrough: null,
-              exitCall: null,
-              breakOut: null,
-              continueLoop: null,
-            };
+            return violationResult(res.violation);
           }
           const comb = combineCalls(cur, res.call);
           if (comb.violation) {
-            return {
-              violation: comb.violation,
-              fallthrough: null,
-              exitCall: null,
-              breakOut: null,
-              continueLoop: null,
-            };
+            return violationResult(comb.violation);
           }
           cur = comb.call;
         }
         return {
           violation: null,
           fallthrough: { call: cur },
-          exitCall: null,
+          exit: null,
           breakOut: null,
           continueLoop: null,
         };
@@ -1217,10 +1125,13 @@ function analyzeHandlerBody(
       case AST_NODE_TYPES.ReturnStatement:
       case AST_NODE_TYPES.ThrowStatement: {
         const res = analyzeExpr(stmt.argument);
+        if (res.violation) {
+          return violationResult(res.violation);
+        }
         return {
-          violation: res.violation,
+          violation: null,
           fallthrough: null,
-          exitCall: res.call,
+          exit: { call: res.call },
           breakOut: null,
           continueLoop: null,
         };
@@ -1230,7 +1141,7 @@ function analyzeHandlerBody(
         return {
           violation: null,
           fallthrough: null,
-          exitCall: null,
+          exit: null,
           breakOut: stmt.label ? null : { call: null },
           continueLoop: null,
         };
@@ -1240,7 +1151,7 @@ function analyzeHandlerBody(
         return {
           violation: null,
           fallthrough: null,
-          exitCall: null,
+          exit: null,
           breakOut: null,
           continueLoop: stmt.label ? null : { call: null },
         };
@@ -1249,13 +1160,7 @@ function analyzeHandlerBody(
       case AST_NODE_TYPES.IfStatement: {
         const test = analyzeExpr(stmt.test);
         if (test.violation) {
-          return {
-            violation: test.violation,
-            fallthrough: null,
-            exitCall: null,
-            breakOut: null,
-            continueLoop: null,
-          };
+          return violationResult(test.violation);
         }
         const cons = prependCallToStmt(test.call, analyzeStmt(stmt.consequent));
         if (cons.violation) {
@@ -1271,7 +1176,7 @@ function analyzeHandlerBody(
         return {
           violation: null,
           fallthrough: mergeBranchPath(cons.fallthrough, alt.fallthrough),
-          exitCall: cons.exitCall ?? alt.exitCall,
+          exit: mergeBranchPath(cons.exit, alt.exit),
           breakOut: mergeBranchPath(cons.breakOut, alt.breakOut),
           continueLoop: mergeBranchPath(cons.continueLoop, alt.continueLoop),
         };
@@ -1280,42 +1185,37 @@ function analyzeHandlerBody(
       case AST_NODE_TYPES.SwitchStatement: {
         const disc = analyzeExpr(stmt.discriminant);
         if (disc.violation) {
-          return {
-            violation: disc.violation,
-            fallthrough: null,
-            exitCall: null,
-            breakOut: null,
-            continueLoop: null,
-          };
+          return violationResult(disc.violation);
         }
 
         let hasDefault = false;
-        let carryFallthrough: { readonly call: CallHit | null } | null = null;
-        let postSwitch: { readonly call: CallHit | null } | null = null;
-        let exitCall: CallHit | null = null;
-        let continueLoop: { readonly call: CallHit | null } | null = null;
+        let carryFallthrough: PathState = null;
+        let postSwitch: PathState = null;
+        let exit: PathState = null;
+        let continueLoop: PathState = null;
 
         for (const switchCase of stmt.cases) {
+          let testCall: CallHit | null = null;
           if (switchCase.test === null) {
             hasDefault = true;
           } else {
             const testRes = analyzeExpr(switchCase.test);
             if (testRes.violation) {
-              return {
-                violation: testRes.violation,
-                fallthrough: null,
-                exitCall: null,
-                breakOut: null,
-                continueLoop: null,
-              };
+              return violationResult(testRes.violation);
             }
+            testCall = testRes.call;
           }
 
-          // Entry into this case can come freshly (disc.call) or via fallthrough
-          // from the preceding case without a break/return.
+          const discAndTest = combineCalls(disc.call, testCall);
+          if (discAndTest.violation) {
+            return violationResult(discAndTest.violation);
+          }
+
+          // Entry into this case can come freshly (disc + case test) or via
+          // fallthrough from the preceding case without a break/return.
           const entryCall = carryFallthrough
-            ? (carryFallthrough.call ?? disc.call)
-            : disc.call;
+            ? (carryFallthrough.call ?? discAndTest.call)
+            : discAndTest.call;
           const caseRes = prependCallToStmt(
             entryCall,
             analyzeStmtList(switchCase.consequent),
@@ -1323,7 +1223,7 @@ function analyzeHandlerBody(
           if (caseRes.violation) {
             return caseRes;
           }
-          exitCall = exitCall ?? caseRes.exitCall;
+          exit = mergeBranchPath(exit, caseRes.exit);
           continueLoop = mergeBranchPath(continueLoop, caseRes.continueLoop);
           postSwitch = mergeBranchPath(postSwitch, caseRes.breakOut);
           carryFallthrough = caseRes.fallthrough;
@@ -1337,22 +1237,33 @@ function analyzeHandlerBody(
         return {
           violation: null,
           fallthrough: postSwitch,
-          exitCall,
+          exit,
           breakOut: null,
           continueLoop,
         };
       }
 
       case AST_NODE_TYPES.ForStatement: {
-        return analyzeLoop([stmt.init, stmt.test], stmt.body, stmt.update);
+        return analyzeLoop({
+          initExpr: stmt.init,
+          testExpr: stmt.test,
+          updateExpr: stmt.update,
+          body: stmt.body,
+        });
       }
       case AST_NODE_TYPES.ForInStatement:
       case AST_NODE_TYPES.ForOfStatement: {
-        return analyzeLoop([stmt.right], stmt.body);
+        return analyzeLoop({
+          initExpr: stmt.right,
+          body: stmt.body,
+        });
       }
       case AST_NODE_TYPES.WhileStatement:
       case AST_NODE_TYPES.DoWhileStatement: {
-        return analyzeLoop([stmt.test], stmt.body);
+        return analyzeLoop({
+          testExpr: stmt.test,
+          body: stmt.body,
+        });
       }
 
       case AST_NODE_TYPES.TryStatement: {
@@ -1367,7 +1278,12 @@ function analyzeHandlerBody(
             return catchRes;
           }
           // Catch may run after a call in `try` threw, or before any call ran.
-          const afterTryCall = tryRes.fallthrough?.call ?? tryRes.exitCall;
+          const afterTryCall =
+            tryRes.fallthrough?.call ??
+            tryRes.exit?.call ??
+            tryRes.breakOut?.call ??
+            tryRes.continueLoop?.call ??
+            null;
           const worstCatch = prependCallToStmt(afterTryCall, catchRes);
           if (worstCatch.violation) {
             return worstCatch;
@@ -1378,7 +1294,7 @@ function analyzeHandlerBody(
               tryRes.fallthrough,
               worstCatch.fallthrough,
             ),
-            exitCall: tryRes.exitCall ?? worstCatch.exitCall,
+            exit: mergeBranchPath(tryRes.exit, worstCatch.exit),
             breakOut: mergeBranchPath(tryRes.breakOut, worstCatch.breakOut),
             continueLoop: mergeBranchPath(
               tryRes.continueLoop,
@@ -1393,7 +1309,7 @@ function analyzeHandlerBody(
           }
           const priorCall =
             combined.fallthrough?.call ??
-            combined.exitCall ??
+            combined.exit?.call ??
             combined.breakOut?.call ??
             combined.continueLoop?.call ??
             null;
@@ -1407,9 +1323,37 @@ function analyzeHandlerBody(
               combined.fallthrough && finRes.fallthrough
                 ? { call: combined.fallthrough.call ?? finRes.fallthrough.call }
                 : null,
-            exitCall: combined.exitCall ?? finRes.exitCall,
-            breakOut: combined.breakOut ?? finRes.breakOut,
-            continueLoop: combined.continueLoop ?? finRes.continueLoop,
+            exit: mergeBranchPath(
+              combined.exit
+                ? {
+                    call:
+                      combined.exit.call ?? finRes.fallthrough?.call ?? null,
+                  }
+                : null,
+              finRes.exit,
+            ),
+            breakOut: mergeBranchPath(
+              combined.breakOut
+                ? {
+                    call:
+                      combined.breakOut.call ??
+                      finRes.fallthrough?.call ??
+                      null,
+                  }
+                : null,
+              finRes.breakOut,
+            ),
+            continueLoop: mergeBranchPath(
+              combined.continueLoop
+                ? {
+                    call:
+                      combined.continueLoop.call ??
+                      finRes.fallthrough?.call ??
+                      null,
+                  }
+                : null,
+              finRes.continueLoop,
+            ),
           };
         }
         return combined;
@@ -1479,7 +1423,7 @@ export default createRule<[], MessageIds>({
             if (isTarget) {
               componentNodes.add(node);
               components.push(
-                buildComponentInfo(node, name, hooks, visitorKeys),
+                buildComponentInfo(node, name, hooks, isTsxFile, visitorKeys),
               );
               // Do not skip children: nested components are unusual, but still
               // allow nested traversal while distinguishing component boundaries.

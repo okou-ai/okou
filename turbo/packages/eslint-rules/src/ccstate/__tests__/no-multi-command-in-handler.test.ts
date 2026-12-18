@@ -236,6 +236,45 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         }
       `,
     },
+    // Loop whose test calls a setter once and unconditionally breaks on first iteration
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const step = useSet(step$);
+          return (
+            <button onClick={() => {
+              while (step()) {
+                break;
+              }
+            }}>
+              Once
+            </button>
+          );
+        }
+      `,
+    },
+    // Switch case fallthrough into a break does not falsely report after the switch when followed by nothing
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ value }: { value: string }) {
+          const a = useSet(a$);
+          return (
+            <button onClick={() => {
+              switch (value) {
+                case "a":
+                  a();
+                case "b":
+                  break;
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+    },
   ],
   invalid: [
     // Two sequential useSet commands in an inline handler
@@ -518,6 +557,114 @@ ruleTester.run("no-multi-command-in-handler", rule, {
               a();
               b();
               c();
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Early return inside try still runs finally command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ early }: { early: boolean }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              try {
+                a();
+                if (early) {
+                  return;
+                }
+              } finally {
+                b();
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Setter invoked in loop condition executes on every iteration
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const step = useSet(step$);
+          return (
+            <button onClick={() => {
+              while (step()) {
+                // keep stepping
+              }
+            }}>
+              Run
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "commandInLoop",
+          data: { name: "step" },
+        },
+      ],
+    },
+    // Second command inside an early-returning branch after an unconditional first command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ flag }: { flag: boolean }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              a();
+              if (flag) {
+                b();
+                return;
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Switch case test calling a setter followed by case body command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ value }: { value: string }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              switch (value) {
+                case a():
+                  b();
+                  break;
+              }
             }}>
               Go
             </button>

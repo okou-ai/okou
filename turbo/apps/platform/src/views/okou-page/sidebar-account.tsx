@@ -806,13 +806,13 @@ export function AccountDropdown({
     );
     if (showSubscriptionEntry) {
       if (linkingEnabled) {
+        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
         reloadPersonalProviders();
       }
       return;
     }
 
     detach(
-      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       reloadSubscriptions(subscriptionRowsCacheKey, pageSignal),
       Reason.DomCallback,
       "reload account menu subscriptions",
