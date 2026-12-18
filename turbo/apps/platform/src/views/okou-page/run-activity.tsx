@@ -34,14 +34,15 @@ import { ComputerIdentity } from "./computer-identity.tsx";
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
-  const run = useGet(thread.runActivity.current$);
+  const current = useLastLoadable(thread.runActivity.current$);
+  const run = current.state === "hasData" ? current.data : null;
   return run ? (
     <ActivityPanel key={run.runId} thread={thread} run={run} />
   ) : null;
 }
 
 type Activity = NonNullable<
-  ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>
+  Awaited<ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>>
 >;
 type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>

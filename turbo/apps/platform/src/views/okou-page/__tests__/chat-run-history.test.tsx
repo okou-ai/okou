@@ -530,7 +530,10 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
 
 function mockLiveDiagnostics(
   diagnostics: LiveRunDiagnostics,
-  onDiagnosticsOpen?: (send: (frame: LiveRunDiagnostics) => void) => void,
+  onDiagnosticsOpen?: (
+    send: (frame: LiveRunDiagnostics) => void,
+    disconnect: () => void,
+  ) => void,
 ) {
   mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
@@ -1047,13 +1050,49 @@ test.each(["empty", "completed"])(
           ];
     const stream =
       context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
-    mockLiveDiagnostics({}, (send) => {
-      stream.resolve(send);
+    const disconnect = context.mocks.deferred<() => void>();
+    mockLiveDiagnostics({}, (send, close) => {
+      if (!stream.settled()) {
+        stream.resolve(send);
+        disconnect.resolve(close);
+      }
     });
     context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
       return respond(200, { artifacts: [], nextCursor: null });
     });
     createChatRunFixtures(context).installRunChat({ chatEvents: events });
+    const run = crypto.randomUUID();
+    let savedId = initial === "empty" ? null : prior;
+    context.mocks.api(
+      chatThreadActivitySummaryContract.readActivity,
+      ({ respond }) => {
+        return respond(
+          200,
+          savedId
+            ? {
+                runId: savedId,
+                completedAt: "2026-08-01T10:01:00Z",
+                activity: {
+                  panel: {
+                    connectors: [],
+                    connections: [],
+                    tasks: [
+                      {
+                        id: "saved",
+                        label:
+                          savedId === prior
+                            ? "Previous activity"
+                            : "Review complete",
+                        status: "completed",
+                      },
+                    ],
+                  },
+                },
+              }
+            : null,
+        );
+      },
+    );
     await setupPage({
       context,
       path: RUN_PATH,
@@ -1064,6 +1103,7 @@ test.each(["empty", "completed"])(
       await screen.findByRole("textbox", { name: "Message" });
     } else {
       await screen.findByText("Previous result");
+      await screen.findByText("Previous activity");
     }
     const seq = events.length + 1;
     const prompt = "Prepare the launch report";
@@ -1072,11 +1112,13 @@ test.each(["empty", "completed"])(
     publishRunUpdate();
     await screen.findByText("Waiting in");
     expect(stream.settled()).toBeFalsy();
-    const run = crypto.randomUUID();
     events.push({ ...input(run, seq + 1, prompt), revokesEventId: queued });
     publishRunUpdate();
     await findEnabledButton("Stop");
     const send = await stream.promise;
+    if (initial === "completed") {
+      await screen.findByText("Previous activity");
+    }
     send({
       panel: {
         tasks: [
@@ -1090,15 +1132,18 @@ test.each(["empty", "completed"])(
         connections: [],
       },
     });
-    const rail = await screen.findByRole("complementary", {
-      name: "Run activity",
-    });
-    await within(rail).findByText("Review the launch metrics");
+    await screen.findByText("Review the launch metrics");
+    expect(screen.queryByText("Previous activity")).toBeNull();
+    if (initial === "completed") {
+      const close = await disconnect.promise;
+      close();
+      await screen.findByText("Previous activity");
+    }
+    savedId = run;
     events.push(output(run, seq + 2, "Report ready"), end(run, seq + 3));
     publishRunUpdate();
     await screen.findByText("Report ready");
-    await waitFor(() => {
-      expect(rail).not.toBeInTheDocument();
-    });
+    await screen.findByText("Review complete");
+    expect(screen.queryByText("Review the launch metrics")).toBeNull();
   },
 );

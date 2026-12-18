@@ -21,6 +21,21 @@ import {
 import { testContext } from "../../../test/cli-context";
 const fixture = testContext();
 
+// Isolate the Guest publisher from any real Runner hosting the test process.
+vi.mock("node:child_process", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...original,
+    spawn(file: string) {
+      expect(file).toBe("/usr/local/bin/runner-rpc-client");
+      return original.spawn(process.execPath, [
+        "-e",
+        'process.stdin.resume(); process.stdin.on("end", () => process.stdout.end(JSON.stringify({ type: "result", data: {} })));',
+      ]);
+    },
+  };
+});
+
 async function withContextStream(
   context: ContextSource,
   check: (read: () => Promise<unknown>) => Promise<void>,
