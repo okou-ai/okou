@@ -1827,7 +1827,7 @@ async function validateCustomConnectorOauthModeConstraints(
             "pkce_method" = 'none'
         WHERE "connector_id" = $1
       `,
-      params: [fixture.oauthConnectorId],
+      values: [fixture.oauthConnectorId],
     });
     await expectDatabaseError(client, {
       code: "23514",
@@ -1837,7 +1837,7 @@ async function validateCustomConnectorOauthModeConstraints(
             "pkce_method" = 'S256'
         WHERE "connector_id" = $1
       `,
-      params: [fixture.oauthConnectorId],
+      values: [fixture.oauthConnectorId],
     });
     await client.query(
       `
@@ -1856,7 +1856,7 @@ async function validateCustomConnectorOauthModeConstraints(
         SET "token_endpoint_auth_method" = 'client_secret_basic'
         WHERE "connector_id" = $1
       `,
-      params: [fixture.oauthConnectorId],
+      values: [fixture.oauthConnectorId],
     });
     await client.query(
       `

@@ -13,6 +13,7 @@ import {
   standardOAuthErrorCode,
 } from "@okouai/connectors/auth-providers/oauth/error";
 import { command } from "ccstate";
+import { customConnectorOAuthStartPublicOAuthIosTransforms } from "@okouai/api-contracts/client-transforms/custom-connector-public-oauth";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -765,6 +766,7 @@ export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
       },
       startOAuth2Inner$,
     ),
+    responseTransforms: customConnectorOAuthStartPublicOAuthIosTransforms,
   },
   {
     route: customConnectorOAuth2Contract.callback,
