@@ -480,20 +480,11 @@ async fn run_codex_app_server(
             if notification_state.image_upload == ImageUploadReminder::Pending {
                 notification_state.image_upload = ImageUploadReminder::Off;
                 let input = inputs.prepare(WEB_IMAGE_UPLOAD_REMINDER, None).await;
-                let params = json!({
-                    "threadId": thread_identity.wire_id,
-                    "expectedTurnId": turn_id,
-                    "input": input,
-                });
-                app_server_with_heartbeat(
-                    async {
-                        match client.request_value("turn/steer", params).await {
-                            Ok(_) => Ok(()),
-                            // Completion may already be in flight. Consume it normally.
-                            Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(()),
-                            Err(error) => Err(error),
-                        }
-                    },
+                steer_internal_input(
+                    &mut client,
+                    &thread_identity.wire_id,
+                    &turn_id,
+                    input,
                     heartbeat_monitor,
                 )
                 .await?;
@@ -527,6 +518,17 @@ async fn run_codex_app_server(
                         active_input.close_terminal();
                         break exit_code;
                     }
+                }
+                CodexRunEvent::ActiveInput(Some(frame)) if frame.secondary_context => {
+                    let input = inputs.prepare(&frame.text, None).await;
+                    steer_internal_input(
+                        &mut client,
+                        &thread_identity.wire_id,
+                        &turn_id,
+                        input,
+                        heartbeat_monitor,
+                    )
+                    .await?;
                 }
                 CodexRunEvent::ActiveInput(Some(frame)) => {
                     let steer_scope = CodexTurnScope {
@@ -842,6 +844,33 @@ async fn next_codex_run_event(
 
 fn can_read_active_input(active_input_open: bool, active_input_ready: bool) -> bool {
     active_input_open && active_input_ready
+}
+
+// Internal reminders target the current turn without a clientUserMessageId.
+async fn steer_internal_input(
+    client: &mut CodexAppServerClient,
+    thread_id: &str,
+    turn_id: &str,
+    input: Value,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+) -> Result<(), NativeRunError> {
+    let params = json!({
+        "threadId": thread_id,
+        "expectedTurnId": turn_id,
+        "input": input,
+    });
+    app_server_with_heartbeat(
+        async {
+            match client.request_value("turn/steer", params).await {
+                Ok(_) => Ok(()),
+                // Completion may already be in flight. Consume it normally.
+                Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(()),
+                Err(error) => Err(error),
+            }
+        },
+        heartbeat_monitor,
+    )
+    .await
 }
 
 async fn steer_active_input(

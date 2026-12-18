@@ -854,7 +854,7 @@ function bootstrapConnectorAccountRows(
     .where(and(eq(connectors.orgId, orgId), eq(connectors.userId, userId)));
 }
 
-function connectorSkillRollout(
+export function connectorSkillRollout(
   member: ConnectorMember,
   features?: BootstrapFeatureSwitchContext,
 ) {

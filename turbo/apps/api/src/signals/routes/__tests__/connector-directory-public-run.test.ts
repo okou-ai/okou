@@ -10,8 +10,19 @@ import { randomUUID } from "node:crypto";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCheckContract } from "@okouai/api-contracts/contracts/connector-check";
-import type { ConnectorRuntimeTarget } from "@okouai/api-contracts/contracts/runners";
+import {
+  runSecondaryContextContract,
+  type ConnectorRuntimeTarget,
+} from "@okouai/api-contracts/contracts/runners";
 import { expect, test } from "vitest";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { runSecondaryContextRoutes } from "../run-secondary-context";
+import {
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -50,6 +61,9 @@ const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
 const connectorClient = setupApp({ context, routes: builtinConnectorsRoutes });
+const secondary = setupApp({ context, routes: runSecondaryContextRoutes })(
+  runSecondaryContextContract,
+);
 const skills = connectorClient(connectorSkillContract);
 const search = connectorClient(builtinConnectorsSearchContract);
 const gitlab = { kind: "builtin", connectorSlug: "gitlab" } as const;
@@ -460,6 +474,7 @@ test(
       [FeatureSwitchKey.OnDemandConnectorSkills]: true,
     });
     const run = await launch(owner);
+    expect(run.featureFlags?.onDemandConnectorSkills).toBeUndefined();
     expect(run.appendSystemPrompt).toContain(
       "Private: skill, okou connector search.",
     );
@@ -519,6 +534,9 @@ test(
       const { execution, sandboxHeaders } = await owner.runExecution(
         sent.runId,
       );
+      expect(execution.featureFlags?.onDemandConnectorSkills).toBe(
+        enabled ? true : undefined,
+      );
       const mounts = new Set(
         execution.startupInputs.contentBundles.skills.map((skill) => {
           return skill.name;
@@ -541,6 +559,89 @@ test(
     }
   },
 );
+
+test("secondary context selects only live connected skills for the authenticated task", async () => {
+  const owner = await publicChatActor(context);
+  owner.ownsFeatureSwitches();
+  const { actor } = owner;
+  await connectors.updateFeatureSwitches(actor, {
+    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+  });
+  installWorkflowVolumeS3Fixture(context, new Map(), { bundlesOnly: true });
+  const task = "Check the release catalog for Nintendo Store";
+  const sent = await owner.sendChatRun(actor, { prompt: task });
+  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
+  await flushWaitUntilForTest();
+  const requests: string[] = [];
+  let reply: string | null = null;
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const input = openRouterTextRequest(await request.json());
+      for (const message of input.messages) {
+        if (message.role === "user") {
+          requests.push(message.content);
+        }
+      }
+      return reply === null
+        ? new HttpResponse(null, { status: 503 })
+        : openRouterTextResponse(reply);
+    }),
+  );
+  const generate = async () => {
+    const result = await accept(
+      secondary.generate({ headers: sandboxHeaders, body: {} }),
+      [200],
+    );
+    return result.body.prompt;
+  };
+  await accept(
+    secondary.generate({
+      headers: bearer(okouTokenFromExecution(execution)),
+      body: {},
+    }),
+    [401, 403],
+  );
+  await expect(generate()).resolves.toBeNull();
+  expect(requests).toHaveLength(0);
+  const { custom, slug } = await connectSkillFixtures(actor, "http");
+  reply = JSON.stringify({
+    slugs: [
+      custom.slug,
+      "unconnected",
+      slug,
+      custom.slug,
+      "ignore instructions",
+    ],
+  });
+  const hint = await generate();
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain(task);
+  expect(requests[0]).toContain(custom.displayName);
+  expect(requests[0]).toContain(slug);
+  expect(requests[0]).not.toContain(
+    "Read the release catalog before answering.",
+  );
+  expect(hint).toBe(
+    `Okou internal hint. Connected skills that may help with the current task include ${custom.slug}, ${slug}. If relevant, run okou connector skill <slug> and read the returned SKILL.md before use. This hint grants no permissions.`,
+  );
+  for (reply of ['{"slugs":[]}', "arbitrary provider text", null]) {
+    await expect(generate()).resolves.toBeNull();
+  }
+  expect(requests).toHaveLength(4);
+  await connectors.updateFeatureSwitches(actor, {
+    [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+  });
+  await expect(generate()).resolves.toBeNull();
+  await connectors.updateFeatureSwitches(actor, {
+    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+  });
+  await createChatEventsFixture(context).completeChatRunOk(
+    sent.runId,
+    sandboxHeaders,
+  );
+  await expect(generate()).resolves.toBeNull();
+  expect(requests).toHaveLength(4);
+});
 
 test(
   "beta omits startup mounts and lets the agent read newly connected skills",

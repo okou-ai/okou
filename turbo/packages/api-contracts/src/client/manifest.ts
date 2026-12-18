@@ -700,6 +700,7 @@ export const clientDescriptorManifest = [
   {
     module: "runners",
     contracts: [
+      "runSecondaryContextContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",

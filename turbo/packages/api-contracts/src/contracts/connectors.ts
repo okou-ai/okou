@@ -283,14 +283,16 @@ export const builtinConnectorExternalCodeSessionContract = c.router({
   },
 });
 
-const skillSlugSchema = connectorSlugSchema.or(customConnectorSlugSchema);
+export const connectorSkillSlugSchema = connectorSlugSchema.or(
+  customConnectorSlugSchema,
+);
 
 export const connectorSkillContract = c.router({
   download: {
     method: "GET",
     path: "/api/connectors/skill",
     headers: authHeadersSchema,
-    query: object({ slug: skillSlugSchema }).strict(),
+    query: object({ slug: connectorSkillSlugSchema }).strict(),
     responses: {
       200: contentBundleDownloadSchema,
       400: apiErrorSchema,
@@ -305,7 +307,7 @@ export const connectorSkillContract = c.router({
 
 export const CONNECTOR_SEARCH_LIMIT = 100;
 const builtinConnectorSearchItemSchema = object({
-  slug: skillSlugSchema,
+  slug: connectorSkillSlugSchema,
   score: number().int().nonnegative(),
   skillAvailable: boolean(),
   custom: object({

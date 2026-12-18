@@ -730,6 +730,25 @@ impl HttpClient {
         Ok(())
     }
 
+    /// One bounded request to the Okou API. Only the API contacts the selector.
+    pub(crate) async fn secondary_context(&self) -> Result<Option<String>, AgentError> {
+        let url = urls::secondary_context_url(&self.api_config()?.base_url);
+        let response = self
+            .post_json_bytes_with_timeout(
+                &url,
+                Bytes::from_static(b"{}"),
+                1,
+                Some(Duration::from_secs(7)),
+            )
+            .await?;
+        Ok(response
+            .as_ref()
+            .and_then(|body| body.get("prompt")?.as_str())
+            .map(str::trim)
+            .filter(|text| !text.is_empty() && text.len() <= 1024)
+            .map(str::to_owned))
+    }
+
     /// Declare one backend-accepted active input steered into the run.
     ///
     /// The API operation is idempotent for this run. The steered declaration

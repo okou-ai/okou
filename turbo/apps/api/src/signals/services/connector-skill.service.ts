@@ -5,8 +5,9 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { computed, type Computed } from "ccstate";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
@@ -74,6 +75,38 @@ export function connectedSkillSlugs(owner$: Computed<ConnectorMember>) {
         return slug;
       }),
     );
+  });
+}
+
+// Only the background selector needs descriptions. Keep search and startup
+// on their narrow projections, with the same live scope as download.
+export function connectedSkillBriefs(owner$: Computed<ConnectorMember>) {
+  return computed(async (get) => {
+    const db = get(db$);
+    const scope = connectedSkills(get(owner$));
+    const rows = await db
+      .select({
+        slug: connectorCatalogEntries.slug,
+        label: connectorCatalogEntries.label,
+        description:
+          sql`left(${connectorCatalogEntries.description}, 240)`.mapWith(
+            pgTextDecoder,
+          ),
+      })
+      .from(connectorCatalogEntries)
+      .innerJoin(connectorCatalog, currentGeneration)
+      .where(scope.builtin)
+      .unionAll(
+        db
+          .select({
+            slug: orgCustomConnectors.slug,
+            label: orgCustomConnectors.displayName,
+            description: sql`''`.mapWith(pgTextDecoder),
+          })
+          .from(orgCustomConnectors)
+          .where(scope.custom),
+      );
+    return rows;
   });
 }
 

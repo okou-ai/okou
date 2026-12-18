@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
+  runSecondaryContextContract as OriginalRunSecondaryContextContract,
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
@@ -9,6 +10,22 @@ import type {
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import type { ClientDescriptor } from "./types";
+
+export const runSecondaryContextContract: ClientDescriptor<
+  typeof OriginalRunSecondaryContextContract
+> = {
+  generate: {
+    method: "POST",
+    path: "/api/runs/current/secondary-context",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      500: true,
+    },
+  },
+};
 
 export const runnersBuiltinFirewallCatalogContract: ClientDescriptor<
   typeof OriginalRunnersBuiltinFirewallCatalogContract

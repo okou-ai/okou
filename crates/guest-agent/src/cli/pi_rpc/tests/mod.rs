@@ -1078,6 +1078,16 @@ async fn writer_requires_startup_boundary_before_prompt() {
 }
 
 #[tokio::test]
+async fn writer_sends_secondary_context_after_prompt_without_a_declaration() {
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        assert_steer_ack_outcome(SteerAckCase::SecondaryContext),
+    )
+    .await
+    .expect("secondary steer should finish promptly");
+}
+
+#[tokio::test]
 async fn writer_declares_active_input_only_after_successful_steer_ack() {
     tokio::time::timeout(
         Duration::from_secs(5),
@@ -1159,6 +1169,7 @@ async fn old_settlement_does_not_close_input_accepted_before_late_ack() {
 
 #[derive(Clone, Copy)]
 enum SteerAckCase {
+    SecondaryContext,
     Accepted,
     Rejected,
     RejectedAfterSettlement,
@@ -1221,23 +1232,35 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
     let mut stdout = BufReader::new(stdout);
     let http = HttpClient::with_api_config(server.base_url(), "test-token", "run", Duration::ZERO)
         .expect("declaration HTTP client should build");
-    let active_input = ActiveInputRuntime::new("run", "initial prompt", http);
+    let active_input = ActiveInputRuntime::new("run", "initial prompt", http.clone());
     let controller = active_input.controller();
     let mut projection =
         PiRpcProjection::new("run", "session").with_active_input(controller.clone());
     let payload = guest_contracts::active_input::encode_active_input(event_id, "steer this turn")
         .expect("active input should encode");
-    assert_eq!(
-        controller.handle_control_payload(&payload),
-        ActiveInputControlOutcome::Accepted
-    );
+    let mut input = active_input.into_writer();
+    let secondary = matches!(case, SteerAckCase::SecondaryContext);
+    if secondary {
+        server.mock(|when, then| {
+            when.method(POST)
+                .path("/api/runs/current/secondary-context");
+            then.status(200)
+                .json_body(json!({"prompt": "steer this turn"}));
+        });
+        input.start_secondary_context(http);
+    } else {
+        assert_eq!(
+            controller.handle_control_payload(&payload),
+            ActiveInputControlOutcome::Accepted
+        );
+    }
     let (response_tx, response_rx) = response_channel();
     let (startup_tx, startup_rx) = tokio::sync::oneshot::channel();
     let writer = write_commands(
         stdin,
         "run",
         "initial prompt",
-        active_input.into_writer(),
+        input,
         response_rx,
         startup_rx,
         CancellationToken::new(),
@@ -1283,7 +1306,9 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
         .expect("initial prompt response should route");
 
     let steer = next_command(&mut writer, &mut stdout).await;
-    assert_eq!(steer["id"], event_id);
+    if !secondary {
+        assert_eq!(steer["id"], event_id);
+    }
     assert_eq!(steer["type"], "steer");
     assert_eq!(steer["message"], "steer this turn");
     assert!(steer.get("streamingBehavior").is_none());
@@ -1322,7 +1347,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
     projection
         .project(
             json!({
-                "id": event_id,
+                "id": steer["id"],
                 "type": "response",
                 "command": "steer",
                 "success": success,
@@ -1406,7 +1431,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
         .finalize_steered_declarations()
         .await
         .expect("steered declarations should finalize");
-    steered.assert_calls(usize::from(success));
+    steered.assert_calls(usize::from(success && !secondary));
     follow_up_steered.assert_calls(usize::from(has_follow_up));
     if matches!(case, SteerAckCase::RejectedAfterSettlement) {
         assert!(matches!(
@@ -1414,7 +1439,9 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
             ActiveInputControlOutcome::Rejected { .. }
         ));
     }
-    if success {
+    if secondary {
+        assert!(!controller.has_activity());
+    } else if success {
         assert_eq!(
             controller.handle_control_payload(&payload),
             ActiveInputControlOutcome::Accepted,

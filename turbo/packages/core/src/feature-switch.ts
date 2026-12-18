@@ -51,7 +51,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.OnDemandConnectorSkills]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Load connector skills when needed instead of mounting them at the start of every run.",
+      "Suggest relevant connected skills in the background and load them on demand.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

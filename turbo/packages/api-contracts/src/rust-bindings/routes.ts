@@ -8,6 +8,7 @@ import {
   runnersBuiltinFirewallCatalogContract,
   runnersHeartbeatContract,
   runnersSteerContract,
+  runSecondaryContextContract,
 } from "../contracts/runners";
 import {
   runWebhookContract,
@@ -49,6 +50,11 @@ export const rustRouteBindings = [
     route: runnersCancellationContract.get,
     rustModulePath: ["runners", "runs", "by_run_id", "cancellation"],
     rustConstName: "GET",
+  },
+  {
+    route: runSecondaryContextContract.generate,
+    rustModulePath: ["runs", "current", "secondary_context"],
+    rustConstName: "GENERATE",
   },
   {
     route: runnersSteerContract.next,
