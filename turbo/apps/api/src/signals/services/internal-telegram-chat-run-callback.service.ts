@@ -6,7 +6,13 @@ import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-u
 import { and, eq } from "drizzle-orm";
 import { delay } from "signal-timers";
 import { logger } from "../../lib/log";
-import { buildTelegramResponse, splitMessage } from "../../lib/telegram-format";
+import { telegramMessages } from "@okouai/db/schema/telegram-message";
+import { env } from "../../lib/env";
+import {
+  buildTelegramResponse,
+  escapeHtml,
+  splitMessage,
+} from "../../lib/telegram-format";
 import { command } from "ccstate";
 import {
   deleteMessage,
@@ -96,9 +102,84 @@ const loadTelegramDeliveryBinding$ = command(
   },
 );
 
+function rejectionCategory(description: string | undefined) {
+  const reason = description?.toLowerCase() ?? "";
+  if (
+    reason.includes("parse entities") ||
+    reason.includes("parse message text")
+  ) {
+    return "entities";
+  }
+  if (reason.includes("reply") && reason.includes("not found")) {
+    return "reply_target";
+  }
+  if (reason.includes("message thread not found")) {
+    return "thread";
+  }
+  if (reason.includes("message is too long")) {
+    return "length";
+  }
+  return "other";
+}
+
+const sendTelegramTaskLink$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly chatThreadId: string;
+      readonly target: TelegramDeliveryTarget;
+    },
+    signal: AbortSignal,
+  ): Promise<"sent" | "failed" | "skipped_revoked"> => {
+    const { target } = args;
+    const [source] = await get(db$)
+      .select({ text: telegramMessages.text })
+      .from(telegramMessages)
+      .where(
+        and(
+          eq(telegramMessages.officialOrgId, args.orgId),
+          eq(telegramMessages.officialUserLinkId, target.userLinkId),
+          eq(telegramMessages.chatId, target.chatId),
+          eq(telegramMessages.messageId, target.messageId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    const binding = await set(loadTelegramDeliveryBinding$, args, signal);
+    if (!binding) {
+      return "skipped_revoked";
+    }
+    const label = source?.text?.trim().replace(/\s+/gu, " ") || "View task";
+    const chars = Array.from(label);
+    const title =
+      chars.length > 100 ? chars.slice(0, 99).join("") + "…" : label;
+    const url = `${env("APP_URL")}/chats/${args.chatThreadId}`;
+    // The original reply target may be gone. Never leave the original topic.
+    const notice = await sendMessage(
+      binding.botToken,
+      target.chatId,
+      `Telegram couldn’t display the full reply. View the result in Okou:\n<a href="${escapeHtml(url)}">${escapeHtml(title)}</a>`,
+      { messageThreadId: target.messageThreadId },
+    );
+    signal.throwIfAborted();
+    if (
+      notice.kind === "telegram-error" ||
+      notice.messageId === 0 ||
+      notice.chatId !== target.chatId
+    ) {
+      return "failed";
+    }
+    return "sent";
+  },
+);
+
 interface TelegramDeliveryProgress {
   stage: "prepare" | "send_message" | "after_receipt" | "persist_reply";
   totalChunks?: number;
+  rejectionCategory?: ReturnType<typeof rejectionCategory>;
+  taskLink?: "sent" | "failed" | "skipped_revoked";
   readonly messageIds: number[];
 }
 
@@ -272,6 +353,19 @@ const deliverTelegramChatReply$ = command(
       signal,
     );
     if (sent.kind === "telegram-error") {
+      if (
+        args.status === "completed" &&
+        sent.reason === "provider_rejected" &&
+        sent.status === 400
+      ) {
+        args.progress.rejectionCategory = rejectionCategory(sent.description);
+        // A notice receipt must never count as a delivered answer chunk.
+        const notice = await settle(
+          set(sendTelegramTaskLink$, { ...run, target: args.target }, signal),
+          signal,
+        );
+        args.progress.taskLink = notice.ok ? notice.value : "failed";
+      }
       throw new TelegramSendFailure(sent.reason, sent.status);
     }
     args.progress.stage = "persist_reply";
@@ -325,6 +419,8 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
           (isAbortError(delivery.error) ? "aborted" : "internal_error"),
         httpStatus: failure?.httpStatus,
         transportCode: failure?.transportCode,
+        rejectionCategory: progress.rejectionCategory,
+        taskLink: progress.taskLink,
       });
     }
     recordChannelChatDelivery({
