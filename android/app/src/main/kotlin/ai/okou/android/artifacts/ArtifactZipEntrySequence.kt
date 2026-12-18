@@ -218,6 +218,7 @@ internal fun ZipEntrySequenceScreen(
                                             file = extracted.file,
                                             format = nestedFormat,
                                             checkActive = { coroutineContext.ensureActive() },
+                                            archiveFilename = entry.filename,
                                         )
                                     }
                                 when (inspected) {

@@ -1192,6 +1192,7 @@ private fun LocalZipPreviewPage(
                                             file = file.file,
                                             format = format,
                                             checkActive = { coroutineContext.ensureActive() },
+                                            archiveFilename = filename,
                                         )
                                 ) {
                                     is ZipInspectResult.Ready ->

@@ -50,10 +50,53 @@ enum class ArchiveFormat {
     Zip,
     Tar,
     TarGz,
+    Gzip,
 }
 
 private val zipArchiveMimeTypes =
-    setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
+    setOf(
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-zip",
+        "application/java-archive",
+        "application/x-java-archive",
+        "application/vnd.comicbook+zip",
+        "application/x-cbz",
+        "application/x-xpinstall",
+    )
+
+private val zipArchiveExtensions =
+    setOf("zip", "jar", "war", "ear", "aar", "whl", "egg", "cbz", "nupkg", "vsix", "xpi", "ipa")
+
+private val excludedZipPackageExtensions =
+    setOf(
+        "apk",
+        "xapk",
+        "apks",
+        "apkm",
+        "docx",
+        "docm",
+        "dotx",
+        "dotm",
+        "xlsx",
+        "xlsm",
+        "xlsb",
+        "xltx",
+        "xltm",
+        "pptx",
+        "pptm",
+        "potx",
+        "potm",
+        "ppsx",
+        "ppsm",
+        "odt",
+        "ods",
+        "odp",
+        "epub",
+        "pages",
+        "numbers",
+        "key",
+    )
 
 private val tarArchiveMimeTypes =
     setOf("application/x-tar", "application/tar", "application/x-gtar")
@@ -68,6 +111,13 @@ private val tarGzArchiveMimeTypes =
 
 private val gzipMimeTypes = setOf("application/gzip", "application/x-gzip")
 
+private fun lowercaseFileExtension(filename: String): String {
+    val name = filename.substringAfterLast('/').substringAfterLast('\\').trim()
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0 && dot < name.lastIndex) name.substring(dot + 1).lowercase(Locale.ROOT)
+    else ""
+}
+
 fun archiveFormatForFilename(filename: String): ArchiveFormat? {
     val name =
         filename.substringAfterLast('/').substringAfterLast('\\').trim().lowercase(Locale.ROOT)
@@ -75,21 +125,25 @@ fun archiveFormatForFilename(filename: String): ArchiveFormat? {
         name.endsWith(".tar.gz") && name.length > ".tar.gz".length -> ArchiveFormat.TarGz
         name.endsWith(".tgz") && name.length > ".tgz".length -> ArchiveFormat.TarGz
         name.endsWith(".tar") && name.length > ".tar".length -> ArchiveFormat.Tar
-        name.endsWith(".zip") && name.length > ".zip".length -> ArchiveFormat.Zip
+        name.endsWith(".gz") && name.length > ".gz".length -> ArchiveFormat.Gzip
+        lowercaseFileExtension(name) in zipArchiveExtensions -> ArchiveFormat.Zip
         else -> null
     }
 }
 
 fun detectArchiveFormat(contentType: String, filename: String): ArchiveFormat? {
     val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    val extension = lowercaseFileExtension(filename)
     val filenameFormat = archiveFormatForFilename(filename)
     return when {
-        mime in zipArchiveMimeTypes -> ArchiveFormat.Zip
+        mime == "application/vnd.android.package-archive" -> null
+        mime in zipArchiveMimeTypes ->
+            if (extension in excludedZipPackageExtensions) null else ArchiveFormat.Zip
         mime in tarGzArchiveMimeTypes -> ArchiveFormat.TarGz
         mime in tarArchiveMimeTypes ->
             if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Tar
         mime in gzipMimeTypes ->
-            if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else null
+            if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Gzip
         mime.isEmpty() || mime == "application/octet-stream" -> filenameFormat
         else -> null
     }
@@ -298,8 +352,20 @@ object ZipArchiveReader {
             "opus" to "audio/opus",
             "flac" to "audio/flac",
             "zip" to "application/zip",
+            "jar" to "application/java-archive",
+            "war" to "application/java-archive",
+            "ear" to "application/java-archive",
+            "aar" to "application/zip",
+            "whl" to "application/zip",
+            "egg" to "application/zip",
+            "cbz" to "application/vnd.comicbook+zip",
+            "nupkg" to "application/zip",
+            "vsix" to "application/zip",
+            "xpi" to "application/x-xpinstall",
+            "ipa" to "application/zip",
             "tar" to "application/x-tar",
             "tgz" to "application/gzip",
+            "gz" to "application/gzip",
             "md" to "text/markdown",
             "markdown" to "text/markdown",
             "txt" to "text/plain",
@@ -341,13 +407,14 @@ object ZipArchiveReader {
     }
 
     fun mimeTypeForEntry(filename: String): String {
+        val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         when (archiveFormatForFilename(filename)) {
-            ArchiveFormat.Zip -> return "application/zip"
+            ArchiveFormat.Zip -> return extensionMimeTypes[ext] ?: "application/zip"
             ArchiveFormat.Tar -> return "application/x-tar"
-            ArchiveFormat.TarGz -> return "application/gzip"
+            ArchiveFormat.TarGz,
+            ArchiveFormat.Gzip -> return "application/gzip"
             null -> Unit
         }
-        val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
             extensionMimeTypes[ext]?.let {
                 return it
@@ -375,6 +442,7 @@ object ZipArchiveReader {
         maxEntries: Int = MAX_ZIP_ENTRIES,
         format: ArchiveFormat = ArchiveFormat.Zip,
         checkActive: () -> Unit = {},
+        archiveFilename: String = file.name,
     ): ZipInspectResult {
         when (format) {
             ArchiveFormat.Tar ->
@@ -388,6 +456,13 @@ object ZipArchiveReader {
                 return TarArchiveReader.inspect(
                     file = file,
                     gzip = true,
+                    maxEntries = maxEntries,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Gzip ->
+                return TarArchiveReader.inspectGzipFile(
+                    file = file,
+                    archiveFilename = archiveFilename,
                     maxEntries = maxEntries,
                     checkActive = checkActive,
                 )
@@ -548,6 +623,16 @@ object ZipArchiveReader {
                     gzip = true,
                     maxBytes = maxBytes,
                     output = output,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Gzip ->
+                return TarArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    gzip = true,
+                    maxBytes = maxBytes,
+                    output = output,
+                    verifyEof = true,
                     checkActive = checkActive,
                 )
             ArchiveFormat.Zip -> Unit
@@ -716,7 +801,8 @@ object ZipArchiveReader {
                         maxBytes = maxBytes,
                         checkActive = checkActive,
                     )
-                ArchiveFormat.TarGz ->
+                ArchiveFormat.TarGz,
+                ArchiveFormat.Gzip ->
                     TarArchiveReader.extractEntryTextPrefix(
                         archiveFile = archiveFile,
                         entry = entry,
