@@ -362,3 +362,141 @@ fn an_old_producers_runtime_progress_field_is_ignored() {
     );
     assert!(!legacy.agent_domain_oom_kill());
 }
+
+#[test]
+fn terminal_summary_returns_none_without_oom_proof() {
+    let mut candidate = fixture();
+    for incident in &mut candidate.incidents {
+        incident.kernel_events.clear();
+        for group in &mut incident.groups {
+            group.events = super::super::MemoryEvents::default();
+            group.delta = super::super::MemoryEvents::default();
+            group.local_events = super::super::MemoryEvents::default();
+            group.local_delta = super::super::MemoryEvents::default();
+        }
+    }
+    for group in &mut candidate.groups {
+        group.events = super::super::MemoryEvents::default();
+        group.delta = super::super::MemoryEvents::default();
+        group.local_events = super::super::MemoryEvents::default();
+        group.local_delta = super::super::MemoryEvents::default();
+    }
+    assert!(!evidence_has_proof(&candidate));
+    assert_eq!(candidate.terminal_summary(), None);
+}
+
+#[test]
+fn terminal_summary_reports_verified_domain_kills_and_memory_footprint() {
+    let contained = fixture();
+    assert_eq!(
+        contained.terminal_summary(),
+        Some(OomTerminalSummary {
+            workload_kills: Some(1),
+            workload_local_kills: Some(0),
+            runtime_local_kills: Some(0),
+            tools_kills: Some(1),
+            workload_current_bytes: Some(4096),
+            workload_peak_bytes: Some(8192),
+            workload_anon_bytes: Some(1024),
+            workload_file_bytes: Some(2048),
+            runtime_current_bytes: Some(4096),
+            runtime_peak_bytes: Some(8192),
+            tools_current_bytes: Some(4096),
+            tools_peak_bytes: Some(8192),
+        })
+    );
+
+    let mut mixed = runtime_counter_fixture();
+    mixed.groups[0].current = Some(3_000_000_000);
+    mixed.groups[0].peak = Some(3_900_000_000);
+    mixed.groups[0].anon = Some(500_000_000);
+    mixed.groups[0].file = Some(2_400_000_000);
+    mixed.groups[1].current = Some(128_000_000);
+    mixed.groups[1].peak = Some(400_000_000);
+    mixed.groups[2].current = Some(2_800_000_000);
+    mixed.groups[2].peak = Some(3_400_000_000);
+    assert_eq!(
+        mixed.terminal_summary(),
+        Some(OomTerminalSummary {
+            workload_kills: Some(2),
+            workload_local_kills: Some(0),
+            runtime_local_kills: Some(1),
+            tools_kills: Some(1),
+            workload_current_bytes: Some(3_000_000_000),
+            workload_peak_bytes: Some(3_900_000_000),
+            workload_anon_bytes: Some(500_000_000),
+            workload_file_bytes: Some(2_400_000_000),
+            runtime_current_bytes: Some(128_000_000),
+            runtime_peak_bytes: Some(400_000_000),
+            tools_current_bytes: Some(2_800_000_000),
+            tools_peak_bytes: Some(3_400_000_000),
+        })
+    );
+}
+
+#[test]
+fn terminal_summary_recovers_monotonic_kill_and_peak_from_correlated_incident() {
+    let mut evidence = runtime_counter_fixture();
+    evidence.incidents[0].groups[1].peak = Some(3_500_000_000);
+    evidence.groups[1].status = EvidenceStatus::Unavailable;
+    evidence.groups[1].current = Some(999);
+    evidence.groups[1].peak = Some(999);
+
+    let summary = evidence
+        .terminal_summary()
+        .expect("proof remains available via incident");
+    assert_eq!(summary.runtime_local_kills, Some(1));
+    assert_eq!(summary.runtime_peak_bytes, Some(3_500_000_000));
+    assert_eq!(
+        summary.runtime_current_bytes, None,
+        "unavailable terminal sample must not report point-in-time current bytes"
+    );
+}
+
+#[test]
+fn terminal_summary_omits_unverified_and_inconsistent_domain_snapshots() {
+    type Mutation = (&'static str, fn(&mut MemorySnapshot));
+    let mutations: &[Mutation] = &[
+        ("missing inode", |group| group.inode = None),
+        ("recreated", |group| {
+            group.status = EvidenceStatus::Recreated
+        }),
+        ("uncorrelated", |group| {
+            group.status = EvidenceStatus::Uncorrelated
+        }),
+        ("unavailable", |group| {
+            group.status = EvidenceStatus::Unavailable
+        }),
+        ("denied", |group| group.status = EvidenceStatus::Denied),
+        ("wrong role", |group| group.role = "tools".into()),
+        ("wrong cgroup", |group| {
+            group.cgroup = "/vm0-exec/exec-9/workload/runtime".into()
+        }),
+    ];
+    for (name, mutate) in mutations {
+        let mut evidence = runtime_counter_fixture();
+        mutate(&mut evidence.groups[1]);
+        for incident in &mut evidence.incidents {
+            mutate(&mut incident.groups[1]);
+        }
+        let summary = evidence
+            .terminal_summary()
+            .expect("workload/tools proof remains present");
+        assert_eq!(summary.runtime_local_kills, None, "{name}");
+        assert_eq!(summary.runtime_current_bytes, None, "{name}");
+        assert_eq!(summary.runtime_peak_bytes, None, "{name}");
+        assert_eq!(summary.tools_kills, Some(1), "{name}");
+    }
+
+    let mut inconsistent = runtime_counter_fixture();
+    inconsistent.groups[2].delta.oom_kill = Some(99);
+    for incident in &mut inconsistent.incidents {
+        incident.groups[2].delta.oom_kill = Some(99);
+    }
+    let summary = inconsistent
+        .terminal_summary()
+        .expect("workload/runtime proof remains present");
+    assert_eq!(summary.tools_kills, None);
+    assert_eq!(summary.tools_current_bytes, Some(4096));
+    assert_eq!(summary.tools_peak_bytes, Some(8192));
+}

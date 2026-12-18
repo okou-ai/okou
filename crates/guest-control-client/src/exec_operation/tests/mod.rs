@@ -2024,3 +2024,150 @@ fn terminal_severity_matches_the_guest_side_mirror_for_the_same_evidence() {
         );
     }
 }
+
+const OOM_SUMMARY_FIELDS: [&str; 12] = [
+    "oom_workload_kills",
+    "oom_workload_local_kills",
+    "oom_runtime_local_kills",
+    "oom_tools_kills",
+    "oom_workload_current_bytes",
+    "oom_workload_peak_bytes",
+    "oom_workload_anon_bytes",
+    "oom_workload_file_bytes",
+    "oom_runtime_current_bytes",
+    "oom_runtime_peak_bytes",
+    "oom_tools_current_bytes",
+    "oom_tools_peak_bytes",
+];
+
+#[test]
+fn proven_oom_terminal_log_emits_bounded_numeric_domain_summary() {
+    use guest_contracts::oom_evidence::{EVIDENCE_PREFIX, OomEvidence};
+
+    let mut evidence: OomEvidence = serde_json::from_str(include_str!(
+        "../../../../guest-contracts/tests/fixtures/runtime-counter-oom.json"
+    ))
+    .unwrap();
+    evidence.groups[0].current = Some(3_100_000_000);
+    evidence.groups[0].peak = Some(3_900_000_000);
+    evidence.groups[0].anon = Some(400_000_000);
+    evidence.groups[0].file = Some(2_600_000_000);
+    evidence.groups[1].current = Some(150_000_000);
+    evidence.groups[1].peak = Some(380_000_000);
+    evidence.groups[2].current = Some(2_900_000_000);
+    evidence.groups[2].peak = Some(3_500_000_000);
+    let metadata = format!(
+        "{EVIDENCE_PREFIX}{}",
+        serde_json::to_string(&evidence).unwrap()
+    );
+    let result = guest_control_proto::DecodedExecResult {
+        termination: ExecTermination::Exited { exit_code: 137 },
+        diagnostic: &metadata,
+        ..clean_terminal_result()
+    };
+    let events = capture_terminal_log_events_with_context(
+        ExecTerminalLogLifecycle::Supervised,
+        false,
+        &result,
+        false,
+        false,
+    );
+
+    assert_eq!(events.len(), 1);
+    let event = &events[0];
+    assert_eq!(event.level, Level::WARN);
+    for (field, expected) in [
+        ("oom_workload_kills", "2"),
+        ("oom_workload_local_kills", "0"),
+        ("oom_runtime_local_kills", "1"),
+        ("oom_tools_kills", "1"),
+        ("oom_workload_current_bytes", "3100000000"),
+        ("oom_workload_peak_bytes", "3900000000"),
+        ("oom_workload_anon_bytes", "400000000"),
+        ("oom_workload_file_bytes", "2600000000"),
+        ("oom_runtime_current_bytes", "150000000"),
+        ("oom_runtime_peak_bytes", "380000000"),
+        ("oom_tools_current_bytes", "2900000000"),
+        ("oom_tools_peak_bytes", "3500000000"),
+    ] {
+        assert_terminal_log_field(event, field, expected);
+        assert_eq!(
+            event.field_kinds.get(field).copied(),
+            Some("u64"),
+            "field={field} must be logged as u64"
+        );
+    }
+}
+
+#[test]
+fn non_proven_malformed_and_missing_oom_summary_fields_are_omitted() {
+    use guest_contracts::oom_evidence::{EVIDENCE_PREFIX, EvidenceStatus, OomEvidence};
+
+    for (label, diagnostic) in [
+        ("plain diagnostic", "guest diagnostic".to_string()),
+        ("candidate without proof", oom_evidence_diagnostic(false)),
+        ("malformed envelope", format!("{EVIDENCE_PREFIX}not json")),
+    ] {
+        let result = guest_control_proto::DecodedExecResult {
+            termination: ExecTermination::WaitFailed,
+            diagnostic: diagnostic.as_str(),
+            ..clean_terminal_result()
+        };
+        let events = capture_terminal_log_events_with_context(
+            ExecTerminalLogLifecycle::Supervised,
+            false,
+            &result,
+            false,
+            false,
+        );
+        assert_eq!(events.len(), 1, "{label}");
+        for field in OOM_SUMMARY_FIELDS {
+            assert!(
+                !events[0].fields.contains_key(field),
+                "{label}: {field} must be omitted when absent; fields={:#?}",
+                events[0].fields
+            );
+        }
+    }
+
+    let mut partial: OomEvidence = serde_json::from_str(include_str!(
+        "../../../../guest-contracts/tests/fixtures/runtime-counter-oom.json"
+    ))
+    .unwrap();
+    partial.groups[1].status = EvidenceStatus::Unavailable;
+    for incident in &mut partial.incidents {
+        incident.groups[1].status = EvidenceStatus::Unavailable;
+    }
+    partial.groups[0].file = None;
+    let metadata = format!(
+        "{EVIDENCE_PREFIX}{}",
+        serde_json::to_string(&partial).unwrap()
+    );
+    let result = guest_control_proto::DecodedExecResult {
+        termination: ExecTermination::Exited { exit_code: 137 },
+        diagnostic: &metadata,
+        ..clean_terminal_result()
+    };
+    let events = capture_terminal_log_events_with_context(
+        ExecTerminalLogLifecycle::Supervised,
+        false,
+        &result,
+        false,
+        false,
+    );
+    assert_eq!(events.len(), 1);
+    for omitted in [
+        "oom_runtime_local_kills",
+        "oom_runtime_current_bytes",
+        "oom_runtime_peak_bytes",
+        "oom_workload_file_bytes",
+    ] {
+        assert!(
+            !events[0].fields.contains_key(omitted),
+            "unavailable/missing {omitted} must be omitted; fields={:#?}",
+            events[0].fields
+        );
+    }
+    assert_terminal_log_field(&events[0], "oom_tools_kills", "1");
+    assert_terminal_log_field(&events[0], "oom_workload_anon_bytes", "1024");
+}
