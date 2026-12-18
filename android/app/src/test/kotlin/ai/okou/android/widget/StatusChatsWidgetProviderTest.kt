@@ -186,9 +186,14 @@ class StatusChatsWidgetProviderTest {
             "1 unread · 1 working",
             busyView.findViewById<TextView>(R.id.widget_sc_header_title).text.toString(),
         )
+        val clockTime = formatWidgetClockTime(app, NOW_MILLIS)
         val headerTime = busyView.findViewById<TextView>(R.id.widget_sc_header_time)
         assertEquals(View.VISIBLE, headerTime.visibility)
-        assertEquals(formatWidgetClockTime(app, NOW_MILLIS), headerTime.text.toString())
+        assertEquals(clockTime, headerTime.text.toString())
+        assertEquals(
+            app.getString(R.string.widget_updated_at, clockTime),
+            headerTime.contentDescription.toString(),
+        )
         assertEquals("2 unread", formatWidgetBusySummary(app, unreadCount = 2, workingCount = 0))
         assertEquals("3 working", formatWidgetBusySummary(app, unreadCount = 0, workingCount = 3))
 
@@ -337,6 +342,22 @@ class StatusChatsWidgetProviderTest {
             val header = view.findViewById<View>(R.id.widget_sc_header)
             assertTrue("Expected non-zero header width at ${widthDp}dp", header.width > 0)
             assertTrue("Expected header height >= 36dp", header.height >= dp(36))
+            val headerTitle = view.findViewById<TextView>(R.id.widget_sc_header_title)
+            val headerTime = view.findViewById<TextView>(R.id.widget_sc_header_time)
+            assertTrue(
+                "Expected visible unclipped header title at ${widthDp}dp",
+                headerTitle.width > 0 &&
+                    headerTitle.height > 0 &&
+                    headerTitle.bottom <= header.height,
+            )
+            if (widthDp >= 328) {
+                assertTrue(
+                    "Expected inline header time right after title at ${widthDp}dp",
+                    headerTime.width > 0 &&
+                        headerTime.left == headerTitle.right + dp(6) &&
+                        headerTime.right <= header.width - header.paddingEnd,
+                )
+            }
 
             val list = view.findViewById<ListView>(R.id.widget_sc_list)
             assertTrue(
@@ -358,6 +379,38 @@ class StatusChatsWidgetProviderTest {
             app.createConfigurationContext(
                 Configuration(app.resources.configuration).apply { fontScale = 2.0f },
             )
+        for ((widthDp, heightDp) in listOf(220 to 110, 328 to 184)) {
+            val scaledView =
+                buildStatusChatsLayout(
+                        scaledContext,
+                        StatusChatsWidgetSize.SizeList,
+                        snapshot,
+                        NOW_MILLIS,
+                    )
+                    .apply(scaledContext, FrameLayout(scaledContext))
+            scaledView.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(widthDp), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(heightDp), View.MeasureSpec.EXACTLY),
+            )
+            scaledView.layout(0, 0, dp(widthDp), dp(heightDp))
+            val scaledHeader = scaledView.findViewById<View>(R.id.widget_sc_header)
+            val scaledHeaderTitle = scaledView.findViewById<TextView>(R.id.widget_sc_header_title)
+            val scaledHeaderTime = scaledView.findViewById<TextView>(R.id.widget_sc_header_time)
+            assertTrue(
+                "Expected 200% header title to retain priority over time at ${widthDp}dp",
+                scaledHeaderTitle.width > 0 &&
+                    scaledHeaderTitle.width >= scaledHeaderTime.width &&
+                    scaledHeaderTitle.right <= scaledHeader.width - scaledHeader.paddingEnd,
+            )
+            assertTrue(
+                "Expected 200% header title to stay unclipped vertically at ${widthDp}dp",
+                scaledHeaderTitle.height > 0 && scaledHeaderTitle.bottom <= scaledHeader.height,
+            )
+            assertTrue(
+                "Expected non-zero list height at 200% font scale (${widthDp}x${heightDp}dp)",
+                scaledView.findViewById<ListView>(R.id.widget_sc_list).height > 0,
+            )
+        }
         val scaledRow =
             buildStatusChatsRowRemoteViews(
                     scaledContext,

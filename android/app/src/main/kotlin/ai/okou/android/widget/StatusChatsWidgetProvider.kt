@@ -203,13 +203,15 @@ private fun RemoteViews.bindCompactHeader(
 ) {
     val isBusy = snapshot.unreadCount > 0 || snapshot.workingCount > 0
     if (isBusy) {
+        val clockTime = formatWidgetClockTime(context, snapshot.updatedAtMillis)
         setTextViewText(
             R.id.widget_sc_header_title,
             formatWidgetBusySummary(context, snapshot.unreadCount, snapshot.workingCount),
         )
-        setTextViewText(
+        setTextViewText(R.id.widget_sc_header_time, clockTime)
+        setContentDescription(
             R.id.widget_sc_header_time,
-            formatWidgetClockTime(context, snapshot.updatedAtMillis),
+            context.getString(R.string.widget_updated_at, clockTime),
         )
         setViewVisibility(R.id.widget_sc_header_time, View.VISIBLE)
     } else {

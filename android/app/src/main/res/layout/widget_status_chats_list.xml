@@ -40,32 +40,33 @@
                 tools:ignore="UseAppTint" />
         </FrameLayout>
 
-        <LinearLayout
+        <RelativeLayout
             android:id="@+id/widget_sc_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_alignParentStart="true"
             android:layout_centerVertical="true"
             android:layout_toStartOf="@id/widget_sc_new_chat"
-            android:baselineAligned="false"
-            android:gravity="center_vertical"
             android:minHeight="36dp"
-            android:orientation="horizontal"
             android:paddingStart="0dp"
             android:paddingEnd="6dp">
 
             <ImageView
+                android:id="@+id/widget_sc_header_avatar"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_okou_idle_avatar" />
 
             <TextView
                 android:id="@+id/widget_sc_header_title"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_centerVertical="true"
                 android:layout_marginStart="8dp"
-                android:layout_weight="1"
+                android:layout_toEndOf="@id/widget_sc_header_avatar"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/widget_prompt_placeholder"
@@ -77,13 +78,16 @@
                 android:id="@+id/widget_sc_header_time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_centerVertical="true"
                 android:layout_marginStart="6dp"
+                android:layout_toEndOf="@id/widget_sc_header_title"
+                android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/okou_widget_on_surface_variant"
                 android:textSize="12sp"
                 android:visibility="gone"
                 tools:text="16:20" />
-        </LinearLayout>
+        </RelativeLayout>
     </RelativeLayout>
 
     <ListView
