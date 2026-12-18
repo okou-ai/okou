@@ -148,4 +148,19 @@
     <string name="connector_basic_auth_username">Nome utente</string>
     <string name="connector_basic_auth_password">Password</string>
     <string name="connector_basic_auth_username_colon_error">Il nome utente non può contenere due punti (:).</string>
+    <string name="connector_custom_share">Condividi</string>
+    <string name="connector_custom_delete">Elimina</string>
+    <string name="connector_custom_deleting">Eliminazione…</string>
+    <string name="connector_custom_share_title">Condividi %1$s</string>
+    <string name="connector_custom_share_help">Si condividono le impostazioni. Ogni membro collega il proprio account.</string>
+    <string name="connector_custom_share_who_can_access">Chi può accedere</string>
+    <string name="connector_custom_share_private_description">Solo tu puoi visualizzare le impostazioni o collegare account</string>
+    <string name="connector_custom_share_viewer_description">Visualizzare le impostazioni e collegare un account</string>
+    <string name="connector_custom_share_editor_description">Anche modificare le impostazioni</string>
+    <string name="connector_custom_share_revoke">Gli altri membri perderanno l’accesso e i loro flussi potrebbero interrompersi.</string>
+    <string name="connector_custom_share_failed">Salvataggio non riuscito. Riprova.</string>
+    <string name="connector_custom_unavailable">Questo connettore personalizzato non è più disponibile.</string>
+    <string name="connector_custom_delete_title">Eliminare %1$s?</string>
+    <string name="connector_custom_delete_copy">Eliminando il connettore, tutti i membri dello spazio di lavoro perdono immediatamente l’accesso e i loro segreti salvati vengono eliminati. L’operazione è irreversibile.</string>
+    <string name="connector_custom_delete_failed">Impossibile eliminare questo connettore personalizzato. Riprova.</string>
 </resources>

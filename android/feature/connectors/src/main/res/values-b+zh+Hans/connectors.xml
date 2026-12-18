@@ -140,4 +140,19 @@
     <string name="connector_basic_auth_username">用户名</string>
     <string name="connector_basic_auth_password">密码</string>
     <string name="connector_basic_auth_username_colon_error">用户名不能包含冒号 (:)。</string>
+    <string name="connector_custom_share">分享</string>
+    <string name="connector_custom_delete">删除</string>
+    <string name="connector_custom_deleting">正在删除…</string>
+    <string name="connector_custom_share_title">分享 %1$s</string>
+    <string name="connector_custom_share_help">仅分享连接器配置，每位成员需自行连接账号。</string>
+    <string name="connector_custom_share_who_can_access">谁可以访问</string>
+    <string name="connector_custom_share_private_description">仅你可以查看配置并连接账号</string>
+    <string name="connector_custom_share_viewer_description">查看配置并连接自己的账号</string>
+    <string name="connector_custom_share_editor_description">还可编辑连接器配置</string>
+    <string name="connector_custom_share_revoke">其他成员将失去访问权限，相关工作流可能无法运行。</string>
+    <string name="connector_custom_share_failed">权限保存失败，请重试。</string>
+    <string name="connector_custom_unavailable">此自定义连接器已不可用。</string>
+    <string name="connector_custom_delete_title">删除%1$s？</string>
+    <string name="connector_custom_delete_copy">删除后，工作区成员将立即失去对此连接器的访问权限，所有成员保存的密钥也会被移除。此操作无法撤销。</string>
+    <string name="connector_custom_delete_failed">无法删除此自定义连接器，请重试。</string>
 </resources>

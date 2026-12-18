@@ -55,6 +55,7 @@ internal class CustomConnectorDirectoryModelTest {
         configure: (ConnectorApiFixture) -> Unit = {},
         clock: TimeSource = TimeSource.Monotonic,
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
+        onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
         ConnectorApiFixture().use { fixture ->
@@ -75,6 +76,7 @@ internal class CustomConnectorDirectoryModelTest {
                                                 clock = clock,
                                                 snapshotClock = clock,
                                                 realtimeInvalidations = realtimeInvalidations,
+                                                onAccountChanged = onAccountChanged,
                                             ) {
                                                 throw AssertionError(
                                                     "Unexpected session failure",
@@ -513,5 +515,257 @@ internal class CustomConnectorDirectoryModelTest {
             assertEquals(listOf(CUSTOM_HTTP_ACCOUNT), authorized.accounts.data?.map { it.id })
             assertTrue(authorized.visibleConnected?.containsKey(target) == true)
             assertNull(model.customAuthorization.state.value)
+        }
+
+    @Test
+    fun ownerShareUpdatesAccessMetadataAndRejectsNoOpOrNonOwner() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        accessMode = "private",
+                        accessOwner = true,
+                    ),
+                )
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_MCP_ID,
+                        slug = "_docs_mcp",
+                        displayName = "Docs MCP",
+                        kind = "mcp",
+                        endpoint = "https://mcp.example/sse",
+                        prefixTemplates = emptyList(),
+                        authMode = "none",
+                        accessMode = "editor",
+                        accessOwner = false,
+                        fields = emptyList(),
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val ownerTarget = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(ownerTarget)
+            model.await { it.target == ownerTarget && it.detail.data?.customDefinition != null }
+
+            assertFalse(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, CustomConnectorAccessMode.Private),
+            )
+            assertTrue(fixture.customShareWrites.isEmpty())
+
+            assertTrue(model.shareCustomConnector(CUSTOM_HTTP_ID, CustomConnectorAccessMode.Viewer))
+            val shared = model.await { it.action?.result == ConnectorResult.CustomShared }
+            assertEquals(
+                listOf(CUSTOM_HTTP_ID to "viewer"),
+                fixture.customShareWrites.toList(),
+            )
+            assertEquals(
+                CustomConnectorAccessMode.Viewer,
+                shared.detail.data?.customDefinition?.access?.mode,
+            )
+            assertEquals(
+                CustomConnectorAccessMode.Viewer,
+                shared.userCustomByTarget?.get(ownerTarget)?.access?.mode,
+            )
+            model.dismissAction()
+
+            // Switch to non-owner editor target: sharing is rejected locally.
+            val nonOwnerTarget = ConnectorTarget.Custom(CUSTOM_MCP_ID)
+            model.select(nonOwnerTarget)
+            model.await { it.target == nonOwnerTarget && it.detail.data?.customDefinition != null }
+            assertFalse(
+                model.shareCustomConnector(CUSTOM_MCP_ID, CustomConnectorAccessMode.Private),
+            )
+            assertEquals(1, fixture.customShareWrites.size)
+        }
+
+    @Test
+    fun shareHandles403OwnershipRefreshAnd404ConnectorEviction() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        accessMode = "viewer",
+                        accessOwner = true,
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(target)
+            model.await { it.target == target && it.detail.data?.customDefinition != null }
+
+            // 403 refreshes stale ownership without removing connector locally.
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = false) }
+            assertTrue(model.shareCustomConnector(CUSTOM_HTTP_ID, CustomConnectorAccessMode.Editor))
+            val forbidden = model.await {
+                it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
+            }
+            assertEquals(ConnectorProblem.Failed, forbidden.action?.problem)
+            val refreshed = model.await {
+                it.detail.data?.customDefinition?.access?.owner == false &&
+                    it.userCustomByTarget?.get(target)?.access?.owner == false
+            }
+            assertTrue(refreshed.userCustomByTarget?.containsKey(target) == true)
+            model.dismissAction()
+
+            // Restore ownership locally, then delete remotely to exercise 404 eviction.
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = true) }
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            model.await { it.detail.data?.customDefinition?.access?.owner == true }
+
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            assertTrue(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, CustomConnectorAccessMode.Private),
+            )
+            val missing = model.await {
+                it.action?.busy == false &&
+                    it.action.problem == ConnectorProblem.ConnectorUnavailable
+            }
+            assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
+            assertFalse(missing.userCustomByTarget?.containsKey(target) == true)
+        }
+
+    @Test
+    fun ownerDeleteEvictsConnectorNotifiesAccountChangeAndWorksBeforeAccountsLoad() {
+        val changed = mutableListOf<Pair<ConnectorTarget, String?>>()
+        val accountsGate = CountDownLatch(1)
+        withCustomModel(
+            configure = { fixture ->
+                fixture.accountsReplyGate = accountsGate
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        accessMode = "viewer",
+                        accessOwner = true,
+                    ),
+                )
+                fixture.addCustomAccount(
+                    connectionId = CUSTOM_HTTP_ACCOUNT,
+                    customConnectorId = CUSTOM_HTTP_ID,
+                    name = "Prod Billing",
+                )
+            },
+            onAccountChanged = { target, connectionId -> changed += target to connectionId },
+        ) { fixture, model ->
+            try {
+                val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+                model.select(target)
+                model.await {
+                    it.target == target &&
+                        it.detail.data?.customDefinition != null &&
+                        it.userCustomByTarget?.containsKey(target) == true &&
+                        it.visibleConnected?.containsKey(target) == true
+                }
+                assertNull(model.uiState.value.accounts.data)
+
+                assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+                val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
+                assertEquals(listOf(CUSTOM_HTTP_ID), fixture.customDeleteRequests.toList())
+                assertFalse(deleted.userCustomByTarget?.containsKey(target) == true)
+                assertFalse(deleted.visibleConnected?.containsKey(target) == true)
+                assertNull(deleted.permissions.failure)
+                assertNull(deleted.permissions.confirmedAt)
+                assertEquals(listOf(target to null), changed)
+            } finally {
+                accountsGate.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun deleteHandles403ByPreservingAnd404ByConvergingToDeleted() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        accessMode = "viewer",
+                        accessOwner = true,
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(target)
+            model.await { it.target == target && it.detail.data?.customDefinition != null }
+
+            // 403 keeps local definition intact and refreshes ownership.
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = false) }
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            model.await {
+                it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
+            }
+            val refreshed = model.await {
+                it.detail.data?.customDefinition?.access?.owner == false
+            }
+            assertTrue(refreshed.userCustomByTarget?.containsKey(target) == true)
+            model.dismissAction()
+
+            // Uncertain 503 after server deletion also reconciles connected overview.
+            fixture.addCustomAccount(
+                connectionId = CUSTOM_HTTP_ACCOUNT,
+                customConnectorId = CUSTOM_HTTP_ID,
+                name = "Prod Billing",
+            )
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = true) }
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = true,
+                resync = false,
+            )
+            model.await {
+                it.detail.data?.customDefinition?.access?.owner == true &&
+                    it.visibleConnected?.containsKey(target) == true
+            }
+
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            fixture.customDeleteStatus = 503
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            model.await {
+                it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
+            }
+            model.await {
+                it.detail.failure == ConnectorReadFailure.Unavailable &&
+                    it.userCustomByTarget?.containsKey(target) == false &&
+                    it.visibleConnected?.containsKey(target) == false
+            }
+            model.dismissAction()
+
+            // Re-seed and delete remotely so DELETE gets 404 and converges cleanly.
+            fixture.customDeleteStatus = null
+            fixture.addCustomConnector(
+                FixtureCustomConnector(
+                    id = CUSTOM_HTTP_ID,
+                    slug = "_billing",
+                    displayName = "Billing API",
+                    accessMode = "viewer",
+                    accessOwner = true,
+                ),
+            )
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            model.await { it.detail.data?.customDefinition?.access?.owner == true }
+
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
+            assertFalse(deleted.userCustomByTarget?.containsKey(target) == true)
         }
 }

@@ -13,7 +13,6 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
-import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageTransition
@@ -229,6 +228,7 @@ fun ConnectorDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
+    onDeleted: () -> Unit = onBack,
 ) {
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -372,25 +372,20 @@ fun ConnectorDetailHost(
                         onDismissPendingExit = dismissPermissionExit,
                     )
                 } else {
-                    Column(Modifier.fillMaxSize()) {
-                        if (!wide)
-                            WorkspaceDetailTopBar(
-                                title = stringResource(R.string.connector_title),
-                                onBack = onBack,
-                            )
-                        ConnectorDetails(
-                            model,
-                            current,
-                            entry ?: current.selectedPreview,
-                            wide,
-                            detailAnnouncements,
-                            actionsEnabled = actionsEnabled,
-                            startupRecovery = startupRecovery,
-                            scroll = detailScroll,
-                            permissionsFocus = permissionsFocus,
-                            onOpenPermissions = { permissionsOpen = true },
-                        )
-                    }
+                    ConnectorDetails(
+                        model,
+                        current,
+                        entry ?: current.selectedPreview,
+                        wide,
+                        detailAnnouncements,
+                        actionsEnabled = actionsEnabled,
+                        startupRecovery = startupRecovery,
+                        scroll = detailScroll,
+                        permissionsFocus = permissionsFocus,
+                        onOpenPermissions = { permissionsOpen = true },
+                        onBack = onBack,
+                        onCustomDeleted = onDeleted,
+                    )
                 }
             }
         }

@@ -26,6 +26,7 @@ data class ConnectorMatches(
 enum class ConnectorProblem {
     Failed,
     Network,
+    ConnectorUnavailable,
     BrowserUnavailable,
     AuthorizationIncomplete,
     DeviceAuthorizationDenied,
@@ -40,6 +41,8 @@ enum class ConnectorResult {
     Authorized,
     Renamed,
     Disconnected,
+    CustomShared,
+    CustomDeleted,
 }
 
 data class ConnectorAction(
@@ -126,6 +129,9 @@ data class ConnectorUiState(
 
     val canChangeAccounts: Boolean
         get() = accounts.data != null && action?.blocksOtherActions != true
+
+    val canChangeDefinition: Boolean
+        get() = action?.blocksOtherActions != true
 
     val permissionAccess: ConnectorPermissionAccess
         get() {

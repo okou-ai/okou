@@ -144,4 +144,19 @@
     <string name="connector_basic_auth_username">Benutzername</string>
     <string name="connector_basic_auth_password">Passwort</string>
     <string name="connector_basic_auth_username_colon_error">Der Benutzername darf keinen Doppelpunkt (:) enthalten.</string>
+    <string name="connector_custom_share">Teilen</string>
+    <string name="connector_custom_delete">Löschen</string>
+    <string name="connector_custom_deleting">Löschen…</string>
+    <string name="connector_custom_share_title">%1$s teilen</string>
+    <string name="connector_custom_share_help">Nur die Einstellungen werden geteilt. Jedes Mitglied verbindet sein eigenes Konto.</string>
+    <string name="connector_custom_share_who_can_access">Wer hat Zugriff</string>
+    <string name="connector_custom_share_private_description">Nur du kannst Einstellungen ansehen oder Konten verbinden</string>
+    <string name="connector_custom_share_viewer_description">Einstellungen ansehen und Konto verbinden</string>
+    <string name="connector_custom_share_editor_description">Auch Einstellungen bearbeiten</string>
+    <string name="connector_custom_share_revoke">Andere Mitglieder verlieren den Zugriff. Ihre Workflows funktionieren eventuell nicht mehr.</string>
+    <string name="connector_custom_share_failed">Speichern fehlgeschlagen. Versuche es erneut.</string>
+    <string name="connector_custom_unavailable">Dieser benutzerdefinierte Connector ist nicht mehr verfügbar.</string>
+    <string name="connector_custom_delete_title">%1$s löschen?</string>
+    <string name="connector_custom_delete_copy">Beim Löschen verlieren alle Mitglieder des Arbeitsbereichs sofort den Zugriff auf diesen Connector. Ihre gespeicherten Geheimnisse werden ebenfalls gelöscht. Dies lässt sich nicht rückgängig machen.</string>
+    <string name="connector_custom_delete_failed">Dieser benutzerdefinierte Connector konnte nicht gelöscht werden. Versuche es erneut.</string>
 </resources>

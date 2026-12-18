@@ -902,6 +902,79 @@ class ConnectorModel(
         }
     }
 
+    fun shareCustomConnector(id: String, mode: CustomConnectorAccessMode): Boolean {
+        if (!canStartDefinitionAction()) return false
+        val definition = selectedCustomDefinition(id) ?: return false
+        val access = definition.access?.takeIf { it.owner } ?: return false
+        if (access.mode == mode) return false
+        val target = ConnectorTarget.Custom(id)
+        return authorization.changeDefinition(
+            target = target,
+            result = ConnectorResult.CustomShared,
+            onFailure = { error ->
+                when {
+                    error is ApiFailure.Http && error.status == 404 -> {
+                        evictMissingCustomConnector(target)
+                        if (canLoad()) {
+                            refreshDirectory(browse = false, accounts = true, custom = true)
+                        }
+                        ConnectorProblem.ConnectorUnavailable
+                    }
+                    (error is ApiFailure.Http && error.status == 403) ||
+                        (error is ApiFailure &&
+                            error.hasUncertainResponse() &&
+                            !error.connectionFailed()) -> {
+                        refreshCustomDefinitionAfterFailure(target)
+                        ConnectorProblem.Failed
+                    }
+                    else -> null
+                }
+            },
+        ) {
+            service.shareCustomConnector(id, mode)
+            if (!authorized()) return@changeDefinition
+            invalidateConnectionReads()
+            applyCustomAccessMode(target, mode)
+            if (canLoad()) {
+                refreshDirectory(browse = false, accounts = false, custom = true)
+                refreshDetail()
+            }
+        }
+    }
+
+    fun deleteCustomConnector(id: String): Boolean {
+        if (!canStartDefinitionAction()) return false
+        val definition = selectedCustomDefinition(id) ?: return false
+        if (definition.access?.owner != true) return false
+        val target = ConnectorTarget.Custom(id)
+        return authorization.changeDefinition(
+            target = target,
+            result = ConnectorResult.CustomDeleted,
+            onFailure = { error ->
+                val uncertain =
+                    error is ApiFailure && error.hasUncertainResponse() && !error.connectionFailed()
+                when {
+                    (error is ApiFailure.Http && error.status == 403) || uncertain -> {
+                        refreshCustomDefinitionAfterFailure(target, refreshAccounts = uncertain)
+                        ConnectorProblem.Failed
+                    }
+                    else -> null
+                }
+            },
+        ) {
+            try {
+                service.deleteCustomConnector(id)
+            } catch (error: ApiFailure.Http) {
+                if (error.status != 404) throw error
+            }
+            if (!authorized()) return@changeDefinition
+            removeDeletedCustomConnector(target)
+            if (canLoad()) {
+                refreshDirectory(browse = false, accounts = true, custom = true)
+            }
+        }
+    }
+
     fun openCustomAuthorization(
         connectionId: String?,
         addingAccount: Boolean = false,
@@ -948,6 +1021,129 @@ class ConnectorModel(
 
     private fun canStartAction(): Boolean =
         authorization.canStart() && customAuthorization.canDismiss
+
+    private fun canStartDefinitionAction(): Boolean =
+        authorization.canStartDefinition() && customAuthorization.canDismiss
+
+    private fun selectedCustomDefinition(id: String): CustomConnectorDefinition? {
+        val state = mutableState.value
+        val target = ConnectorTarget.Custom(id)
+        if (state.target != target) return null
+        return state.detail.data?.customDefinition ?: state.userCustomByTarget?.get(target)
+    }
+
+    private fun applyCustomAccessMode(
+        target: ConnectorTarget.Custom,
+        mode: CustomConnectorAccessMode,
+    ) {
+        fun CustomConnectorDefinition.withMode(): CustomConnectorDefinition =
+            access?.let { copy(access = it.copy(mode = mode)) } ?: this
+
+        fun ConnectorEntry.withMode(): ConnectorEntry =
+            customAccess?.let { copy(customAccess = it.copy(mode = mode)) } ?: this
+
+        fun ConnectorServiceDetail.withMode(): ConnectorServiceDetail =
+            if (entry.target != target) this
+            else
+                copy(
+                    entry = entry.withMode(),
+                    customDefinition = customDefinition?.withMode(),
+                )
+
+        updateRecentService(target) { cached ->
+            cached.copy(detail = cached.detail.copy(data = cached.detail.data?.withMode()))
+        }
+        mutableState.update { state ->
+            val updatedCustom =
+                state.customConnectors.data?.map { definition ->
+                    if (definition.target == target) definition.withMode() else definition
+                }
+            val updatedConnected =
+                state.connected.data?.let { overview ->
+                    val existing = overview[target]
+                    if (existing == null) overview
+                    else overview + (target to existing.copy(entry = existing.entry.withMode()))
+                }
+            state.copy(
+                customConnectors = state.customConnectors.copy(data = updatedCustom),
+                connected = state.connected.copy(data = updatedConnected),
+                detail =
+                    if (state.target == target)
+                        state.detail.copy(data = state.detail.data?.withMode())
+                    else state.detail,
+                selectedPreview =
+                    if (state.selectedPreview?.target == target) state.selectedPreview.withMode()
+                    else state.selectedPreview,
+            )
+        }
+    }
+
+    private fun refreshCustomDefinitionAfterFailure(
+        target: ConnectorTarget.Custom,
+        refreshAccounts: Boolean = false,
+    ) {
+        recentServices.remove(target)
+        invalidateConnectionReads()
+        if (canLoad()) {
+            refreshDirectory(browse = false, accounts = refreshAccounts, custom = true)
+            refreshDetail()
+        }
+    }
+
+    private fun removeDeletedCustomConnector(target: ConnectorTarget.Custom) {
+        evictCustomConnectorState(
+            target = target,
+            detailIfSelected = ConnectorRead(),
+            clearSelectedPreview = false,
+        )
+    }
+
+    private fun evictMissingCustomConnector(target: ConnectorTarget.Custom) {
+        evictCustomConnectorState(
+            target = target,
+            detailIfSelected =
+                ConnectorRead(
+                    failure = ConnectorReadFailure.Unavailable,
+                    confirmedAt = snapshotClock.markNow(),
+                ),
+            clearSelectedPreview = true,
+        )
+    }
+
+    private fun evictCustomConnectorState(
+        target: ConnectorTarget.Custom,
+        detailIfSelected: ConnectorRead<ConnectorServiceDetail>,
+        clearSelectedPreview: Boolean,
+    ) {
+        invalidateConnectionReads()
+        impactJob?.cancel()
+        impactJob = null
+        invalidateRename(target)
+        if (customAuthorization.state.value?.connector?.target == target) {
+            customAuthorization.clear()
+        }
+        memberPolicies.cancelService(target)
+        memberPolicies.dismissPolicyFailures { it.target == target }
+        recentServices.remove(target)
+        mutableState.update { state ->
+            val isSelected = state.target == target
+            state.copy(
+                customConnectors =
+                    state.customConnectors.copy(
+                        data = state.customConnectors.data?.filterNot { it.target == target },
+                    ),
+                connected = state.connected.copy(data = state.connected.data?.minus(target)),
+                detail = if (isSelected) detailIfSelected else state.detail,
+                selectedPreview =
+                    if (isSelected && clearSelectedPreview) null else state.selectedPreview,
+                accounts = if (isSelected) ConnectorRead() else state.accounts,
+                cachedAccounts = if (isSelected) null else state.cachedAccounts,
+                permissions = if (isSelected) ConnectorRead() else state.permissions,
+                permissionGrants = if (isSelected) ConnectorRead() else state.permissionGrants,
+                impact = if (isSelected) null else state.impact,
+            )
+        }
+    }
 
     private fun isCurrentCustomReceipt(target: ConnectorTarget.Custom, receipt: String): Boolean {
         val active = customAuthorization.state.value ?: return false

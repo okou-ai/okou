@@ -98,6 +98,18 @@ data class CustomConnectors(
     val `connectors`: List<CustomConnector>,
 )
 
+@Serializable
+enum class CustomConnectorShareRequestMode {
+    @SerialName("private") PRIVATE,
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class CustomConnectorShareRequest(
+    val `mode`: CustomConnectorShareRequestMode,
+)
+
 @Serializable(with = CustomConnectorOauthStartRequestAccountSerializer::class)
 sealed interface CustomConnectorOauthStartRequestAccount
 

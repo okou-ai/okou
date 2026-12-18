@@ -140,4 +140,19 @@
     <string name="connector_basic_auth_username">ユーザー名</string>
     <string name="connector_basic_auth_password">パスワード</string>
     <string name="connector_basic_auth_username_colon_error">ユーザー名にコロン (:) は使用できません。</string>
+    <string name="connector_custom_share">共有</string>
+    <string name="connector_custom_delete">削除</string>
+    <string name="connector_custom_deleting">削除中…</string>
+    <string name="connector_custom_share_title">%1$s を共有</string>
+    <string name="connector_custom_share_help">設定のみ共有します。各メンバーが自分のアカウントを接続します。</string>
+    <string name="connector_custom_share_who_can_access">アクセスできるユーザー</string>
+    <string name="connector_custom_share_private_description">自分だけが設定を確認してアカウントを接続できます</string>
+    <string name="connector_custom_share_viewer_description">設定を確認し、アカウントを接続</string>
+    <string name="connector_custom_share_editor_description">コネクタの設定も編集可能</string>
+    <string name="connector_custom_share_revoke">他のメンバーはアクセスできなくなり、ワークフローが停止する場合があります。</string>
+    <string name="connector_custom_share_failed">保存できませんでした。もう一度お試しください。</string>
+    <string name="connector_custom_unavailable">このカスタムコネクタは利用できなくなりました。</string>
+    <string name="connector_custom_delete_title">%1$s を削除しますか?</string>
+    <string name="connector_custom_delete_copy">このコネクタを削除すると、ワークスペースのメンバーはすぐにアクセスできなくなり、全員の保存済みシークレットも削除されます。この操作は取り消せません。</string>
+    <string name="connector_custom_delete_failed">このカスタムコネクタを削除できませんでした。もう一度お試しください。</string>
 </resources>

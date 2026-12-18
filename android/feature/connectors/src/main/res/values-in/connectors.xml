@@ -140,4 +140,19 @@
     <string name="connector_basic_auth_username">Nama pengguna</string>
     <string name="connector_basic_auth_password">Kata sandi</string>
     <string name="connector_basic_auth_username_colon_error">Nama pengguna tidak boleh berisi titik dua (:).</string>
+    <string name="connector_custom_share">Bagikan</string>
+    <string name="connector_custom_delete">Hapus</string>
+    <string name="connector_custom_deleting">Menghapus…</string>
+    <string name="connector_custom_share_title">Bagikan %1$s</string>
+    <string name="connector_custom_share_help">Hanya pengaturan yang dibagikan. Setiap anggota menghubungkan akunnya sendiri.</string>
+    <string name="connector_custom_share_who_can_access">Siapa yang dapat mengakses</string>
+    <string name="connector_custom_share_private_description">Hanya Anda yang dapat melihat pengaturan atau menghubungkan akun</string>
+    <string name="connector_custom_share_viewer_description">Lihat pengaturan dan hubungkan akun</string>
+    <string name="connector_custom_share_editor_description">Juga edit pengaturan konektor</string>
+    <string name="connector_custom_share_revoke">Anggota lain akan kehilangan akses. Alur kerja mereka mungkin terhenti.</string>
+    <string name="connector_custom_share_failed">Gagal menyimpan akses. Coba lagi.</string>
+    <string name="connector_custom_unavailable">Konektor kustom ini tidak lagi tersedia.</string>
+    <string name="connector_custom_delete_title">Hapus %1$s?</string>
+    <string name="connector_custom_delete_copy">Menghapus konektor ini langsung mencabut akses dan menghapus rahasia yang disimpan oleh semua anggota ruang kerja. Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="connector_custom_delete_failed">Gagal menghapus konektor kustom ini. Coba lagi.</string>
 </resources>

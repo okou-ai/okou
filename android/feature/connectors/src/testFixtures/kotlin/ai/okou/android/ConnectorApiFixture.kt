@@ -161,8 +161,14 @@ class ConnectorApiFixture(
     @Volatile var failCustomConnectors = false
     @Volatile var denyCustomConnectors = false
     @Volatile var customConnectorsReplyGate: CountDownLatch? = null
+    @Volatile var customShareReplyGate: CountDownLatch? = null
+    @Volatile var customDeleteReplyGate: CountDownLatch? = null
+    @Volatile var customShareStatus: Int? = null
+    @Volatile var customDeleteStatus: Int? = null
     val customConnectorRequests = AtomicInteger()
     val customValuesWrites = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+    val customShareWrites = CopyOnWriteArrayList<Pair<String, String>>()
+    val customDeleteRequests = CopyOnWriteArrayList<String>()
     private val customConnectors = linkedMapOf<String, FixtureCustomConnector>()
     private val nextCustomAccountSequence = AtomicInteger(100)
     @Volatile var discoveryRetryAfterSeconds: Long? = null
@@ -377,6 +383,23 @@ class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
                         customConnectorsReplyGate?.await()
+                    }
+                    if (
+                        url.pathSegments.size == 4 &&
+                            url.pathSegments[0] == "api" &&
+                            url.pathSegments[1] == "custom-connectors" &&
+                            url.pathSegments[3] == "access" &&
+                            request.method == "PUT"
+                    ) {
+                        customShareReplyGate?.await()
+                    }
+                    if (
+                        url.pathSegments.size == 3 &&
+                            url.pathSegments[0] == "api" &&
+                            url.pathSegments[1] == "custom-connectors" &&
+                            request.method == "DELETE"
+                    ) {
+                        customDeleteReplyGate?.await()
                     }
                     if (
                         request.method == "GET" &&
@@ -657,6 +680,22 @@ class ConnectorApiFixture(
         synchronized(accounts) { customConnectors[connector.id] = connector }
     }
 
+    fun updateCustomConnector(
+        id: String,
+        update: (FixtureCustomConnector) -> FixtureCustomConnector,
+    ) {
+        synchronized(accounts) {
+            customConnectors[id]?.let { customConnectors[id] = update(it) }
+        }
+    }
+
+    fun removeCustomConnector(id: String) {
+        synchronized(accounts) {
+            customConnectors.remove(id)
+            accounts.values.removeAll { it.customConnectorId == id }
+        }
+    }
+
     fun addCustomAccount(
         connectionId: String,
         customConnectorId: String,
@@ -744,6 +783,43 @@ class ConnectorApiFixture(
                 if (failCustomConnectors) return rejected(503).setHeader("Retry-After", 0)
                 val connector = customConnectors[parts[2]] ?: return rejected(404)
                 json(connector.toJson())
+            }
+            parts.size == 4 &&
+                parts[0] == "api" &&
+                parts[1] == "custom-connectors" &&
+                parts[3] == "access" &&
+                request.method == "PUT" -> {
+                val id = parts[2]
+                val requestBody = body(request)
+                val mode = requestBody["mode"]?.jsonPrimitive?.contentOrNull ?: return rejected(400)
+                if (mode !in setOf("private", "viewer", "editor")) return rejected(400)
+                customShareWrites += id to mode
+                customShareStatus?.let {
+                    return rejected(it)
+                }
+                val connector = customConnectors[id] ?: return rejected(404)
+                if (connector.providerAdapter == "feishu" || !connector.accessOwner) {
+                    return rejected(403)
+                }
+                customConnectors[id] = connector.copy(accessMode = mode)
+                MockResponse().setResponseCode(204)
+            }
+            parts.size == 3 &&
+                parts[0] == "api" &&
+                parts[1] == "custom-connectors" &&
+                request.method == "DELETE" -> {
+                val id = parts[2]
+                customDeleteRequests += id
+                customDeleteStatus?.let {
+                    return rejected(it)
+                }
+                val connector = customConnectors[id] ?: return rejected(404)
+                if (connector.providerAdapter == "feishu" || !connector.accessOwner) {
+                    return rejected(403)
+                }
+                customConnectors.remove(id)
+                accounts.values.removeAll { it.customConnectorId == id }
+                MockResponse().setResponseCode(204)
             }
             parts.size == 4 &&
                 parts[0] == "api" &&

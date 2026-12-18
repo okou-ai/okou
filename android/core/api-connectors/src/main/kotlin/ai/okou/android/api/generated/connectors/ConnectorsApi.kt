@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.HTTP
 import retrofit2.http.Header
@@ -198,6 +199,19 @@ interface ConnectorsApi {
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
     ): Response<CustomConnector>
+
+    @PUT("/api/custom-connectors/{id}/access")
+    suspend fun `customConnectorShare`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: CustomConnectorShareRequest,
+    ): Response<Unit>
+
+    @DELETE("/api/custom-connectors/{id}")
+    suspend fun `customConnectorDelete`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
 
     @POST("/api/custom-connectors/{id}/oauth2/start")
     suspend fun `customConnectorOauthStart`(

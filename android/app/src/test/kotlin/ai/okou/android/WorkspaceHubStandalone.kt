@@ -377,6 +377,29 @@ internal fun WorkspaceHubStandalone(
         }
     }
 
+    fun clearDeletedConnectorDetail() {
+        focus.clearFocus()
+        keyboard?.hide()
+        val target = connectorDirectory.target ?: return
+        if (searchState.type == WorkspaceSearchType.Connectors) {
+            connectorReturnFocus.returningFrom(
+                target.rowKey,
+                inputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = connectorOpeningRow?.index,
+                rowOffset = connectorOpeningRow?.offset,
+            )
+            if (!wide) {
+                enteredConnectorDirectory = true
+                enteredConnectorScope = connectorDirectory.scope
+                connectors?.enterDirectoryTab(connectorDirectory.scope)
+            }
+        }
+        connectorOpeningRow = null
+        connectorDirectory.target = null
+        connectors?.select(null)
+    }
+
     val activeDetail: HubDetailKind? =
         when {
             workflowRoute.id != null -> HubDetailKind.Workflow
@@ -677,6 +700,7 @@ internal fun WorkspaceHubStandalone(
                             actionsEnabled = actionsEnabled,
                             startupRecovery = startupRecovery,
                             onBack = ::closeConnectorDetail,
+                            onDeleted = ::clearDeletedConnectorDetail,
                         )
                     }
                 HubDetailKind.Artifact ->

@@ -528,6 +528,7 @@ internal fun ConnectorAuthorizationFeedback(
         when (problem) {
             ConnectorProblem.Failed,
             ConnectorProblem.Network,
+            ConnectorProblem.ConnectorUnavailable,
             ConnectorProblem.BrowserUnavailable,
             ConnectorProblem.DeviceAuthorizationDenied,
             ConnectorProblem.DeviceCodeExpired,

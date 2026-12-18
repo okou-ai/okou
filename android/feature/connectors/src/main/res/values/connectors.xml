@@ -148,4 +148,19 @@
     <string name="connector_basic_auth_username">Username</string>
     <string name="connector_basic_auth_password">Password</string>
     <string name="connector_basic_auth_username_colon_error">Username cannot contain a colon (:).</string>
+    <string name="connector_custom_share">Share</string>
+    <string name="connector_custom_delete">Delete</string>
+    <string name="connector_custom_deleting">Deleting…</string>
+    <string name="connector_custom_share_title">Share %1$s</string>
+    <string name="connector_custom_share_help">Share the connector settings. Everyone connects their own account.</string>
+    <string name="connector_custom_share_who_can_access">Who can access</string>
+    <string name="connector_custom_share_private_description">Only you can view or connect accounts</string>
+    <string name="connector_custom_share_viewer_description">View settings and connect an account</string>
+    <string name="connector_custom_share_editor_description">Also edit the connector settings</string>
+    <string name="connector_custom_share_revoke">Other members will lose access. Their workflows may stop working.</string>
+    <string name="connector_custom_share_failed">Couldn’t save access. Try again.</string>
+    <string name="connector_custom_unavailable">This custom connector is no longer available.</string>
+    <string name="connector_custom_delete_title">Delete %1$s?</string>
+    <string name="connector_custom_delete_copy">Deleting this connector immediately removes access and the secrets saved by all workspace members. This cannot be undone.</string>
+    <string name="connector_custom_delete_failed">Couldn’t delete this custom connector. Try again.</string>
 </resources>

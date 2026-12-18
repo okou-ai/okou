@@ -140,4 +140,19 @@
     <string name="connector_basic_auth_username">사용자 이름</string>
     <string name="connector_basic_auth_password">비밀번호</string>
     <string name="connector_basic_auth_username_colon_error">사용자 이름에는 콜론(:)을 포함할 수 없습니다.</string>
+    <string name="connector_custom_share">공유</string>
+    <string name="connector_custom_delete">삭제</string>
+    <string name="connector_custom_deleting">삭제 중…</string>
+    <string name="connector_custom_share_title">%1$s 공유</string>
+    <string name="connector_custom_share_help">커넥터 설정만 공유합니다. 각 멤버는 자신의 계정을 연결합니다.</string>
+    <string name="connector_custom_share_who_can_access">액세스 권한</string>
+    <string name="connector_custom_share_private_description">나만 설정을 보고 계정을 연결할 수 있습니다</string>
+    <string name="connector_custom_share_viewer_description">설정 보기 및 계정 연결</string>
+    <string name="connector_custom_share_editor_description">커넥터 설정 편집도 가능</string>
+    <string name="connector_custom_share_revoke">다른 멤버의 접근 권한이 사라지며 워크플로가 중단될 수 있습니다.</string>
+    <string name="connector_custom_share_failed">저장하지 못했습니다. 다시 시도하세요.</string>
+    <string name="connector_custom_unavailable">이 사용자 지정 커넥터는 더 이상 사용할 수 없습니다.</string>
+    <string name="connector_custom_delete_title">%1$s 삭제하시겠습니까?</string>
+    <string name="connector_custom_delete_copy">이 커넥터를 삭제하면 워크스페이스 멤버가 즉시 액세스할 수 없게 되며 모든 멤버가 저장한 비밀 값도 삭제됩니다. 이 작업은 취소할 수 없습니다.</string>
+    <string name="connector_custom_delete_failed">이 사용자 지정 커넥터를 삭제하지 못했습니다. 다시 시도하세요.</string>
 </resources>
