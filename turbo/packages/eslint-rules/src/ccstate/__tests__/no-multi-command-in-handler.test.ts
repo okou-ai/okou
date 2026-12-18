@@ -295,6 +295,143 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         }
       `,
     },
+    // Exported local useSet without ccstate-react import is ignored
+    {
+      code: `
+        export function useSet() {
+          return (_k: string) => {};
+        }
+        function MyView() {
+          const setField = useSet();
+          return (
+            <button onClick={() => {
+              setField("a");
+              setField("b");
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+    },
+    // Shadowed parameter inside .map() does not propagate useSet setter to Child
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Child({ onSave }: { onSave: () => void }) {
+          return (
+            <button onClick={() => {
+              onSave();
+              onSave();
+            }}>
+              Save
+            </button>
+          );
+        }
+        function Parent({ items }: { items: Array<{ save: () => void }> }) {
+          const save = useSet(save$);
+          return (
+            <div>
+              <button onClick={() => { save(); }}>Direct</button>
+              {items.map(({ save }) => (
+                <Child onSave={save} />
+              ))}
+            </div>
+          );
+        }
+      `,
+    },
+    // finally return overrides loop continue so command executes at most once
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ items }: { items: string[] }) {
+          const select = useSet(select$);
+          return (
+            <button onClick={() => {
+              for (const item of items) {
+                try {
+                  select(item);
+                  continue;
+                } finally {
+                  return;
+                }
+              }
+            }}>
+              First
+            </button>
+          );
+        }
+      `,
+    },
+    // Labeled break out of nested loops executes command at most once
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ rows }: { rows: string[][] }) {
+          const select = useSet(select$);
+          return (
+            <button onClick={() => {
+              outer: for (const row of rows) {
+                for (const cell of row) {
+                  if (cell === "target") {
+                    select(cell);
+                    break outer;
+                  }
+                }
+              }
+            }}>
+              Find
+            </button>
+          );
+        }
+      `,
+    },
+    // React.memo comparator second argument is not classified as the component
+    {
+      code: `
+        import { memo } from "react";
+        import { useSet } from "ccstate-react";
+        const Child = memo(
+          function Child({ onSave }: { onSave: () => void }) {
+            return <button onClick={() => { onSave(); }}>Save</button>;
+          },
+          (prev, next) => {
+            const check = () => {
+              prev.onSave();
+              next.onSave();
+            };
+            return Boolean(check);
+          },
+        );
+        function Parent() {
+          const save = useSet(save$);
+          return <Child onSave={save} />;
+        }
+      `,
+    },
+    // Block-scoped alias in one branch does not leak to an unrelated local binding outside
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ enabled, localFn }: { enabled: boolean; localFn: () => void }) {
+          const save = useSet(save$);
+          if (enabled) {
+            const run = save;
+            return <button onClick={() => { run(); }}>Save</button>;
+          }
+          const run = localFn;
+          return (
+            <button onClick={() => {
+              run();
+              run();
+            }}>
+              Local
+            </button>
+          );
+        }
+      `,
+    },
   ],
   invalid: [
     // Two sequential useSet commands in an inline handler
@@ -749,6 +886,308 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         {
           messageId: "multipleCommandsInHandler",
           data: { first: "props.onChange", second: "props.onChange" },
+        },
+      ],
+    },
+    // Block-local alias inside component render if-branch is tracked inside that branch
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ enabled }: { enabled: boolean }) {
+          const setField = useSet(setField$);
+          if (enabled) {
+            const run = setField;
+            return (
+              <button onClick={() => {
+                run("a", "1");
+                run("b", "2");
+              }}>
+                Go
+              </button>
+            );
+          }
+          return null;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "run", second: "run" },
+        },
+      ],
+    },
+    // Destructuring tracked prop from ...rest parameter
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Leaf({ title, ...rest }: { title: string; setField: (k: string, v: string) => void }) {
+          const { setField } = rest;
+          return (
+            <button onClick={() => {
+              setField("a", title);
+              setField("b", title);
+            }}>
+              Go
+            </button>
+          );
+        }
+        function Root() {
+          const setField = useSet(setField$);
+          return <Leaf title="x" setField={setField} />;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "setField", second: "setField" },
+        },
+      ],
+    },
+    // try command followed by finally break and post-loop command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              for (let i = 0; i < 1; i++) {
+                try {
+                  a();
+                } finally {
+                  break;
+                }
+              }
+              b();
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // try command followed by finally continue repeats on each iteration
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ items }: { items: string[] }) {
+          const select = useSet(select$);
+          return (
+            <button onClick={() => {
+              for (const item of items) {
+                try {
+                  select(item);
+                } finally {
+                  continue;
+                }
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "commandInLoop",
+          data: { name: "select" },
+        },
+      ],
+    },
+    // Labeled break from block preserves prior call into following statement
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              outer: {
+                a();
+                break outer;
+              }
+              b();
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Labeled continue to outer loop reports commandInLoop
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ rows }: { rows: string[][] }) {
+          const select = useSet(select$);
+          return (
+            <button onClick={() => {
+              outer: for (const row of rows) {
+                for (const cell of row) {
+                  select(cell);
+                  continue outer;
+                }
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "commandInLoop",
+          data: { name: "select" },
+        },
+      ],
+    },
+    // Labeled break from nested loops preserves prior call into post-loop command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ rows }: { rows: string[][] }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              outer: for (const row of rows) {
+                for (const cell of row) {
+                  a(cell);
+                  break outer;
+                }
+              }
+              b();
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Switch sequential case tests execute on the same path when earlier case fails
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ value }: { value: string }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              switch (value) {
+                case a():
+                  break;
+                case b():
+                  break;
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Switch default runs after non-matching case test calls
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ value }: { value: string }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              switch (value) {
+                case a():
+                  break;
+                default:
+                  b();
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Switch without default preserves case test calls into following statement
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ value }: { value: string }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              switch (value) {
+                case a():
+                  break;
+              }
+              b();
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Destructuring default value call in variable declaration combines with next command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ obj }: { obj: { x?: string } }) {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return (
+            <button onClick={() => {
+              const { x = a() } = obj;
+              b(x);
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
         },
       ],
     },
