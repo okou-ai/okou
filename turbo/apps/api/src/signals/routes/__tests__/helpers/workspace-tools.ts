@@ -57,7 +57,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       fixture.chatCallbacks.disableVapid();
       state = {
         fixture,
-        runnerGroup: fixture.api.configureRunnerGroup(),
+        runnerGroup: fixture.api.configureRunnerGroup({ maxConcurrent: 8 }),
         verifiedReplaySources: new Set(),
       };
       sharedBySignal.set(signal, state);
