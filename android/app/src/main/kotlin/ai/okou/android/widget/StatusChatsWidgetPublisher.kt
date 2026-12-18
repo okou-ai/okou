@@ -189,9 +189,9 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 if (!cleared && lastPublishedKey == key) return@withLock
+                store.write(snapshot)
                 lastPublishedKey = key
                 cleared = false
-                store.write(snapshot)
                 onChanged(snapshot)
             }
         }
@@ -201,9 +201,9 @@ class StatusChatsWidgetPublisher(
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
                 if (cleared && lastPublishedKey == null) return@withLock
+                store.clear()
                 lastPublishedKey = null
                 cleared = true
-                store.clear()
                 onChanged(null)
             }
         }
@@ -218,9 +218,9 @@ class StatusChatsWidgetPublisher(
                 ) {
                     return@withLock
                 }
+                store.clear()
                 lastPublishedKey = null
                 cleared = true
-                store.clear()
                 onChanged(null)
             }
         }
@@ -237,9 +237,9 @@ class StatusChatsWidgetPublisher(
                         untitledLabel = untitledLabel,
                         nowMillis = clock(),
                     ) ?: return@withLock false
+                store.write(updated)
                 lastPublishedKey = updated.contentKey()
                 cleared = false
-                store.write(updated)
                 onChanged(updated)
                 true
             }

@@ -31,6 +31,7 @@ import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
+import ai.okou.android.entry.HomeScreenMaintenance
 import ai.okou.android.entry.MAX_DYNAMIC_SHORTCUTS
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.entry.PriorityChatProjection
@@ -62,7 +63,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -325,7 +325,7 @@ class SessionModel(
     private val appEntries: AppEntryInbox? = null,
     private val dynamicShortcuts: OkouDynamicShortcutPublisher? = null,
     private val widgetSnapshot: StatusChatsWidgetPublisher? = null,
-    private val homeScreenScope: CoroutineScope? = null,
+    private val homeScreenMaintenance: HomeScreenMaintenance? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
     @Volatile private var generation = 0L
@@ -358,7 +358,9 @@ class SessionModel(
     private var observedShortcutScope: Pair<String, String>? = null
     private var shortcutSyncJob: Job? = null
     private var shortcutSyncIdentity: WorkspaceIdentity? = null
-    private var homeScreenMaintenanceJob: Job? = null
+    private val resolvedHomeScreenMaintenance by lazy {
+        homeScreenMaintenance ?: HomeScreenMaintenance(viewModelScope)
+    }
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -644,14 +646,8 @@ class SessionModel(
         syncDynamicShortcuts(state)
     }
 
-    private fun enqueueHomeScreenMaintenance(action: suspend () -> Unit) {
-        val previous = homeScreenMaintenanceJob
-        val scope = homeScreenScope ?: viewModelScope
-        homeScreenMaintenanceJob = scope.launch {
-            previous?.join()
-            action()
-        }
-    }
+    private fun enqueueHomeScreenMaintenance(action: suspend () -> Unit): Job =
+        resolvedHomeScreenMaintenance.enqueue(action)
 
     private fun syncDynamicShortcuts(state: SessionUiState) {
         val shortcutPublisher = dynamicShortcuts
@@ -706,7 +702,7 @@ class SessionModel(
         val targetIdentity = ready.identity
         val chats = ready.chats
         val composer = ready.composer
-        val pendingMaintenance = homeScreenMaintenanceJob
+        val pendingMaintenance = resolvedHomeScreenMaintenance.currentJob()
         shortcutSyncJob = viewModelScope.launch {
             pendingMaintenance?.join()
             val projectionLimit =
@@ -732,6 +728,7 @@ class SessionModel(
                             limit = projectionLimit,
                         )
                     }
+                    .distinctUntilChanged()
                     .flowOn(dispatcher)
             if (snapshotPublisher == null) {
                 projectionFlow.collect { projection ->
@@ -2414,11 +2411,11 @@ class SessionModel(
                         shortcutSyncJob = null
                         shortcutSyncIdentity = null
                         observedShortcutScope = null
-                        enqueueHomeScreenMaintenance {
+                        val clearJob = enqueueHomeScreenMaintenance {
                             dynamicShortcuts?.clear()
                             widgetSnapshot?.clear()
                         }
-                        homeScreenMaintenanceJob?.join()
+                        clearJob.join()
                     }
                     if (activeSession != null) notificationReconciler?.clearSession(activeSession)
                     if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
@@ -2478,7 +2475,6 @@ class SessionModel(
         shortcutSyncJob = null
         shortcutSyncIdentity = null
         observedShortcutScope = null
-        homeScreenMaintenanceJob = null
         cancelSignOut()
         retire()
     }

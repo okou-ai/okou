@@ -502,6 +502,63 @@ class StatusChatsWidgetSnapshotTest {
     }
 
     @Test
+    fun publishCancellationDuringStoreWriteDoesNotPoisonDedupCache() = runTest {
+        val writeStarted = CompletableDeferred<Unit>()
+        val allowWriteFinish = CompletableDeferred<Unit>()
+        var writeCalls = 0
+        val store =
+            object : WidgetSnapshotStore {
+                var current: StatusChatsWidgetSnapshot? = null
+
+                override val hasCachedValue: Boolean = true
+
+                override fun peekCached(): StatusChatsWidgetSnapshot? = current
+
+                override suspend fun read(): StatusChatsWidgetSnapshot? = current
+
+                override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
+                    if (++writeCalls == 1) {
+                        writeStarted.complete(Unit)
+                        allowWriteFinish.await()
+                    }
+                    current = snapshot
+                }
+
+                override suspend fun clear() {
+                    current = null
+                }
+            }
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val publisher =
+            StatusChatsWidgetPublisher(
+                store = store,
+                untitledLabel = { "New chat" },
+                onChanged = { refreshes += it },
+                ioDispatcher = Dispatchers.Unconfined,
+            )
+        val confirmed =
+            ChatListUiState(
+                threads = listOf(chat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z")),
+                confirmedAt = 1_000L,
+            )
+
+        val firstPublish =
+            launch(start = CoroutineStart.UNDISPATCHED) { publisher.publish(identity, confirmed) }
+        writeStarted.await()
+        firstPublish.cancel()
+        firstPublish.join()
+
+        assertNull(store.read())
+        assertTrue(refreshes.isEmpty())
+
+        publisher.publish(identity, confirmed)
+
+        assertEquals(2, writeCalls)
+        assertEquals(listOf("t1"), store.read()?.chats?.map { it.threadId })
+        assertEquals(1, refreshes.size)
+    }
+
+    @Test
     fun dataStorePersistsRoundTripRecoversCorruptFileAndClears() = runTest {
         val file = temp.newFolder().resolve("status-chats-widget.preferences_pb")
         val expected =
@@ -519,6 +576,14 @@ class StatusChatsWidgetSnapshotTest {
                             state = WidgetChatState.Unread,
                             hasDraft = true,
                             sortAtMillis = 120_000L,
+                        ),
+                        WidgetChatRow(
+                            threadId = "t2",
+                            title = "New chat",
+                            state = WidgetChatState.Working,
+                            hasDraft = false,
+                            sortAtMillis = 121_000L,
+                            untitled = true,
                         ),
                     ),
             )

@@ -72,6 +72,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 open class AppEntryTestApplication : TestOkouApplication() {
@@ -664,6 +665,108 @@ class MainActivityAppEntryTest {
     }
 
     @Test
+    fun recreatedActivityWaitsForPriorSessionClearBeforePublishing() {
+        val blockFirstClear = AtomicBoolean(true)
+        val clearEntered = CountDownLatch(1)
+        val allowClearFinish = CountDownLatch(1)
+        val store =
+            RecordingShortcutStore().apply {
+                onClear = {
+                    if (blockFirstClear.compareAndSet(true, false)) {
+                        clearEntered.countDown()
+                        allowClearFinish.await(5, TimeUnit.SECONDS)
+                    }
+                }
+            }
+        val widgetStore = RecordingWidgetSnapshotStore()
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
+        val auth = app.authentication as TestAuthentication
+        val membershipAccess =
+            listOf(
+                MembershipAccess("org-a", "org:member", emptyList()),
+                MembershipAccess("org-b", "org:member", emptyList()),
+            )
+        auth.state.value =
+            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
+                .copy(membershipAccess = membershipAccess)
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        auth.cachedMembership = { session ->
+            auth.available.firstOrNull { it.id == session.workspaceId }
+        }
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+                    ),
+                "org-b" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_B, "Thread B", RUN_B to "Answer B")),
+                    ),
+            )
+        val controller1 = Robolectric.buildActivity(MainActivity::class.java)
+        var destroyed1 = false
+        var controller2: ActivityController<MainActivity>? = null
+        try {
+            controller1.setup()
+            waitUntilIdle {
+                store.setCount == 1 &&
+                    widgetStore.writeCount == 1 &&
+                    widgetStore.latest?.workspaceId == "org-a"
+            }
+
+            // Switching workspace starts SessionModel #1's clear on HomeScreenMaintenance.
+            auth.state.value =
+                testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-b")
+                    .copy(membershipAccess = membershipAccess)
+            waitUntilIdle { clearEntered.count == 0L }
+
+            // Destroy Activity #1 before its clear reaches widgetSnapshot.clear().
+            controller1.pause().stop().destroy()
+            destroyed1 = true
+
+            // Recreate Activity #2 in the same process; it must wait for SessionModel #1's clear
+            // so the retired clear cannot wipe Activity #2's freshly published org-b widget state.
+            val second = Robolectric.buildActivity(MainActivity::class.java)
+            controller2 = second
+            second.setup()
+            waitUntilIdle {
+                val ready = sessionModel(second.get()).uiState.value.ready
+                ready?.identity?.workspaceId == "org-b" &&
+                    ready.chats.uiState.value.confirmedAt != null
+            }
+            assertEquals(1, widgetStore.writeCount)
+            assertEquals("org-a", widgetStore.latest?.workspaceId)
+
+            allowClearFinish.countDown()
+            waitUntilIdle {
+                widgetStore.latest?.workspaceId == "org-b" &&
+                    store.latest.map { it.threadId } == listOf(THREAD_B)
+            }
+            assertEquals(1, widgetStore.clearCount)
+            assertEquals(2, widgetStore.writeCount)
+            assertEquals(listOf(THREAD_B), widgetStore.latest?.chats?.map { it.threadId })
+            assertEquals(1, store.clearCount)
+            assertEquals(listOf(THREAD_B), store.latest.map { it.threadId })
+        } finally {
+            allowClearFinish.countDown()
+            controller2?.pause()?.stop()?.destroy()
+            if (!destroyed1) controller1.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun crossInboxEntriesClearStalePendingSharesAndCancelPendingWorkspaceSwitch() {
         // ShareEntryActivity clears stale pending notification taps and app entries on submit.
         app.notificationTaps.submit(
@@ -856,6 +959,7 @@ class MainActivityAppEntryTest {
         @Volatile var latest: List<DynamicChatShortcut> = emptyList()
         @Volatile var setCount: Int = 0
         @Volatile var clearCount: Int = 0
+        var onClear: (() -> Unit)? = null
 
         override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
             latest = entries
@@ -863,6 +967,7 @@ class MainActivityAppEntryTest {
         }
 
         override fun clear() {
+            onClear?.invoke()
             latest = emptyList()
             clearCount++
         }

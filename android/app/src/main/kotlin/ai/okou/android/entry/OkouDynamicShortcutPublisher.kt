@@ -14,13 +14,45 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/**
+ * Process-owned FIFO queue for home-screen shortcut and widget maintenance so clears enqueued
+ * before a ViewModel is cleared finish in order ahead of any recreated session's sync.
+ */
+class HomeScreenMaintenance(private val scope: CoroutineScope) {
+    private val lock = Any()
+    private var tail: Job? = null
+
+    fun enqueue(action: suspend () -> Unit): Job {
+        val next =
+            synchronized(lock) {
+                val previous = tail
+                val job =
+                    scope.launch(start = CoroutineStart.LAZY) {
+                        previous?.join()
+                        action()
+                    }
+                tail = job
+                job.invokeOnCompletion { synchronized(lock) { if (tail === job) tail = null } }
+                job
+            }
+        next.start()
+        return next
+    }
+
+    fun currentJob(): Job? = synchronized(lock) { tail }
+}
 
 internal const val MAX_DYNAMIC_SHORTCUTS = 2
 
@@ -206,12 +238,12 @@ class OkouDynamicShortcutPublisher(
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 if (lastPublished == entries) return@withLock
-                lastPublished = entries
                 if (entries.isEmpty()) {
                     store.clear()
                 } else {
                     store.setDynamicShortcuts(entries)
                 }
+                lastPublished = entries
             }
         }
     }
@@ -220,8 +252,8 @@ class OkouDynamicShortcutPublisher(
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
                 if (lastPublished == emptyList<DynamicChatShortcut>()) return@withLock
-                lastPublished = emptyList()
                 store.clear()
+                lastPublished = emptyList()
             }
         }
     }
@@ -240,8 +272,8 @@ class OkouDynamicShortcutPublisher(
                     ) {
                         return@withLock
                     }
-                    lastPublished = emptyList()
                     store.clear()
+                    lastPublished = emptyList()
                     return@withLock
                 }
                 if (store.clearIfMismatch(identity.userId, identity.workspaceId)) {

@@ -135,7 +135,7 @@ class MainActivity : AppCompatActivity() {
                     appEntries = app.appEntries,
                     dynamicShortcuts = app.dynamicShortcuts,
                     widgetSnapshot = app.widgetSnapshotPublisher,
-                    homeScreenScope = app.homeScreenScope,
+                    homeScreenMaintenance = app.homeScreenMaintenance,
                     defaultWorkspaceName = {
                         ContextCompat.getString(app, R.string.auth_default_workspace_name)
                     },
