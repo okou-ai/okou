@@ -849,10 +849,6 @@ function OAuth2AuthenticationFields({
         value={form.oauthClientAuthentication}
         onSelect={(value) => {
           setField("oauthClientAuthentication", value);
-          if (value === "none") {
-            setField("oauthPkceMethod", "S256");
-            setField("oauthClientSecret", "");
-          }
         }}
       />
       <OAuth2RedirectUrlField />

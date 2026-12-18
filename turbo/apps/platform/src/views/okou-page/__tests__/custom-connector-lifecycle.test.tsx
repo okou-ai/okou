@@ -335,7 +335,7 @@ test("custom-connector-delete-lifecycle-001 a late delete result updates the dir
   expect(field).toHaveValue("Second API draft");
 });
 
-test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and supports public OAuth creation without a client secret", async () => {
+test("custom-connector-oauth-public-client-001 enforces PKCE and clears confidential credentials when selecting a public client", async () => {
   const submitted = context.mocks.deferred<unknown>();
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [] });
@@ -390,6 +390,14 @@ test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and support
 
   expect(within(dialog).getByLabelText("Client secret")).toBeInTheDocument();
   expect(getConnectorAction("button", "Create", dialog)).toBeDisabled();
+  await fill(
+    within(dialog).getByLabelText("Client secret"),
+    "discard-confidential-secret",
+  );
+  click(within(dialog).getByText("OAuth options"));
+  const pkce = within(dialog).getByRole("combobox", { name: "PKCE" });
+  click(pkce);
+  click(await screen.findByRole("option", { name: "None" }));
 
   click(
     within(dialog).getByRole("combobox", {
@@ -401,6 +409,20 @@ test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and support
   expect(
     within(dialog).queryByLabelText("Client secret"),
   ).not.toBeInTheDocument();
+  expect(pkce).toHaveTextContent("S256");
+  const authentication = within(dialog).getByRole("combobox", {
+    name: "Token endpoint authentication",
+  });
+  click(authentication);
+  click(
+    await screen.findByRole("option", {
+      name: "Client secret in request body",
+    }),
+  );
+  expect(within(dialog).getByLabelText("Client secret")).toHaveValue("");
+  expect(getConnectorAction("button", "Create", dialog)).toBeDisabled();
+  click(authentication);
+  click(await screen.findByRole("option", { name: "None (public client)" }));
   const createButton = getConnectorAction("button", "Create", dialog);
   expect(createButton).toBeEnabled();
 
