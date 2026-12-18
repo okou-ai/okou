@@ -16,8 +16,8 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, validate_relay_url,
-    wait_relay_auth_failure, wait_relay_online,
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, normalized_relay_urls,
+    validate_relay_url, wait_relay_auth_failure, wait_relay_online,
 };
 use crate::node::iroh::identity::IrohIdentity;
 use crate::node::iroh::server::{IrohServerHandle, spawn_server};
@@ -132,6 +132,36 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     }
 
     impl DesktopIrohRuntime {
+        async fn update_relays(
+            &mut self,
+            relay_urls: Vec<String>,
+            relay_token: Option<String>,
+        ) -> Result<bool, String> {
+            let additions: Vec<_> = relay_urls
+                .iter()
+                .filter(|url| !self.relay_urls.contains(url))
+                .cloned()
+                .collect();
+            if additions.is_empty() && relay_urls.len() == self.relay_urls.len() {
+                return Ok(false);
+            }
+
+            // Add replacements first so iroh can select a new home without closing QUIC sessions.
+            apply_relay_urls(&self.endpoint, &additions, relay_token.as_deref()).await?;
+            for url in &self.relay_urls {
+                if !relay_urls.contains(url) {
+                    self.endpoint
+                        .remove_relay(&validate_relay_url(url)?.into())
+                        .await;
+                }
+            }
+            if !additions.is_empty() {
+                self.relay_token = relay_token;
+            }
+            self.relay_urls = relay_urls;
+            Ok(true)
+        }
+
         async fn rebind_endpoint(
             &mut self,
             ctx: &Arc<NodeContext>,
@@ -383,79 +413,38 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     should_emit_transport = true;
                 }
                 if !iroh_relays.is_empty() {
-                    let mut validated_relays = Vec::with_capacity(iroh_relays.len());
-                    let mut relays_valid = true;
-                    for raw in &iroh_relays {
-                        match validate_relay_url(raw) {
-                            Ok(parsed) => {
-                                let normalized = parsed.as_str().trim_end_matches('/').to_string();
-                                if !validated_relays.contains(&normalized) {
-                                    validated_relays.push(normalized);
-                                }
-                            }
-                            Err(err) => {
-                                tracing::warn!(
-                                    error = %err,
-                                    "Ignoring invalid API-delivered iroh relay URLs in desktop configure"
-                                );
-                                relays_valid = false;
-                                break;
-                            }
-                        }
-                    }
-                    if relays_valid && !validated_relays.is_empty() {
-                        if iroh_runtime.relay_urls.is_empty() {
-                            match apply_relay_urls(
-                                &iroh_runtime.endpoint,
-                                &validated_relays,
-                                iroh_relay_token.as_deref(),
-                            )
+                    // iroh 1.7 caches credentials in active relay actors. Only rebind
+                    // after an explicit authentication failure and a fresh token.
+                    let renew = iroh_runtime.relay_refresh_pending
+                        && iroh_relay_token.is_some()
+                        && iroh_relay_token != iroh_runtime.relay_token;
+                    let initial = iroh_runtime.relay_urls.is_empty();
+                    let update = match normalized_relay_urls(&iroh_relays) {
+                        Ok(urls) if renew => iroh_runtime
+                            .rebind_endpoint(&ctx, urls, iroh_relay_token)
                             .await
-                            {
-                                Ok(applied) => {
-                                    iroh_runtime.relay_urls = applied;
-                                    iroh_runtime.relay_token = iroh_relay_token;
-                                    let _ = wait_relay_online(
-                                        &iroh_runtime.endpoint,
-                                        Duration::from_secs(2),
-                                    )
-                                    .await;
-                                    should_emit_transport = true;
-                                }
-                                Err(err) => {
-                                    tracing::warn!(
-                                        error = %err,
-                                        "Failed applying initial API-delivered iroh relays"
-                                    );
-                                }
+                            .map(|()| true),
+                        Ok(urls) => iroh_runtime.update_relays(urls, iroh_relay_token).await,
+                        Err(err) => Err(err),
+                    };
+                    match update {
+                        Ok(true) => {
+                            if renew {
+                                addresses =
+                                    Some(iroh_runtime.endpoint.watch_addr().stream().skip(1));
                             }
-                        } else if (iroh_runtime.relay_refresh_pending
-                            && iroh_relay_token.is_some()
-                            && iroh_relay_token != iroh_runtime.relay_token)
-                            || iroh_runtime.relay_urls != validated_relays
-                        {
-                            // Only credential rotation or a changed relay configuration requires a rebind.
-                            match iroh_runtime
-                                .rebind_endpoint(&ctx, validated_relays, iroh_relay_token)
-                                .await
-                            {
-                                Ok(()) => {
-                                    addresses =
-                                        Some(iroh_runtime.endpoint.watch_addr().stream().skip(1));
-                                    let _ = wait_relay_online(
-                                        &iroh_runtime.endpoint,
-                                        Duration::from_secs(2),
-                                    )
-                                    .await;
-                                    should_emit_transport = true;
-                                }
-                                Err(err) => {
-                                    tracing::warn!(
-                                        error = %err,
-                                        "Failed rebinding desktop iroh endpoint after relay refresh"
-                                    );
-                                }
+                            if initial || renew {
+                                let _ = wait_relay_online(
+                                    &iroh_runtime.endpoint,
+                                    Duration::from_secs(2),
+                                )
+                                .await;
                             }
+                            should_emit_transport = true;
+                        }
+                        Ok(false) => {}
+                        Err(err) => {
+                            tracing::warn!(error = %err, "Failed applying desktop iroh relay configuration")
                         }
                     }
                 }
