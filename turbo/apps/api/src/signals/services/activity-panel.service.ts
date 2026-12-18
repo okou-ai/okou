@@ -1,3 +1,4 @@
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { openRouterKey$ } from "./openrouter-key";
 import type {
   ActivityCursor,
@@ -12,14 +13,14 @@ import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.servi
 import { projectUserMessage } from "./chat-user-message.service";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { command } from "ccstate";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { object, string } from "zod";
 import { generateActivityTasks } from "../external/activity-tasks";
 import { lastThreadRunMeta as meta } from "@okouai/db/schema/last-thread-run-meta";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import type { SandboxAuth } from "../../types/auth";
+import { sandboxNodeSources } from "./run-execution-defaults";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
@@ -199,94 +200,132 @@ function nextCursor(
   };
 }
 
-// Completion sets both timestamps to the same instant. Advance updatedAt
-// exactly once, before paying for inference. Failures leave activity null.
-export const finalizeActivity$ = command(
+interface ActivityOwner {
+  readonly runId: string;
+  readonly userId: string;
+  readonly orgId: string;
+  readonly threadId: string;
+  readonly terminal: boolean;
+}
+
+// Both publishers send the same bounded evidence. Live calls have a workload
+// credential and must still own a running slot. The Guest's completion call
+// has a run-control credential and uses the terminal row instead.
+export const updateActivity$ = command(
   async (
     { set },
-    auth: SandboxAuth,
+    owner: ActivityOwner,
     entries: RunActivityEntries,
     prior: RunActivity | undefined,
     signal: AbortSignal,
   ) => {
-    if (!auth.threadId || !entries.length) {
-      return;
-    }
+    const { runId, userId, orgId, threadId, terminal } = owner;
     const db = set(writeDb$);
-    const owner = and(
-      eq(meta.chatThreadId, auth.threadId),
-      eq(meta.lastRunId, auth.runId),
-      eq(meta.orgId, auth.orgId),
-      eq(meta.userId, auth.userId),
+    const terminalOwner = and(
+      eq(meta.chatThreadId, threadId),
+      eq(meta.lastRunId, runId),
+      eq(meta.orgId, orgId),
+      eq(meta.userId, userId),
     );
-    const claim = db.$with("final_activity").as(
-      db
-        .update(meta)
-        .set({
-          updatedAt: sql`greatest(timezone('UTC', clock_timestamp()), ${meta.completedAt} + interval '1 microsecond')`,
-        })
-        .where(
-          and(
-            owner,
-            eq(meta.updatedAt, meta.completedAt),
-            isNull(meta.activity),
-          ),
-        )
-        .returning({ threadId: meta.chatThreadId, runId: meta.lastRunId }),
+    const run = activeAgentRuns;
+    const runningOwner = and(
+      eq(run.runId, runId),
+      eq(run.chatThreadId, threadId),
+      eq(run.orgId, orgId),
+      eq(run.userId, userId),
+      eq(run.status, "running"),
+      inArray(run.triggerSource, [...sandboxNodeSources]),
+      isNotNull(run.runnerId),
+      isNotNull(run.runnerHeartbeatGeneration),
     );
-    const [claimed] = await db
-      .with(claim)
+    const [row] = await db
       .select({ message: canonicalChatEventUserMessage() })
-      .from(claim)
-      .leftJoin(
-        chatEvents,
-        and(
-          eq(chatEvents.id, claim.runId),
-          eq(chatEvents.chatThreadId, claim.threadId),
-        ),
+      .from(chatEvents)
+      .innerJoin(terminal ? meta : run, terminal ? terminalOwner : runningOwner)
+      .where(
+        and(eq(chatEvents.id, runId), eq(chatEvents.chatThreadId, threadId)),
       );
     signal.throwIfAborted();
-    if (!claimed) {
-      return;
+    if (!row) {
+      return null;
+    }
+
+    // eslint-disable-next-line api/signal-check-await -- A failed or timed-out inference must clear the saved activity before returning.
+    const result = await settleIncludingAbort(
+      set(
+        generatePlan$,
+        owner,
+        { message: row.message, entries, prior },
+        signal,
+      ),
+    );
+    const activity = result.ok ? result.value : null;
+    const values = {
+      activity: activity ? { ...activity, runId } : null,
+      updatedAt: sql`timezone('UTC', clock_timestamp())`,
+    };
+    if (terminal) {
+      await db.update(meta).set(values).where(terminalOwner);
+    } else {
+      // Neither fabricate a completion time on the first poll nor replace
+      // predecessor routing information on subsequent runs.
+      await db
+        .insert(meta)
+        .values({ chatThreadId: threadId, userId, orgId, ...values })
+        .onConflictDoUpdate({ target: meta.chatThreadId, set: values });
+    }
+    signal.throwIfAborted();
+    return activity;
+  },
+);
+
+const generatePlan$ = command(
+  async (
+    { set },
+    owner: ActivityOwner,
+    {
+      message,
+      entries,
+      prior,
+    }: {
+      message: UserMessageDocument | null;
+      entries: RunActivityEntries;
+      prior: RunActivity | undefined;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (!entries.length) {
+      return null;
     }
     const flags = await set(
       loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
+      owner.orgId,
+      owner.userId,
       signal,
     );
+    signal.throwIfAborted();
     if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
-      return;
+      return null;
     }
     const tasks = await set(
       tasks$,
       activityExcerpt(
-        claimed.message
-          ? projectUserMessage(claimed.message).agentPrompt.trim()
-          : "",
+        message ? projectUserMessage(message).agentPrompt.trim() : "",
       ),
       entries,
       prior ? { panel: prior.panel, applied: null } : undefined,
       signal,
     );
     if (!tasks) {
-      return;
+      return null;
     }
-    // Another Run can finish during the model request.
-    await db
-      .update(meta)
-      .set({
-        activity: {
-          subagents: prior?.subagents,
-          runId: auth.runId,
-          panel: {
-            connectors: prior?.panel.connectors ?? [],
-            connections: prior?.panel.connections ?? [],
-            tasks,
-          },
-        },
-      })
-      .where(owner);
-    signal.throwIfAborted();
+    return {
+      subagents: prior?.subagents,
+      panel: {
+        connectors: prior?.panel.connectors ?? [],
+        connections: prior?.panel.connections ?? [],
+        tasks,
+      },
+    };
   },
 );

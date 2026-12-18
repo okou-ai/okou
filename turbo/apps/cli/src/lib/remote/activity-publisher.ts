@@ -1,12 +1,44 @@
-import type { ActivityCursor } from "@okouai/api-contracts/validators/run-diagnostics";
+import {
+  runnerActivityEntriesSchema,
+  type RunActivity,
+} from "@okouai/api-contracts/validators/run-diagnostics";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { object, string } from "zod";
 import { readComputers } from "./run-computers";
 import type { ContextSource } from "./agent-context";
-import {
-  refreshSandboxActivity,
-  saveSandboxActivity,
-} from "../api/domains/node-tunnel";
+import { updateRunActivity } from "../api/domains/node-tunnel";
 
-type Viewer = (panel: ActivityCursor["panel"]) => void;
+const snapshot = object({
+  revision: string().min(1).max(128),
+  entries: runnerActivityEntriesSchema,
+});
+
+// Guest replaces this private file atomically. Use the same 16 KiB evidence
+// limit and envelope allowance as the completion path.
+async function readSnapshot(path: string) {
+  const file = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch((error: NodeJS.ErrnoException) => {
+    // There may be no public events yet when the first viewer subscribes.
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (!file) return;
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > 17 * 1024) return;
+    const data = Buffer.alloc(info.size);
+    const { bytesRead } = await file.read(data, 0, data.length, 0);
+    if (bytesRead === data.length)
+      return snapshot.parse(JSON.parse(data.toString("utf8")));
+  } finally {
+    await file.close();
+  }
+}
+
+type Viewer = (panel: RunActivity["panel"]) => void;
 
 // One producer per Run. Keep only the last bounded snapshot across reconnects.
 // A slow request skips ticks and cannot publish into a later subscription.
@@ -14,15 +46,14 @@ export function createActivityPublisher(
   runId: string,
   source: ContextSource | undefined,
 ) {
-  let cursor: ActivityCursor | undefined;
+  let revision: string | undefined;
   const viewers = new Set<Viewer>();
   let stop: (() => void) | undefined;
-  const panel: ActivityCursor["panel"] = {
+  const panel: RunActivity["panel"] = {
     tasks: [],
     connectors: [],
     connections: [],
   };
-  let last = JSON.stringify({ panel });
   function publish() {
     for (const viewer of viewers) viewer(panel);
   }
@@ -40,45 +71,31 @@ export function createActivityPublisher(
     ].slice(0, 16);
     if (size !== panel.connectors.length + panel.connections.length) publish();
   }
-  // Only a subscribed poll may persist activity. Progress events and resource
-  // discovery can arrive much faster than the panel refreshes.
   async function poll(signal: AbortSignal) {
-    // A native plan needs neither a Runner read nor inference. Sample again
-    // after a slow refresh, since a native plan can arrive in the meantime.
-    const current = source?.progress()?.plan?.steps.length
-      ? null
-      : await refreshSandboxActivity(
-          cursor,
-          AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-        );
-    if (signal.aborted) return;
-    const progress = source?.progress();
-    if (progress?.plan?.steps.length) {
-      if (cursor) {
-        cursor = undefined;
-        panel.tasks = [];
-        publish();
-      }
-    } else {
-      if (current) {
-        cursor = current;
-        panel.tasks = current.panel.tasks;
-      }
-      if (cursor) publish();
-    }
-    if (process.env.OKOU_RUN_ACTIVITY !== "1") return;
-    const body = {
-      panel: { ...panel },
-      plan: progress?.plan?.steps.length ? progress.plan : undefined,
-      subagents: progress?.subagents.length ? progress.subagents : undefined,
-    };
-    const key = JSON.stringify(body);
-    if (key === last) return;
-    last = key;
-    await saveSandboxActivity(
-      body,
-      AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+    const path = process.env.OKOU_ACTIVITY_SNAPSHOT;
+    if (!path || process.env.OKOU_RUN_ACTIVITY !== "1") return;
+    const current = await readSnapshot(path);
+    if (
+      signal.aborted ||
+      !current?.entries.length ||
+      current.revision === revision
+    )
+      return;
+    const activity = await updateRunActivity(
+      {
+        runId,
+        entries: current.entries,
+        provisionalActivity: {
+          panel: { ...panel },
+          subagents: source?.progress()?.subagents,
+        },
+      },
+      AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
     );
+    if (signal.aborted) return;
+    revision = current.revision;
+    panel.tasks = activity?.panel.tasks ?? [];
+    publish();
   }
   function start() {
     const controller = new AbortController();
@@ -117,7 +134,7 @@ export function createActivityPublisher(
       },
       { once: true },
     );
-    if (cursor || panel.connectors.length || panel.connections.length)
+    if (revision || panel.connectors.length || panel.connections.length)
       viewer(panel);
     stop ??= start();
   }

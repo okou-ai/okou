@@ -985,7 +985,8 @@ test("the activity panel shows the plan and files beside the thinking summary", 
   await rail.findByText("Online");
   expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.queryByText("old.xlsx")).toBeNull();
-  expect(rail.queryByText("Review source data")).toBeNull();
+  await rail.findByText("Review source data");
+  expect(rail.queryByText("Collect launch data")).toBeNull();
   send({ plan: { steps: [], truncated: false } });
   await rail.findByText("Review source data");
   service.completeRun();

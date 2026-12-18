@@ -1,3 +1,4 @@
+import { lastThreadRunMeta as meta } from "@okouai/db/schema/last-thread-run-meta";
 import { runDiagnostics } from "@okouai/db/schema/run-diagnostic";
 import {
   runResultSchema,
@@ -43,7 +44,6 @@ const completionRunColumns = Object.freeze({
   chatThreadId: activeAgentRuns.chatThreadId,
   status: activeAgentRuns.status,
   cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
-  activity: activeAgentRuns.activity,
   triggerSource: activeAgentRuns.triggerSource,
   launchSnapshot: activeAgentRuns.launchSnapshot,
   storageMounts: activeAgentRuns.storageMounts,
@@ -236,7 +236,13 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     fields: {
       runnerGroup: locked.runnerGroup,
       ...(input.body.finalActivityFollows
-        ? { provisionalActivity: locked.activity }
+        ? {
+            provisionalActivity: sql`(SELECT ${meta.activity} FROM ${meta}
+            WHERE ${meta.chatThreadId} = ${input.expectedChatThreadId}::uuid
+            AND ${meta.userId} = ${input.userId} AND ${meta.orgId} = ${input.orgId})`.mapWith(
+              meta.activity,
+            ),
+          }
         : {}),
       // An unchanged writeback returns its mount version. Only use this
       // comparison to skip work, never as proof of publication.

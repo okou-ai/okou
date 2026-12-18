@@ -162,7 +162,7 @@ describe("thread activity summary", () => {
     );
   }
 
-  const terminal = setupAppWithRoutes({
+  const publisher = setupAppWithRoutes({
     context,
     routes: webhooksAgentCompleteRoutes,
   })(runWebhookContract);
@@ -180,39 +180,47 @@ describe("thread activity summary", () => {
     { id: "check", label: "Verify the launch", status: "completed" },
   ];
 
-  async function finishActivityRun(provisional?: "native" | "tasks") {
+  const liveTasks = [{ id: "check", label: "Checking", status: "inProgress" }];
+  async function finishActivityRun(watched = false) {
     const run = await startTrackedRun();
     await updateFeatureSwitchesForUser(
       context,
       { userId: run.actor.userId, orgId: run.actor.orgId! },
       { [FeatureSwitchKey.ChatRunActivity]: true },
     );
-    if (provisional) {
-      await accept(
-        sandbox.saveSandboxActivity({
+    if (watched) {
+      let calls = 0;
+      server.use(
+        http.post(OPENROUTER_URL, () => {
+          calls++;
+          return openRouterTextResponse(JSON.stringify({ tasks: liveTasks }));
+        }),
+      );
+      const result = await accept(
+        publisher.activity({
           headers: {
             authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
           },
           body: {
-            plan:
-              provisional === "native"
-                ? {
-                    steps: [{ step: "Verify release", status: "inProgress" }],
-                    truncated: false,
-                  }
-                : undefined,
-            panel: {
-              tasks:
-                provisional === "tasks"
-                  ? [{ id: "check", label: "Checking", status: "inProgress" }]
-                  : [],
-              connectors: ["github"],
-              connections: [],
+            runId: run.runId,
+            entries,
+            provisionalActivity: {
+              panel: { tasks: [], connectors: ["github"], connections: [] },
             },
           },
         }),
         [200],
       );
+      expect(result.body.activity?.panel.tasks).toStrictEqual(liveTasks);
+      expect(calls).toBe(1);
+      const read = await accept(
+        summaryClient.readActivity({
+          headers: fixture.sessionHeaders(run.actor),
+          params: { id: run.threadId },
+        }),
+        [200],
+      );
+      expect(read.body).toBeNull();
     }
     const completed = await webhooks.requestAgentComplete(
       {
@@ -234,13 +242,14 @@ describe("thread activity summary", () => {
       ...run,
       provisionalActivity,
       submit: async () => {
-        await accept(
-          terminal.finalActivity({
+        const response = await accept(
+          publisher.activity({
             headers: run.sandboxHeaders,
             body: { runId: run.runId, entries, provisionalActivity },
           }),
-          [204],
+          [200],
         );
+        return response.body.activity;
       },
       read: async () => {
         const result = await accept(
@@ -255,7 +264,7 @@ describe("thread activity summary", () => {
     };
   }
 
-  it("saves final tasks without a viewer and ignores repeated submissions", async () => {
+  it("returns and stores the same final tasks without a viewer", async () => {
     const run = await finishActivityRun();
     const requests: string[] = [];
     server.use(
@@ -264,14 +273,9 @@ describe("thread activity summary", () => {
         return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
       }),
     );
-    await run.submit();
-    await flushWaitUntilForTest();
-    await expect(run.read()).resolves.toMatchObject({
-      runId: run.runId,
-      activity: { panel: { tasks: finalTasks } },
-    });
-    await run.submit();
-    await flushWaitUntilForTest();
+    const saved = await run.submit();
+    expect(saved?.panel.tasks).toStrictEqual(finalTasks);
+    expect((await run.read())?.activity).toStrictEqual(saved);
     expect(requests).toHaveLength(1);
     expect(requests[0]).toContain("The launch checks passed.");
     expect(requests[0]).toContain("Prepare the launch checklist");
@@ -281,7 +285,7 @@ describe("thread activity summary", () => {
   });
 
   it("discards provisional activity on model failure without retrying or changing run identity", async () => {
-    const run = await finishActivityRun("tasks");
+    const run = await finishActivityRun(true);
     expect(run.provisionalActivity?.panel.tasks[0]?.status).toBe("inProgress");
     await expect(run.read()).resolves.toMatchObject({
       runId: run.runId,
@@ -303,8 +307,8 @@ describe("thread activity summary", () => {
     });
   });
 
-  it("replaces a disconnected viewer's stale native plan with final tasks and preserves resources", async () => {
-    const run = await finishActivityRun("native");
+  it("saves the live response before completion and replaces it with the final result", async () => {
+    const run = await finishActivityRun(true);
     await expect(run.read()).resolves.toMatchObject({ activity: null });
     server.use(
       http.post(OPENROUTER_URL, () => {
@@ -334,10 +338,11 @@ describe("thread activity summary", () => {
         return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
       }),
     );
-    await run.submit();
+    const submitted = run.submit();
     await started.promise;
     await fixture.completeChatRunOk(next.runId, execution.sandboxHeaders);
     release.resolve();
+    await submitted;
     await flushWaitUntilForTest();
     await expect(run.read()).resolves.toMatchObject({
       runId: next.runId,

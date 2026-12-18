@@ -1,13 +1,15 @@
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { workflowTaskSourceEventId } from "../services/workflow-task-events";
-import { finalizeActivity$ } from "../services/activity-panel.service";
+import { authRoute } from "../auth/auth-route";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { updateActivity$ } from "../services/activity-panel.service";
 import {
   runWebhookContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
 import { logger } from "../../lib/log";
-import { apiStartTime$, authorization$ } from "../context/hono";
+import { apiStartTime$, authorization$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
@@ -208,43 +210,67 @@ const completeAgentRunRoute$ = command(
   },
 );
 
-const activityBody$ = bodyResultOf(runWebhookContract.finalActivity);
-const finalActivityRoute$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(activityBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const auth = getSandboxAuthForRun(body.data.runId, get(authorization$));
-    if (!auth) {
-      return unauthorizedRunMismatch;
-    }
-    // The Guest can disconnect immediately. This request owns no completion work.
-    if (auth.threadId) {
-      waitUntil(
-        settleIncludingAbort(
-          set(
-            finalizeActivity$,
-            auth,
-            body.data.entries,
-            body.data.provisionalActivity,
-            AbortSignal.timeout(8000),
-          ),
-        ),
-      );
-    }
-    return { status: 204 as const, body: undefined };
-  },
-);
+const activityBody$ = bodyResultOf(runWebhookContract.activity);
+const activityRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(activityBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const auth = get(organizationAuthContext$);
+  if (
+    (auth.tokenType !== "agent" && auth.tokenType !== "sandbox") ||
+    (auth.tokenType === "agent" &&
+      !auth.capabilities.includes("sandbox-node:publish")) ||
+    auth.runId !== body.data.runId ||
+    !auth.chatThreadId
+  ) {
+    return unauthorizedRunMismatch;
+  }
+  const terminal = auth.tokenType === "sandbox";
+  const timeout = AbortSignal.timeout(8000);
+  const work = settleIncludingAbort(
+    set(
+      updateActivity$,
+      {
+        runId: auth.runId,
+        orgId: auth.orgId,
+        userId: auth.userId,
+        threadId: auth.chatThreadId,
+        terminal,
+      },
+      body.data.entries,
+      body.data.provisionalActivity,
+      terminal ? timeout : AbortSignal.any([signal, timeout]),
+    ),
+  );
+  // Keep the terminal submission alive even if the Guest disconnects.
+  if (terminal) {
+    waitUntil(work);
+  }
+  const result = await work;
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: { activity: result.ok ? result.value : null },
+  };
+});
 
 export const webhooksAgentCompleteRoutes: readonly RouteEntry[] = [
   {
-    route: runWebhookContract.finalActivity,
-    handler: finalActivityRoute$,
+    route: runWebhookContract.activity,
+    handler: authRoute(
+      {
+        accept: ["agent", "sandbox"],
+        requireOrganization: true,
+        acceptAnySandboxCapability: true,
+      },
+      activityRoute$,
+    ),
     requestBodyPolicy: {
       maxBytes: 128 * 1024,
-      tooLargeMessage: "Final activity is too large",
+      tooLargeMessage: "Run activity is too large",
     },
   },
   {

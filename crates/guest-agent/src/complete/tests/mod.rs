@@ -286,7 +286,7 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
     let notify = received.clone();
     let activity = server.mock(|when, then| {
         when.method(POST)
-            .path("/api/webhooks/run/final-activity")
+            .path("/api/webhooks/run/activity")
             .header("authorization", "Bearer test-token")
             .json_body_includes(
                 r#"{"runId":"host-classify-direct","entries":[{"excerpt":"Checked release"}],"provisionalActivity":{"panel":{"connectors":["github"]}}}"#,

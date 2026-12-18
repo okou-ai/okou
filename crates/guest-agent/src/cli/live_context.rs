@@ -18,6 +18,10 @@ pub(super) fn start(
     let mut cmd = tokio::process::Command::new(guest_contracts::okou_cli::OKOU_CLI_LAUNCHER_PATH);
     let values = super::child_env::values_for_runtime(runtime);
     super::child_env::apply_values_to_tokio_command(&mut cmd, &values);
+    cmd.env(
+        "OKOU_ACTIVITY_SNAPSHOT",
+        runtime.activity_snapshot_file.as_ref(),
+    );
     cmd.arg("remote")
         .args(args)
         .current_dir(crate::paths::CANONICAL_WORKING_DIR)

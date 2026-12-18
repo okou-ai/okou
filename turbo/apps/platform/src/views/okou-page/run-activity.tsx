@@ -298,15 +298,16 @@ function useActivity(run: Activity) {
   const devices = directory.state === "hasData" ? directory.data : [];
   const artifacts = useLastLoadable(run.files$);
   const files = artifacts.state === "hasData" ? artifacts.data : [];
-  const tasks = snapshot?.plan?.steps.length
-    ? snapshot.plan.steps.map(({ step, status }, i) => {
-        return {
-          id: String(i),
-          label: step,
-          status,
-        };
-      })
-    : (panel?.tasks ?? []);
+  const tasks =
+    !panel?.tasks.length && snapshot?.plan?.steps.length
+      ? snapshot.plan.steps.map(({ step, status }, i) => {
+          return {
+            id: String(i),
+            label: step,
+            status,
+          };
+        })
+      : (panel?.tasks ?? []);
   const agents = snapshot?.subagents ?? [];
   const resources = useLastLoadable(run.connectors$);
   const connectors = resources.state === "hasData" ? resources.data : [];
@@ -316,6 +317,6 @@ function useActivity(run: Activity) {
     devices,
     files,
     connectors,
-    truncated: snapshot?.plan?.truncated ?? false,
+    truncated: !panel?.tasks.length && (snapshot?.plan?.truncated ?? false),
   };
 }

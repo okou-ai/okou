@@ -34,21 +34,22 @@ const readActivity$ = command(async ({ get, set }) => {
   const activity = row?.activity;
   return {
     status: 200 as const,
-    body: row
-      ? {
-          runId: row.runId,
-          completedAt: row.completedAt.toISOString(),
-          // Only the payload belonging to this thread’s latest run is displayable.
-          activity:
-            activity?.runId === row.runId
-              ? {
-                  panel: activity.panel,
-                  plan: activity.plan,
-                  subagents: activity.subagents,
-                }
-              : null,
-        }
-      : null,
+    body:
+      row?.runId && row.completedAt
+        ? {
+            runId: row.runId,
+            completedAt: row.completedAt.toISOString(),
+            // Only the payload belonging to this thread’s latest run is displayable.
+            activity:
+              activity?.runId === row.runId
+                ? {
+                    panel: activity.panel,
+                    plan: activity.plan,
+                    subagents: activity.subagents,
+                  }
+                : null,
+          }
+        : null,
   };
 });
 

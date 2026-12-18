@@ -1217,9 +1217,9 @@ export type WebhookSubscriptionUsageContract =
 export const runWebhookContract = c.router({
   events: webhookEventsContract.send,
   complete: webhookCompleteContract.complete,
-  finalActivity: {
+  activity: {
     method: "POST",
-    path: "/api/webhooks/run/final-activity",
+    path: "/api/webhooks/run/activity",
     headers: authHeadersSchema,
     body: object({
       runId: uuid(),
@@ -1227,11 +1227,12 @@ export const runWebhookContract = c.router({
       provisionalActivity: runActivitySchema.omit({ plan: true }).optional(),
     }).strict(),
     responses: {
-      204: c.noBody(),
+      200: object({ activity: runActivitySchema.nullable() }),
       400: apiErrorSchema,
       401: apiErrorSchema,
+      403: apiErrorSchema,
     },
-    summary: "Submit final activity from the owning Guest after completion",
+    summary: "Generate and save the calling run's plan from Guest activity",
   },
   heartbeat: webhookHeartbeatContract.send,
   firewallAuth: webhookFirewallAuthContract.resolve,

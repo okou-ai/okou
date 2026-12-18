@@ -12,7 +12,9 @@ import {
 import { chatThreads } from "./chat-thread";
 
 /**
- * Latest terminal Run activity and routing metadata per Chat Thread.
+ * Latest activity and terminal routing metadata per Chat Thread. The first
+ * live snapshot may arrive before the thread has a terminal Run, in which
+ * case lastRunId and completedAt are both null until completion.
  * Holds at most one row per thread (overwritten when a Run reaches completed,
  * failed, or cancelled) so warm Runner reuse can read predecessor placement
  * hints after the Run's active row is gone, without adding backend-only
@@ -29,7 +31,7 @@ export const lastThreadRunMeta = pgTable(
         },
         { onDelete: "cascade" },
       ),
-    lastRunId: uuid("last_run_id").notNull(),
+    lastRunId: uuid("last_run_id"),
     userId: text("user_id"),
     orgId: text("org_id"),
     activity: jsonb("activity").$type<RunActivitySnapshot>(),
@@ -40,7 +42,7 @@ export const lastThreadRunMeta = pgTable(
       mode: "number",
     }),
     runnerHostname: varchar("runner_hostname", { length: 255 }),
-    completedAt: timestamp("completed_at").notNull(),
+    completedAt: timestamp("completed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => {

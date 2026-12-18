@@ -371,8 +371,7 @@ async fn send_final_activity(
             .as_ref()
             .and_then(|value| value.get("provisionalActivity")),
     };
-    http.post_json(&http.final_activity_url()?, &body, 1)
-        .await?;
+    http.post_json(&http.activity_url()?, &body, 1).await?;
     Ok(())
 }
 

@@ -1,8 +1,6 @@
-import {
-  activityCursorSchema,
-  type ActivityCursor,
-  type RunActivity,
-} from "@okouai/api-contracts/validators/run-diagnostics";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
+import type { infer as Infer } from "zod";
+import { runActivitySchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   nodeTunnelContract,
   type NodeTunnelPipeGrant,
@@ -19,18 +17,22 @@ import {
 import { getActiveToken } from "../config";
 import { cliClientHeaderApi } from "../client-headers";
 
-async function getNodeTunnelClient() {
+async function clientConfig() {
   const baseUrl = (await getBaseUrl()).replace(/\/$/, "");
   const token = await getActiveToken();
   if (!token) {
     throw new ApiRequestError("Not authenticated", "UNAUTHORIZED", 401);
   }
-  return initClient(nodeTunnelContract, {
+  return {
     baseUrl,
     baseHeaders: { Authorization: `Bearer ${token}` },
     jsonQuery: false as const,
     api: cliClientHeaderApi,
-  });
+  };
+}
+
+async function getNodeTunnelClient() {
+  return initClient(nodeTunnelContract, await clientConfig());
 }
 
 export async function delegateNodePipe(body: {
@@ -145,34 +147,21 @@ export async function claimSandboxTarget(
   handleError(result, "Could not open the published Sandbox service");
 }
 
-export async function saveSandboxActivity(
-  body: RunActivity,
+export async function updateRunActivity(
+  body: Infer<typeof runWebhookContract.activity.body>,
   signal: AbortSignal,
 ) {
-  const client = await getNodeTunnelClient();
+  const client = initClient(
+    { activity: runWebhookContract.activity },
+    await clientConfig(),
+  );
   signal.throwIfAborted();
-  const result = await client.saveSandboxActivity({
+  const result = await client.activity({
     body,
     fetchOptions: { signal },
   });
-  if (result.status === 200) return result.body.saved;
-  handleError(result, "Could not save run activity");
-}
-
-export async function refreshSandboxActivity(
-  previous: ActivityCursor | undefined,
-  signal: AbortSignal,
-) {
-  const client = await getNodeTunnelClient();
-  signal.throwIfAborted();
-  const result = await client.sandboxActivity({
-    body: { previous, nativePlan: false },
-    fetchOptions: { signal },
-  });
   if (result.status === 200) {
-    return (
-      result.body.current && activityCursorSchema.parse(result.body.current)
-    );
+    return runActivitySchema.nullable().parse(result.body.activity);
   }
-  handleError(result, "Could not refresh live activity");
+  handleError(result, "Could not refresh run activity");
 }

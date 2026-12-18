@@ -1077,6 +1077,10 @@ async fn execute_cli_inner(
         }
         env::Framework::Pi => {
             child_env_values.extend(pi_child_env_values(runtime));
+            child_env_values.push((
+                "OKOU_ACTIVITY_SNAPSHOT".into(),
+                runtime.activity_snapshot_file.to_string(),
+            ));
         }
         env::Framework::Codex | env::Framework::Antigravity => {}
     }
