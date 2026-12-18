@@ -428,7 +428,12 @@ impl ExtensionClient {
                             }
                             worker_recovered = true;
                             wake_sent = false;
-                            self.lock().worker_target = None;
+                            {
+                                let mut state = self.lock();
+                                if state.worker_target.as_deref() == Some(worker.as_str()) {
+                                    state.worker_target = None;
+                                }
+                            }
                             self.retire_observer(browser).await;
                             targets = confirmed;
                         }
@@ -526,7 +531,6 @@ impl ExtensionClient {
                 && text_field(params, "targetId") == Some(&observer.target);
             if browser_event && (detached || destroyed) {
                 observer.lost = true;
-                state.worker_target = None;
                 self.changed.notify_one();
             } else if !observer.lost
                 && observer

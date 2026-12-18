@@ -546,6 +546,93 @@ async fn stale_worker_attach_receipt_with_immediate_detach_recovers_without_abor
 }
 
 #[tokio::test]
+async fn observer_loss_during_worker_attach_keeps_healthy_worker_attachment() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Target.attachToTarget", Some("WORKER")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let drop_observer = async {
+        held.observed().await;
+        provider
+            .edit(|browser| {
+                browser.put("C", "page", "https://example.test/c", 0, 3, None);
+                browser.remove("A");
+            })
+            .await;
+        held.resume(&provider).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drop_observer);
+    let proxy = proxy.expect("closing the temporary observer page must not reject worker attach");
+    let calls = provider.calls().await;
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| {
+                call.method == "Target.attachToTarget" && call.params["targetId"] == "WORKER"
+            })
+            .count(),
+        1,
+        "healthy worker attachment should not be retried after observer page loss"
+    );
+    Harness { proxy, provider }.finish().await;
+}
+
+#[tokio::test]
+async fn pre_attach_worker_destruction_before_attach_recovers_via_wake() {
+    let (provider, connector) = Harness::provider();
+    provider.edit(|browser| browser.ready = false).await;
+    let mut held = provider.hold("ServiceWorker.enable", Some("A")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let drive = async {
+        let call = held.observed().await;
+        let observer = call.session.unwrap();
+        let script = format!(
+            "chrome-extension://{}/background.js",
+            crate::common::RUNTIME_ID
+        );
+        provider
+            .edit(move |browser| {
+                browser.emit_session(
+                    &observer,
+                    "ServiceWorker.workerVersionUpdated",
+                    json!({
+                        "versions": [{
+                            "scriptURL": script,
+                            "runningStatus": "running",
+                            "targetId": "WORKER"
+                        }]
+                    }),
+                );
+                browser.remove("WORKER");
+                browser.worker_id = "WORKER-2".into();
+            })
+            .await;
+        held.resume(&provider).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drive);
+    let proxy = proxy.expect("pre-attach worker destruction before attach should recover via wake");
+    let calls = provider.calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.method == "Extensions.triggerAction")
+    );
+    assert!(calls.iter().any(|call| {
+        call.method == "Target.attachToTarget" && call.params["targetId"] == "WORKER-2"
+    }));
+    Harness { proxy, provider }.finish().await;
+}
+
+#[tokio::test]
 async fn repeated_pre_attach_worker_loss_fails_closed_with_attach_diagnostic() {
     let (provider, connector) = Harness::provider();
     let mut first_attach = provider.hold("Target.attachToTarget", Some("WORKER")).await;
