@@ -84,7 +84,11 @@ async function startAuthorization(
   native: boolean | "ios-https" | "android-https" = false,
 ) {
   const nativeCallback =
-    native === true ? ("ios-https" as const) : native === false ? undefined : native;
+    native === true
+      ? ("ios-https" as const)
+      : native === false
+        ? undefined
+        : native;
   const response = await accept(
     oauthClient().start({
       params: { id: connectorId },

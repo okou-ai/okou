@@ -108,7 +108,11 @@ async function startOauth(
   native: boolean | "ios-https" | "android-https",
 ) {
   const nativeCallback =
-    native === true ? ("ios-https" as const) : native === false ? undefined : native;
+    native === true
+      ? ("ios-https" as const)
+      : native === false
+        ? undefined
+        : native;
   signIn(actor);
   const response = await accept(
     setupApp({ context, routes: builtinConnectorsRoutes })(

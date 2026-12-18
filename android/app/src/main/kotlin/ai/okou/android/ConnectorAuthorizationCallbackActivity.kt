@@ -79,11 +79,12 @@ class ConnectorAuthorizationCallbackActivity : Activity() {
 }
 
 internal fun allowedConnectorReturnHosts(webOrigin: String): Set<String> {
-    val configuredHost =
-        runCatching { URI(webOrigin) }
-            .getOrNull()
-            ?.takeIf { it.scheme == "https" && it.port == -1 && !it.host.isNullOrBlank() }
-            ?.host
+    val configuredHost = runCatching {
+        URI(webOrigin)
+    }
+        .getOrNull()
+        ?.takeIf { it.scheme == "https" && it.port == -1 && !it.host.isNullOrBlank() }
+        ?.host
     return setOfNotNull(DEFAULT_CONNECTOR_RETURN_HOST, configuredHost)
 }
 

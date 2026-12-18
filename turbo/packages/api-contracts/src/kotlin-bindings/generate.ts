@@ -367,7 +367,12 @@ export function renderKotlinFiles(
     }
     return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
   });
-  const routeImports = collectRouteImports(routes, routeHeaders, queries, helpers);
+  const routeImports = collectRouteImports(
+    routes,
+    routeHeaders,
+    queries,
+    helpers,
+  );
   const files = new Map<string, string>([
     [
       modelsFile,

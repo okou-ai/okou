@@ -104,7 +104,11 @@ export function headerBinding(
     return { parameters: [], helperParameters: [], arguments: [] };
   }
   const schema = toJSONSchema(route.headers as ZodType, { io: "input" });
-  if (!schemaObject(schema) || schema.type !== "object" || !schemaObject(schema.properties)) {
+  if (
+    !schemaObject(schema) ||
+    schema.type !== "object" ||
+    !schemaObject(schema.properties)
+  ) {
     throw new Error("Unsupported Retrofit header schema");
   }
   const required = new Set(
