@@ -8174,6 +8174,7 @@ version = "0.0.0"
 dependencies = [
  "proc-macro2",
  "tempfile",
+ "toml_edit",
 ]
 
 [[package]]
