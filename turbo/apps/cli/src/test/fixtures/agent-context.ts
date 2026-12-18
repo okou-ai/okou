@@ -5,12 +5,11 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
 import { onTestFinished } from "vitest";
-import { object, string } from "zod";
+import { object } from "zod";
 
 // Stand in for the Guest node on its local Unix registration socket.
-export async function piControlFixture() {
+export async function agentContextFixture() {
   const runId = randomUUID();
-  const key = randomUUID();
   const node = createServer();
   node.listen("/tmp/okou-node-" + runId + ".sock");
   await once(node, "listening");
@@ -31,7 +30,6 @@ export async function piControlFixture() {
       OKOU_RUN_ID: runId,
       OKOU_TOKEN: "vm0_sandbox_header." + payload + ".signature",
       OKOU_SANDBOX_NODE: "1",
-      OKOU_PI_DELEGATION: "1",
     },
     async register() {
       const socket: Socket = (await connected)[0];
@@ -43,10 +41,9 @@ export async function piControlFixture() {
       await channel.sendHeader({
         runId,
         targets: ["svc:agent:context"],
-        contextKey: key,
       });
     },
-    connect(prefix = "D" + key) {
+    connect(prefix: "S" | "T") {
       const socket = createConnection(path);
       onTestFinished(() => {
         socket.destroy();
@@ -55,15 +52,10 @@ export async function piControlFixture() {
       socket.write(prefix);
       return {
         socket,
-        async next(type: string | undefined) {
-          for (;;) {
-            const line = await lines.next();
-            if (line.done) throw new Error("Context stream closed");
-            const frame = object({ type: string().optional() })
-              .passthrough()
-              .parse(JSON.parse(line.value));
-            if (frame.type === type) return frame;
-          }
+        async next() {
+          const line = await lines.next();
+          if (line.done) throw new Error("Context stream closed");
+          return object({}).passthrough().parse(JSON.parse(line.value));
         },
       };
     },
