@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.110.0](https://github.com/okou-ai/okou/compare/ios-v0.109.2...ios-v0.110.0) (2026-12-18)
+
+
+### Features
+
+* **android,api,app-worker:** support native return for all android connector oauth flows ([#57558](https://github.com/okou-ai/okou/issues/57558)) ([9707601](https://github.com/okou-ai/okou/commit/9707601650748f946d6a56d1b5ec7bac6aa8c80f))
+
+
+### CI
+
+* **ios:** bound simulator shutdown before hosted fallback ([#57638](https://github.com/okou-ai/okou/issues/57638)) ([448b2e0](https://github.com/okou-ai/okou/commit/448b2e0e8a6190920155eeab99beb5eb5d74998b))
+
 ## [0.109.2](https://github.com/okou-ai/okou/compare/ios-v0.109.1...ios-v0.109.2) (2026-12-18)
 
 

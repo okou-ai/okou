@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1000.0](https://github.com/okou-ai/okou/compare/core-v8.999.0...core-v8.1000.0) (2026-12-18)
+
+
+### Features
+
+* **app:** extend the preview-first template page to all create entry points ([#57636](https://github.com/okou-ai/okou/issues/57636)) ([9cb8417](https://github.com/okou-ai/okou/commit/9cb841775dc6e576d20ba9b25f69141f34f0c65f))
+
+
+### Refactoring
+
+* **node:** decouple tunnel v3 from pipe and yamux ([#57627](https://github.com/okou-ai/okou/issues/57627)) ([8f32be3](https://github.com/okou-ai/okou/commit/8f32be354493e67bea3b78d2df3ce0a635824ae4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.75.0
+
 ## [8.999.0](https://github.com/okou-ai/okou/compare/core-v8.998.2...core-v8.999.0) (2026-12-18)
 
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.169.0](https://github.com/okou-ai/okou/compare/android-v0.168.0...android-v0.169.0) (2026-12-18)
+
+
+### Features
+
+* **android,api,app-worker:** support native return for all android connector oauth flows ([#57558](https://github.com/okou-ai/okou/issues/57558)) ([9707601](https://github.com/okou-ai/okou/commit/9707601650748f946d6a56d1b5ec7bac6aa8c80f))
+* **android:** add recursive tar, tar.gz, and tgz archive preview ([#57615](https://github.com/okou-ai/okou/issues/57615)) ([0501d12](https://github.com/okou-ai/okou/commit/0501d12bbbe290a6ee691de616d13019a315bcf8))
+* **android:** unify status and chats widget into compact scrollable list ([#57612](https://github.com/okou-ai/okou/issues/57612)) ([eabf270](https://github.com/okou-ai/okou/commit/eabf270d6c2a1e9e6adb85389aa92245f598ce18))
+
+
+### Refactoring
+
+* **node:** decouple tunnel v3 from pipe and yamux ([#57627](https://github.com/okou-ai/okou/issues/57627)) ([8f32be3](https://github.com/okou-ai/okou/commit/8f32be354493e67bea3b78d2df3ce0a635824ae4))
+
 ## [0.168.0](https://github.com/okou-ai/okou/compare/android-v0.167.3...android-v0.168.0) (2026-12-18)
 
 

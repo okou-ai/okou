@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.36.1](https://github.com/okou-ai/okou/compare/desktop-v1.36.0...desktop-v1.36.1) (2026-12-18)
+
+
+### Refactoring
+
+* **node:** decouple tunnel v3 from pipe and yamux ([#57627](https://github.com/okou-ai/okou/issues/57627)) ([8f32be3](https://github.com/okou-ai/okou/commit/8f32be354493e67bea3b78d2df3ce0a635824ae4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.36.0](https://github.com/okou-ai/okou/compare/desktop-v1.35.5...desktop-v1.36.0) (2026-12-18)
 
 
