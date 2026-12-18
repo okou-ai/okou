@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.80.0](https://github.com/okou-ai/okou/compare/api-v3.79.0...api-v3.80.0) (2026-12-18)
+
+
+### Features
+
+* load connector skills on demand for beta runs ([#57622](https://github.com/okou-ai/okou/issues/57622)) ([c99e05f](https://github.com/okou-ai/okou/commit/c99e05fcfe7c761e8ae2d14f868a46a8621cbe28))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.74.0
+    * @okouai/core bumped to 8.999.0
+    * @okouai/db bumped to 3.40.1
+    * @okouai/pi-agent-runtime bumped to 1.58.14
+
 ## [3.79.0](https://github.com/okou-ai/okou/compare/api-v3.78.1...api-v3.79.0) (2026-12-18)
 
 

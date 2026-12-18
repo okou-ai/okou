@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1326.3](https://github.com/okou-ai/okou/compare/app-v0.1326.2...app-v0.1326.3) (2026-12-18)
+
+
+### Refactoring
+
+* **app:** let base ui restore focus after popups close ([#57630](https://github.com/okou-ai/okou/issues/57630)) ([377b857](https://github.com/okou-ai/okou/commit/377b857a87b8231f1fe24dfeccc078f431fd8622))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.74.0
+    * @okouai/core bumped to 8.999.0
+    * @okouai/ui bumped to 1.32.14
+
 ## [0.1326.2](https://github.com/okou-ai/okou/compare/app-v0.1326.1...app-v0.1326.2) (2026-12-18)
 
 
