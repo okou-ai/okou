@@ -15,20 +15,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
-import { test } from "node:test";
 import { clearTimeout, setTimeout } from "node:timers";
 import { createSecureContext, TLSSocket } from "node:tls";
 import { fileURLToPath, URL } from "node:url";
-import { getGlobalDispatcher, ProxyAgent, setGlobalDispatcher } from "undici";
-
-import "../src/__tests__/global-setup-env.ts";
-import { fetchAntigravitySubscriptionMetadata } from "../src/signals/services/antigravity-usage.service.ts";
-import { fetchClaudeCodeSubscriptionMetadata } from "../src/signals/services/claude-code-usage.service.ts";
-import { prepareCodexResetCreditExpiryRead } from "../src/signals/services/codex-reset-credit-expiry.service.ts";
-import {
-  consumeCodexRateLimitResetCredit,
-  fetchCodexUsageMetadata,
-} from "../src/signals/services/codex-usage.service.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "../../../..");
@@ -37,12 +26,13 @@ const buildTemplatePath = join(
   "crates/runner/scripts/build-template.sh",
 );
 
-const DUMMY_CODEX_ACCESS_TOKEN = "parity-codex-access-token";
-const DUMMY_CODEX_ACCOUNT_ID = "parity-codex-account-id";
-const DUMMY_CODEX_IDEMPOTENCY_KEY = "11111111-2222-4333-8444-555555555555";
-const DUMMY_CLAUDE_ACCESS_TOKEN = "parity-claude-access-token";
-const DUMMY_AGY_ACCESS_TOKEN = "parity-agy-access-token";
-const DUMMY_AGY_PROJECT = "parity-project-123";
+export const DUMMY_CODEX_ACCESS_TOKEN = "parity-codex-access-token";
+export const DUMMY_CODEX_ACCOUNT_ID = "parity-codex-account-id";
+export const DUMMY_CODEX_IDEMPOTENCY_KEY =
+  "11111111-2222-4333-8444-555555555555";
+export const DUMMY_CLAUDE_ACCESS_TOKEN = "parity-claude-access-token";
+export const DUMMY_AGY_ACCESS_TOKEN = "parity-agy-access-token";
+export const DUMMY_AGY_PROJECT = "parity-project-123";
 
 const TRANSPORT_ONLY_HEADERS = new Set([
   "host",
@@ -58,7 +48,7 @@ function base64UrlJson(value) {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 }
 
-function syntheticCodexIdToken() {
+export function syntheticCodexIdToken() {
   const header = base64UrlJson({ alg: "none", typ: "JWT" });
   const payload = base64UrlJson({
     sub: "parity-codex-user",
@@ -70,6 +60,126 @@ function syntheticCodexIdToken() {
     },
   });
   return `${header}.${payload}.parity-signature`;
+}
+
+export const PARITY_STATIC_RESPONSES = new Map([
+  [
+    "GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+    {
+      credits: [
+        {
+          status: "available",
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+      ],
+    },
+  ],
+  [
+    "POST https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+    { code: "reset", windows_reset: 1 },
+  ],
+  [
+    "GET https://api.anthropic.com/api/oauth/profile",
+    {
+      account: {
+        uuid: "acc-parity-uuid",
+        email: "parity@example.com",
+        display_name: "Parity User",
+        has_claude_max: true,
+        has_claude_pro: false,
+      },
+      organization: {
+        uuid: "org-parity-uuid",
+        name: "Parity Org",
+        organization_type: "claude_max",
+        rate_limit_tier: "default_claude_max_5x",
+      },
+    },
+  ],
+  [
+    "GET https://api.anthropic.com/api/oauth/usage",
+    {
+      five_hour: {
+        utilization: 25,
+        resets_at: "2099-01-01T05:00:00.000Z",
+      },
+      seven_day: {
+        utilization: 40,
+        resets_at: "2099-01-07T00:00:00.000Z",
+      },
+    },
+  ],
+  [
+    "POST https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+    {
+      cloudaicompanionProject: DUMMY_AGY_PROJECT,
+      currentTier: { id: "standard-tier", name: "Google AI Pro" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+    },
+  ],
+  [
+    "POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    {
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h",
+              displayName: "Gemini 5h",
+              window: "5h",
+              remainingFraction: 0.75,
+              resetTime: "2099-01-01T05:00:00Z",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+]);
+
+// Auxiliary endpoints required by `agy usage --json` during its own eligibility
+// check before printing quota JSON. Kept separate from PARITY_STATIC_RESPONSES
+// so the API MSW harness never registers them.
+const CLI_PREREQUISITE_RESPONSES = new Map([
+  [
+    "GET https://www.googleapis.com/oauth2/v2/userinfo",
+    { email: "parity@example.com" },
+  ],
+  [
+    "POST https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+    { models: {} },
+  ],
+  [
+    "POST https://daily-cloudcode-pa.googleapis.com/v1internal:fetchUserInfo",
+    {},
+  ],
+]);
+
+export function createCodexUsageBody(
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
+  return {
+    plan_type: "plus",
+    rate_limit: {
+      allowed: true,
+      limit_reached: false,
+      primary_window: {
+        used_percent: 12,
+        limit_window_seconds: 18_000,
+        reset_after_seconds: 3600,
+        reset_at: nowSeconds + 3600,
+      },
+      secondary_window: {
+        used_percent: 34,
+        limit_window_seconds: 604_800,
+        reset_after_seconds: 86_400,
+        reset_at: nowSeconds + 86_400,
+      },
+    },
+    rate_limit_reset_credits: { available_count: 2 },
+    credits: { has_credits: false, unlimited: false, balance: "0" },
+  };
 }
 
 async function readBuildTemplateCliVersions() {
@@ -96,6 +206,21 @@ function parseVersionOutput(command, args, env = process.env) {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+export async function readCliVersions() {
+  const pinned = await readBuildTemplateCliVersions();
+  return {
+    pinned,
+    installed: {
+      codex: parseVersionOutput("codex", ["--version"]),
+      claude: parseVersionOutput("claude", ["--version"]),
+      agy: parseVersionOutput("agy", ["--version"], {
+        ...process.env,
+        AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+      }),
+    },
+  };
 }
 
 async function createLoopbackTlsMaterial() {
@@ -202,121 +327,28 @@ async function createLoopbackTlsMaterial() {
   };
 }
 
-const STATIC_UPSTREAM_RESPONSES = new Map([
-  [
-    "GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-    {
-      credits: [
-        {
-          status: "available",
-          expires_at: "2099-01-01T00:00:00Z",
-        },
-      ],
-    },
-  ],
-  [
-    "POST https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
-    { code: "reset", windows_reset: 1 },
-  ],
-  [
-    "GET https://api.anthropic.com/api/oauth/profile",
-    {
-      account: {
-        uuid: "acc-parity-uuid",
-        email: "parity@example.com",
-        display_name: "Parity User",
-        has_claude_max: true,
-        has_claude_pro: false,
-      },
-      organization: {
-        uuid: "org-parity-uuid",
-        name: "Parity Org",
-        organization_type: "claude_max",
-        rate_limit_tier: "default_claude_max_5x",
-      },
-    },
-  ],
-  [
-    "GET https://api.anthropic.com/api/oauth/usage",
-    {
-      five_hour: {
-        utilization: 25,
-        resets_at: "2099-01-01T05:00:00.000Z",
-      },
-      seven_day: {
-        utilization: 40,
-        resets_at: "2099-01-07T00:00:00.000Z",
-      },
-    },
-  ],
-  [
-    "POST https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-    {
-      cloudaicompanionProject: DUMMY_AGY_PROJECT,
-      currentTier: { id: "standard-tier", name: "Google AI Pro" },
-      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
-    },
-  ],
-  [
-    "POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-    {
-      groups: [
-        {
-          displayName: "Gemini",
-          buckets: [
-            {
-              bucketId: "gemini-5h",
-              displayName: "Gemini 5h",
-              window: "5h",
-              remainingFraction: 0.75,
-              resetTime: "2099-01-01T05:00:00Z",
-            },
-          ],
-        },
-      ],
-    },
-  ],
-  [
-    "GET https://www.googleapis.com/oauth2/v2/userinfo",
-    { email: "parity@example.com" },
-  ],
-]);
-
-function mockCodexUsageResponse() {
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  return {
-    status: 200,
-    body: {
-      plan_type: "plus",
-      rate_limit: {
-        allowed: true,
-        limit_reached: false,
-        primary_window: {
-          used_percent: 12,
-          limit_window_seconds: 18_000,
-          reset_after_seconds: 3600,
-          reset_at: nowSeconds + 3600,
-        },
-        secondary_window: {
-          used_percent: 34,
-          limit_window_seconds: 604_800,
-          reset_after_seconds: 86_400,
-          reset_at: nowSeconds + 86_400,
-        },
-      },
-      rate_limit_reset_credits: { available_count: 2 },
-      credits: { has_credits: false, unlimited: false, balance: "0" },
-    },
-  };
-}
-
-function mockUpstreamResponse(host, method, pathname) {
+function mockCliUpstreamResponse(host, method, pathname) {
   const key = `${method} https://${host}${pathname}`;
   if (key === "GET https://chatgpt.com/backend-api/wham/usage") {
-    return mockCodexUsageResponse();
+    return { status: 200, body: createCodexUsageBody() };
   }
-  const body = STATIC_UPSTREAM_RESPONSES.get(key);
-  return { status: 200, body: body ?? {} };
+  const parityBody = PARITY_STATIC_RESPONSES.get(key);
+  if (parityBody !== undefined) {
+    return { status: 200, body: parityBody };
+  }
+  const prerequisiteBody = CLI_PREREQUISITE_RESPONSES.get(key);
+  if (prerequisiteBody !== undefined) {
+    return { status: 200, body: prerequisiteBody };
+  }
+  return {
+    status: 404,
+    body: {
+      error: "unhandled_upstream_request",
+      method,
+      host,
+      pathname,
+    },
+  };
 }
 
 async function startConnectMitmProxy(tlsMaterial, signal) {
@@ -352,7 +384,7 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
         rawBody,
       });
 
-      const reply = mockUpstreamResponse(
+      const reply = mockCliUpstreamResponse(
         host,
         req.method ?? "GET",
         parsedUrl.pathname,
@@ -368,8 +400,16 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
 
   const proxyServer = createHttpServer((req, res) => {
     req.resume();
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end("{}");
+    const payload = JSON.stringify({
+      error: "method_not_allowed",
+      method: req.method ?? "GET",
+      url: req.url ?? "/",
+    });
+    res.writeHead(405, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(payload, "utf8"),
+    });
+    res.end(payload);
   });
 
   proxyServer.on("connection", (socket) => {
@@ -431,28 +471,14 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
   };
 }
 
-function normalizeRequest(record, options) {
+export function normalizeWireRequest(record) {
   const headers = {};
   for (const [key, value] of Object.entries(record.headers)) {
-    if (TRANSPORT_ONLY_HEADERS.has(key)) {
+    const normalizedKey = key.toLowerCase();
+    if (TRANSPORT_ONLY_HEADERS.has(normalizedKey)) {
       continue;
     }
-    if (options.isApiFetch) {
-      if (key === "accept-language" && value === "*") {
-        continue;
-      }
-      if (key === "sec-fetch-mode" && value === "cors") {
-        continue;
-      }
-      if (
-        options.stripFetchDefaultAccept &&
-        key === "accept" &&
-        value === "*/*"
-      ) {
-        continue;
-      }
-    }
-    headers[key] = value;
+    headers[normalizedKey] = value;
   }
   const sortedHeaders = Object.fromEntries(
     Object.entries(headers).sort(([left], [right]) => {
@@ -466,39 +492,6 @@ function normalizeRequest(record, options) {
     headers: sortedHeaders,
     body,
   };
-}
-
-function findCaptured(
-  records,
-  method,
-  url,
-  label,
-  { allowMultiple = false } = {},
-) {
-  const matches = records.filter((record) => {
-    return record.method === method && record.url === url;
-  });
-  if (allowMultiple) {
-    assert.ok(
-      matches.length >= 1,
-      `Expected at least 1 ${label} request for ${method} ${url}, got 0. Captured: ${JSON.stringify(
-        records.map((item) => {
-          return `${item.method} ${item.url}`;
-        }),
-      )}`,
-    );
-  } else {
-    assert.equal(
-      matches.length,
-      1,
-      `Expected exactly 1 ${label} request for ${method} ${url}, got ${matches.length}. Captured: ${JSON.stringify(
-        records.map((item) => {
-          return `${item.method} ${item.url}`;
-        }),
-      )}`,
-    );
-  }
-  return matches;
 }
 
 async function stopChild(child) {
@@ -799,238 +792,31 @@ async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
   }
 }
 
-async function withProxyFetchDispatcher(proxyUrl, caCertPem, run) {
-  void globalThis.Request;
-  const original = getGlobalDispatcher();
-  const dispatcherKeys = [
-    Symbol.for("undici.globalDispatcher.1"),
-    Symbol.for("undici.globalDispatcher.2"),
-  ];
-  const originalNative = dispatcherKeys.map((key) => {
-    return globalThis[key];
-  });
-  const agent = new ProxyAgent({
-    uri: proxyUrl,
-    requestTls: { ca: caCertPem },
-  });
-  setGlobalDispatcher(agent);
-  for (const key of dispatcherKeys) {
-    if (globalThis[key] !== undefined) {
-      globalThis[key] = agent;
-    }
-  }
-  try {
-    return await run();
-  } finally {
-    setGlobalDispatcher(original);
-    for (const [index, key] of dispatcherKeys.entries()) {
-      if (originalNative[index] !== undefined) {
-        globalThis[key] = originalNative[index];
-      }
-    }
-    await agent.close();
-  }
-}
-
-test("installed CLIs match pinned versions in crates/runner/scripts/build-template.sh", async () => {
+export async function captureShippedCliUsageRequests(signal) {
   const pinned = await readBuildTemplateCliVersions();
-  const codexOutput = parseVersionOutput("codex", ["--version"]);
-  const claudeOutput = parseVersionOutput("claude", ["--version"]);
-  const agyOutput = parseVersionOutput("agy", ["--version"], {
-    ...process.env,
-    AGY_CLI_DISABLE_AUTO_UPDATE: "true",
-  });
+  const tlsMaterial = await createLoopbackTlsMaterial();
+  const proxy = await startConnectMitmProxy(tlsMaterial, signal);
 
-  assert.equal(codexOutput, `codex-cli ${pinned.codexCliVersion}`);
-  assert.ok(
-    claudeOutput.startsWith(`${pinned.claudeCodeVersion} `) ||
-      claudeOutput === pinned.claudeCodeVersion,
-    `Expected claude --version to match ${pinned.claudeCodeVersion}, got: ${claudeOutput}`,
-  );
-  assert.equal(agyOutput, pinned.agyVersion);
-});
-
-async function captureApiRequests(proxy, tlsMaterial, signal) {
-  return await withProxyFetchDispatcher(
-    proxy.proxyUrl,
-    tlsMaterial.caCertPem,
-    async () => {
-      const codexUsage = await fetchCodexUsageMetadata(
-        {
-          accessToken: DUMMY_CODEX_ACCESS_TOKEN,
-          accountId: DUMMY_CODEX_ACCOUNT_ID,
-          readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
-            { orgId: "parity-org", userId: "parity-user" },
-            "connect",
-          ),
-        },
-        signal,
-      );
-      assert.equal(codexUsage.planType, "plus");
-      assert.equal(codexUsage.subscriptionResetCredits, 2);
-      assert.equal(
-        codexUsage.subscriptionResetCreditsNextExpiresAt?.toISOString(),
-        "2099-01-01T00:00:00.000Z",
-      );
-
-      const consume = await consumeCodexRateLimitResetCredit(
-        {
-          accessToken: DUMMY_CODEX_ACCESS_TOKEN,
-          accountId: DUMMY_CODEX_ACCOUNT_ID,
-          idempotencyKey: DUMMY_CODEX_IDEMPOTENCY_KEY,
-        },
-        signal,
-      );
-      assert.equal(consume.outcome, "reset");
-
-      const claudeUsage = await fetchClaudeCodeSubscriptionMetadata(
-        { accessToken: DUMMY_CLAUDE_ACCESS_TOKEN },
-        signal,
-      );
-      assert.equal(claudeUsage?.planType, "max");
-      assert.equal(claudeUsage?.usageResolved, true);
-      assert.equal(claudeUsage?.subscriptionUsage?.fiveHour?.usedPercent, 25);
-
-      const agyUsage = await fetchAntigravitySubscriptionMetadata(
-        { accessToken: DUMMY_AGY_ACCESS_TOKEN },
-        signal,
-      );
-      assert.equal(agyUsage?.planType, "pro");
-      assert.equal(agyUsage?.subscriptionUsage?.fiveHour?.usedPercent, 25);
-
-      return proxy.takeCaptured();
-    },
-  );
-}
-
-function assertEndpointsParity({
-  codexCliRaw,
-  claudeCliRaw,
-  agyCliRaw,
-  apiRaw,
-}) {
-  const endpoints = [
-    {
-      label: "Codex usage",
-      method: "GET",
-      url: "https://chatgpt.com/backend-api/wham/usage",
-      cliRecords: codexCliRaw,
-      stripFetchDefaultAccept: false,
-      allowMultipleCli: false,
-    },
-    {
-      label: "Codex reset credits",
-      method: "GET",
-      url: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-      cliRecords: codexCliRaw,
-      stripFetchDefaultAccept: false,
-      allowMultipleCli: false,
-    },
-    {
-      label: "Codex reset credit consume",
-      method: "POST",
-      url: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
-      cliRecords: codexCliRaw,
-      stripFetchDefaultAccept: false,
-      allowMultipleCli: false,
-    },
-    {
-      label: "Claude Code profile",
-      method: "GET",
-      url: "https://api.anthropic.com/api/oauth/profile",
-      cliRecords: claudeCliRaw,
-      stripFetchDefaultAccept: false,
-      allowMultipleCli: false,
-    },
-    {
-      label: "Claude Code usage",
-      method: "GET",
-      url: "https://api.anthropic.com/api/oauth/usage",
-      cliRecords: claudeCliRaw,
-      stripFetchDefaultAccept: false,
-      allowMultipleCli: false,
-    },
-    {
-      label: "Antigravity loadCodeAssist",
-      method: "POST",
-      url: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-      cliRecords: agyCliRaw,
-      stripFetchDefaultAccept: true,
-      allowMultipleCli: true,
-    },
-    {
-      label: "Antigravity retrieveUserQuotaSummary",
-      method: "POST",
-      url: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-      cliRecords: agyCliRaw,
-      stripFetchDefaultAccept: true,
-      allowMultipleCli: true,
-    },
-  ];
-
-  for (const endpoint of endpoints) {
-    const cliRequests = findCaptured(
-      endpoint.cliRecords,
-      endpoint.method,
-      endpoint.url,
-      `${endpoint.label} CLI`,
-      { allowMultiple: endpoint.allowMultipleCli },
-    ).map((record) => {
-      return normalizeRequest(record, {
-        isApiFetch: false,
-        stripFetchDefaultAccept: false,
-      });
-    });
-    const [apiRecord] = findCaptured(
-      apiRaw,
-      endpoint.method,
-      endpoint.url,
-      `${endpoint.label} API`,
+  try {
+    const codexCliRaw = await captureCodexCliRequests(
+      proxy,
+      tlsMaterial,
+      pinned.codexCliVersion,
+      signal,
     );
-    const apiRequest = normalizeRequest(apiRecord, {
-      isApiFetch: true,
-      stripFetchDefaultAccept: endpoint.stripFetchDefaultAccept,
-    });
-    for (const cliRequest of cliRequests) {
-      assert.deepEqual(
-        apiRequest,
-        cliRequest,
-        `Wire parity mismatch for ${endpoint.label} (${endpoint.method} ${endpoint.url})`,
-      );
-    }
+    const claudeCliRaw = await captureClaudeCliRequests(
+      proxy,
+      tlsMaterial,
+      signal,
+    );
+    const agyCliRaw = await captureAntigravityCliRequests(
+      proxy,
+      tlsMaterial,
+      signal,
+    );
+    return { codexCliRaw, claudeCliRaw, agyCliRaw };
+  } finally {
+    await proxy.close();
+    await tlsMaterial.cleanup();
   }
 }
-
-test(
-  "direct API subscription usage requests match shipped Codex, Claude Code, and Antigravity CLIs on the wire",
-  { timeout: 60_000 },
-  async (t) => {
-    const pinned = await readBuildTemplateCliVersions();
-    const tlsMaterial = await createLoopbackTlsMaterial();
-    const proxy = await startConnectMitmProxy(tlsMaterial, t.signal);
-
-    try {
-      const codexCliRaw = await captureCodexCliRequests(
-        proxy,
-        tlsMaterial,
-        pinned.codexCliVersion,
-        t.signal,
-      );
-      const claudeCliRaw = await captureClaudeCliRequests(
-        proxy,
-        tlsMaterial,
-        t.signal,
-      );
-      const agyCliRaw = await captureAntigravityCliRequests(
-        proxy,
-        tlsMaterial,
-        t.signal,
-      );
-      const apiRaw = await captureApiRequests(proxy, tlsMaterial, t.signal);
-      assertEndpointsParity({ codexCliRaw, claudeCliRaw, agyCliRaw, apiRaw });
-    } finally {
-      await proxy.close();
-      await tlsMaterial.cleanup();
-    }
-  },
-);
