@@ -11,7 +11,6 @@ export enum FeatureSwitchKey {
   ComposerWebsiteCategories = "composerWebsiteCategories",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
-  NewTemplate = "newTemplate",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",

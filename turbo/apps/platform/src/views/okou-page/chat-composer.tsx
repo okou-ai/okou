@@ -128,8 +128,6 @@ import {
   userModels$,
 } from "../../signals/external/user-models.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
 import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
 import type {
@@ -1782,40 +1780,16 @@ function ComposerPresentationSuggestion({
 }
 
 /**
- * The presentation catalog as the shelf and the template page both offer it:
- * the new templates and their categories under `NewTemplate`, otherwise the
- * earlier templates in one list.
+ * The presentation catalog as the shelf and the template page both offer it,
+ * grouped into its category tabs.
  */
 export function usePresentationTemplatePanels() {
   const { t } = useTranslation();
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
-  const switches = useLastResolved(featureSwitches$);
-  const categorized = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
   const items = catalog?.presentations ?? [];
   const all = t(($) => {
     return $.documentTemplates.categories.all;
   });
-  if (!categorized) {
-    const visible = items.filter((item) => {
-      return (
-        !item.slug.startsWith("ambient-") &&
-        !item.slug.startsWith("cmf-") &&
-        ![
-          "chalkboard",
-          "mediterranean",
-          "precision-minimal",
-          "bold-signal",
-          "editorial-luxury",
-        ].includes(item.slug)
-      );
-    });
-    return {
-      categorized,
-      isLoading,
-      items: visible,
-      panels: [{ value: "all", label: all, items: visible }],
-    };
-  }
   const panels = [
     {
       value: "all",
@@ -1853,43 +1827,20 @@ export function usePresentationTemplatePanels() {
   ].filter((panel) => {
     return panel.value === "all" || panel.items.length > 0;
   });
-  return { categorized, isLoading, items, panels };
+  return { isLoading, panels };
 }
 
 export function ComposerPresentationRecommendations({
   signals,
-  under,
 }: {
   readonly signals: ComposerSignals;
-  readonly under?: "edge" | "title" | undefined;
 }) {
   const { t } = useTranslation();
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const { categorized, isLoading, items, panels } =
-    usePresentationTemplatePanels();
+  const { isLoading, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
-  if (!categorized) {
-    return (
-      <CapabilityTrayBody under={under}>
-        <div
-          className="flex min-w-0 flex-col gap-3"
-          role="group"
-          aria-label={label}
-          aria-busy={isLoading || undefined}
-        >
-          <PresentationRail
-            signals={signals}
-            items={items}
-            custom={custom}
-            all
-            isLoading={isLoading}
-          />
-        </div>
-      </CapabilityTrayBody>
-    );
-  }
   return (
     <div
       className="flex min-w-0 flex-col"
@@ -1918,7 +1869,6 @@ export function ComposerPresentationRecommendations({
                   items={panel.items}
                   custom={custom}
                   all={all}
-                  categorized
                   isLoading={isLoading}
                 />
               </CapabilityTrayBody>
@@ -1942,7 +1892,6 @@ export function PresentationRail({
   items,
   custom,
   all,
-  categorized = false,
   isLoading,
   layout = "rail",
 }: {
@@ -1950,7 +1899,6 @@ export function PresentationRail({
   readonly items: readonly PresentationTemplateItem[];
   readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
   readonly all: boolean;
-  readonly categorized?: boolean;
   readonly isLoading: boolean;
   readonly layout?: "rail" | "page";
 }) {
@@ -2018,7 +1966,7 @@ export function PresentationRail({
           ratio: "aspect-video",
         })
       : items.map((item) => {
-          const showcase = categorized ? ambientShowcase(item) : undefined;
+          const showcase = ambientShowcase(item);
           return (
             <ComposerPresentationSuggestion
               key={item.slug}
@@ -2091,14 +2039,7 @@ function BuiltInTemplatePreviewDialog({
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
   const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
-  const switches = useLastLoadable(featureSwitches$);
   const showcase = previewItem && ambientShowcase(previewItem);
-  // Do not start the per-slide loader while the player's switch resolves.
-  if (showcase && switches.state === "loading") {
-    return null;
-  }
-  const live =
-    switches.state === "hasData" && switches.data[FeatureSwitchKey.NewTemplate];
   return (
     <Dialog
       open={open}
@@ -2119,7 +2060,7 @@ function BuiltInTemplatePreviewDialog({
           return $.artifacts.actions.close;
         })}
         maxWidth="6xl"
-        height={showcase && live ? "content" : 760}
+        height={showcase ? "content" : 760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
         aria-describedby={undefined}
       >
@@ -2132,7 +2073,7 @@ function BuiltInTemplatePreviewDialog({
               onChange(toDocumentGenerationTemplate(item));
             }}
           />
-        ) : previewItem && showcase && live ? (
+        ) : previewItem && showcase ? (
           <AmbientPreview
             key={previewItem.slug}
             item={previewItem}

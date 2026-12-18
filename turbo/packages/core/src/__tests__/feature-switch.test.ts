@@ -27,7 +27,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.MarkdownFootnotes,
-    FeatureSwitchKey.NewTemplate,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.WebsiteMotionPreviews,
     FeatureSwitchKey.ComposerWebsiteCategories,

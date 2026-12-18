@@ -34,7 +34,7 @@ export function PresentationTemplatePage({
 }) {
   const { t } = useTranslation();
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const { categorized, isLoading, panels } = usePresentationTemplatePanels();
+  const { isLoading, panels } = usePresentationTemplatePanels();
   const title = t(($) => {
     return $.chat.taskChips.tasks.presentation;
   });
@@ -54,7 +54,6 @@ export function PresentationTemplatePage({
           items={panel.items}
           custom={custom}
           all={panel.value === "all"}
-          categorized={categorized}
           isLoading={isLoading}
           layout="page"
         />
