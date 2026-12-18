@@ -397,7 +397,7 @@ internal fun WorkspaceHubStandalone(
         activeDetail == HubDetailKind.Workflow &&
             (!wide ||
                 searchState.type == WorkspaceSearchType.All ||
-                workflowInput?.value?.editing != null)
+                workflowInput?.value?.isEditing == true)
     BackHandler(enabled = !phoneDetailVisible && !workflowHandlesBack) {
         if (wide && artifactPage.selectedId != null) {
             closeArtifactDetail()
@@ -432,8 +432,7 @@ internal fun WorkspaceHubStandalone(
                     searchState,
                     searchInputFocus,
                     onClose = { guardWorkflowEdit { onClose() } },
-                    enabled =
-                        workflowInput?.value?.let { it.editing == null && !it.writing } ?: true,
+                    enabled = workflowInput?.value?.let { !it.isEditing && !it.writing } ?: true,
                 )
                 WorkspaceHubPane(
                     listState = listState,
