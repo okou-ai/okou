@@ -1,7 +1,9 @@
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
+import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
-import { detachedNavigateTo$ } from "../route.ts";
+import { detachedNavigateTo$, pathParams$, searchParams$ } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
+import { SIDEBAR_PARAM } from "../chat-page/chat-thread-pane-navigation.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
@@ -106,6 +108,75 @@ export function isChatRoute(key: RouteKey | null): boolean {
     key === "home" || key === "forYou" || key === "chat" || key === "project"
   );
 }
+
+type ChatRailDestination =
+  | {
+      readonly pathname: typeof ROUTES.home | typeof ROUTES.forYou;
+      readonly options?: undefined;
+    }
+  | {
+      readonly pathname: typeof ROUTES.chat;
+      readonly options: {
+        readonly pathParams: { readonly threadId: string };
+        readonly searchParams?: URLSearchParams;
+      };
+    }
+  | {
+      readonly pathname: typeof ROUTES.project;
+      readonly options: {
+        readonly pathParams: { readonly projectId: string };
+      };
+    };
+
+const internalLastVisitedChatPage$ = state<ChatRailDestination>({
+  pathname: ROUTES.home,
+});
+
+export const recordLastVisitedChatPage$ = command(({ get, set }) => {
+  const route = get(activeRoute$);
+  if (route === "home") {
+    set(internalLastVisitedChatPage$, { pathname: ROUTES.home });
+    return;
+  }
+  if (route === "forYou") {
+    set(internalLastVisitedChatPage$, { pathname: ROUTES.forYou });
+    return;
+  }
+  if (route === "project") {
+    const projectId = get(pathParams$)?.projectId;
+    if (typeof projectId === "string" && projectId.length > 0) {
+      set(internalLastVisitedChatPage$, {
+        pathname: ROUTES.project,
+        options: { pathParams: { projectId } },
+      });
+    }
+    return;
+  }
+  if (route === "chat") {
+    const threadId = get(pathParams$)?.threadId;
+    if (typeof threadId === "string" && threadId.length > 0) {
+      const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
+      const searchParams =
+        sidebarThreadId && sidebarThreadId !== threadId
+          ? new URLSearchParams({ [SIDEBAR_PARAM]: sidebarThreadId })
+          : undefined;
+      set(internalLastVisitedChatPage$, {
+        pathname: ROUTES.chat,
+        options: {
+          pathParams: { threadId },
+          ...(searchParams ? { searchParams } : {}),
+        },
+      });
+    }
+  }
+});
+
+export const chatRailDestination$ = computed((get): ChatRailDestination => {
+  if (isChatRoute(get(activeRoute$))) {
+    return { pathname: ROUTES.home };
+  }
+  return get(internalLastVisitedChatPage$);
+});
 
 export type AccountAction = "lab" | "signout";
 
