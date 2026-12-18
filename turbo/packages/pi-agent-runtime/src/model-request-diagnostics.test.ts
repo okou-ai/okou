@@ -374,6 +374,20 @@ describe("Pi model request diagnostics", () => {
       },
       reason: "context_window_exceeded",
     },
+    {
+      status: 403,
+      body: {
+        error: {
+          code: 403,
+          message: "Private safety policy details",
+          metadata: {
+            error_type: "content_policy_violation",
+            flagged_input: "private-flagged-prompt",
+          },
+        },
+      },
+      reason: "safety_policy_refusal",
+    },
   ])(
     "preserves $reason before SDK error rewriting",
     async ({ status, body, reason }) => {

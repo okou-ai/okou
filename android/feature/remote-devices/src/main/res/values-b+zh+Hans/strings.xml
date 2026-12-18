@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_action_allow_hour">允许访问 1 小时</string>
+    <string name="chat_remote_access">远程设备访问</string>
+    <string name="chat_remote_approval_failed">无法允许访问。</string>
+    <string name="chat_remote_allowed">已授权访问</string>
+    <string name="chat_remote_mac_access_scope">授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。</string>
+    <string name="chat_remote_approving">正在授权…</string>
+    <string name="chat_remote_service_control">控制这台电脑</string>
+    <string name="chat_remote_service_exec">执行命令</string>
+    <string name="chat_remote_service_fs">访问文件</string>
+    <string name="chat_remote_service_forward">转发任意可达的 TCP 端口</string>
+    <string name="chat_remote_service_desktop">远程桌面</string>
+    <string name="chat_remote_service_resources">资源</string>
+</resources>

@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.29.0"
+version = "1.31.0"
 edition.workspace = true
 
 [[bin]]
@@ -9,8 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 nix = { workspace = true, features = ["term", "fs", "user"] }
-vt100.workspace = true
-sysinfo = { workspace = true }
+vt100 = { workspace = true, features = ["std"] }
+sysinfo = { workspace = true, features = ["system", "network", "disk"] }
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys"] }
 base64 = { workspace = true, features = ["alloc"] }
 bytes = { workspace = true, features = ["std"] }
@@ -26,11 +26,11 @@ iroh-relay = { workspace = true, optional = true, features = ["server"] }
 libc = { workspace = true, features = ["std"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }
-semver = { workspace = true }
+semver = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 sha2 = { workspace = true }
-sigstore-verify = { workspace = true }
+sigstore-verify = { workspace = true, features = ["rustls", "aws-lc-rs"] }
 tempfile = { workspace = true }
 thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util", "io-std", "signal", "fs", "process"] }

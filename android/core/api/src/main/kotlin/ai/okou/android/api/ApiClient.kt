@@ -1,7 +1,6 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.ActivateModelAccountRequest
-import ai.okou.android.api.generated.ApproveRemoteConnectionRequest
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactDetailQuery
 import ai.okou.android.api.generated.CanonicalApi
@@ -33,10 +32,6 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -49,12 +44,8 @@ import ai.okou.android.api.generated.SendMailDraftsRequest
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
-import ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequestVariant4
-import ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequestVariant4Action
-import ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequestVariant4Service
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
@@ -224,35 +215,7 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         inputStatus(it, threadId, eventId)
     }
 
-    suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
-
     suspend fun reverify() = transport.reverify { read { reverification(it) }.required }
-
-    suspend fun approveRemoteConnection(threadId: String, deviceId: String): RemoteDevice {
-        reverify()
-        return write {
-            approveRemoteConnection(it, threadId, ApproveRemoteConnectionRequest(deviceId))
-        }
-    }
-
-    suspend fun approveRemoteDeviceService(
-        deviceId: String,
-        target: RemoteDeviceAccessTarget,
-        threadId: String,
-    ) {
-        reverify()
-        writeNoContent {
-            setRemoteDeviceServiceAccess(
-                it,
-                deviceId,
-                SetRemoteDeviceServiceAccessRequestVariant4(
-                    service = target.toApproveService(),
-                    action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
-                    threadId = threadId,
-                ),
-            )
-        }
-    }
 
     suspend fun onboardingStatus() = read { onboardingStatus(it) }
 
@@ -550,27 +513,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         updatePreferences(it, body)
     }
 
-    suspend fun registerAndroidPush(body: RegisterAndroidPushRequest) {
-        transport.sendWrite(service, success = 204, renewOnUnauthorized = true) {
-            registerAndroidPush(it, body)
-        }
-    }
-
-    suspend fun unregisterAndroidPush(body: UnregisterAndroidPushRequest) {
-        transport.sendWrite(service, success = 204, renewOnUnauthorized = true) {
-            unregisterAndroidPush(it, body)
-        }
-    }
-
-    suspend fun reconcileAndroidNotifications(
-        body: ReconcileAndroidNotificationsRequest,
-    ): ReconcileAndroidNotificationsResponse =
-        transport
-            .sendWrite(service, success = 200, renewOnUnauthorized = true) {
-                reconcileAndroidNotifications(it, body)
-            }
-            .body() ?: throw ApiFailure.IncompatibleResponse()
-
     suspend fun <T> read(request: suspend CanonicalApi.(String) -> Response<T>): T =
         transport.read(service, request)
 
@@ -634,50 +576,3 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         if (ownsTransport) transport.close()
     }
 }
-
-enum class RemoteDeviceService {
-    CONTROL,
-    NETWORK,
-    EXEC,
-    FS,
-    FORWARD,
-    DESKTOP,
-    RESOURCES;
-
-    fun toAccessTarget(): RemoteDeviceAccessTarget =
-        when (this) {
-            CONTROL -> RemoteDeviceAccessTarget.CONTROL
-            NETWORK -> RemoteDeviceAccessTarget.FORWARD
-            EXEC -> RemoteDeviceAccessTarget.EXEC
-            FS -> RemoteDeviceAccessTarget.FS
-            FORWARD -> RemoteDeviceAccessTarget.FORWARD
-            DESKTOP -> RemoteDeviceAccessTarget.DESKTOP
-            RESOURCES -> RemoteDeviceAccessTarget.RESOURCES
-        }
-}
-
-enum class RemoteDeviceAccessTarget {
-    CONTROL,
-    EXEC,
-    FS,
-    FORWARD,
-    DESKTOP,
-    RESOURCES,
-    MAC,
-}
-
-private fun RemoteDeviceAccessTarget.toApproveService():
-    SetRemoteDeviceServiceAccessRequestVariant4Service =
-    when (this) {
-        RemoteDeviceAccessTarget.CONTROL ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.CONTROL
-        RemoteDeviceAccessTarget.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
-        RemoteDeviceAccessTarget.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
-        RemoteDeviceAccessTarget.FORWARD ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.FORWARD
-        RemoteDeviceAccessTarget.DESKTOP ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.DESKTOP
-        RemoteDeviceAccessTarget.RESOURCES ->
-            SetRemoteDeviceServiceAccessRequestVariant4Service.RESOURCES
-        RemoteDeviceAccessTarget.MAC -> SetRemoteDeviceServiceAccessRequestVariant4Service.MAC
-    }

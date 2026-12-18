@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">Nuevo chat</string>
+    <string name="shortcut_new_chat_long">Iniciar un nuevo chat</string>
+    <string name="shortcut_voice_short">Entrada de voz</string>
+    <string name="shortcut_voice_long">Iniciar entrada de voz</string>
+    <string name="shortcut_camera_short">Hacer foto</string>
+    <string name="shortcut_camera_long">Hacer una foto para Okou</string>
+    <string name="shortcut_disabled_message">Este acceso directo no está disponible</string>
+    <string name="qs_tile_new_chat_label">Chat de Okou</string>
+    <string name="qs_tile_new_chat_subtitle">Nuevo chat</string>
+    <string name="qs_tile_voice_label">Voz de Okou</string>
+    <string name="qs_tile_voice_subtitle">Entrada de voz</string>
+    <string name="widget_quick_capture_label">Captura rápida</string>
+    <string name="widget_quick_capture_description">Inicia un chat nuevo, graba voz, toma una foto o busca desde la pantalla de inicio o bloqueo.</string>
+    <string name="widget_status_chats_label">Estado y chats</string>
+    <string name="widget_status_chats_description">Consulta resultados sin leer, chats en curso y vuelve rápido a conversaciones recientes.</string>
+    <string name="widget_prompt_placeholder">¿En qué puedo ayudarte?</string>
+    <string name="widget_action_voice">Voz</string>
+    <string name="widget_action_camera">Cámara</string>
+    <string name="widget_action_photos">Fotos</string>
+    <string name="widget_action_files">Archivos</string>
+    <string name="widget_action_search">Buscar</string>
+    <string name="widget_nothing_running">Nada en curso</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d sin leer</item>
+        <item quantity="many">%d sin leer</item>
+        <item quantity="other">%d sin leer</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d en curso</item>
+        <item quantity="many">%d en curso</item>
+        <item quantity="other">%d en curso</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
+    <string name="widget_updated_at">Actualizado %1$s</string>
+    <string name="widget_empty_chats">Inicia un chat para ver novedades aquí</string>
+    <string name="widget_signed_out_title">Inicia sesión en Okou</string>
+    <string name="widget_signed_out_subtitle">Tus chats aparecerán aquí</string>
+    <string name="widget_open_okou">Abrir Okou</string>
+    <string name="widget_status_unread_row">Sin leer</string>
+    <string name="widget_status_working_row">En curso</string>
+</resources>

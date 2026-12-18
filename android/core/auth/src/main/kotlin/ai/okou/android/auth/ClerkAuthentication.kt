@@ -14,16 +14,7 @@ import com.clerk.api.organizations.accept
 import com.clerk.api.session.GetTokenOptions
 import com.clerk.api.session.Session
 import com.clerk.api.session.SessionTaskKey
-import com.clerk.api.session.SessionVerification
 import com.clerk.api.session.pendingTaskKey
-import com.clerk.api.session.sendEmailCode
-import com.clerk.api.session.sendMfaPhoneCode
-import com.clerk.api.session.sendPhoneCode
-import com.clerk.api.session.startVerification
-import com.clerk.api.session.verifyWithEmailCode
-import com.clerk.api.session.verifyWithMfaPhoneCode
-import com.clerk.api.session.verifyWithPhoneCode
-import com.clerk.api.session.verifyWithTOTP
 import com.clerk.api.user.getOrganizationInvitations
 import com.clerk.api.user.getOrganizationMemberships
 import java.io.IOException
@@ -31,6 +22,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,9 +39,26 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import okhttp3.Response
 
+sealed interface ReverificationOutcome {
+    data object Verified : ReverificationOutcome
+
+    data object Cancelled : ReverificationOutcome
+
+    data object Unavailable : ReverificationOutcome
+
+    data class NetworkFailure(val cause: IOException) : ReverificationOutcome
+
+    data class Failed(val cause: Throwable?) : ReverificationOutcome
+}
+
 /** Application-lifetime SDK adapter. Its encrypted storage is the only credential owner. */
-class ClerkAuthentication(private val context: Context, private val publishableKey: String) :
-    Authentication {
+class ClerkAuthentication(
+    private val context: Context,
+    private val publishableKey: String,
+    private val presentReverification: suspend () -> ReverificationOutcome = {
+        ReverificationOutcome.Unavailable
+    },
+) : Authentication {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val setupFailed = MutableStateFlow(false)
     private val cachedInvitations =
@@ -282,50 +291,12 @@ class ClerkAuthentication(private val context: Context, private val publishableK
         awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, state)
     }
 
-    override suspend fun reverify(
-        expected: NativeSession,
-        code: suspend (VerificationSource) -> String,
-    ) {
-        val session = requireSession(expected)
-        val level =
-            if (session.user?.twoFactorEnabled == true) SessionVerification.Level.SECOND_FACTOR
-            else SessionVerification.Level.FIRST_FACTOR
-        val challenge = session.startVerification(level).required()
-        val verified =
-            when (challenge.status) {
-                SessionVerification.Status.NEEDS_FIRST_FACTOR -> {
-                    val factors = challenge.supportedFirstFactors.orEmpty()
-                    val email = factors.firstOrNull { it.strategy == "email_code" }?.emailAddressId
-                    if (email != null) {
-                        session.sendEmailCode(email).required()
-                        val input = code(VerificationSource.Email)
-                        requireSession(expected).verifyWithEmailCode(input).required()
-                    } else {
-                        val phone =
-                            factors.firstOrNull { it.strategy == "phone_code" }?.phoneNumberId
-                        session.sendPhoneCode(checkNotNull(phone)).required()
-                        val input = code(VerificationSource.Sms)
-                        requireSession(expected).verifyWithPhoneCode(input).required()
-                    }
-                }
-                SessionVerification.Status.NEEDS_SECOND_FACTOR -> {
-                    val factors = challenge.supportedSecondFactors.orEmpty()
-                    if (factors.any { it.strategy == "totp" }) {
-                        val input = code(VerificationSource.Authenticator)
-                        requireSession(expected).verifyWithTOTP(input).required()
-                    } else {
-                        val phone =
-                            factors.firstOrNull { it.strategy == "phone_code" }?.phoneNumberId
-                        session.sendMfaPhoneCode(checkNotNull(phone)).required()
-                        val input = code(VerificationSource.Sms)
-                        requireSession(expected).verifyWithMfaPhoneCode(input).required()
-                    }
-                }
-                else -> challenge
-            }
-        if (verified.status != SessionVerification.Status.COMPLETE)
-            throw ApiFailure.Unauthenticated()
-        renewToken(expected)
+    override suspend fun reverify(expected: NativeSession) {
+        completeClerkReverification(
+            requireActiveSession = { requireSession(expected) },
+            present = presentReverification,
+            renewSessionToken = { renewToken(expected) },
+        )
     }
 
     override suspend fun token(expected: NativeSession): String =
@@ -460,6 +431,32 @@ internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAc
             throw IllegalStateException("Workspace action failed")
         }
     }
+
+internal suspend fun completeClerkReverification(
+    requireActiveSession: () -> Unit,
+    present: suspend () -> ReverificationOutcome,
+    renewSessionToken: suspend () -> Unit,
+) {
+    requireActiveSession()
+    when (val outcome = present()) {
+        ReverificationOutcome.Verified -> {
+            currentCoroutineContext().ensureActive()
+            requireActiveSession()
+            renewSessionToken()
+        }
+        ReverificationOutcome.Cancelled ->
+            throw CancellationException("Session reverification cancelled")
+        ReverificationOutcome.Unavailable -> {
+            requireActiveSession()
+            throw CancellationException("Session reverification unavailable")
+        }
+        is ReverificationOutcome.NetworkFailure -> throw ApiFailure.Network(outcome.cause)
+        is ReverificationOutcome.Failed -> {
+            requireActiveSession()
+            throw ApiFailure.IncompatibleResponse(outcome.cause)
+        }
+    }
+}
 
 internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
     when (this) {

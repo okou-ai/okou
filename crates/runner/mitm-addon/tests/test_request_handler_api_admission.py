@@ -1154,3 +1154,159 @@ async def test_non_allowlisted_platform_paths_auto_allow_before_firewall_auth(
     assert metadata_keys.FIREWALL_BASE not in flow.metadata
     binding = upstream_destination_binding.binding_snapshot_for_tests()[flow.server_conn.id]
     assert binding.kinds == frozenset(("api_allow",))
+
+
+@pytest.mark.parametrize(
+    "server_state",
+    ["disconnected", "half-closed-with-binding", "errored"],
+)
+async def test_platform_api_reconnect_selects_request_host_without_mutating_dead_server(
+    tmp_path,
+    real_flow,
+    mitm_ctx,
+    headers,
+    monkeypatch,
+    server_state: str,
+):
+    reg_path = _write_registry(
+        tmp_path,
+        client_ip="10.200.0.1",
+        sandbox_info=_sandbox_without_firewalls(
+            tmp_path,
+            sandbox_fields={"okouToken": "vm0_sandbox_header.run.signed"},
+        ),
+    )
+    body = b'{"status":"alive"}'
+    flow = real_flow(
+        with_response=False,
+        host="104.21.16.1",
+        sni="api.okou.ai",
+        method="POST",
+        path="/api/webhooks/run/heartbeat",
+        request_body=body,
+        request_headers=headers(
+            ("Host", "API.OKOU.AI.:443"),
+            ("Authorization", "Bearer vm0_sandbox_header.run.proxy"),
+            ("Content-Length", str(len(body))),
+        ),
+    )
+    dead_server = flow.server_conn
+    dead_server.timestamp_start = 1.0
+    dead_server.peername = ("104.21.16.1", 443)
+    if server_state == "disconnected":
+        dead_server.timestamp_end = 2.0
+    elif server_state == "half-closed-with-binding":
+        dead_server.state = connection.ConnectionState.CAN_WRITE
+        upstream_destination_binding.record_normalized_server_binding(
+            dead_server,
+            client=flow.client_conn,
+            destination=upstream_destination_binding.normalize_upstream_destination(
+                host="api.okou.ai",
+                port=443,
+            ),
+            kinds=frozenset(("api_allow",)),
+            original_address=("104.21.16.1", 443),
+        )
+    else:
+        dead_server.error = "synthetic stale upstream failure"
+    monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        assert mitm_addon.requestheaders(flow) is None
+        assert dead_server.address == ("104.21.16.1", 443)
+        assert flow.request.host == "104.21.16.1"
+
+        await mitm_addon.request(flow)
+
+    assert flow.response is None
+    assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "ALLOW"
+    assert flow.request.host == "api.okou.ai"
+    assert flow.request.headers["Host"] == "API.OKOU.AI.:443"
+    assert flow.request.headers["x-vercel-protection-bypass"] == "preview-secret"
+    assert flow.request.headers["Authorization"] == "Bearer vm0_sandbox_header.run.signed"
+    assert flow.server_conn is dead_server
+    assert dead_server.address == ("104.21.16.1", 443)
+    assert dead_server.error == (
+        "synthetic stale upstream failure" if server_state == "errored" else None
+    )
+    assert upstream_destination_binding.binding_snapshot_for_tests() == {}
+
+
+@pytest.mark.parametrize(
+    "failure_case",
+    ["ssl-insecure", "connected-server-error", "already-streamed", "http-scheme"],
+)
+async def test_platform_api_disconnected_reconnect_fails_closed(
+    tmp_path,
+    real_flow,
+    mitm_ctx,
+    headers,
+    monkeypatch,
+    failure_case: str,
+):
+    reg_path = _write_registry(
+        tmp_path,
+        client_ip="10.200.0.1",
+        sandbox_info=_sandbox_without_firewalls(
+            tmp_path,
+            sandbox_fields={"okouToken": "vm0_sandbox_header.run.signed"},
+        ),
+    )
+    is_http = failure_case == "http-scheme"
+    flow = real_flow(
+        with_response=False,
+        host="104.21.16.1",
+        scheme="http" if is_http else "https",
+        port=80 if is_http else 443,
+        sni=None if is_http else "api.okou.ai",
+        method="POST",
+        path="/api/webhooks/run/heartbeat",
+        request_headers=headers(
+            ("Host", "api.okou.ai"),
+            ("Authorization", "Bearer vm0_sandbox_header.run.proxy"),
+        ),
+    )
+    if is_http:
+        flow.request.host = "api.okou.ai"
+        flow.server_conn.address = ("api.okou.ai", 80)
+    if failure_case == "connected-server-error":
+        mark_connected_tls_upstream(
+            flow,
+            sni="api.okou.ai",
+            server_address=("104.21.16.1", 443),
+            peername=("104.21.16.1", 443),
+        )
+        upstream_destination_binding.record_normalized_server_binding(
+            flow.server_conn,
+            client=flow.client_conn,
+            destination=upstream_destination_binding.normalize_upstream_destination(
+                host="api.okou.ai",
+                port=443,
+            ),
+            kinds=frozenset(("api_allow",)),
+            original_address=("104.21.16.1", 443),
+        )
+        flow.server_conn.error = "synthetic live transport failure"
+    else:
+        flow.server_conn.timestamp_start = 1.0
+        flow.server_conn.timestamp_end = 2.0
+        flow.server_conn.peername = ("104.21.16.1", 80 if is_http else 443)
+        if failure_case == "already-streamed":
+            flow.request.stream = True
+    monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
+
+    with mitm_ctx(
+        registry_path=str(reg_path),
+        api_url="http://api.okou.ai" if is_http else "https://api.okou.ai",
+        ssl_insecure=(failure_case == "ssl-insecure"),
+    ):
+        await mitm_addon.request(flow)
+
+    assert flow.response is not None
+    assert flow.response.status_code == 403
+    assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "upstream_destination_unbound"
+    assert "x-vercel-protection-bypass" not in flow.request.headers
+    assert flow.request.headers["Authorization"] == "Bearer vm0_sandbox_header.run.proxy"
+    if not is_http:
+        assert flow.request.host == "104.21.16.1"
+        assert flow.server_conn.address == ("104.21.16.1", 443)

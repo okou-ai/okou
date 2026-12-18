@@ -76,12 +76,12 @@ internal fun BankingAccessSheet(
                 val confirmLabel =
                     when {
                         followup == FollowupState.Sending ->
-                            stringResource(R.string.composer_sending)
+                            stringResource(UiR.string.composer_sending)
                         state.activeWrite == BankingWrite.Save ->
                             stringResource(UiR.string.settings_saving)
                         showEditor -> stringResource(R.string.banking_allow)
                         followup.isReceipt -> null
-                        else -> stringResource(R.string.conversation_action_continue)
+                        else -> stringResource(UiR.string.conversation_action_continue)
                     }
                 OkouFormActions(
                     cancelLabel =
@@ -102,8 +102,8 @@ internal fun BankingAccessSheet(
                         listOf(
                             stringResource(R.string.banking_allow),
                             stringResource(UiR.string.settings_saving),
-                            stringResource(R.string.composer_sending),
-                            stringResource(R.string.conversation_action_continue),
+                            stringResource(UiR.string.composer_sending),
+                            stringResource(UiR.string.conversation_action_continue),
                         ),
                     keepConfirmFocusWhilePending =
                         state.activeWrite == BankingWrite.Save || followup == FollowupState.Sending,
@@ -254,9 +254,9 @@ private val bankingFormStatusLabels =
         R.string.banking_connect_start_failed,
         R.string.banking_revoke_failed,
         R.string.banking_read_failed,
-        R.string.conversation_action_followup_sent,
-        R.string.chat_followup_rejected,
-        R.string.chat_followup_revoked,
+        UiR.string.conversation_action_followup_sent,
+        UiR.string.chat_followup_rejected,
+        UiR.string.chat_followup_revoked,
         R.string.banking_pending,
         R.string.banking_connect_failed,
         UiR.string.access_expired,

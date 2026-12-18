@@ -68,6 +68,7 @@ const PROJECTION_INSERT_KEYS = [
   "computerLimit",
   "reverificationAllowed",
   "computerAccessLimitAllowed",
+  "cn2RelayAllowed",
   "audioLifetimeLimit",
   "audioDailyRateLimit",
   "audioDailyDurationSeconds",

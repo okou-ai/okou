@@ -391,8 +391,19 @@ fn credentials_and_provider_error_detail_stay_out_of_runner_diagnostics() {
                         json!({"runnerIdentity": h.identity()}),
                     )
                     .await;
-                assert_no_secrets(&h.use_browser().await);
-                open.assert_async().await;
+                h.provider.bridge_missing_next.store(true, Ordering::SeqCst);
+                let failed = h.use_browser().await;
+                assert_eq!(failed["data"]["error"]["status"], 502);
+                assert_eq!(failed["data"]["error"]["code"], "BROWSER_PROXY_UNAVAILABLE");
+                assert_no_secrets(&failed);
+                within(h.connection().await.closed).await.unwrap();
+                assert_eq!(h.endpoint.arms.load(Ordering::SeqCst), 0);
+
+                // Retry attaches cleanly once the extension bridge is ready.
+                let retried = h.use_browser().await;
+                assert_no_secrets(&retried);
+                assert_eq!(retried, sanitized());
+                open.assert_calls_async(2).await;
                 open.delete_async().await;
                 let failure = h
                     .open_response(
@@ -430,8 +441,27 @@ fn credentials_and_provider_error_detail_stay_out_of_runner_diagnostics() {
                 tracing::info!("Browser diagnostic fixture complete");
             });
     });
-    let logs = format!("{:?}", captured.entries());
+    let events = captured.entries();
+    let logs = format!("{events:?}");
     assert!(logs.contains("Browser diagnostic fixture complete"));
+    let startup_warn =
+        tracing_test_support::find_captured_event(&events, "Browser proxy startup failed")
+            .expect("missing Browser proxy startup failed warning");
+    assert_eq!(startup_warn.level, tracing::Level::WARN);
+    assert_eq!(
+        startup_warn.fields.get("reason").map(String::as_str),
+        Some("ExtensionUnavailable")
+    );
+    assert_eq!(
+        startup_warn.fields.get("stage").map(String::as_str),
+        Some("hello")
+    );
+    assert_eq!(
+        startup_warn.fields.get("detail").map(String::as_str),
+        Some("bridge-missing")
+    );
+    assert!(startup_warn.fields.contains_key("elapsed_ms"));
+    assert!(!startup_warn.fields.contains_key("cdp_code"));
     assert!(logs.contains("Browser authority request failed"));
     assert!(logs.contains("unexpected_status"));
     assert_redacted(&logs);

@@ -3,6 +3,8 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
+import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
+import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   userTemplatesContract,
@@ -21,12 +23,17 @@ import {
 
 const context = testContext();
 
-async function openHome() {
+async function openHome(
+  extraSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
   await setupPage({
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      ...extraSwitches,
+    },
   });
   return screen.findByLabelText("Message");
 }
@@ -174,4 +181,86 @@ test("presentation-template-page-006 deleting a custom template from the page re
     expect(document.activeElement).toHaveAccessibleName("Import your own deck");
   });
   expect(queryAction("button", item.title, page)).toBeNull();
+});
+
+test("presentation-template-page-007 opening and closing the page skips the home view transition while tray swaps keep it", async () => {
+  const transitions = context.mocks.browser.viewTransition();
+  await openHome();
+  const prior = transitions.startedTypes.length;
+
+  click(await findAction("button", "Presentation"));
+  const page = await screen.findByRole("region", { name: "Presentation" });
+  expect(transitions.startedTypes.slice(prior)).toStrictEqual([]);
+
+  click(await findAction("button", "All capabilities", page));
+  await findAction("button", "Presentation");
+  expect(transitions.startedTypes.slice(prior)).toStrictEqual([]);
+
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(within(create).getByTestId("capability-card-cover"));
+  await screen.findByRole("tablist", { name: "Create" });
+  expect(transitions.startedTypes.slice(prior)).toStrictEqual([
+    ["capability-home"],
+  ]);
+
+  click(await findAction("button", "All capabilities"));
+  await findAction("button", "Presentation");
+  expect(transitions.startedTypes.slice(prior)).toStrictEqual([
+    ["capability-home"],
+    ["capability-home"],
+  ]);
+});
+
+test("presentation-template-page-008 loading categorized templates keeps the grid mounted and preserves focus", async () => {
+  const payload = buildBuiltinTemplatesResponse();
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, payload);
+  });
+
+  await openHome({ [FeatureSwitchKey.NewTemplate]: true });
+  click(await findAction("button", "Presentation"));
+  const page = await screen.findByRole("region", { name: "Presentation" });
+  const group = await within(page).findByRole("group", {
+    name: "Presentation templates",
+  });
+  expect(group).toHaveAttribute("aria-busy", "true");
+
+  const importInput = within(page).getByLabelText("Import your own deck");
+  importInput.focus();
+  expect(importInput).toHaveFocus();
+
+  gate.resolve();
+  await within(page).findByRole("tablist");
+  await findAction("button", deck.title, page);
+
+  expect(group).toBeInTheDocument();
+  expect(group).not.toHaveAttribute("aria-busy");
+  expect(importInput).toHaveFocus();
+});
+
+test("presentation-template-page-009 ambient motion clips stay inactive until hover and deactivate on leave", async () => {
+  await openHome({ [FeatureSwitchKey.NewTemplate]: true });
+  click(await findAction("button", "Presentation"));
+  const page = await screen.findByRole("region", { name: "Presentation" });
+  const cover = await findAction("button", "Fluted Glass", page);
+  const clip = cover.querySelector("video");
+  expect(clip).not.toBeNull();
+  expect(clip).not.toHaveAttribute("src");
+  expect(clip).not.toHaveAttribute("data-active");
+
+  await userEvent.hover(cover);
+  await waitFor(() => {
+    expect(clip).toHaveAttribute(
+      "src",
+      expect.stringContaining("/cmf-v1/cmf-fluted-glass-hover-v2.mp4"),
+    );
+    expect(clip).toHaveAttribute("data-active", "");
+  });
+
+  await userEvent.unhover(cover);
+  await waitFor(() => {
+    expect(clip).not.toHaveAttribute("data-active");
+  });
 });

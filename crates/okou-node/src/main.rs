@@ -17,9 +17,7 @@ use okou_node::config::{
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
 use okou_node::node::iroh::cli::IrohCommand;
-use okou_node::runtime::{
-    NodeIrohOptions, NodeRuntimeOptions, run_node_service, supported_capabilities,
-};
+use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{InstallOptions, install_user_service, service_file};
 
 #[derive(Debug, Parser)]
@@ -83,9 +81,6 @@ enum Command {
     Run {
         #[arg(long, hide = true)]
         service: bool,
-        /// Keep this node private and do not offer team sharing
-        #[arg(long)]
-        no_shareable: bool,
         /// Record local operations (chat details stay private on shareable nodes)
         #[arg(long)]
         activity_log: bool,
@@ -95,12 +90,6 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
-        #[arg(long = "iroh-relay")]
-        iroh_relays: Vec<String>,
-        /// Force Tunnel v3 traffic over configured `iroh-relay` servers only
-        #[arg(long)]
-        iroh_relay_only: bool,
     },
     /// Native `iroh` QUIC tunnel tools (`serve`, `dial`, `mux`)
     Iroh {
@@ -118,12 +107,6 @@ enum Command {
         /// Optional Desktop installation ID for Tunnel v3 registration proofs
         #[arg(long)]
         installation_id: Option<String>,
-        /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
-        #[arg(long = "iroh-relay")]
-        iroh_relays: Vec<String>,
-        /// Force Tunnel v3 traffic over configured `iroh-relay` servers only
-        #[arg(long)]
-        iroh_relay_only: bool,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
         dev_node_id: Option<String>,
@@ -205,14 +188,10 @@ fn main() -> ExitCode {
 }
 
 fn init_tracing() {
-    let max_level = std::env::var("RUST_LOG")
-        .ok()
-        .and_then(|val| val.trim().parse::<tracing::Level>().ok())
-        .unwrap_or(tracing::Level::INFO);
     // ICE diagnostics can contain private and public candidate addresses.
     use tracing_subscriber::{filter::Targets, prelude::*};
     let filter = Targets::new()
-        .with_default(max_level)
+        .with_default(tracing::Level::INFO)
         .with_target("webrtc", tracing::level_filters::LevelFilter::OFF)
         .with_target("dtls", tracing::level_filters::LevelFilter::OFF);
     let _ = tracing_subscriber::registry()
@@ -254,25 +233,16 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             service,
             api_url,
             name,
-            no_shareable,
             activity_log,
-            iroh_relays,
-            iroh_relay_only,
         } => {
-            okou_node::configure_activity_log(activity_log, !no_shareable);
-            let iroh = NodeIrohOptions {
-                relay_urls: iroh_relays,
-                relay_only: iroh_relay_only,
-            };
-            run_foreground(api_url, name, !no_shareable, service, iroh).await
+            okou_node::configure_activity_log(activity_log, true);
+            run_foreground(api_url, name, service).await
         }
         Command::Iroh { command } => okou_node::node::iroh::cli::run(command).await,
         Command::Desktop {
             api_url,
             app_version,
             installation_id,
-            iroh_relays,
-            iroh_relay_only,
             dev_node_id,
             dev_ticket_keys,
         } => {
@@ -282,10 +252,6 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     app_version,
                     home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
                     installation_id,
-                    iroh: NodeIrohOptions {
-                        relay_urls: iroh_relays,
-                        relay_only: iroh_relay_only,
-                    },
                     dev_node_id,
                     dev_ticket_keys,
                 },
@@ -423,9 +389,7 @@ async fn run_login(
 async fn run_foreground(
     api_url_override: Option<String>,
     name_override: Option<String>,
-    shareable: bool,
     service: bool,
-    iroh: NodeIrohOptions,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -436,7 +400,7 @@ async fn run_foreground(
         cfg.api_url = api_url;
     }
     let host_name = cfg.resolved_host_name(name_override.as_deref());
-    start_node(path, cfg, credential, host_name, shareable, service, iroh).await
+    start_node(path, cfg, credential, host_name, service).await
 }
 
 async fn start_node(
@@ -444,9 +408,7 @@ async fn start_node(
     cfg: NodeConfig,
     credential: String,
     host_name: String,
-    shareable: bool,
     service: bool,
-    iroh: NodeIrohOptions,
 ) -> Result<(), String> {
     let token_manager =
         Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
@@ -467,13 +429,11 @@ async fn start_node(
     run_node_service(
         NodeRuntimeOptions {
             config_path: path,
-            shareable,
             api_url: cfg.api_url,
             token_manager,
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
-            iroh,
         },
         shutdown,
         service.then_some(exe),
@@ -557,16 +517,7 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
             // Use the enrollment checked above, even if the shell overrides the run token.
             let credential = credential.to_owned();
             drop(_change);
-            return start_node(
-                path,
-                config,
-                credential,
-                identity.name,
-                true,
-                false,
-                NodeIrohOptions::default(),
-            )
-            .await;
+            return start_node(path, config, credential, identity.name, false).await;
         }
         Some((identity, previous))
     };
@@ -644,12 +595,6 @@ fn run_status() -> Result<(), String> {
     let svc_path = service_file(&home).map_err(|err| err.to_string())?.path;
 
     println!("Version:         {NODE_VERSION}");
-    println!(
-        "Required updates: {}",
-        okou_node::update::allows_required_updates(
-            &std::env::current_exe().map_err(|e| e.to_string())?
-        )
-    );
     println!("Config file:     {}", path.display());
     println!("API URL:         {}", cfg.api_url);
     let state = instance::status(&path).map_err(|e| e.to_string())?;
@@ -684,10 +629,7 @@ fn run_status() -> Result<(), String> {
         return Ok(());
     }
     if let Some(s) = active {
-        println!(
-            "Runtime version: {}",
-            s.version.as_deref().unwrap_or("unknown")
-        );
+        println!("Runtime version: {}", s.version);
     }
     let mode = match active.map(|s| s.instance) {
         Some(Instance::Foreground) => "foreground",

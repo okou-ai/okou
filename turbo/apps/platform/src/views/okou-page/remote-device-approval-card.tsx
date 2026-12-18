@@ -6,7 +6,6 @@ import {
 } from "./remote-service-permissions.tsx";
 import {
   Button,
-  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -108,11 +107,7 @@ function RemoteDeviceApprovalActions({
       <Button
         size={buttonSize}
         pending={pending}
-        className={cn(
-          actionClassName,
-          presentation === "inline" &&
-            "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed",
-        )}
+        className={actionClassName}
         onClick={onConfirm}
       >
         {t(($) => {

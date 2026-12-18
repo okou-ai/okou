@@ -45,6 +45,10 @@ fn new_provider_classification_does_not_match_unowned_output() {
         for message in [
             "Provider finish_reason: content_filter",
             r#"{"error":{"code":403,"message":"Output data may contain inappropriate content."}}"#,
+            r#"{"error":{"code":403,"message":"SAFETY"}}"#,
+            r#"{"error":{"code":403,"message":"Gemini blocked the request: SAFETY. The prompt is blocked due to safety"}}"#,
+            r#"{"error":{"code":403,"message":"Blocked","metadata":{"error_type":"content_policy_violation"}}}"#,
+            r#"{"error":{"code":403,"message":"Refused","metadata":{"error_type":"refusal"}}}"#,
             "Downloaded image content cannot exceed 30MB",
             r#"413: {"message":"Downloaded image content cannot exceed 30MB","code":413,"metadata":{"provider_name":null}}"#,
             "Codex error: An error occurred while processing your request. You can retry your request, or contact us through our help center at help.openai.com if the error persists. Please include the request ID req_synthetic in your message.",

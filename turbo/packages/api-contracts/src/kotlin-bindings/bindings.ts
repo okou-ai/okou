@@ -139,8 +139,11 @@ import {
 } from "../contracts/custom-connectors";
 import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
 
+export type KotlinApiDomain = "common" | "core" | "push" | "remote-devices";
+
 export interface KotlinRouteBinding {
   readonly authenticated?: boolean;
+  readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
   readonly request?: string;
@@ -818,18 +821,21 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     name: "registerAndroidPush",
+    domain: "push",
     request: "RegisterAndroidPushRequest",
     response: "Unit",
     route: androidPushRegistrationsContract.register,
   },
   {
     name: "unregisterAndroidPush",
+    domain: "push",
     request: "UnregisterAndroidPushRequest",
     response: "Unit",
     route: androidPushRegistrationsContract.unregister,
   },
   {
     name: "reconcileAndroidNotifications",
+    domain: "push",
     request: "ReconcileAndroidNotificationsRequest",
     response: "ReconcileAndroidNotificationsResponse",
     route: androidNotificationsContract.reconcile,
@@ -865,17 +871,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     name: "remoteDeviceDirectory",
+    domain: "remote-devices",
     response: "RemoteDeviceDirectory",
     route: remoteDevicesContract.list,
   },
   {
     name: "approveRemoteConnection",
+    domain: "remote-devices",
     request: "ApproveRemoteConnectionRequest",
     response: "RemoteDevice",
     route: remoteDevicesContract.approveConnection,
   },
   {
     name: "setRemoteDeviceServiceAccess",
+    domain: "remote-devices",
     request: "SetRemoteDeviceServiceAccessRequest",
     response: "Unit",
     route: remoteDevicesContract.setServiceAccess,
@@ -1091,6 +1100,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
 ];
 
 export interface KotlinTypeBinding {
+  readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly schema: ZodType;
   readonly direction: "input" | "output";
@@ -2009,21 +2019,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     name: "RegisterAndroidPushRequest",
+    domain: "push",
     schema: androidPushRegistrationsContract.register.body,
     direction: "input",
   },
   {
     name: "UnregisterAndroidPushRequest",
+    domain: "push",
     schema: androidPushRegistrationsContract.unregister.body,
     direction: "input",
   },
   {
     name: "ReconcileAndroidNotificationsRequest",
+    domain: "push",
     schema: androidNotificationsContract.reconcile.body,
     direction: "input",
   },
   {
     name: "ReconcileAndroidNotificationsResponse",
+    domain: "push",
     schema: androidNotificationsContract.reconcile.responses[200],
     direction: "output",
   },
@@ -2065,21 +2079,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     name: "RemoteDeviceDirectory",
+    domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
     direction: "output",
   },
   {
     name: "ApproveRemoteConnectionRequest",
+    domain: "remote-devices",
     schema: remoteDevicesContract.approveConnection.body,
     direction: "input",
   },
   {
     name: "SetRemoteDeviceServiceAccessRequest",
+    domain: "remote-devices",
     schema: remoteDevicesContract.setServiceAccess.body,
     direction: "input",
   },
   {
     name: "RemoteDevice",
+    domain: "remote-devices",
     schema: remoteDevicesContract.approveConnection.responses[200],
     direction: "output",
   },
@@ -2123,9 +2141,15 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: userPreferencesContract.update.body,
     direction: "input",
   },
-  { name: "ApiError", schema: apiErrorSchema, direction: "output" },
+  {
+    name: "ApiError",
+    domain: "common",
+    schema: apiErrorSchema,
+    direction: "output",
+  },
   {
     name: "AndroidUpgradeRequired",
+    domain: "common",
     schema: androidUpgradeRequiredSchema,
     direction: "output",
   },

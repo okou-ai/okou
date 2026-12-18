@@ -238,6 +238,10 @@ impl ExecOperationDiagnostic {
             .evidence
             .as_ref()
             .map_or(0, |evidence| evidence.dropped_incidents);
+        let oom_summary = split
+            .evidence
+            .as_ref()
+            .and_then(guest_contracts::oom_evidence::OomEvidence::terminal_summary);
         let Some(decision) = exec_terminal_log_decision(ExecTerminalLogContext {
             label: &self.label_log,
             lifecycle,
@@ -282,6 +286,28 @@ impl ExecOperationDiagnostic {
                     oom_incidents,
                     oom_kernel_events,
                     oom_dropped_incidents,
+                    oom_workload_kills = oom_summary.and_then(|summary| summary.workload_kills),
+                    oom_workload_local_kills =
+                        oom_summary.and_then(|summary| summary.workload_local_kills),
+                    oom_runtime_local_kills =
+                        oom_summary.and_then(|summary| summary.runtime_local_kills),
+                    oom_tools_kills = oom_summary.and_then(|summary| summary.tools_kills),
+                    oom_workload_current_bytes =
+                        oom_summary.and_then(|summary| summary.workload_current_bytes),
+                    oom_workload_peak_bytes =
+                        oom_summary.and_then(|summary| summary.workload_peak_bytes),
+                    oom_workload_anon_bytes =
+                        oom_summary.and_then(|summary| summary.workload_anon_bytes),
+                    oom_workload_file_bytes =
+                        oom_summary.and_then(|summary| summary.workload_file_bytes),
+                    oom_runtime_current_bytes =
+                        oom_summary.and_then(|summary| summary.runtime_current_bytes),
+                    oom_runtime_peak_bytes =
+                        oom_summary.and_then(|summary| summary.runtime_peak_bytes),
+                    oom_tools_current_bytes =
+                        oom_summary.and_then(|summary| summary.tools_current_bytes),
+                    oom_tools_peak_bytes =
+                        oom_summary.and_then(|summary| summary.tools_peak_bytes),
                     host_cancel_requested,
                     process_class = self.process_class,
                     operation_kind = self.operation_kind,

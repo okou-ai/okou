@@ -1,0 +1,383 @@
+package ai.okou.android.widget
+
+import ai.okou.android.MainActivity
+import ai.okou.android.R
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.entry.ACTION_ENTRY_NEW_CHAT
+import ai.okou.android.entry.ACTION_ENTRY_OPEN_CHAT
+import ai.okou.android.entry.EXTRA_ENTRY_THREAD_ID
+import ai.okou.android.entry.EXTRA_ENTRY_USER_ID
+import ai.okou.android.entry.EXTRA_ENTRY_WORKSPACE_ID
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.xmlpull.v1.XmlPullParser
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+class StatusChatsWidgetProviderTest {
+    private val app: TestOkouApplication
+        get() = ApplicationProvider.getApplicationContext()
+
+    @After
+    fun tearDown() {
+        app.widgetSnapshotStoreOverride = null
+    }
+
+    private fun sampleSnapshot(
+        unreadCount: Int = 1,
+        workingCount: Int = 1,
+        chats: List<WidgetChatRow> =
+            listOf(
+                WidgetChatRow(
+                    threadId = THREAD_1,
+                    title = "Launch readiness review",
+                    state = WidgetChatState.Unread,
+                    hasDraft = true,
+                    sortAtMillis = NOW_MILLIS - 60_000L,
+                ),
+                WidgetChatRow(
+                    threadId = THREAD_2,
+                    title = "CI latency audit",
+                    state = WidgetChatState.Working,
+                    hasDraft = false,
+                    sortAtMillis = NOW_MILLIS - 120_000L,
+                ),
+                WidgetChatRow(
+                    threadId = THREAD_3,
+                    title = "Weekly roadmap",
+                    state = WidgetChatState.Idle,
+                    hasDraft = false,
+                    sortAtMillis = NOW_MILLIS - 300_000L,
+                ),
+            ),
+    ): StatusChatsWidgetSnapshot =
+        StatusChatsWidgetSnapshot(
+            userId = "user-a",
+            workspaceId = "org-a",
+            unreadCount = unreadCount,
+            workingCount = workingCount,
+            updatedAtMillis = NOW_MILLIS,
+            chats = chats,
+        )
+
+    @Test
+    fun selectStatusChatsWidgetSizeMatchesApi31BreakpointsIncludingNarrowTall() {
+        assertEquals(StatusChatsWidgetSize.Size4x2, selectStatusChatsWidgetSize(0, 0))
+        assertEquals(StatusChatsWidgetSize.Size2x2, selectStatusChatsWidgetSize(110, 110))
+        assertEquals(StatusChatsWidgetSize.Size2x2, selectStatusChatsWidgetSize(150, 220))
+        assertEquals(StatusChatsWidgetSize.Size4x2, selectStatusChatsWidgetSize(220, 110))
+        assertEquals(StatusChatsWidgetSize.SizeLarge, selectStatusChatsWidgetSize(220, 180))
+        assertEquals(StatusChatsWidgetSize.SizeLarge, selectStatusChatsWidgetSize(360, 240))
+    }
+
+    @Test
+    fun signedOutLayoutShowsPlaceholderAndNoPrivateTitlesAtEverySize() {
+        for (size in StatusChatsWidgetSize.entries) {
+            val view =
+                buildStatusChatsLayout(app, size, snapshot = null, nowMillis = NOW_MILLIS)
+                    .apply(app, FrameLayout(app))
+            val title = view.findViewById<TextView>(R.id.widget_sc_signed_out_title)
+            val subtitle = view.findViewById<TextView>(R.id.widget_sc_signed_out_subtitle)
+            val openButton = view.findViewById<View>(R.id.widget_sc_open_app)
+            assertEquals(app.getString(R.string.widget_signed_out_title), title.text.toString())
+            assertEquals(
+                app.getString(R.string.widget_signed_out_subtitle),
+                subtitle.text.toString(),
+            )
+
+            shadowOf(app).clearNextStartedActivities()
+            openButton.performClick()
+            val launched = shadowOf(app).nextStartedActivity
+            assertNotNull(launched)
+            assertEquals(ComponentName(app, MainActivity::class.java), launched.component)
+        }
+    }
+
+    @Test
+    fun smallSizeShowsLeadBusyChatWhenBusyAndQuietPromptWhenIdle() {
+        val busyView =
+            buildStatusChatsLayout(
+                    app,
+                    StatusChatsWidgetSize.Size2x2,
+                    sampleSnapshot(),
+                    NOW_MILLIS,
+                )
+                .apply(app, FrameLayout(app))
+        assertEquals(
+            "Launch readiness review",
+            busyView.findViewById<TextView>(R.id.widget_sc_small_title).text.toString(),
+        )
+        assertEquals(
+            View.VISIBLE,
+            busyView.findViewById<View>(R.id.widget_sc_small_meta).visibility,
+        )
+        shadowOf(app).clearNextStartedActivities()
+        busyView.findViewById<View>(R.id.widget_sc_root).performClick()
+        val openLead = shadowOf(app).nextStartedActivity
+        assertEquals(ACTION_ENTRY_OPEN_CHAT, openLead.action)
+        assertEquals(THREAD_1, openLead.getStringExtra(EXTRA_ENTRY_THREAD_ID))
+
+        val quietSnapshot =
+            sampleSnapshot(
+                unreadCount = 0,
+                workingCount = 0,
+                chats =
+                    listOf(
+                        WidgetChatRow(
+                            threadId = THREAD_3,
+                            title = "Idle chat",
+                            state = WidgetChatState.Idle,
+                            hasDraft = false,
+                            sortAtMillis = NOW_MILLIS - 60_000L,
+                        ),
+                    ),
+            )
+        val quietView =
+            buildStatusChatsLayout(app, StatusChatsWidgetSize.Size2x2, quietSnapshot, NOW_MILLIS)
+                .apply(app, FrameLayout(app))
+        assertEquals(
+            app.getString(R.string.widget_nothing_running),
+            quietView.findViewById<TextView>(R.id.widget_sc_small_status).text.toString(),
+        )
+        assertEquals(
+            app.getString(R.string.widget_prompt_placeholder),
+            quietView.findViewById<TextView>(R.id.widget_sc_small_title).text.toString(),
+        )
+        assertEquals(View.GONE, quietView.findViewById<View>(R.id.widget_sc_small_meta).visibility)
+        shadowOf(app).clearNextStartedActivities()
+        quietView.findViewById<View>(R.id.widget_sc_root).performClick()
+        assertEquals(ACTION_ENTRY_NEW_CHAT, shadowOf(app).nextStartedActivity.action)
+    }
+
+    @Test
+    fun mediumSizeRendersHeaderDraftIconUnreadBoldDotRunningRingIdleTimeAndEmptyState() {
+        val mediumView =
+            buildStatusChatsLayout(
+                    app,
+                    StatusChatsWidgetSize.Size4x2,
+                    sampleSnapshot(),
+                    NOW_MILLIS,
+                )
+                .apply(app, FrameLayout(app))
+        assertEquals(
+            "1 unread · 1 working",
+            mediumView.findViewById<TextView>(R.id.widget_sc_header_title).text.toString(),
+        )
+        assertEquals("2 unread", formatWidgetBusySummary(app, unreadCount = 2, workingCount = 0))
+        assertEquals("3 working", formatWidgetBusySummary(app, unreadCount = 0, workingCount = 3))
+        assertEquals(
+            View.VISIBLE,
+            mediumView.findViewById<View>(R.id.widget_sc_row_0_draft).visibility,
+        )
+        val row0UnreadDot = mediumView.findViewById<View>(R.id.widget_sc_row_0_unread_dot)
+        assertEquals(View.VISIBLE, row0UnreadDot.visibility)
+        assertEquals(
+            View.GONE,
+            mediumView.findViewById<View>(R.id.widget_sc_row_0_running).visibility,
+        )
+        val row0Title = mediumView.findViewById<TextView>(R.id.widget_sc_row_0_title).text
+        val spans = (row0Title as Spanned).getSpans(0, row0Title.length, StyleSpan::class.java)
+        assertTrue(spans.any { it.style == Typeface.BOLD })
+
+        assertEquals(
+            View.GONE,
+            mediumView.findViewById<View>(R.id.widget_sc_row_1_draft).visibility,
+        )
+        val row1Running = mediumView.findViewById<View>(R.id.widget_sc_row_1_running)
+        assertEquals(View.VISIBLE, row1Running.visibility)
+        assertEquals(row0UnreadDot.layoutParams.width, row1Running.layoutParams.width)
+        assertEquals(row0UnreadDot.layoutParams.height, row1Running.layoutParams.height)
+        assertEquals(View.GONE, mediumView.findViewById<View>(R.id.widget_sc_empty).visibility)
+
+        val idleOnly =
+            sampleSnapshot(
+                unreadCount = 0,
+                workingCount = 0,
+                chats =
+                    listOf(
+                        WidgetChatRow(
+                            threadId = THREAD_3,
+                            title = "Idle chat",
+                            state = WidgetChatState.Idle,
+                            hasDraft = false,
+                            sortAtMillis = NOW_MILLIS - 60_000L,
+                        ),
+                    ),
+            )
+        val idleView =
+            buildStatusChatsLayout(app, StatusChatsWidgetSize.Size4x2, idleOnly, NOW_MILLIS)
+                .apply(app, FrameLayout(app))
+        assertEquals(
+            View.VISIBLE,
+            idleView.findViewById<View>(R.id.widget_sc_row_0_time).visibility,
+        )
+        assertTrue(
+            idleView.findViewById<TextView>(R.id.widget_sc_row_0_time).text.isNotBlank(),
+        )
+        assertEquals(View.GONE, idleView.findViewById<View>(R.id.widget_sc_row_1).visibility)
+
+        val emptyView =
+            buildStatusChatsLayout(
+                    app,
+                    StatusChatsWidgetSize.Size4x2,
+                    sampleSnapshot(unreadCount = 0, workingCount = 0, chats = emptyList()),
+                    NOW_MILLIS,
+                )
+                .apply(app, FrameLayout(app))
+        assertEquals(View.VISIBLE, emptyView.findViewById<View>(R.id.widget_sc_empty).visibility)
+        assertEquals(View.GONE, emptyView.findViewById<View>(R.id.widget_sc_row_0).visibility)
+    }
+
+    @Test
+    fun largeSizeAndRemoteViewsFactoryBindScrollableRowsAndFillInIntents() {
+        val snapshot = sampleSnapshot()
+        val largeView =
+            buildStatusChatsLayout(app, StatusChatsWidgetSize.SizeLarge, snapshot, NOW_MILLIS)
+                .apply(app, FrameLayout(app))
+        assertEquals(View.VISIBLE, largeView.findViewById<View>(R.id.widget_sc_list).visibility)
+        assertEquals(View.GONE, largeView.findViewById<View>(R.id.widget_sc_empty).visibility)
+
+        val factory =
+            StatusChatsRemoteViewsFactory(
+                context = app,
+                snapshotProvider = { snapshot },
+                clock = { NOW_MILLIS },
+            )
+        factory.onCreate()
+        factory.onDataSetChanged()
+        assertEquals(3, factory.count)
+        assertTrue(factory.hasStableIds())
+        assertEquals(1, factory.viewTypeCount)
+        assertEquals(THREAD_1.hashCode().toLong(), factory.getItemId(0))
+
+        val row0 = checkNotNull(factory.getViewAt(0)).apply(app, FrameLayout(app))
+        assertEquals(
+            "Launch readiness review",
+            row0.findViewById<TextView>(R.id.widget_sc_item_title).text.toString(),
+        )
+        assertEquals(View.VISIBLE, row0.findViewById<View>(R.id.widget_sc_item_draft).visibility)
+        val itemUnreadDot = row0.findViewById<View>(R.id.widget_sc_item_unread_dot)
+        assertEquals(View.VISIBLE, itemUnreadDot.visibility)
+
+        val row1 = checkNotNull(factory.getViewAt(1)).apply(app, FrameLayout(app))
+        val itemRunning = row1.findViewById<View>(R.id.widget_sc_item_running)
+        assertEquals(View.VISIBLE, itemRunning.visibility)
+        assertEquals(View.GONE, row1.findViewById<View>(R.id.widget_sc_item_unread_dot).visibility)
+        assertEquals(View.GONE, row1.findViewById<View>(R.id.widget_sc_item_time).visibility)
+        assertEquals(itemUnreadDot.layoutParams.width, itemRunning.layoutParams.width)
+        assertEquals(itemUnreadDot.layoutParams.height, itemRunning.layoutParams.height)
+
+        val row2 = checkNotNull(factory.getViewAt(2)).apply(app, FrameLayout(app))
+        assertEquals(View.VISIBLE, row2.findViewById<View>(R.id.widget_sc_item_time).visibility)
+        assertEquals(View.GONE, row2.findViewById<View>(R.id.widget_sc_item_draft).visibility)
+
+        val fillIn = widgetOpenChatFillInIntent("user-a", "org-a", THREAD_2)
+        assertEquals(ACTION_ENTRY_OPEN_CHAT, fillIn.action)
+        assertEquals("user-a", fillIn.getStringExtra(EXTRA_ENTRY_USER_ID))
+        assertEquals("org-a", fillIn.getStringExtra(EXTRA_ENTRY_WORKSPACE_ID))
+        assertEquals(THREAD_2, fillIn.getStringExtra(EXTRA_ENTRY_THREAD_ID))
+        factory.onDestroy()
+        assertEquals(0, factory.count)
+    }
+
+    @Test
+    fun manifestRestrictsStatusChatsWidgetToHomeScreenAndKeepsRemoteViewsServicePrivate() {
+        val receiverInfo =
+            app.packageManager.getReceiverInfo(
+                ComponentName(app, StatusChatsWidgetProvider::class.java),
+                PackageManager.GET_META_DATA,
+            )
+        assertTrue(receiverInfo.exported)
+        assertEquals(
+            R.xml.widget_status_chats_info,
+            receiverInfo.metaData?.getInt("android.appwidget.provider", 0),
+        )
+        val category = readWidgetCategory(R.xml.widget_status_chats_info)
+        assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0)
+        assertFalse((category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD) != 0)
+
+        val serviceInfo =
+            app.packageManager.getServiceInfo(
+                ComponentName(app, StatusChatsWidgetRemoteViewsService::class.java),
+                0,
+            )
+        assertFalse(serviceInfo.exported)
+        assertEquals("android.permission.BIND_REMOTEVIEWS", serviceInfo.permission)
+    }
+
+    @Test
+    fun providerOnUpdateAndRefreshAllUpdateRegisteredWidgets() {
+        val snapshot = sampleSnapshot()
+        app.widgetSnapshotStoreOverride =
+            object : WidgetSnapshotStore {
+                override val hasCachedValue: Boolean = true
+
+                override fun peekCached(): StatusChatsWidgetSnapshot = snapshot
+
+                override suspend fun read(): StatusChatsWidgetSnapshot = snapshot
+
+                override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+
+                override suspend fun clear() = Unit
+            }
+        val manager = AppWidgetManager.getInstance(app)
+        val shadowManager = shadowOf(manager)
+        val widgetId =
+            shadowManager.createWidget(
+                StatusChatsWidgetProvider::class.java,
+                R.layout.widget_status_chats_signed_out,
+            )
+        val provider = StatusChatsWidgetProvider()
+        provider.onUpdate(app, manager, intArrayOf(widgetId))
+        assertNotNull(shadowManager.getViewFor(widgetId))
+
+        StatusChatsWidgetProvider.refreshAll(app, null)
+        assertNotNull(shadowManager.getViewFor(widgetId))
+    }
+
+    private fun readWidgetCategory(xmlRes: Int): Int {
+        val parser = app.resources.getXml(xmlRes)
+        try {
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG && parser.name == "appwidget-provider") {
+                    return parser.getAttributeIntValue(
+                        "http://schemas.android.com/apk/res/android",
+                        "widgetCategory",
+                        0,
+                    )
+                }
+                event = parser.next()
+            }
+        } finally {
+            parser.close()
+        }
+        return 0
+    }
+
+    private companion object {
+        const val NOW_MILLIS = 1_765_972_800_000L
+        const val THREAD_1 = "11111111-1111-4111-8111-111111111111"
+        const val THREAD_2 = "22222222-2222-4222-8222-222222222222"
+        const val THREAD_3 = "33333333-3333-4333-8333-333333333333"
+    }
+}

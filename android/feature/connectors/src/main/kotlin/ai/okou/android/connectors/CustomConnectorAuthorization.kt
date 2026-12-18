@@ -25,19 +25,13 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
-private val customSecretWhitespacePattern = Regex("\\s+")
-
 internal fun normalizedCustomConnectorValues(
     connector: CustomConnectorDefinition,
     rawValues: Map<String, String>,
 ): List<CustomConnectorValuesRequestValuesItem> =
     connector.fields.mapNotNull { field ->
         val raw = rawValues[field.key] ?: return@mapNotNull null
-        val normalized =
-            when (field.kind) {
-                CustomConnectorFieldKind.SECRET -> raw.replace(customSecretWhitespacePattern, "")
-                CustomConnectorFieldKind.VARIABLE -> raw.trim()
-            }
+        val normalized = raw.trim()
         if (normalized.isEmpty()) return@mapNotNull null
         CustomConnectorValuesRequestValuesItem(
             key = field.key,

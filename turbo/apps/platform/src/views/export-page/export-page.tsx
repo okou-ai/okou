@@ -36,8 +36,7 @@ type ExportViewState =
   | "failed"
   | "rate-limited";
 
-const PRIMARY_ACTION_BUTTON_CLASS =
-  "h-9 w-full gap-2 bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed";
+const PRIMARY_ACTION_BUTTON_CLASS = "h-9 w-full gap-2";
 
 function formatDuration(
   dateStr: string,

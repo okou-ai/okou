@@ -107,12 +107,6 @@ case "$OS_RAW" in
     ;;
 esac
 
-# Only official unpinned installs may replace themselves when registration requires it.
-REQUIRED_UPDATES=0
-if [ "$EXPLICIT_VERSION" = "0" ] && [ -z "${OKOU_NODE_BASE_URL:-}" ] && [ -z "${OKOU_NODE_MANIFEST_URL:-}" ] && [ -z "${OKOU_NODE_RELEASE_URL_PREFIX:-}" ]; then
-  REQUIRED_UPDATES=1
-fi
-
 parse_manifest_version() {
   _manifest_one_line=$(printf '%s' "$1" | tr '\r\n' '  ')
   if ! printf '%s\n' "$_manifest_one_line" | grep -Eq '"schemaVersion"[[:space:]]*:[[:space:]]*1([[:space:]]*[,}])'; then
@@ -120,7 +114,6 @@ parse_manifest_version() {
   fi
   printf '%s\n' "$_manifest_one_line" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -n 1
 }
-
 if [ "$EXPLICIT_VERSION" = "0" ]; then
   manifest_body=$(curl -fsSL --retry 3 "$MANIFEST_URL") || {
     echo "install.sh: failed to fetch release manifest from ${MANIFEST_URL}" >&2
@@ -231,16 +224,6 @@ cp "${TMP_DIR}/${ASSET}" "$STAGED_BIN"
 chmod 755 "$STAGED_BIN"
 mv -f "$STAGED_BIN" "${INSTALL_DIR}/okou-node"
 STAGED_BIN=""
-if [ "$REQUIRED_UPDATES" = 1 ]; then
-  touch "${INSTALL_DIR}/.okou-node-auto-update"
-else
-  rm -f "${INSTALL_DIR}/.okou-node-auto-update"
-fi
-
-# Existing services and scripts may still start the previous executable path.
-if [ -f "${INSTALL_DIR}/okou-gateway" ]; then
-  ln -sf okou-node "${INSTALL_DIR}/okou-gateway"
-fi
 
 echo "Installed okou-node to ${INSTALL_DIR}/okou-node"
 "${INSTALL_DIR}/okou-node" --version 2>/dev/null || true

@@ -6,7 +6,7 @@ import { fork } from "@eslint/css-tree";
 import { tailwind4 } from "tailwind-csstree";
 import ts from "typescript";
 
-import { collectClassUsages } from "./style-class-usage.mjs";
+import { collectSourceStyleUsage } from "./style-class-usage.mjs";
 
 const STYLE_POLICY_VERSION = 1;
 const PROJECT_ROOT = process.cwd();
@@ -545,13 +545,14 @@ function collectCurrentStyleState({ root = PROJECT_ROOT, allowlist }) {
   const sourceFiles = globSync(SOURCE_GLOBS, { cwd: root })
     .filter(isProductionSource)
     .sort();
-  const classUsages = collectClassUsages(
+  const { classUsages, buttonIssues } = collectSourceStyleUsage(
     root,
     sourceFiles,
     allowlist.classDependencies.map((entry) => {
       return entry.token;
     }),
   );
+  issues.push(...buttonIssues);
 
   for (const file of sourceFiles) {
     const text = readFileSync(resolve(root, file), "utf8");

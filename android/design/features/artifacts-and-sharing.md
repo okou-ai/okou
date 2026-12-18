@@ -91,9 +91,9 @@ Choose preview containers and viewport framing by task and media shape:
 | Reading and summary frame | Applies to documents, audio, website covers, `.pptx`, and unsupported files. Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. Use the 64dp `ImageViewerToolbar`, Back target 48dp, horizontal inset 12dp one pane or 28dp wide, and the centered `labelLarge` browsing scope label below. |
 | Item title and metadata   | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
 | Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
-| Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                        |
+| Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert` (exposing `Open with`, `Share file`/`Share image`, and `Save file`/`Save image` whenever original export is authorized and not a blocked Android package installer). Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source; unsupported/unpreviewable file fallbacks show a centered Material 3 `OutlinedButton` (`Open with`, `open_in_new`, `>= 48dp`) below the status copy when external open is permitted. |
 | Content                   | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Audio uses the shared Material 3 playback bar in the column. Hosted HTML presentations open in the full-viewport [presentation viewer](#presentation-viewer) while `.pptx` file presentations use the file fallback card; videos and video avatars open in the full-screen [video viewer](#video-and-audio-playback); PDFs open in the full-screen [PDF viewer](#pdf-viewer). |
-| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Overlay in-progress `Saving…` / `Preparing to share…` feedback and export/copy Snackbars at the bottom without shifting reading content. |
+| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save, Share, Open with, and source actions. Overlay in-progress `Saving…` / `Preparing to share…` / `Preparing to open…` feedback and export/copy Snackbars at the bottom without shifting reading content. |
 
 Website detail uses only a static server cover at full content width
 and original aspect ratio. If missing or failed, show type icon, title,
@@ -343,9 +343,12 @@ attachments without server-side extraction.
   `AudioMediaPreview`, `ArtifactReadingPreviewFrame` + `ArtifactTextPreviewBody`
   with per-gesture horizontal boundary handoff, and `PreviewStatus`) with
   `scopeTitle` set to the current archive filename and full wide-pane
-  expand/collapse parity. Entry-level `more_vert` offers only `Share file` and
+  expand/collapse parity. Entry-level `more_vert` offers only `Open with`
+  (except blocked Android package installer payloads), `Share file`, and
   `Save file`, gated by `!previewOnly` and non-encrypted status, never exposing
-  parent link or source actions. Nested `.zip` entries render their own
+  parent link or source actions; unsupported and oversized exportable entries
+  also render the centered `OutlinedButton` `Open with` CTA below the status
+  copy (never on encrypted or unsafe entries). Nested `.zip` entries render their own
   directory-grouped flat list inline when settled and push unbounded additional
   sequence layers onto a lightweight stack without an artificial depth cap.
   Only the active settled entry is extracted on demand into its layer's
@@ -695,6 +698,7 @@ Share, and link controls.
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Copy Link and Share Link   | Use the server-provided address for this resource and version. For private access, explain that the owner and invited people can open the link.                                                                                                                                              |
 | Manage Access              | Show the object, confirmed scope, and supported choices to users with management permission. Keep the draft in the panel. Save updates the effective scope and address after confirmation.                                                                                                   |
+| Open with                  | Verify original/export access for this source and reject Android package installer payloads (`.apk`/`.xapk`/`.apkm`/`.apks`, `application/vnd.android.package-archive`). Stage an authorized copy under `ArtifactShareFileProvider` with a concrete resolved MIME type (mapping generic `application/octet-stream` Office/document extensions such as `.docx`/`.xlsx`/`.pptx`/`.epub` before handoff) and launch `Intent.ACTION_VIEW` with `ClipData` and strictly `FLAG_GRANT_READ_URI_PERMISSION`. Show `Preparing to open…` while downloading, disable concurrent export actions, cancel and delete temporary files on navigation/failure, and report `No app available to open this file.`, `Couldn’t open this file.`, or `Couldn’t prepare this file to open.` in the viewer Snackbar. |
 | Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy. |
 | Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. When writing confirms while that preview is active, show `File saved` once if neither visible result nor system feedback is available. |
 
@@ -855,6 +859,19 @@ cancelling system UI restores item, zoom, scroll and focus.
   fresh edge-start swipe handoff to adjacent items in LTR and RTL), passive
   neighbor non-interactivity, and readable layout at 320dp, 200% font scale,
   light/dark themes, and RTL locales.
+- Open remote unsupported Office/binary files (`.docx`, `.xlsx`, `.pptx` served
+  as `application/octet-stream`), previewable remote files, ZIP archive entries,
+  and full-screen local previews. Verify `Open with` appears in `more_vert` for
+  all exportable non-installer files and as a centered `OutlinedButton` below
+  unsupported/oversized fallback copy, launches `Intent.ACTION_VIEW` with a
+  read-only `ArtifactShareFileProvider` `content://` URI and concrete resolved
+  MIME type, shows `Preparing to open…` and disables export actions while
+  downloading, cancels and removes temporary files on Back/page-switch/failure,
+  reports distinct Snackbars for missing handler, denied access (withdrawing
+  export actions on 403), and download failure, and hides `Open with` for
+  `previewOnly` items, encrypted/unsafe ZIP entries, and Android package
+  installers (`.apk`/`.xapk`/`.apkm`/`.apks`,
+  `application/vnd.android.package-archive`).
 - Open an Image-kind result in the Images filter and file-kind
   media from All and Files. Check the loaded order and pagination,
   selection and toolbar stability and original entry restoration.

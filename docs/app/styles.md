@@ -685,6 +685,21 @@ and long-label wrapping in a browser across representative Latin and Chinese
 labels. Do not shift individual labels or impose a font-metric threshold on
 every control to make one word look centered.
 
+### Primary button colors
+
+Primary actions use the shared `Button` default variant. Links styled as buttons
+use `buttonVariants()`. Their fill, foreground, hover and pressed states follow
+the selected color theme; do not override them with `bg-foreground`, `bg-black`,
+dark neutral ramp stops, or literal near-black colors. Provider branding does
+not exempt black fills. Monochrome marks inside buttons inherit the button's
+foreground rather than assuming a white icon on a black fill.
+
+`pnpm lint:style` rejects black fills on native buttons, shared button primitives,
+button roles and links styled as buttons. The source check resolves constants,
+imports, class factories and returned style helpers at their consumers. It also
+checks state and viewport variants. Media backgrounds, artwork and translucent
+overlays are separate surfaces and do not authorize a black action button.
+
 ### Neutral button and select variants
 
 Use `Button variant="neutral"` for neutral actions and
@@ -2030,7 +2045,8 @@ The check has three layers:
 1. The repository policy checks every first-party CSS class-selector
    declaration, class dependency count, injected-style fingerprint, and vendored
    file hash against `turbo/style-allowlist.json`, and validates that the
-   allowlist's own entries carry their required metadata.
+   allowlist's own entries carry their required metadata. It also enforces
+   [primary button colors](#primary-button-colors) across App and shared UI sources.
 2. `@eslint/css` parses first-party CSS with Tailwind v4 syntax and disallows
    inline ESLint configuration for this check.
 3. `eslint-plugin-better-tailwindcss/no-unknown-classes` validates component

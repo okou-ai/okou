@@ -48,6 +48,54 @@
     "reason": "safety_policy_refusal"
   },
   {
+    "message": "{\"error\":{\"code\":403,\"message\":\"SAFETY\"}}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"message\":\"Gemini blocked the request: SAFETY. The prompt is blocked due to safety\"}}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"message\":\"SAFETY\",\"metadata\":{\"provider_name\":\"Google\"}}}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"message\":\"Blocked by upstream filter\",\"metadata\":{\"error_type\":\"content_policy_violation\"}}}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"message\":\"The model declined to respond.\",\"metadata\":{\"error_type\":\"refusal\"}}}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"message\":\"We were unable to start processing your request within the 900-second timeout limit. Please try again later.\",\"metadata\":{\"error_type\":\"content_policy_violation\"}}}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"code\":\"server_error\",\"message\":\"We were unable to start processing your request within the 900-second timeout limit. Please try again later.\",\"metadata\":{\"error_type\":\"content_policy_violation\"}}}",
+    "reason": "provider_queue_timeout"
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"message\":\"SAFETY\",\"metadata\":{\"error_type\":\"permission_denied\"}}}",
+    "reason": null
+  },
+  {
+    "message": "{\"error\":{\"code\":403,\"type\":\"authentication_error\",\"message\":\"SAFETY\",\"metadata\":{\"error_type\":\"content_policy_violation\"}}}",
+    "reason": "invalid_credentials"
+  },
+  {
+    "message": "{\"error\":{\"code\":400,\"message\":\"SAFETY\"}}",
+    "reason": null
+  },
+  {
+    "message": "{\"error\":{\"code\":\"403\",\"message\":\"SAFETY\"}}",
+    "reason": null
+  },
+  {
+    "message": "{\"debug\":{\"error\":{\"code\":403,\"message\":\"SAFETY\",\"metadata\":{\"error_type\":\"content_policy_violation\"}}}}",
+    "reason": null
+  },
+  {
     "message": "{\"error\":{\"code\":403,\"message\":\"Forbidden\"}}",
     "reason": null
   },

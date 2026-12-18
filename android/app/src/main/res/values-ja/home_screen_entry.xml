@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">新しいチャット</string>
+    <string name="shortcut_new_chat_long">新しいチャットを始める</string>
+    <string name="shortcut_voice_short">音声入力</string>
+    <string name="shortcut_voice_long">音声入力を始める</string>
+    <string name="shortcut_camera_short">写真を撮る</string>
+    <string name="shortcut_camera_long">Okou に送る写真を撮る</string>
+    <string name="shortcut_disabled_message">このショートカットは利用できません</string>
+    <string name="qs_tile_new_chat_label">Okou チャット</string>
+    <string name="qs_tile_new_chat_subtitle">新しいチャット</string>
+    <string name="qs_tile_voice_label">Okou 音声</string>
+    <string name="qs_tile_voice_subtitle">音声入力</string>
+    <string name="widget_quick_capture_label">クイック入力</string>
+    <string name="widget_quick_capture_description">ホーム画面やロック画面から新しいチャット、音声入力、写真撮影、検索をすばやく開始します。</string>
+    <string name="widget_status_chats_label">ステータスとチャット</string>
+    <string name="widget_status_chats_description">未読の結果や実行中のチャットを確認し、最近の会話へすぐに戻れます。</string>
+    <string name="widget_prompt_placeholder">何かお手伝いできますか？</string>
+    <string name="widget_action_voice">音声</string>
+    <string name="widget_action_camera">カメラ</string>
+    <string name="widget_action_photos">写真</string>
+    <string name="widget_action_files">ファイル</string>
+    <string name="widget_action_search">検索</string>
+    <string name="widget_nothing_running">実行中のタスクはありません</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">未読 %d 件</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">実行中 %d 件</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
+    <string name="widget_updated_at">%1$s に更新</string>
+    <string name="widget_empty_chats">チャットを始めるとここに更新が表示されます</string>
+    <string name="widget_signed_out_title">Okou にサインイン</string>
+    <string name="widget_signed_out_subtitle">チャットがここに表示されます</string>
+    <string name="widget_open_okou">Okou を開く</string>
+    <string name="widget_status_unread_row">未読</string>
+    <string name="widget_status_working_row">実行中</string>
+</resources>

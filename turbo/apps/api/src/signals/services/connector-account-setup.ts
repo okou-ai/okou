@@ -167,8 +167,6 @@ export function customAccountSetup(
       account.authMethod,
     ) &&
     customConnectorAccountStorageIsCompatible({
-      authMethod: account.authMethod,
-      mcpTransport: account.definitionMcpTransport,
       storageVersion: account.storageVersion,
       definitionStorageVersion: account.definitionStorageVersion,
     });

@@ -16,6 +16,8 @@ interface PushMessagingHost {
     val pushDiagnostics: PushDiagnostics
     val notificationTray: AndroidNotificationTray
     val pushForeground: PushForegroundTracker
+
+    suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {}
 }
 
 class OkouFirebaseMessagingService : FirebaseMessagingService() {
@@ -84,6 +86,15 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
             )
                 return false
             val posted = result == NotificationPostResult.Posted
+            withTimeoutOrNull(prefetchTimeoutMillis) {
+                try {
+                    app.onRunNotificationReceived(payload)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Best-effort widget refresh must never fail notification handling.
+                }
+            }
             val warmThread =
                 app.pushForeground.warmerFor(payload.userId, payload.workspaceId) ?: return posted
             withTimeoutOrNull(prefetchTimeoutMillis) {

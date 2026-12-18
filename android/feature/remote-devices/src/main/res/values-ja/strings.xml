@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_action_allow_hour">1 時間許可する</string>
+    <string name="chat_remote_access">リモートデバイスへのアクセス</string>
+    <string name="chat_remote_approval_failed">アクセスを許可できませんでした。</string>
+    <string name="chat_remote_allowed">アクセスを許可しました</string>
+    <string name="chat_remote_mac_access_scope">すべてのチャットで、エージェントはコマンドの実行、ファイルとネットワークへのアクセス、このMacの操作、リソース使用状況の確認ができます。</string>
+    <string name="chat_remote_approving">アクセスを許可しています…</string>
+    <string name="chat_remote_service_control">このコンピュータを操作</string>
+    <string name="chat_remote_service_exec">コマンドの実行</string>
+    <string name="chat_remote_service_fs">ファイルへのアクセス</string>
+    <string name="chat_remote_service_forward">接続可能な任意の TCP ポートを転送</string>
+    <string name="chat_remote_service_desktop">リモートデスクトップ</string>
+    <string name="chat_remote_service_resources">リソース</string>
+</resources>

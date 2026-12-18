@@ -9,7 +9,7 @@ import {
 
 import { createAppWithRoutes } from "../app-factory-core";
 import type { RouteEntry } from "../signals/route-entry";
-import type { TestContext } from "./test-context";
+import type { TestAppCacheNode, TestContext } from "./test-context";
 
 interface TestAppWithRoutesOptions {
   readonly context: TestContext;
@@ -57,6 +57,45 @@ async function requestApp(
   };
 }
 
+function cachedApp({
+  appCache,
+  signal,
+  routes,
+  rethrowErrors,
+}: {
+  readonly appCache: WeakMap<AbortSignal, TestAppCacheNode>;
+  readonly signal: AbortSignal;
+  readonly routes: readonly RouteEntry[];
+  readonly rethrowErrors?: boolean;
+}): ReturnType<typeof createAppWithRoutes> {
+  let existing = appCache.get(signal);
+  if (!existing) {
+    existing = { next: new WeakMap() };
+    appCache.set(signal, existing);
+  }
+  let node: TestAppCacheNode = existing;
+  for (const entry of routes) {
+    let child: TestAppCacheNode | undefined = node.next.get(entry);
+    if (!child) {
+      child = { next: new WeakMap() };
+      node.next.set(entry, child);
+    }
+    node = child;
+  }
+  const key = rethrowErrors ? "rethrowApp" : "defaultApp";
+  let app = node[key];
+  if (!app) {
+    app = createAppWithRoutes({ signal, routes });
+    if (rethrowErrors) {
+      app.onError((error) => {
+        throw error;
+      });
+    }
+    node[key] = app;
+  }
+  return app;
+}
+
 function createAppFetcher({
   context,
   routes,
@@ -64,15 +103,12 @@ function createAppFetcher({
   rethrowErrors,
 }: SetupAppWithRoutesOptions): ApiFetcher {
   return (args) => {
-    const app = createAppWithRoutes({
+    const app = cachedApp({
+      appCache: context.appCache,
       signal: signal ?? context.signal,
       routes,
+      rethrowErrors,
     });
-    if (rethrowErrors) {
-      app.onError((error) => {
-        throw error;
-      });
-    }
     return requestApp(app, args);
   };
 }

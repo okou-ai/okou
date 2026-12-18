@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">Dieses Projekt ist nicht verfügbar. Wähle ein anderes Ziel.</string>
     <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
     <string name="composer_project_destination">%1$s. Senden an %2$s</string>
-    <string name="composer_sending">Wird gesendet…</string>
     <string name="composer_retry">Dieselbe Nachricht erneut senden</string>
     <string name="updates_title">App-Updates</string>
     <string name="updates_installed">Aktuelle Version: %1$s</string>
@@ -96,28 +95,6 @@
         <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
         <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
-    <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
-    <string name="chat_remote_access">Fernzugriff auf Geräte</string>
-    <string name="chat_remote_service_control">Diesen Computer steuern</string>
-    <string name="chat_remote_service_exec">Befehle ausführen</string>
-    <string name="chat_remote_service_fs">Dateizugriff</string>
-    <string name="chat_remote_service_forward">Alle erreichbaren TCP-Ports weiterleiten</string>
-    <string name="chat_remote_service_desktop">Remotedesktop</string>
-    <string name="chat_remote_service_resources">Ressourcen</string>
-    <string name="chat_remote_mac_access_scope">In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.</string>
-    <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
-    <string name="conversation_action_allow_hour">Für 1 Stunde erlauben</string>
-    <string name="conversation_action_checking">Anfrage wird geprüft…</string>
-    <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
-    <string name="chat_remote_approving">Zugriff wird erlaubt…</string>
-    <string name="chat_remote_approval_failed">Zugriff konnte nicht erlaubt werden.</string>
-    <string name="chat_remote_allowed">Zugriff erlaubt</string>
-    <string name="conversation_action_access_followup_failed">Zugriff erlaubt. Die Folgenachricht konnte nicht gesendet werden.</string>
-    <string name="conversation_action_followup_sent">Folgenachricht gesendet</string>
-    <string name="chat_followup_rejected">Folgenachricht abgelehnt</string>
-    <string name="chat_followup_revoked">Folgenachricht zurückgezogen</string>
-    <string name="conversation_action_cancelled">Anfrage abgebrochen</string>
     <string name="conversation_browser_session_title">Cloud-Browser</string>
     <string name="conversation_browser_session_live">Aktiv</string>
     <string name="conversation_browser_session_stopped">Gestoppt</string>
@@ -127,7 +104,6 @@
     <string name="banking_title">Zugriff auf persönliche Bankkonten</string>
     <string name="banking_scope">Nur Lesen · Automatisierungen aus</string>
     <string name="conversation_action_check_status">Status prüfen</string>
-    <string name="conversation_action_continue">Weiter</string>
     <string name="banking_connect">Bank verbinden</string>
     <string name="banking_review">Konten auswählen</string>
     <string name="banking_manage">Verwalten</string>
@@ -215,7 +191,4 @@
     <string name="elicitation_min_length">Muss mindestens %1$s Zeichen lang sein.</string>
     <string name="elicitation_min_number">Muss mindestens %1$s sein.</string>
     <string name="elicitation_select_at_least_one">Wählen Sie mindestens eine Option aus.</string>
-    <string name="verification_email">E-Mail-Bestätigungscode</string>
-    <string name="verification_sms">SMS-Bestätigungscode</string>
-    <string name="verification_authenticator">Code der Authenticator-App</string>
 </resources>

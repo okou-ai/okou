@@ -160,7 +160,7 @@ export function buildFeishuAgentResponseMessage(args: {
         { tag: "hr" },
         {
           tag: "markdown",
-          content: `*${args.footerText}*`,
+          content: `<font color='grey'>*${args.footerText}*</font>`,
           text_size: "notation",
         },
       ]

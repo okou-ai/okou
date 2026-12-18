@@ -26,10 +26,10 @@ export async function validatePermanentOrgPlanEntitlementState(
         const orgId = `entitlement_${randomUUID()}`;
         orgIds.push(orgId);
         for (const state of [
-          { status: "active", showUsagePack: true },
-          { status: "suspended", showUsagePack: false },
-          { status: "active", showUsagePack: false },
-          { status: "active", showUsagePack: true },
+          { status: "active", showUsagePack: true, cn2RelayAllowed: false },
+          { status: "suspended", showUsagePack: false, cn2RelayAllowed: true },
+          { status: "active", showUsagePack: false, cn2RelayAllowed: true },
+          { status: "active", showUsagePack: true, cn2RelayAllowed: false },
         ]) {
           const [written] = await db
             .insert(orgPlanEntitlements)
@@ -56,6 +56,7 @@ export async function validatePermanentOrgPlanEntitlementState(
           assert.deepEqual(rows, [written]);
           assert.equal(written.status, state.status);
           assert.equal(written.showUsagePack, state.showUsagePack);
+          assert.equal(written.cn2RelayAllowed, state.cn2RelayAllowed);
           assert.equal(written.source, source);
           assert.equal(written.baseConcurrencyLimit, 7);
         }

@@ -4,9 +4,14 @@ import ai.okou.android.auth.SessionModel
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.view.ViewGroup
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -34,6 +39,29 @@ class MainActivityLaunchTest {
         val info =
             app.packageManager.getActivityInfo(ComponentName(app, MainActivity::class.java), 0)
         assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+    }
+
+    @Test
+    fun manifestDeclaresCredentialAssetStatements() {
+        val info =
+            app.packageManager.getApplicationInfo(
+                app.packageName,
+                PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+            )
+        val resourceId = checkNotNull(info.metaData).getInt("asset_statements")
+        assertEquals(R.string.asset_statements, resourceId)
+
+        val statements = Json.parseToJsonElement(app.getString(resourceId)).jsonArray
+        val sites = statements.map { entry ->
+            val statement = entry.jsonObject
+            val relations =
+                statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
+            val target = statement.getValue("target").jsonObject
+            assertEquals("web", target.getValue("namespace").jsonPrimitive.content)
+            target.getValue("site").jsonPrimitive.content
+        }
+        assertEquals(listOf("https://okou.ai", "https://app.okou.ai"), sites)
     }
 
     @Test

@@ -1,3 +1,4 @@
+import CCState
 import CCStateSwiftUI
 import ChatData
 import SwiftUI
@@ -83,12 +84,14 @@ private struct MailDraftBatchLinkValue: View {
   let link: MailDraftBatchLinkStore
   let approvals: ApprovalCardRegistry
   @LoadableValue private var batch: Loadable<ChatMailDraftBatch?>
+  @LoadableValue private var bounceEnabled: Loadable<Bool>
   @State private var store: MailDraftBatchStore?
 
   init(link: MailDraftBatchLinkStore, approvals: ApprovalCardRegistry) {
     self.link = link
     self.approvals = approvals
     _batch = LoadableValue(task: link.batch, keepLast: true)
+    _bounceEnabled = LoadableValue(approvals.mailBounceEnabled)
   }
 
   private var loaded: ChatMailDraftBatch? { batch.data ?? nil }
@@ -98,7 +101,8 @@ private struct MailDraftBatchLinkValue: View {
       // The first confirmed read builds the review. Later reads only change its status, so a
       // failed or missing re-read never dismisses an open review or stops its sends.
       if let store {
-        MailDraftBatchCard(store: store, link: link, batch: batch)
+        MailDraftBatchCard(
+          store: store, link: link, batch: batch, showsBounce: bounceEnabled.data == true)
       } else {
         switch batch {
         case .hasData(.some), .loading:
@@ -120,7 +124,6 @@ private struct MailDraftBatchLinkValue: View {
     .task(id: loaded != nil) {
       if let loaded { store = approvals.mailDraftBatch(link.action, batch: loaded) }
     }
-    .onDisappear { store?.cancelSending() }
   }
 }
 
@@ -147,44 +150,54 @@ private struct MailDraftBatchCard: View {
   let link: MailDraftBatchLinkStore
   /// The latest batch read; its members' statuses are Okou's record as of that read.
   let batch: Loadable<ChatMailDraftBatch?>
+  let showsBounce: Bool
   @LoadableValue private var values: Loadable<[MailDraftBatchStore.Item]>
   @LoadableValue private var working: Loadable<Bool>
+  @LoadableValue private var reviewLoading: Loadable<Bool>
+  @LoadableValue private var batchResult: Loadable<MailDraftBatchResult?>
   @LoadableValue private var activation: Loadable<[Int]>
   @State private var showsDetails = false
-  @State private var reviewReady = false
   @State private var filter = Filter.all
   @State private var visibleLimit = pageSize
   @State private var selected = Set<String>()
-  @State private var selectionInitialized = false
+  @State private var touched = Set<String>()
   @State private var expanded = Set<String>()
   @State private var confirmation: MailDraftBatchConfirmation?
 
   init(
     store: MailDraftBatchStore, link: MailDraftBatchLinkStore,
-    batch: Loadable<ChatMailDraftBatch?>
+    batch: Loadable<ChatMailDraftBatch?>, showsBounce: Bool
   ) {
     self.store = store
     self.link = link
     self.batch = batch
+    self.showsBounce = showsBounce
     _values = LoadableValue(store.items)
     _working = LoadableValue(store.workingValue)
+    _reviewLoading = LoadableValue(store.reviewLoadingValue)
+    _batchResult = LoadableValue(store.resultValue)
     _activation = LoadableValue(store.activationValue)
   }
 
   private var items: [MailDraftBatchStore.Item] { values.data ?? [] }
   private var isWorking: Bool { working.data ?? false }
+  private var isLoadingReview: Bool { reviewLoading.data ?? false }
+  private var result: MailDraftBatchResult? { batchResult.data ?? nil }
   private var readyIDs: [String] { items.filter(\.isReady).map(\.id) }
   private var selectedIDs: [String] { readyIDs.filter { selected.contains($0) } }
+
+  private var storedMembersByID: [String: ChatMailDraftBatch.Member] {
+    guard case .hasData(let value?) = batch else { return [:] }
+    return Dictionary(
+      value.drafts.map { ($0.mailDraftId.lowercased(), $0) },
+      uniquingKeysWith: { first, _ in first })
+  }
+
   private var summaryStatus: String {
     switch batch {
     case .hasData(let value?):
-      let record = Dictionary(
-        value.drafts.map { ($0.mailDraftId, $0.status) }, uniquingKeysWith: { first, _ in first })
-      // A member read or written during this visit is newer than the batch's record.
-      let statuses = items.map { item in item.draft?.status ?? record[item.id].flatMap { $0 } }
-      let sent = statuses.filter { $0 == .sent }.count
-      let unsent = statuses.filter { $0 == .draft }.count
-      return String(localized: "\(sent) sent · \(unsent) not sent")
+      return mailBatchSummaryStatus(
+        items: items, stored: value.drafts, showsBounce: showsBounce)
     case .hasData(nil):
       return String(localized: "Email batch unavailable")
     case .loading:
@@ -193,21 +206,24 @@ private struct MailDraftBatchCard: View {
       return String(localized: "View details to try again")
     }
   }
+
   private var filtered: [MailDraftBatchStore.Item] {
-    items.filter { item in
+    let members = storedMembersByID
+    return items.filter { item in
+      let status = item.summary?.status ?? members[item.id]?.status
       switch filter {
-      case .all: true
-      case .draft: item.draft?.status == .draft
-      case .sent: item.draft?.status == .sent
+      case .all: return true
+      case .draft: return status == .draft
+      case .sent: return status == .sent
       }
     }
   }
+
   private var filteredReadyIDs: Set<String> { Set(filtered.filter(\.isReady).map(\.id)) }
   private var filteredIDs: Set<String> { Set(filtered.map(\.id)) }
 
   var body: some View {
     Button {
-      reviewReady = false
       visibleLimit = Self.pageSize
       showsDetails = true
     } label: {
@@ -218,87 +234,113 @@ private struct MailDraftBatchCard: View {
     .buttonStyle(.plain)
     .accessibilityIdentifier("mail-draft-batch")
     .sheet(isPresented: $showsDetails) {
-      let rows = filtered
-      let visible = rows.prefix(visibleLimit)
-      OkouApprovalSheet(title: store.title, detents: [.large]) {
-        if case .hasError(let error) = batch {
-          OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) { link.refresh() }
-        }
-        controls
-        ForEach(visible) { item in
-          if let card = store.cards.first(where: { $0.id == item.id }) {
-            MailDraftBatchRow(
-              store: store, card: card, item: item,
-              selected: selection(item), expanded: expansion(item.id),
-              confirmation: $confirmation,
-              commandsDisabled: !reviewReady || isWorking || confirmation != nil
-            )
-            .onAppear {
-              if item.id == visible.last?.id && visible.count < rows.count {
-                visibleLimit = visible.count + Self.pageSize
-              }
+      sheetContent
+    }
+  }
+
+  private var sheetContent: some View {
+    let rows = filtered
+    let visible = rows.prefix(visibleLimit)
+    return OkouApprovalSheet(title: store.title, detents: [.large]) {
+      if case .hasError(let error) = batch {
+        OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) { link.refresh() }
+      }
+      controls
+      ForEach(visible) { item in
+        if let card = store.cards.first(where: { $0.id == item.id }) {
+          MailDraftBatchRow(
+            store: store, card: card, item: item, showsBounce: showsBounce,
+            selected: selection(item), expanded: expansion(item.id),
+            confirmation: $confirmation,
+            commandsDisabled: isWorking || confirmation != nil
+          )
+          .onAppear {
+            if item.id == visible.last?.id && visible.count < rows.count {
+              visibleLimit = visible.count + Self.pageSize
             }
           }
         }
-      } footer: {
-        Button {
-          confirmation = .send(selectedIDs)
-        } label: {
-          ChatSettingsActionLabel(
-            title: reviewReady ? sendTitle : "Send", isBusy: !reviewReady || isWorking)
-        }
-        .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
-        .disabled(!reviewReady || isWorking || selectedIDs.isEmpty || confirmation != nil)
       }
-      // Only an open review reads its emails, again whenever the conversation reactivates them.
-      .task(id: activation.data ?? []) {
-        await store.refresh()
-        guard !Task.isCancelled else { return }
-        initializeSelection()
-        reviewReady = true
-      }
-      .onChange(of: filter) { visibleLimit = Self.pageSize }
-      .onDisappear { store.cancelSending() }
-      .confirmationDialog(
-        confirmationTitle,
-        isPresented: Binding(
-          get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-        titleVisibility: .visible, presenting: confirmation
-      ) { pending in
-        switch pending {
-        case .send(let ids):
-          Button("Send") {
-            confirmation = nil
-            Task { await store.send(ids: ids) }
-          }
-        case .discard(let id):
-          Button("Discard", role: .destructive) {
-            confirmation = nil
-            Task { await store.discard(id: id) }
-          }
+    } footer: {
+      footerContent
+    }
+    // Stream verified headers whenever the sheet opens or the conversation reactivates them.
+    .task(id: activation.data ?? []) {
+      await store.refresh()
+    }
+    .onChange(of: readyIDs, initial: true) { _, newReady in
+      syncAutoSelection(ready: newReady)
+    }
+    .onChange(of: filter) { visibleLimit = Self.pageSize }
+    .confirmationDialog(
+      confirmationTitle,
+      isPresented: Binding(
+        get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+      titleVisibility: .visible, presenting: confirmation
+    ) { pending in
+      switch pending {
+      case .send(let ids):
+        Button("Send") {
+          confirmation = nil
+          Task { await store.send(ids: ids) }
         }
-        Button("Cancel", role: .cancel) { confirmation = nil }
+      case .discard(let id):
+        Button("Discard", role: .destructive) {
+          confirmation = nil
+          Task { await store.discard(id: id) }
+        }
+      }
+      Button("Cancel", role: .cancel) { confirmation = nil }
+    } message: { pending in
+      if case .send(let ids) = pending,
+        let summary = mailBatchConfirmationRecipients(ids: ids, items: items)
+      {
+        Text(verbatim: summary)
       }
     }
   }
 
-  private var sendTitle: LocalizedStringKey {
-    selectedIDs.count == readyIDs.count
-      ? "Send all (\(selectedIDs.count))"
-      : "Send selected (\(selectedIDs.count))"
+  private var footerContent: some View {
+    VStack(alignment: .trailing, spacing: OkouSpace.xs) {
+      if let result, !isWorking {
+        Text(verbatim: mailBatchResultSummary(result))
+          .font(.okou(.footnote))
+          .foregroundStyle(result.isClean ? OkouColor.mutedForeground : OkouColor.destructive)
+      }
+      Button {
+        confirmation = .send(selectedIDs)
+      } label: {
+        ChatSettingsActionLabel(
+          title: sendTitle, isBusy: isWorking || (isLoadingReview && selectedIDs.isEmpty))
+      }
+      .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
+      .disabled(isWorking || selectedIDs.isEmpty || confirmation != nil)
+    }
   }
 
-  private func initializeSelection() {
-    guard !selectionInitialized else { return }
-    selected = Set(store.readyIDs)
-    selectionInitialized = true
+  private var sendTitle: LocalizedStringKey {
+    if !readyIDs.isEmpty, selectedIDs.count == readyIDs.count {
+      return "Send all (\(selectedIDs.count))"
+    }
+    return "Send selected (\(selectedIDs.count))"
+  }
+
+  /// Auto-selects ready drafts as they stream in without overriding manual user toggles.
+  private func syncAutoSelection(ready: [String]) {
+    let readySet = Set(ready)
+    selected.formIntersection(readySet)
+    for id in ready where !touched.contains(id) {
+      selected.insert(id)
+    }
   }
 
   private var confirmationTitle: String {
     switch confirmation {
-    case .send(let ids): String(localized: "Send \(ids.count) emails?")
-    case .discard: String(localized: "Discard this draft?")
-    case nil: ""
+    case .send(let ids):
+      if ids.count == 1 { return String(localized: "Send this email?") }
+      return String(localized: "Send \(ids.count) emails?")
+    case .discard: return String(localized: "Discard this draft?")
+    case nil: return ""
     }
   }
 
@@ -311,6 +353,8 @@ private struct MailDraftBatchCard: View {
         isOn: Binding(
           get: { !filteredReadyIDs.isEmpty && filteredReadyIDs.isSubset(of: selected) },
           set: { value in
+            store.clearResult()
+            touched.formUnion(filteredReadyIDs)
             if value {
               selected.formUnion(filteredReadyIDs)
             } else {
@@ -318,8 +362,7 @@ private struct MailDraftBatchCard: View {
             }
           })
       )
-      .disabled(
-        !reviewReady || isWorking || filteredReadyIDs.isEmpty || confirmation != nil)
+      .disabled(isWorking || filteredReadyIDs.isEmpty || confirmation != nil)
       Button(
         expanded.isSuperset(of: filteredIDs)
           ? String(localized: "Collapse all") : String(localized: "Expand all")
@@ -338,6 +381,8 @@ private struct MailDraftBatchCard: View {
     Binding(
       get: { item.isReady && selected.contains(item.id) },
       set: { value in
+        store.clearResult()
+        touched.insert(item.id)
         if value, item.isReady { selected.insert(item.id) } else { selected.remove(item.id) }
       })
   }
@@ -355,25 +400,27 @@ private struct MailDraftBatchRow: View {
   let store: MailDraftBatchStore
   let card: MailDraftCardStore
   let item: MailDraftBatchStore.Item
+  let showsBounce: Bool
   @Binding var selected: Bool
   @Binding var expanded: Bool
   @Binding var confirmation: MailDraftBatchConfirmation?
   let commandsDisabled: Bool
-  @LoadableValue private var phase: Loadable<ChatMailDraft?>
+  @LoadableValue private var hasDetailDemand: Loadable<Bool>
 
   init(
     store: MailDraftBatchStore, card: MailDraftCardStore, item: MailDraftBatchStore.Item,
-    selected: Binding<Bool>, expanded: Binding<Bool>,
+    showsBounce: Bool, selected: Binding<Bool>, expanded: Binding<Bool>,
     confirmation: Binding<MailDraftBatchConfirmation?>, commandsDisabled: Bool
   ) {
     self.store = store
     self.card = card
     self.item = item
+    self.showsBounce = showsBounce
     _selected = selected
     _expanded = expanded
     _confirmation = confirmation
     self.commandsDisabled = commandsDisabled
-    _phase = LoadableValue(task: card.value, keepLast: true)
+    _hasDetailDemand = LoadableValue(card.requested)
   }
 
   var body: some View {
@@ -382,13 +429,17 @@ private struct MailDraftBatchRow: View {
         VStack(alignment: .leading, spacing: OkouSpace.xs) {
           Text(verbatim: subject)
             .font(.okou(.body).weight(.medium))
-          if let draft = item.draft {
-            Text(verbatim: String(localized: "\(provider(draft)) · From: \(draft.from)"))
-              .font(.okou(.subheadline))
-              .foregroundStyle(OkouColor.mutedForeground)
-            Text(verbatim: status(draft))
+          if let summary = item.summary {
+            if let recipientLine = mailRecipientSummary(summary) {
+              Text(verbatim: recipientLine)
+                .font(.okou(.subheadline))
+                .foregroundStyle(OkouColor.mutedForeground)
+            }
+            Text(verbatim: "\(provider(summary.provider)) · \(status(summary))")
               .font(.okou(.footnote))
-              .foregroundStyle(OkouColor.mutedForeground)
+              .foregroundStyle(
+                showsBounce && summary.hasBounces
+                  ? OkouColor.destructive : OkouColor.mutedForeground)
           }
         }
       }
@@ -397,20 +448,15 @@ private struct MailDraftBatchRow: View {
         details
       }
       .accessibilityLabel(String(localized: "Email details: \(subject)"))
+      .task(id: expanded) {
+        if expanded, item.draft == nil {
+          await store.loadDetails(id: item.id)
+        }
+      }
       if let error = item.attempt.error {
         OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
       }
-      if case .hasError(let error) = phase {
-        OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) {
-          await store.refresh(id: item.id)
-        }
-      } else if phase.state == .loading, item.draft == nil {
-        OkouLoadingRow("Loading email draft…")
-      } else if case .hasData(nil) = phase {
-        OkouApprovalStatusRow(
-          message: String(localized: "Email draft unavailable. It was sent or deleted elsewhere."),
-          icon: "mail")
-      }
+      rowStatusNotices
       if item.attempt.requiresReadback {
         Button("Check draft status") { Task { await store.refresh(id: item.id) } }
           .disabled(item.attempt.isWorking)
@@ -418,44 +464,72 @@ private struct MailDraftBatchRow: View {
     }
   }
 
-  @ViewBuilder private var details: some View {
-    if let draft = item.draft {
-      OkouApprovalDetailRow(title: "Provider", value: provider(draft))
-      OkouApprovalDetailRow(
-        title: "From", value: draft.fromName.map { "\($0) <\(draft.from)>" } ?? draft.from)
-      OkouApprovalDetailRow(title: "To", value: draft.to.joined(separator: ", "))
-      if !draft.cc.isEmpty {
-        OkouApprovalDetailRow(title: "Cc", value: draft.cc.joined(separator: ", "))
+  @ViewBuilder private var rowStatusNotices: some View {
+    if hasDetailDemand.data == true {
+      MailDraftBatchDetailErrorRow(store: store, card: card, id: item.id)
+    }
+    if item.reviewFailed, hasDetailDemand.data != true {
+      OkouLoadErrorRow(message: String(localized: "Could not load email draft.")) {
+        await store.refresh(id: item.id)
       }
-      if !draft.bcc.isEmpty {
-        OkouApprovalDetailRow(title: "Bcc", value: draft.bcc.joined(separator: ", "))
+    } else if item.reviewUnavailable {
+      OkouApprovalStatusRow(
+        message: String(localized: "Email draft unavailable. It was sent or deleted elsewhere."),
+        icon: "mail")
+    } else if item.summary == nil, !item.reviewFailed {
+      OkouLoadingRow("Loading email draft…")
+    }
+  }
+
+  @ViewBuilder private var details: some View {
+    if let summary = item.summary {
+      if showsBounce, let bounces = summary.bounces, !bounces.isEmpty {
+        OkouApprovalStatusRow(
+          message: mailBounceSummary(bounces), icon: "circle-alert", tone: .destructive)
+      }
+      OkouApprovalDetailRow(title: "Provider", value: provider(summary.provider))
+      if let draft = item.draft {
+        OkouApprovalDetailRow(
+          title: "From", value: draft.fromName.map { "\($0) <\(draft.from)>" } ?? draft.from)
+      }
+      OkouApprovalDetailRow(title: "To", value: summary.to.joined(separator: ", "))
+      if !summary.cc.isEmpty {
+        OkouApprovalDetailRow(title: "Cc", value: summary.cc.joined(separator: ", "))
+      }
+      if !summary.bcc.isEmpty {
+        OkouApprovalDetailRow(title: "Bcc", value: summary.bcc.joined(separator: ", "))
       }
       OkouApprovalDetailRow(title: "Subject", value: subject)
-      OkouApprovalDetailRow(title: "Status", value: status(draft))
-      if draft.detailAvailable {
-        Text(verbatim: draft.body)
-          .font(.okou(.body))
-          .textSelection(.enabled)
-        if !draft.attachments.isEmpty {
-          OkouApprovalDetailRow(
-            title: "Attachments", value: draft.attachments.map(\.filename).joined(separator: ", "))
+      OkouApprovalDetailRow(title: "Status", value: status(summary))
+      if let draft = item.draft {
+        if draft.detailAvailable {
+          Text(verbatim: draft.body)
+            .font(.okou(.body))
+            .textSelection(.enabled)
+          if !draft.attachments.isEmpty {
+            OkouApprovalDetailRow(
+              title: "Attachments",
+              value: draft.attachments.map(\.filename).joined(separator: ", "))
+          }
         }
+        if let link = providerLink(draft) {
+          OkouApprovalLinkRow(
+            title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail",
+            destination: link)
+        }
+      } else if summary.detailAvailable {
+        OkouLoadingRow("Loading email message…")
       }
-      if draft.needsReconnect {
+      if summary.needsReconnect {
         OkouApprovalStatusRow(
           message: String(localized: "Reconnect your mail account on the web to send this draft."),
           icon: "mail")
       }
-      if let link = providerLink(draft) {
-        OkouApprovalLinkRow(
-          title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail",
-          destination: link)
-      }
-      if draft.status == .draft, draft.detailAvailable {
+      if summary.status == .draft, summary.detailAvailable {
         HStack(spacing: OkouSpace.sm) {
           Button("Discard", role: .destructive) { confirmation = .discard(item.id) }
             .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
-            .disabled(commandsDisabled || item.attempt.isWorking || item.attempt.requiresReadback)
+            .disabled(commandsDisabled || !item.isDiscardable)
           Button("Send") { confirmation = .send([item.id]) }
             .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
             .disabled(commandsDisabled || !item.isReady)
@@ -465,12 +539,12 @@ private struct MailDraftBatchRow: View {
   }
 
   private var subject: String {
-    guard let draft = item.draft else { return String(localized: "Email") }
-    return draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject
+    guard let summary = item.summary else { return String(localized: "Email") }
+    return summary.subject.isEmpty ? String(localized: "(No subject)") : summary.subject
   }
 
-  private func provider(_ draft: ChatMailDraft) -> String {
-    draft.provider == "outlook" ? "Outlook" : "Gmail"
+  private func provider(_ value: String) -> String {
+    value == "outlook" ? "Outlook" : "Gmail"
   }
 
   private func providerLink(_ draft: ChatMailDraft) -> URL? {
@@ -478,13 +552,122 @@ private struct MailDraftBatchRow: View {
     return URL(string: "https://mail.google.com/mail/u/0/#drafts")
   }
 
-  private func status(_ draft: ChatMailDraft) -> String {
+  private func status(_ summary: ChatMailReviewDraft) -> String {
     if item.attempt.requiresReadback { return String(localized: "Check draft status") }
-    return switch draft.status {
+    if showsBounce, summary.hasBounces { return String(localized: "Bounced") }
+    return switch summary.status {
     case .draft: String(localized: "Draft · not sent")
+    case .queued: String(localized: "Queued")
     case .sending: String(localized: "Sending…")
     case .sent: String(localized: "Sent")
     case .deleted: String(localized: "Discarded")
     }
   }
+}
+
+private struct MailDraftBatchDetailErrorRow: View {
+  let store: MailDraftBatchStore
+  let id: String
+  @LoadableValue private var phase: Loadable<ChatMailDraft?>
+
+  init(store: MailDraftBatchStore, card: MailDraftCardStore, id: String) {
+    self.store = store
+    self.id = id
+    _phase = LoadableValue(task: card.value, keepLast: true)
+  }
+
+  var body: some View {
+    if case .hasError(let error) = phase {
+      OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) {
+        await store.refresh(id: id)
+      }
+    }
+  }
+}
+
+private func mailBatchSummaryStatus(
+  items: [MailDraftBatchStore.Item], stored: [ChatMailDraftBatch.Member], showsBounce: Bool
+) -> String {
+  let record = Dictionary(
+    stored.map { ($0.mailDraftId.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+  var sent = 0
+  var queued = 0
+  var unsent = 0
+  var bounced = 0
+  for item in items {
+    let member = record[item.id]
+    let status = item.summary?.status ?? member?.status
+    switch status {
+    case .sent: sent += 1
+    case .queued: queued += 1
+    case .draft: unsent += 1
+    case .sending, .deleted, nil: break
+    }
+    if showsBounce, item.summary?.hasBounces == true || member?.bounced == true {
+      bounced += 1
+    }
+  }
+  var parts: [String] = []
+  if sent > 0 { parts.append(String(localized: "\(sent) sent")) }
+  if queued > 0 { parts.append(String(localized: "\(queued) queued")) }
+  if unsent > 0 || parts.isEmpty { parts.append(String(localized: "\(unsent) not sent")) }
+  if bounced > 0 { parts.append(String(localized: "\(bounced) bounced")) }
+  return parts.joined(separator: " · ")
+}
+
+private func mailBatchResultSummary(_ result: MailDraftBatchResult) -> String {
+  var parts: [String] = []
+  if result.succeeded > 0 { parts.append(String(localized: "\(result.succeeded) sent")) }
+  if result.queued > 0 { parts.append(String(localized: "\(result.queued) queued")) }
+  if result.failed > 0 { parts.append(String(localized: "\(result.failed) failed")) }
+  if result.awaitingConfirmation > 0 {
+    parts.append(String(localized: "\(result.awaitingConfirmation) check status"))
+  }
+  if result.notStarted > 0 { parts.append(String(localized: "\(result.notStarted) not sent")) }
+  if result.skipped > 0 { parts.append(String(localized: "\(result.skipped) skipped")) }
+  return parts.joined(separator: " · ")
+}
+
+private func mailRecipientSummary(_ summary: ChatMailReviewDraft) -> String? {
+  let total = summary.to.count + summary.cc.count + summary.bcc.count
+  let first: String?
+  if let recipient = summary.to.first {
+    first = recipient
+  } else if let recipient = summary.cc.first {
+    first = String(localized: "Cc \(recipient)")
+  } else if let recipient = summary.bcc.first {
+    first = String(localized: "Bcc \(recipient)")
+  } else {
+    first = nil
+  }
+  guard let first else { return nil }
+  return total > 1 ? "\(first) +\(total - 1)" : first
+}
+
+private func mailBatchConfirmationRecipients(
+  ids: [String], items: [MailDraftBatchStore.Item]
+) -> String? {
+  let selected = Set(ids.map { $0.lowercased() })
+  let summaries = items.compactMap { item -> ChatMailReviewDraft? in
+    selected.contains(item.id) ? item.summary : nil
+  }
+  guard !summaries.isEmpty else { return nil }
+  if summaries.count == 1, let only = summaries.first {
+    var lines: [String] = []
+    if !only.to.isEmpty {
+      lines.append(String(localized: "To: \(only.to.joined(separator: ", "))"))
+    }
+    if !only.cc.isEmpty {
+      lines.append(String(localized: "Cc: \(only.cc.joined(separator: ", "))"))
+    }
+    if !only.bcc.isEmpty {
+      lines.append(String(localized: "Bcc: \(only.bcc.joined(separator: ", "))"))
+    }
+    return lines.isEmpty ? nil : lines.joined(separator: "\n")
+  }
+  let recipients = summaries.compactMap(mailRecipientSummary)
+  let preview = recipients.prefix(3).joined(separator: ", ")
+  let extra = recipients.count > 3 ? " +\(recipients.count - 3)" : ""
+  let header = String(localized: "Each recipient gets their own email.")
+  return preview.isEmpty ? header : "\(header)\n\(preview)\(extra)"
 }

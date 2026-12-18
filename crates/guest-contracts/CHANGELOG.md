@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.46.1...guest-contracts-v0.47.0) (2026-12-18)
+
+
+### Features
+
+* **runner:** log bounded oom domain summary in exec operation terminal result ([#57480](https://github.com/okou-ai/okou/issues/57480)) ([a959595](https://github.com/okou-ai/okou/commit/a9595956d12b4964c05b0a794aa65a7581970ef3))
+
 ## [0.46.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.46.0...guest-contracts-v0.46.1) (2026-12-17)
 
 

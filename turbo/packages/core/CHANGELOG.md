@@ -17,6 +17,46 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.995.0](https://github.com/okou-ai/okou/compare/core-v8.994.0...core-v8.995.0) (2026-12-18)
+
+
+### Features
+
+* **node-tunnel:** roll out tunnel v3 beta with bounded quic receive windows ([#57535](https://github.com/okou-ai/okou/issues/57535)) ([cd35707](https://github.com/okou-ai/okou/commit/cd357076dacd029443e1ee174c483858b7813463))
+
+
+### Bug Fixes
+
+* **api:** preserve nested error causes and claude dual-failure context in logs ([#57477](https://github.com/okou-ai/okou/issues/57477)) ([384518c](https://github.com/okou-ai/okou/commit/384518c10f2c7492cbb199e837bfe9b81947e6c8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.69.0
+
+## [8.994.0](https://github.com/okou-ai/okou/compare/core-v8.993.0...core-v8.994.0) (2026-12-18)
+
+
+### Features
+
+* **connectors:** gate managed gmail mcp oauth for staff ([#57500](https://github.com/okou-ai/okou/issues/57500)) ([18883cf](https://github.com/okou-ai/okou/commit/18883cfec48b61630955344b74873ff7eee90823))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.68.0
+
+## [8.993.0](https://github.com/okou-ai/okou/compare/core-v8.992.0...core-v8.993.0) (2026-12-18)
+
+
+### Features
+
+* enable mail batch send and bounce status by default for all workspaces ([#57381](https://github.com/okou-ai/okou/issues/57381)) ([5b9da70](https://github.com/okou-ai/okou/commit/5b9da7045b01caf60b1ce80e98c03c10b5dc756c))
+
 ## [8.992.0](https://github.com/okou-ai/okou/compare/core-v8.991.1...core-v8.992.0) (2026-12-17)
 
 

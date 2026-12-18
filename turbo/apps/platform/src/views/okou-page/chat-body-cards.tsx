@@ -106,14 +106,9 @@ const CHAT_INLINE_IMAGE_PREVIEW_CLASS = cn(
   CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS,
   "bg-muted/30",
 );
-const CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS = cn(
-  CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS,
-  "bg-black",
-);
 const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
   "aspect-[16/10] w-[min(100%,400px)] max-w-full rounded-lg",
   CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS,
-  "bg-black",
 );
 
 function ChatImagePreviewLink({
@@ -247,7 +242,7 @@ export function ChatVideoPreviewButton({
       className={cn(
         "group/video-preview relative inline-flex items-center justify-center overflow-hidden",
         compact
-          ? CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS
+          ? CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS
           : CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS,
       )}
     >

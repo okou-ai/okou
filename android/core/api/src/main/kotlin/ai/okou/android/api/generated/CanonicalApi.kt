@@ -677,24 +677,6 @@ interface CanonicalApi {
 
     @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
 
-    @POST("/api/android-push-registrations")
-    suspend fun `registerAndroidPush`(
-        @Header("Authorization") token: String,
-        @Body body: RegisterAndroidPushRequest,
-    ): Response<Unit>
-
-    @HTTP(method = "DELETE", path = "/api/android-push-registrations", hasBody = true)
-    suspend fun `unregisterAndroidPush`(
-        @Header("Authorization") token: String,
-        @Body body: UnregisterAndroidPushRequest,
-    ): Response<Unit>
-
-    @POST("/api/android-notifications/reconcile")
-    suspend fun `reconcileAndroidNotifications`(
-        @Header("Authorization") token: String,
-        @Body body: ReconcileAndroidNotificationsRequest,
-    ): Response<ReconcileAndroidNotificationsResponse>
-
     @POST("/api/chat-threads")
     suspend fun `createThread`(
         @Header("Authorization") token: String,
@@ -727,25 +709,6 @@ interface CanonicalApi {
         @Path("threadId") `pathThreadId`: String,
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
-
-    @GET("/api/remote-devices/directory")
-    suspend fun `remoteDeviceDirectory`(
-        @Header("Authorization") token: String,
-    ): Response<RemoteDeviceDirectory>
-
-    @POST("/api/chat-threads/{threadId}/remote-connection-approval")
-    suspend fun `approveRemoteConnection`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Body body: ApproveRemoteConnectionRequest,
-    ): Response<RemoteDevice>
-
-    @PUT("/api/remote-devices/{deviceId}/service-access")
-    suspend fun `setRemoteDeviceServiceAccess`(
-        @Header("Authorization") token: String,
-        @Path("deviceId") `pathDeviceId`: String,
-        @Body body: SetRemoteDeviceServiceAccessRequest,
-    ): Response<Unit>
 
     @GET("/api/onboarding/status")
     suspend fun `onboardingStatus`(

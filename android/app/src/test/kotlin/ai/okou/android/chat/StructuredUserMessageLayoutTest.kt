@@ -10,6 +10,8 @@ import ai.okou.android.historyEventWire
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -204,6 +206,48 @@ class StructuredUserMessageLayoutTest {
             compose.onNodeWithTag("message_body_wider-bubble").getUnclippedBoundsInRoot().width
         assertTrue(compactWidth < 260.dp)
         assertTrue(widerWidth > 280.dp)
+    }
+
+    @Test
+    fun rejectedUserMessageOmitsErrorMarkerAndKeepsNotSentIndicator() {
+        val event =
+            HistoryEvent.decode(
+                historyEventWire(
+                    HISTORY_RUN,
+                    1,
+                    type = "input.rejected",
+                    run = null,
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}""",
+                ),
+            )
+        val transcript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(event),
+                    HistoryCursor(event.id, event.seqId),
+                ),
+            )
+        val entry = ConversationMessage(transcript.messages.single())
+        compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
+
+        compose.onNodeWithText("Hello", useUnmergedTree = true).assertIsDisplayed()
+        compose
+            .onNodeWithText("insufficient_credits", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+        compose
+            .onNodeWithTag("message_delivery_indicator", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose
+            .onNode(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    compose.activity.getString(R.string.history_rejected),
+                ),
+                useUnmergedTree = true,
+            )
+            .assertIsDisplayed()
     }
 
     private fun entry(vararg parts: String): ConversationMessage {

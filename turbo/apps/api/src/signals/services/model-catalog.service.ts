@@ -440,6 +440,11 @@ export function catalogDisplayName(
   return catalog.byModel.get(model)?.displayName ?? model;
 }
 
+/** The catalog short name; unknown IDs are shown verbatim. */
+export function catalogShortName(catalog: ModelCatalog, model: string): string {
+  return catalog.byModel.get(model)?.shortName ?? model;
+}
+
 const HISTORICAL_USAGE_MODEL_PREFIXES = [
   "openai/",
   "anthropic/",

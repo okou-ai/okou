@@ -8,12 +8,15 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { addPersonalSubscription } from "./helpers/personal-subscription";
 import {
   createFeishuPublicInbox,
   expectFeishuFile,
   feishuFileKey,
+  feishuThread,
   providerHistoryMessage,
 } from "./helpers/public-feishu-inbox";
 
@@ -86,9 +89,21 @@ async function chatAndReply(platform: FeishuPlatform) {
   expect(inbox.installation.reactionCount(incoming.messageId)).toBe(1);
   const answer = "The approval checklist is ready to review.";
   await inbox.finish(execution, answer);
-  expect(
-    JSON.stringify(inbox.installation.replies(incoming.messageId)),
-  ).toContain(answer);
+  const replies = inbox.installation.replies(incoming.messageId);
+  expect(replies).toHaveLength(1);
+  expect(JSON.parse(replies[0]?.content ?? "")).toMatchObject({
+    body: {
+      elements: [
+        { tag: "markdown", content: answer },
+        { tag: "hr" },
+        {
+          tag: "markdown",
+          content: "<font color='grey'>*Fable 5.1 Max*</font>",
+          text_size: "notation",
+        },
+      ],
+    },
+  });
 }
 
 test(
@@ -317,12 +332,69 @@ test(
       inbox.finish(firstRun),
       inbox.finish(secondRun, answer),
     ]);
-    const serializedReplies = JSON.stringify(
-      inbox.installation.replies(secondMention.messageId),
+    const replies = inbox.installation.replies(secondMention.messageId);
+    expect(replies).toHaveLength(1);
+    expect(JSON.parse(replies[0]?.content ?? "")).toMatchObject({
+      body: {
+        elements: [
+          { tag: "markdown", content: answer },
+          { tag: "hr" },
+          {
+            tag: "markdown",
+            content: `<font color='grey'>*Reply to <at id=${secondOpenId}></at>*</font>`,
+            text_size: "notation",
+          },
+        ],
+      },
+    });
+  },
+);
+
+test(
+  "feishu-conversation-021 hides auto model footers and formats effort and fast tier for explicit models",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await createFeishuPublicInbox(context, "feishu", {
+      skipPersonalModel: true,
+    });
+    const autoIncoming = inbox.message("Summarize today's notes");
+    const autoRun = await inbox.receive(autoIncoming);
+    const autoAnswer = "Notes summarized.";
+    await inbox.finish(autoRun, autoAnswer);
+    const autoReplies = inbox.installation.replies(autoIncoming.messageId);
+    expect(autoReplies).toHaveLength(1);
+    expect(JSON.parse(autoReplies[0]?.content ?? "")).toMatchObject({
+      body: {
+        elements: [{ tag: "markdown", content: autoAnswer }],
+      },
+    });
+
+    await addPersonalSubscription(context, inbox.admin, "codex-oauth-token");
+    await createChatFilesBddApi(context).updateThreadModelSelection(
+      inbox.admin,
+      feishuThread(autoRun),
+      "gpt-6-luna",
+      { codexServiceTier: "fast", reasoningEffort: "xhigh" },
     );
-    expect(serializedReplies).toContain(answer);
-    expect(serializedReplies).toContain(
-      `Reply to <at id=${secondOpenId}></at>`,
-    );
+
+    const fastIncoming = inbox.message("Draft the release announcement");
+    const fastRun = await inbox.receive(fastIncoming);
+    const fastAnswer = "Release announcement draft ready.";
+    await inbox.finish(fastRun, fastAnswer);
+    const fastReplies = inbox.installation.replies(fastIncoming.messageId);
+    expect(fastReplies).toHaveLength(1);
+    expect(JSON.parse(fastReplies[0]?.content ?? "")).toMatchObject({
+      body: {
+        elements: [
+          { tag: "markdown", content: fastAnswer },
+          { tag: "hr" },
+          {
+            tag: "markdown",
+            content: "<font color='grey'>*6 Luna xHigh Fast*</font>",
+            text_size: "notation",
+          },
+        ],
+      },
+    });
   },
 );

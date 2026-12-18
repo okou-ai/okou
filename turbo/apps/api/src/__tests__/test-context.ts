@@ -5,6 +5,7 @@ import {
   expect,
   onTestFinished,
 } from "vitest";
+import type { Hono } from "hono";
 import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios-client-compatibility";
 import { createStore } from "ccstate";
 import { closeDbPool } from "../lib/db";
@@ -17,13 +18,21 @@ import { updateMaxAutonomyBudgetForTest$ } from "../signals/autonomy-budget-limi
 import { clearMockListStripeInvoices } from "../signals/external/stripe-client";
 import { clearAllDetached, settleIncludingAbort } from "../signals/utils";
 import { flushWaitUntilForTest } from "../signals/context/wait-until";
+import type { RouteEntry } from "../signals/route-entry";
 import { beginCaseDatabase } from "../test-fixtures/case-database";
 import { getApiTestMocks, type ApiTestMocks } from "./mocks";
+
+export interface TestAppCacheNode {
+  readonly next: WeakMap<RouteEntry, TestAppCacheNode>;
+  defaultApp?: Hono;
+  rethrowApp?: Hono;
+}
 
 export interface TestContext {
   readonly signal: AbortSignal;
   readonly mocks: ApiTestMocks;
   readonly sessionHistoryBlobs: Map<string, Uint8Array>;
+  readonly appCache: WeakMap<AbortSignal, TestAppCacheNode>;
 }
 
 export const desktopCompatibility: { minimumSupportedVersion: string | null } =
@@ -82,6 +91,7 @@ export function testContext(): TestContext {
     },
     mocks: getApiTestMocks(),
     sessionHistoryBlobs: new Map<string, Uint8Array>(),
+    appCache: new WeakMap<AbortSignal, TestAppCacheNode>(),
   };
 
   beforeEach(() => {

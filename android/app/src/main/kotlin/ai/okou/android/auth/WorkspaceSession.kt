@@ -4,7 +4,6 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -47,6 +46,7 @@ import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.CanonicalRemoteDeviceActionService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
@@ -188,8 +188,7 @@ class CanonicalWorkspaceSession(
     WorkflowService,
     ChatAttachmentService,
     ComposerWorkflowService,
-    ConversationShareService,
-    RemoteDeviceActionService {
+    ConversationShareService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
         ai.okou.android.foryou.CanonicalForYouService(api)
     }
@@ -238,19 +237,8 @@ class CanonicalWorkspaceSession(
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(api)
-    override val remoteDevices: RemoteDeviceActionService
-        get() = this
-
-    override suspend fun remoteDeviceDirectory() = api.remoteDeviceDirectory()
-
-    override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
-        api.approveRemoteConnection(threadId, deviceId)
-
-    override suspend fun approveRemoteDeviceService(
-        deviceId: String,
-        target: RemoteDeviceAccessTarget,
-        threadId: String,
-    ) = api.approveRemoteDeviceService(deviceId, target, threadId)
+    override val remoteDevices: RemoteDeviceActionService =
+        CanonicalRemoteDeviceActionService(transport, api::reverify)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_card"
+    android:padding="6dp">
+
+    <LinearLayout
+        android:id="@+id/widget_qc_new_chat"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_alignParentTop="true"
+        android:background="@drawable/bg_widget_primary_pill"
+        android:contentDescription="@string/shortcut_new_chat_long"
+        android:gravity="center"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        tools:ignore="UseCompoundDrawables">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_edit_square"
+            android:tint="@color/okou_widget_on_primary_container"
+            tools:ignore="UseAppTint" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/shortcut_new_chat_short"
+            android:textColor="@color/okou_widget_on_primary_container"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/widget_qc_new_chat"
+        android:layout_alignParentBottom="true"
+        android:layout_marginTop="4dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/widget_qc_voice"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_tonal_tile"
+            android:contentDescription="@string/shortcut_voice_long"
+            android:minWidth="48dp"
+            android:minHeight="48dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_mic"
+                android:tint="@color/okou_widget_on_secondary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_qc_camera"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_tonal_tile"
+            android:contentDescription="@string/shortcut_camera_long"
+            android:minWidth="48dp"
+            android:minHeight="48dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_photo_camera"
+                android:tint="@color/okou_widget_on_secondary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_qc_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_tonal_tile"
+            android:contentDescription="@string/widget_action_search"
+            android:minWidth="48dp"
+            android:minHeight="48dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/okou_ic_search"
+                android:tint="@color/okou_widget_on_secondary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+    </LinearLayout>
+</RelativeLayout>

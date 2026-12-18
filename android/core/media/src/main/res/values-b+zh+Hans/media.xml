@@ -19,7 +19,12 @@
     <string name="artifact_image_zoom_in">放大</string>
     <string name="artifact_image_zoom_out">缩小</string>
     <string name="artifact_next_item">下一项</string>
+    <string name="artifact_open_denied">无法打开此文件。</string>
+    <string name="artifact_open_failed">无法准备打开此文件。</string>
+    <string name="artifact_open_no_app">没有可打开此文件的应用。</string>
+    <string name="artifact_open_preparing">正在准备打开…</string>
     <string name="artifact_open_website">在浏览器中打开</string>
+    <string name="artifact_open_with">用其他应用打开</string>
     <string name="artifact_pause">暂停</string>
     <string name="artifact_pdf_loading">正在加载 PDF…</string>
     <string name="artifact_play">播放</string>

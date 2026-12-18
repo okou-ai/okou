@@ -2370,6 +2370,42 @@ for (const scenario of [
     },
     webcredentials: { apps: ["C5UWSXYB67.ai.okou.ios"] },
   });
+  const assetLinks = await worker.fetch(
+    new Request("https://app.okou.ai/.well-known/assetlinks.json"),
+    {},
+  );
+  assert.equal(assetLinks.status, 200);
+  assert.equal(assetLinks.headers.get("Content-Type"), "application/json");
+  assert.equal(assetLinks.headers.get("Cache-Control"), "public, max-age=3600");
+  assert.deepEqual(await assetLinks.json(), [
+    {
+      relation: ["delegate_permission/common.get_login_creds"],
+      target: {
+        namespace: "android_app",
+        package_name: "ai.okou.android",
+        sha256_cert_fingerprints: [
+          "FA:3D:67:27:D9:03:07:2B:35:2F:CA:62:1F:BC:4F:21:8B:20:4A:DC:6E:F7:DE:D2:A1:5F:23:B1:2C:31:C9:F1",
+        ],
+      },
+    },
+  ]);
+  const assetLinksHead = await worker.fetch(
+    new Request("https://app.okou.ai/.well-known/assetlinks.json", {
+      method: "HEAD",
+    }),
+    {},
+  );
+  assert.equal(assetLinksHead.status, 200);
+  assert.equal(assetLinksHead.headers.get("Content-Type"), "application/json");
+  assert.equal(await assetLinksHead.text(), "");
+  const assetLinksPost = await worker.fetch(
+    new Request("https://app.okou.ai/.well-known/assetlinks.json", {
+      method: "POST",
+    }),
+    {},
+  );
+  assert.equal(assetLinksPost.status, 405);
+  assert.equal(assetLinksPost.headers.get("Allow"), "GET, HEAD");
   const id = "11111111-2222-4333-8444-555555555555";
   const recovery = await worker.fetch(
     new Request(

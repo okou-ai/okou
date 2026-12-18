@@ -337,8 +337,7 @@ async fn standalone(fix: bool) -> io::Result<bool> {
     } else {
         report.line("OK", "Enrollment", "Credential present");
     }
-    let standard = path == home.join(".config/okou/node.json")
-        || path == home.join(".config/okou/gateway.json");
+    let standard = path == home.join(".config/okou/node.json");
     if fix
         && installed
         && standard

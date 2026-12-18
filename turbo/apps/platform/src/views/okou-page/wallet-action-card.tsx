@@ -68,7 +68,7 @@ function WalletActionLink({
       aria-label={title}
       onClick={onClick}
       className={cn(
-        buttonVariants({ variant: "outline", size: "sm" }),
+        buttonVariants({ size: "sm" }),
         "h-9 w-full shrink-0 gap-1.5 @[640px]:w-auto",
       )}
     >
@@ -150,7 +150,6 @@ function WalletConnectCard({
     <WalletCard title={title} description={description}>
       {status?.status === "authorized" ? (
         <Button
-          variant="outline"
           size="sm"
           className="h-9 w-full shrink-0 gap-1.5 @[640px]:w-auto"
           disabled={continuation.state !== "idle"}

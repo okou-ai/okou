@@ -2,7 +2,7 @@
 
 mod containment;
 
-pub use containment::OomClassification;
+pub use containment::{OomClassification, OomTerminalSummary};
 
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};

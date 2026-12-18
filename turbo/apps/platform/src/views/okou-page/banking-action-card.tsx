@@ -406,7 +406,6 @@ function ConnectBankButton({
     <div className="mt-4 flex w-full shrink-0 justify-end @[900px]:w-auto">
       <Button
         size="sm"
-        variant="outline"
         className="h-9 w-full @[900px]:w-auto"
         disabled={busy}
         onClick={() => {
@@ -453,7 +452,6 @@ function BankingRepairNotices({
         </div>
         <Button
           size="sm"
-          variant="outline"
           disabled={busy}
           onClick={() => {
             openConnect("fix", institution.institutionLoginId);

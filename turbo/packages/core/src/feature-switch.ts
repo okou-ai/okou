@@ -152,12 +152,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WorkflowRecap]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show workflow recap cards instead of Mermaid diagrams in chat and an overview with triggers and the recap flow on workflow detail pages.",
-    enabled: true,
-  },
   [FeatureSwitchKey.MarkdownFootnotes]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -279,6 +273,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the test-oauth connector, a synthetic OAuth 2.0 provider used only for automated tests. Off in prod.",
     enabled: false,
   },
+  [FeatureSwitchKey.GmailMcpConnector]: {
+    maintainer: "yuma@okou.ai",
+    description: "Connect Gmail through Google's official MCP server.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
     description: "Reserved for upcoming Google OAuth changes.",
@@ -338,8 +338,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.NodeTunnelV3]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Enable Okou Tunnel v3 (native iroh QUIC and pure-browser iroh-wasm) for hosts advertising node.tunnel.v3.",
+      "Use Tunnel v3 for encrypted connections to computers running a compatible version of Okou Desktop or Okou Node.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
 };
 

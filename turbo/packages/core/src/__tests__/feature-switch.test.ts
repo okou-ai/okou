@@ -21,7 +21,9 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.Computers,
+    FeatureSwitchKey.NodeTunnelV3,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
@@ -51,7 +53,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
-    [FeatureSwitchKey.WorkflowRecap, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -278,6 +279,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.PiDelegation].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.NodeTunnelV3].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.ComputerAccessLimit].rolloutStage).toBe(
       "released",
     );

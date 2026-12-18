@@ -97,12 +97,18 @@ mod wasm_client {
     use std::sync::Arc;
 
     use futures_util::lock::Mutex;
-    use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt, presets};
+    use iroh::endpoint::{
+        Connection, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
+    };
     use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr};
     use js_sys::Uint8Array;
     use wasm_bindgen::prelude::*;
 
     use super::{TUNNEL_V3_ALPN, validate_relay_url};
+
+    // Match the receive credit advertised by native Tunnel v3 endpoints.
+    const STREAM_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
+    const CONNECTION_RECEIVE_WINDOW: u32 = 64 * 1024 * 1024;
 
     fn js_err(message: impl std::fmt::Display) -> JsValue {
         JsValue::from_str(&message.to_string())
@@ -266,9 +272,14 @@ mod wasm_client {
             relay_map = relay_map.with_auth_token(token);
         }
 
+        let transport = QuicTransportConfig::builder()
+            .stream_receive_window(VarInt::from_u32(STREAM_RECEIVE_WINDOW))
+            .receive_window(VarInt::from_u32(CONNECTION_RECEIVE_WINDOW))
+            .build();
         let endpoint = Endpoint::builder(presets::Minimal)
             .clear_address_lookup()
             .relay_mode(RelayMode::Custom(relay_map))
+            .transport_config(transport)
             .bind()
             .await
             .map_err(|err| js_err(format!("iroh-wasm endpoint bind failed: {err}")))?;

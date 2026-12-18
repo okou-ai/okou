@@ -32,7 +32,7 @@ export function GmailAttachmentCard({
       </div>
       <Button
         type="button"
-        className="h-9 w-full shrink-0 bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed @[640px]:w-auto"
+        className="h-9 w-full shrink-0 @[640px]:w-auto"
         disabled={!input}
         onClick={() => {
           input?.click();

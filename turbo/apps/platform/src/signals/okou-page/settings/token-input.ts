@@ -10,19 +10,10 @@ export function hasTokenInputValue(value: string | undefined): boolean {
 
 export function sanitizeTokenInputRecord(
   values: Record<string, string>,
-  options?: { readonly preserveWhitespaceKeys?: ReadonlySet<string> },
 ): Record<string, string> {
-  const preserveWhitespaceKeys: ReadonlySet<string> =
-    options?.preserveWhitespaceKeys ?? new Set<string>();
-
   return Object.fromEntries(
     Object.entries(values).map(([key, value]) => {
-      return [
-        key,
-        preserveWhitespaceKeys.has(key)
-          ? value.trim()
-          : sanitizeTokenInput(value),
-      ];
+      return [key, sanitizeTokenInput(value)];
     }),
   );
 }

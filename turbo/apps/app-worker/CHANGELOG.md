@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.16.0](https://github.com/okou-ai/okou/compare/app-worker-v1.15.167...app-worker-v1.16.0) (2026-12-18)
+
+
+### Features
+
+* **android,app-worker:** enable credential asset links and clerk passkey reverification ([#57484](https://github.com/okou-ai/okou/issues/57484)) ([a866021](https://github.com/okou-ai/okou/commit/a866021f23800c1307513bcf9a6f0dd9f95b02f0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.69.0
+    * @okouai/core bumped to 8.995.0
+
+## [1.15.167](https://github.com/okou-ai/okou/compare/app-worker-v1.15.166...app-worker-v1.15.167) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.68.0
+    * @okouai/core bumped to 8.994.0
+
+## [1.15.166](https://github.com/okou-ai/okou/compare/app-worker-v1.15.165...app-worker-v1.15.166) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.993.0
+
 ## [1.15.165](https://github.com/okou-ai/okou/compare/app-worker-v1.15.164...app-worker-v1.15.165) (2026-12-17)
 
 

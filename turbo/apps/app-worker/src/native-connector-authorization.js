@@ -1,5 +1,8 @@
 const NATIVE_AUTHORIZATION_PATH = "/native/connector-authorization";
 const APP_ID = "C5UWSXYB67.ai.okou.ios";
+const ANDROID_PACKAGE_NAME = "ai.okou.android";
+const ANDROID_RELEASE_SHA256 =
+  "FA:3D:67:27:D9:03:07:2B:35:2F:CA:62:1F:BC:4F:21:8B:20:4A:DC:6E:F7:DE:D2:A1:5F:23:B1:2C:31:C9:F1";
 const ASSOCIATION = JSON.stringify({
   applinks: {
     details: [
@@ -17,29 +20,46 @@ const ASSOCIATION = JSON.stringify({
   },
   webcredentials: { apps: [APP_ID] },
 });
+// Scope strictly to credential sharing (password/passkey autofill). Do not grant
+// handle_all_urls here because app.okou.ai owns browser OAuth callbacks and web-only flows.
+const ASSET_LINKS = JSON.stringify([
+  {
+    relation: ["delegate_permission/common.get_login_creds"],
+    target: {
+      namespace: "android_app",
+      package_name: ANDROID_PACKAGE_NAME,
+      sha256_cert_fingerprints: [ANDROID_RELEASE_SHA256],
+    },
+  },
+]);
 const ATTEMPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export function nativeConnectorAuthorizationResponse(request, url) {
   const association =
     url.pathname === "/.well-known/apple-app-site-association";
-  if (!association && url.pathname !== NATIVE_AUTHORIZATION_PATH) return null;
+  const assetLinks = url.pathname === "/.well-known/assetlinks.json";
+  if (
+    !association &&
+    !assetLinks &&
+    url.pathname !== NATIVE_AUTHORIZATION_PATH
+  ) {
+    return null;
+  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new globalThis.Response(null, {
       status: 405,
       headers: { Allow: "GET, HEAD" },
     });
   }
-  if (association) {
-    return new globalThis.Response(
-      request.method === "HEAD" ? null : ASSOCIATION,
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "public, max-age=3600",
-        },
+  if (association || assetLinks) {
+    const body = association ? ASSOCIATION : ASSET_LINKS;
+    return new globalThis.Response(request.method === "HEAD" ? null : body, {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "public, max-age=3600",
       },
-    );
+    });
   }
 
   const attemptId = url.searchParams.get("attemptId");

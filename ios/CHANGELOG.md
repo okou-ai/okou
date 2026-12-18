@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.108.1](https://github.com/okou-ai/okou/compare/ios-v0.108.0...ios-v0.108.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **connectors:** preserve manual secret spaces and expand web manual auth config ([#57488](https://github.com/okou-ai/okou/issues/57488)) ([2df8118](https://github.com/okou-ai/okou/commit/2df8118062f763ae48dfd3526f04768fc550243b))
+* **mail:** let users retry gmail draft reads after connection timeouts ([#57507](https://github.com/okou-ai/okou/issues/57507)) ([93de91b](https://github.com/okou-ai/okou/commit/93de91b73a6a11ffb32923dc7c62d2d74969d357))
+
+## [0.108.0](https://github.com/okou-ai/okou/compare/ios-v0.107.1...ios-v0.108.0) (2026-12-18)
+
+
+### Features
+
+* **ios:** align bulk email sending and batch review with web ([#57451](https://github.com/okou-ai/okou/issues/57451)) ([e544504](https://github.com/okou-ai/okou/commit/e54450449bd654773c766bd84e24c714bf30284d))
+
 ## [0.107.1](https://github.com/okou-ai/okou/compare/ios-v0.107.0...ios-v0.107.1) (2026-12-17)
 
 

@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import type { BuiltinPresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { fetchResource } from "../../lib/resource-fetch.ts";
 import { onDomEventFn, onRef } from "../utils.ts";
@@ -26,55 +26,23 @@ export interface AdvanceTemplatePreviewBeat {
   readonly slideCount: number;
 }
 
-function applyFrameTheme(frame: HTMLIFrameElement, themeCss: string): void {
-  // A registered frame is mounted and same-origin (`allow-same-origin`), so it
-  // always has a document; one that does not is a broken sandbox, not a state.
+function applyFrameTheme(
+  frame: HTMLIFrameElement,
+  themeCss: string,
+): Document | null {
+  // A replacement document can exist before its head does. Its load event
+  // will apply the latest selection even if we skip this repaint.
   const frameDocument = frame.contentDocument;
-  if (frameDocument === null) {
-    throw new Error("A themed template preview frame has no document");
+  if (frameDocument === null || frameDocument.head === null) {
+    return null;
   }
   applyPresentationPreviewThemeStyle(frameDocument, themeCss);
+  return frameDocument;
 }
 
 function beatStepForIndex(beats: readonly number[], beatIndex: number): number {
   const clamped = Math.max(0, Math.min(beats.length, beatIndex));
   return clamped > 0 ? (beats[clamped - 1] ?? 0) : 0;
-}
-
-/**
- * The frames showing a template's slides, and the theme they are painted in.
- * A frame takes the current theme each time its document loads, and
- * `repaint$` restyles every mounted frame in place when the theme changes.
- */
-function createThemedFrameSignals(themeCss$: Computed<string>) {
-  const frames$ = state<ReadonlySet<HTMLIFrameElement>>(new Set());
-  const setFrameRef$ = onRef(
-    command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
-      frame.addEventListener(
-        "load",
-        onDomEventFn(() => {
-          applyFrameTheme(frame, get(themeCss$));
-        }),
-        { signal },
-      );
-      set(frames$, (frames) => {
-        return new Set(frames).add(frame);
-      });
-      signal.addEventListener("abort", () => {
-        set(frames$, (frames) => {
-          const next = new Set(frames);
-          next.delete(frame);
-          return next;
-        });
-      });
-    }),
-  );
-  const repaint$ = command(({ get }, themeCss: string) => {
-    for (const frame of get(frames$)) {
-      applyFrameTheme(frame, themeCss);
-    }
-  });
-  return { setFrameRef$, repaint$ };
 }
 
 async function loadTemplatePreview(item: BuiltinPresentationTemplateItem) {
@@ -104,16 +72,14 @@ function resolveSlideBeats(
 
 function createAdvanceBeatCommand({
   internalSelection$,
-  stageFrames$,
+  stageFrames,
   stageSlideBeats$,
   beatIndex$,
 }: {
   readonly internalSelection$: ReturnType<
     typeof state<TemplatePreviewSelection | null>
   >;
-  readonly stageFrames$: ReturnType<
-    typeof state<ReadonlyMap<number, HTMLIFrameElement>>
-  >;
+  readonly stageFrames: ReadonlyMap<number, HTMLIFrameElement>;
   readonly stageSlideBeats$: ReturnType<
     typeof state<ReadonlyMap<number, readonly number[]>>
   >;
@@ -127,7 +93,7 @@ function createAdvanceBeatCommand({
       }
       const slideIndex = selection.index;
       const frameDocument =
-        get(stageFrames$).get(slideIndex)?.contentDocument ?? null;
+        stageFrames.get(slideIndex)?.contentDocument ?? null;
       if (frameDocument === null) {
         return;
       }
@@ -154,7 +120,7 @@ function createAdvanceBeatCommand({
         return;
       }
       const nextDocument =
-        get(stageFrames$).get(nextSlideIndex)?.contentDocument ?? null;
+        stageFrames.get(nextSlideIndex)?.contentDocument ?? null;
       const nextBeats =
         nextDocument !== null
           ? resolveSlideBeats(
@@ -182,16 +148,13 @@ function createAdvanceBeatCommand({
   );
 }
 
-function createStageFrameBeatSignals({
-  themeCss$,
-  internalSelection$,
-}: {
-  readonly themeCss$: Computed<string>;
-  readonly internalSelection$: ReturnType<
-    typeof state<TemplatePreviewSelection | null>
-  >;
-}) {
-  const stageFrames$ = state<ReadonlyMap<number, HTMLIFrameElement>>(new Map());
+function createPreviewFrameSignals(
+  internalSelection$: ReturnType<typeof state<TemplatePreviewSelection | null>>,
+) {
+  // Only loaded frames participate in repaint and beat navigation. Their
+  // lifetime belongs to this preview's refs, not to reactive selection state.
+  const thumbnails = new Set<HTMLIFrameElement>();
+  const stageFrames = new Map<number, HTMLIFrameElement>();
   const stageSlideBeats$ = state<ReadonlyMap<number, readonly number[]>>(
     new Map(),
   );
@@ -201,12 +164,21 @@ function createStageFrameBeatSignals({
     return (get(stageSlideBeats$).get(index)?.length ?? 0) > 0;
   });
   const syncLoad$ = command(
-    ({ get, set }, frame: HTMLIFrameElement, slideIndex: number) => {
-      applyFrameTheme(frame, get(themeCss$));
-      const frameDocument = frame.contentDocument;
+    (
+      { get, set },
+      frame: HTMLIFrameElement,
+      slideIndex: number | undefined,
+    ) => {
+      const selection = get(internalSelection$);
+      const frameDocument = applyFrameTheme(frame, selection?.themeCss ?? "");
       if (frameDocument === null) {
         return;
       }
+      if (slideIndex === undefined) {
+        thumbnails.add(frame);
+        return;
+      }
+      stageFrames.set(slideIndex, frame);
       const beats = collectPresentationBeats(frameDocument);
       set(stageSlideBeats$, (previous) => {
         const next = new Map(previous);
@@ -216,7 +188,7 @@ function createStageFrameBeatSignals({
       if (beats.length === 0) {
         return;
       }
-      const activeIndex = get(internalSelection$)?.index ?? 0;
+      const activeIndex = selection?.index ?? 0;
       const targetIndex =
         slideIndex === activeIndex
           ? Math.min(get(beatIndex$), beats.length)
@@ -228,12 +200,12 @@ function createStageFrameBeatSignals({
       );
     },
   );
-  const setStageFrameRef$ = onRef(
+  const setFrameRef$ = onRef(
     command(({ set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
-      const slideIndex = Number(frame.dataset.slideIndex);
-      if (!Number.isInteger(slideIndex) || slideIndex < 0) {
-        return;
-      }
+      const slideIndex =
+        frame.dataset.slideIndex === undefined
+          ? undefined
+          : Number(frame.dataset.slideIndex);
       frame.addEventListener(
         "load",
         onDomEventFn(() => {
@@ -241,25 +213,20 @@ function createStageFrameBeatSignals({
         }),
         { signal },
       );
-      set(stageFrames$, (frames) => {
-        const next = new Map(frames);
-        next.set(slideIndex, frame);
-        return next;
-      });
       signal.addEventListener("abort", () => {
-        set(stageFrames$, (frames) => {
-          if (frames.get(slideIndex) !== frame) {
-            return frames;
-          }
-          const next = new Map(frames);
-          next.delete(slideIndex);
-          return next;
-        });
+        if (slideIndex === undefined) {
+          thumbnails.delete(frame);
+        } else if (stageFrames.get(slideIndex) === frame) {
+          stageFrames.delete(slideIndex);
+        }
       });
     }),
   );
-  const repaint$ = command(({ get }, themeCss: string) => {
-    for (const frame of get(stageFrames$).values()) {
+  const repaint$ = command((_, themeCss: string) => {
+    for (const frame of thumbnails) {
+      applyFrameTheme(frame, themeCss);
+    }
+    for (const frame of stageFrames.values()) {
       applyFrameTheme(frame, themeCss);
     }
   });
@@ -269,8 +236,7 @@ function createStageFrameBeatSignals({
   });
   const resetSlide$ = command(({ get, set }, slideIndex: number) => {
     set(beatIndex$, 0);
-    const frameDocument =
-      get(stageFrames$).get(slideIndex)?.contentDocument ?? null;
+    const frameDocument = stageFrames.get(slideIndex)?.contentDocument ?? null;
     if (frameDocument === null) {
       return;
     }
@@ -285,13 +251,13 @@ function createStageFrameBeatSignals({
   });
   const advanceBeat$ = createAdvanceBeatCommand({
     internalSelection$,
-    stageFrames$,
+    stageFrames,
     stageSlideBeats$,
     beatIndex$,
   });
   return {
     activeSlideHasBeats$,
-    setStageFrameRef$,
+    setFrameRef$,
     repaint$,
     resetAll$,
     resetSlide$,
@@ -320,11 +286,8 @@ function createTemplatePreviewSignals() {
     const item = get(item$);
     return item === null ? null : loadTemplatePreview(item);
   });
-  const themeCss$ = computed((get) => {
-    return get(internalSelection$)?.themeCss ?? "";
-  });
   // One document per slide, without a theme. A theme is applied to the frames
-  // showing them in place (`setThemedFrameRef$`), so switching it repaints
+  // showing them in place (`setFrameRef$`), so switching it repaints
   // the slides instead of reloading every frame.
   const slideDocuments$ = computed(async (get) => {
     const template = await get(template$);
@@ -341,11 +304,7 @@ function createTemplatePreviewSignals() {
       }) ?? []
     );
   });
-  const themedFrames = createThemedFrameSignals(themeCss$);
-  const stageFrames = createStageFrameBeatSignals({
-    themeCss$,
-    internalSelection$,
-  });
+  const frames = createPreviewFrameSignals(internalSelection$);
   const select$ = command(({ get, set }, selection: SelectTemplatePreview) => {
     const previousItem = get(internalItem$);
     const previousSelection = get(internalSelection$);
@@ -360,28 +319,28 @@ function createTemplatePreviewSignals() {
       themeCss: selection.themeCss,
     });
     if (templateChanged) {
-      set(stageFrames.resetAll$);
+      set(frames.resetAll$);
     } else if (slideChanged) {
-      set(stageFrames.resetSlide$, selection.index);
+      set(frames.resetSlide$, selection.index);
     }
-    set(themedFrames.repaint$, selection.themeCss);
-    set(stageFrames.repaint$, selection.themeCss);
+    if (previousSelection?.themeCss !== selection.themeCss) {
+      set(frames.repaint$, selection.themeCss);
+    }
   });
   const clear$ = command(({ set }) => {
     set(internalItem$, null);
     set(internalSelection$, null);
-    set(stageFrames.resetAll$);
+    set(frames.resetAll$);
   });
   return {
     item$,
     template$,
     selection$,
     slideDocuments$,
-    activeSlideHasBeats$: stageFrames.activeSlideHasBeats$,
-    setThemedFrameRef$: themedFrames.setFrameRef$,
-    setStageFrameRef$: stageFrames.setStageFrameRef$,
+    activeSlideHasBeats$: frames.activeSlideHasBeats$,
+    setFrameRef$: frames.setFrameRef$,
     select$,
-    advanceBeat$: stageFrames.advanceBeat$,
+    advanceBeat$: frames.advanceBeat$,
     clear$,
   };
 }
@@ -394,8 +353,7 @@ export function createPresentationTemplatePreviewSignals() {
     openedTemplateSelection$: opened.selection$,
     openedTemplateSlideDocuments$: opened.slideDocuments$,
     openedTemplateActiveSlideHasBeats$: opened.activeSlideHasBeats$,
-    setOpenedTemplateFrameRef$: opened.setThemedFrameRef$,
-    setOpenedTemplateStageFrameRef$: opened.setStageFrameRef$,
+    setOpenedTemplateFrameRef$: opened.setFrameRef$,
     openPresentationTemplate$: opened.select$,
     selectOpenedTemplate$: opened.select$,
     advanceOpenedTemplateBeat$: opened.advanceBeat$,

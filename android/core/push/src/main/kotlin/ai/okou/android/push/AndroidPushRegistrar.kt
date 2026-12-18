@@ -1,9 +1,6 @@
 package ai.okou.android.push
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
@@ -51,7 +48,7 @@ class AndroidPushRegistrar(
     private val service: AndroidPushService,
     private val tokenProvider: PushTokenProvider,
     private val apiOrigin: String,
-    private val applicationId: RegisterAndroidPushRequestApplicationId?,
+    private val applicationId: PushApplicationId?,
     private val notificationsEnabled: () -> Boolean,
     private val ensureChannel: () -> Unit,
     private val scope: CoroutineScope,
@@ -180,7 +177,7 @@ class AndroidPushRegistrar(
                 try {
                     service.unregister(
                         session,
-                        UnregisterAndroidPushRequest(installationId, revision),
+                        PushUnregistrationRequest(installationId, revision),
                     )
                     store.clearBindingForSession(
                         apiOrigin,
@@ -355,7 +352,7 @@ class AndroidPushRegistrar(
         try {
             service.register(
                 session,
-                RegisterAndroidPushRequest(
+                PushRegistrationRequest(
                     installationId = installationId,
                     revision = revision,
                     fcmToken = token,
@@ -412,7 +409,7 @@ class AndroidPushRegistrar(
                 return
             }
         try {
-            service.unregister(session, UnregisterAndroidPushRequest(installationId, revision))
+            service.unregister(session, PushUnregistrationRequest(installationId, revision))
             store.clearBindingForSession(apiOrigin, session.userId, session.sessionId, revision)
         } catch (cancelled: CancellationException) {
             throw cancelled

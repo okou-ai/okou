@@ -272,21 +272,23 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const auth = get(runMcpAuth$);
-  const scope = await get(runMcpScope$);
-  signal.throwIfAborted();
+  const liveSelection = auth.capabilities.includes("connector-account:switch");
   const { slug, connectionId } = body.data;
-  if (scope.builtinConnectorSourceIds?.[slug] !== connectionId) {
+  if (
+    !liveSelection &&
+    auth.builtinConnectorSourceIds?.[slug] !== connectionId
+  ) {
     return notFound("Account is unavailable");
   }
   return set(
     runConnectorTool$,
     {
-      orgId: scope.orgId,
-      userId: scope.userId,
-      runId: scope.runId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      runId: auth.runId,
       slug,
       connectionId,
-      liveSelection: auth.capabilities.includes("connector-account:switch"),
+      liveSelection,
     },
     body.data,
     signal,

@@ -10,10 +10,12 @@ import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.PermissionDuration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -504,5 +506,36 @@ class ConnectorPolicyApprovalStoreTest {
                 },
             )
             assertNull(policy.awaitPhase(id, Phase.ReadFailed).chosenDuration)
+        }
+
+    @Test
+    fun cancelledReverificationRestoresReadyPhaseAndUnlocksDuration() =
+        withPolicyFixture { fixture, composer ->
+            val id = "30000000-0000-4000-8000-000000000039"
+            val policy = policyStore(fixture, composer)
+            policy.activate(id, permissionRequest())
+            policy.awaitPhase(id, Phase.Ready)
+
+            policy.selectDuration(id, PermissionDuration.Week)
+            val chosen = policy.entries.value.getValue(id)
+            val reverifyAttempts = AtomicInteger()
+            fixture.onReverify = {
+                reverifyAttempts.incrementAndGet()
+                throw CancellationException("Session reverification cancelled")
+            }
+
+            policy.confirmPolicy(id, chosen)
+            assertEquals(Phase.Applying, policy.entries.value[id]?.phase)
+            val restored = policy.awaitPhase(id, Phase.Ready)
+            assertEquals(1, reverifyAttempts.get())
+            assertNull(restored.selectedDuration)
+            assertEquals(PermissionDuration.Week, restored.chosenDuration)
+            assertTrue(fixture.firewallWrites.isEmpty())
+            assertTrue(composer.inputs.isEmpty())
+
+            fixture.onReverify = null
+            policy.confirmPolicy(id, restored)
+            assertEquals(Phase.Applied, policy.awaitPhase(id, Phase.Applied).phase)
+            assertEquals(1, fixture.firewallWrites.size)
         }
 }

@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.AndroidUpgradeRequiredErrorCode
 import ai.okou.android.api.generated.ApiError
 import ai.okou.android.api.generated.ApiErrorError
 import ai.okou.android.api.generated.ApiHeaders
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -60,6 +61,29 @@ class ApiTransportContractParityTest {
                             as ApiFailure.UpdateRequired
                     assertEquals("1.4.0", upgrade.requirement.minimumSupportedVersion)
                     assertEquals(api.updateRequired.value, transport.updateRequired.value)
+                }
+        }
+    }
+
+    @Test
+    fun reverifyChecksOrgReverificationPolicyAndPropagatesCancellation() = runTest {
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token(): String = "test-session"
+
+                override suspend fun reverify(required: suspend () -> Boolean) {
+                    check(required())
+                    throw IllegalArgumentException("cancelled")
+                }
+            }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"enabled":true,"required":true}"""))
+            ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
+                .use { api ->
+                    val result = runCatching { api.reverify() }
+                    assertEquals("cancelled", result.exceptionOrNull()?.message)
+                    assertEquals(1, server.requestCount)
+                    assertEquals("/api/org/reverification", server.requireRequest().path)
                 }
         }
     }
