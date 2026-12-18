@@ -362,6 +362,147 @@ test("the Tailwind lint cannot be disabled inline", async () => {
   );
 });
 
+test("black button fills fail the style command with a theme replacement", (t) => {
+  const root = createCommandWorkspace(t, {
+    [OTHER]:
+      '<Button className="bg-foreground text-background">Continue</Button>',
+  });
+  assertRejected(runPolicy(root), /Black button fill.*shared Button default/u);
+});
+
+test("button colors follow imported constants, class factories and returned styles", (t) => {
+  const root = createCommandWorkspace(t, {
+    "apps/platform/src/colors.ts":
+      'export const DARK = "bg-foreground text-background";',
+    "apps/platform/src/styles.ts":
+      'import { DARK } from "./colors"; export function primary() { return cn(DARK, "h-9"); }',
+    [OTHER]: `
+      import { primary as action } from "./styles";
+      const recipe = cva("bg-black text-white");
+      export const View = () => <>
+        <Button className={action()}>Send</Button>
+        <a href="/export" className={cn(buttonVariants(), action())}>Download</a>
+        <button className={recipe()}>Connect</button>
+      </>;
+    `,
+  });
+  const result = checkStylePolicy({ root, allowlist: EMPTY_ALLOWLIST });
+  assert.equal(result.issues.length, 3);
+  for (const issue of result.issues) {
+    assert.equal(issue.type, "button-color");
+    assert.equal(issue.file, OTHER);
+    assert.ok(issue.line > 1);
+  }
+});
+
+test("button lint recognizes black utilities, variants and literal color spellings", (t) => {
+  const root = createCommandWorkspace(t, { [OTHER]: "" });
+  for (const fill of [
+    "bg-black",
+    "bg-foreground",
+    "hover:bg-foreground-hover",
+    "sm:active:!bg-foreground-pressed",
+    "bg-neutral-900",
+    "bg-gray-950",
+    "bg-zinc-800",
+    "bg-black/90",
+    "bg-black/[0.9]",
+    "bg-black/[90%]",
+    "bg-[#000]",
+    "bg-[#242321]",
+    "bg-[#242424ee]",
+    "bg-[black]",
+    "bg-[rgb(36_35_33)]",
+    "bg-[rgba(0,0,0,0.9)]",
+    "bg-[rgb(10%_10%_10%)]",
+    "bg-[hsl(0_0%_14%)]",
+    "bg-[hsl(var(--foreground))]",
+    "bg-[var(--foreground)]",
+    "bg-(--foreground)",
+  ]) {
+    writeFileSync(
+      join(root, OTHER),
+      `<Button className="${fill}">Continue</Button>`,
+    );
+    const result = checkStylePolicy({ root, allowlist: EMPTY_ALLOWLIST });
+    assert.equal(result.issues.length, 1, fill);
+    assert.equal(result.issues[0].type, "button-color", fill);
+  }
+});
+
+test("button lint covers shared primitives, member controls and button roles", (t) => {
+  const root = createCommandWorkspace(t, {
+    "packages/ui/src/control.tsx": `export const Controls = () => <>
+      <ButtonBase className="bg-black" />
+      <ButtonPrimitive className={cn({ "bg-foreground": enabled })} />
+      <Toolbar.Button className={\`bg-black\`} />
+      <input type="submit" className="bg-black" />
+      <span role="button" className="bg-[#222]" />
+      <a href="/action" className="bg-black text-white">Continue</a>
+    </>;`,
+  });
+  const result = checkStylePolicy({ root, allowlist: EMPTY_ALLOWLIST });
+  assert.equal(result.issues.length, 6);
+  assert.ok(result.issues.every((issue) => issue.type === "button-color"));
+});
+
+test("renamed Button imports, spread props and inline fills still use the theme", (t) => {
+  const root = createCommandWorkspace(t, {
+    [OTHER]: `
+      import { Button as Action } from "@okouai/ui";
+      const props = { className: "bg-black" };
+      const style = { backgroundColor: "#242321" };
+      export const View = () => <>
+        <Action className="bg-foreground" />
+        <Button {...props} />
+        <Button style={style} />
+      </>;
+    `,
+  });
+  const result = checkStylePolicy({ root, allowlist: EMPTY_ALLOWLIST });
+  assert.equal(result.issues.length, 3);
+  assert.ok(result.issues.every((issue) => issue.type === "button-color"));
+});
+
+test("theme buttons, neutral actions, artwork and translucent media layers remain valid", (t) => {
+  const root = createCommandWorkspace(t, {
+    [OTHER]: `
+      const DARK = "bg-black";
+      function themed() {
+        function unrelated() { return DARK; }
+        return "bg-primary text-primary-foreground hover:bg-primary-hover";
+      }
+      export const View = () => <>
+        <Button className={themed()}>Continue</Button>
+        <Button variant="neutral" />
+        <Button variant="destructive" />
+        <input type="text" className="bg-black" />
+        <Button className="bg-black/10"><span className="bg-black/55" /></Button>
+        <Button className="bg-[#ffffff]" />
+        <div className={DARK}><video className="bg-black" /></div>
+        <a href="/video" className="bg-black"><video /></a>
+        <button className="aspect-video"><span className="bg-black" /><video /></button>
+        <div className="bg-foreground text-background">Artwork</div>
+      </>;
+    `,
+  });
+  assert.equal(runPolicy(root).status, 0);
+});
+
+test("scope shadowing and cyclic class aliases cannot hide a black button", (t) => {
+  const root = createCommandWorkspace(t, {
+    [OTHER]: `
+      const DARK = "bg-black";
+      function themed() { const DARK = "bg-primary"; return <Button className={DARK} />; }
+      const A = B; const B = A;
+      export const View = () => <Button className={cn(A, DARK)}>Continue</Button>;
+    `,
+  });
+  const result = checkStylePolicy({ root, allowlist: EMPTY_ALLOWLIST });
+  assert.equal(result.issues.length, 1);
+  assert.equal(result.issues[0].type, "button-color");
+});
+
 // An allowlist that authorizes exactly one selector, optionally inside a scope.
 function selectorAllowlist(file, selector, extra = {}) {
   return {

@@ -253,7 +253,13 @@ function WorkflowCapabilityCard({
   );
 }
 
-function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
+function CapabilityCards({
+  signals,
+  presentationPage,
+}: {
+  readonly signals: ComposerSignals;
+  readonly presentationPage: boolean;
+}) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
     return $.chat.capabilityHome.create.title;
@@ -303,7 +309,11 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
                 variant="neutral"
                 size="sm"
                 onClick={() => {
-                  swap({ kind: "task", task });
+                  swap({
+                    kind: "task",
+                    task,
+                    transition: !(presentationPage && task === "presentation"),
+                  });
                 }}
               >
                 {tasks[task]}
@@ -342,14 +352,6 @@ export function CapabilityHomeContent({
 }) {
   const selected = useGet(signals.taskChips.home.task$);
   const swap = useHomeSwap(signals);
-  const closeButton = (
-    <CapabilityCloseButton
-      signals={signals}
-      onClose={() => {
-        swap({ kind: "close" });
-      }}
-    />
-  );
   const open = selected !== null;
   const kindTabs = useGet(signals.taskChips.home.kindTabs$);
   const pageSwitch =
@@ -362,11 +364,16 @@ export function CapabilityHomeContent({
   // the scroller drops its top padding: a sticky line stops at the padding,
   // and covers would show above it. Scroll padding keeps a focused cover clear
   // of the line.
-  const page =
-    pageSwitch &&
-    !kindTabs &&
-    heading !== undefined &&
-    selected === "presentation";
+  const presentationPage = pageSwitch && heading !== undefined;
+  const page = presentationPage && !kindTabs && selected === "presentation";
+  const closeButton = (
+    <CapabilityCloseButton
+      signals={signals}
+      onClose={() => {
+        swap({ kind: "close", transition: !page });
+      }}
+    />
+  );
   return (
     <main
       className={cn(
@@ -417,7 +424,10 @@ export function CapabilityHomeContent({
               // showing it never pushes the cards or the composer down.
               <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
             )}
-            <CapabilityCards signals={signals} />
+            <CapabilityCards
+              signals={signals}
+              presentationPage={presentationPage}
+            />
             <CapabilityHomeCompliance />
           </div>
         ) : (

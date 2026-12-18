@@ -1,8 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.connectors.ConnectorService
 import java.io.Closeable
 import java.net.ConnectException
@@ -61,7 +60,7 @@ class ConnectorApiFixture(
     private val requireDeviceEnvironment: Boolean = false,
 ) : Closeable {
     private val https = FixtureHttpsServer()
-    private val api: ApiClient
+    private val transport: ApiTransport
     val service: ConnectorService
     @Volatile var icons: Map<String, FixtureConnectorIcon> = emptyMap()
     @Volatile var discoveryRequested = CountDownLatch(1)
@@ -406,23 +405,17 @@ class ConnectorApiFixture(
                     return response
                 }
             }
-        api =
-            ApiClient(
+        transport =
+            ApiTransport(
                 https.server.url("/"),
-                object : WorkspaceTokenProvider {
-                    override suspend fun reverify(required: suspend () -> Boolean) {
-                        onReverify?.invoke()
-                    }
-
-                    override suspend fun token(): String? {
-                        if (rejectConnection)
-                            throw ApiFailure.Network(ConnectException("Fixture connection refused"))
-                        return if (unauthenticated) null else "connector-test"
-                    }
+                {
+                    if (rejectConnection)
+                        throw ApiFailure.Network(ConnectException("Fixture connection refused"))
+                    if (unauthenticated) null else "connector-test"
                 },
                 version = "0.1.0",
             )
-        service = ConnectorService(api)
+        service = ConnectorService(transport) { onReverify?.invoke() }
     }
 
     fun authorizeGmail() {
@@ -1003,7 +996,7 @@ class ConnectorApiFixture(
         manualAccountReplyGate?.countDown()
         renameReplyGate?.countDown()
         disconnectReplyGate?.countDown()
-        https.use { api.close() }
+        https.use { transport.close() }
     }
 
     private data class CatalogEntry(

@@ -3550,7 +3550,8 @@ describe("connectors BDD", () => {
     expect(failingCallback.body).toStrictEqual({
       status: "error",
       customConnectorId: dcrConnector.id,
-      message: "OAuth token exchange failed - please try again",
+      message:
+        "OAuth authorization code was rejected or expired (invalid_grant) - please try again",
     });
 
     const cimdConnector = await createAutomaticConnector(

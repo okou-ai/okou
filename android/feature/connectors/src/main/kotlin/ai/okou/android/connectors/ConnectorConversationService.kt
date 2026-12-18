@@ -1,25 +1,26 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ApproveConnectorAccountRequest
-import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant1
-import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant1Kind
-import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant2
-import ai.okou.android.api.generated.ApproveConnectorAccountRequestTargetVariant2Kind
-import ai.okou.android.api.generated.ConnectorAccountConnectionStatus
-import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant1
-import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant1Kind
-import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant2
-import ai.okou.android.api.generated.ConnectorAccountPoliciesQueryVariant2Kind
-import ai.okou.android.api.generated.ConnectorAccountQueryVariant1
-import ai.okou.android.api.generated.ConnectorAccountQueryVariant1Kind
-import ai.okou.android.api.generated.ConnectorAccountQueryVariant2
-import ai.okou.android.api.generated.ConnectorAccountQueryVariant2Kind
-import ai.okou.android.api.generated.ConnectorAccountTargetVariant1
-import ai.okou.android.api.generated.ConnectorAccountTargetVariant2
-import ai.okou.android.api.generated.connectorAccount
-import ai.okou.android.api.generated.connectorAccountPolicies
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequest
+import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant1
+import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant1Kind
+import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant2
+import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant2Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountConnectionStatus
+import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1
+import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant1
+import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant2Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountTargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorAccountTargetVariant2
+import ai.okou.android.api.generated.connectors.ConnectorsApi
+import ai.okou.android.api.generated.connectors.connectorAccount
+import ai.okou.android.api.generated.connectors.connectorAccountPolicies
 
 data class ConnectorMemberApprovalTarget(
     val connector: String,
@@ -58,26 +59,29 @@ class ConnectorPermissionReview(
 
 class ConnectorConversationService
 internal constructor(
-    private val api: ApiClient,
+    private val transport: ApiTransport,
+    private val service: ApiTransport.Service<ConnectorsApi>,
     private val firewall: ConnectorPermissionService,
+    private val reverify: suspend () -> Unit,
 ) {
     suspend fun memberApproval(action: ConnectorMemberApprovalTarget): MemberApprovalReview {
         val id = action.connectionId
         val connector = action.connector
-        val account = api.read {
-            val query =
-                if (action.custom)
-                    ConnectorAccountQueryVariant2(
-                        ConnectorAccountQueryVariant2Kind.CUSTOM,
-                        connector,
-                    )
-                else
-                    ConnectorAccountQueryVariant1(
-                        ConnectorAccountQueryVariant1Kind.BUILTIN,
-                        connector,
-                    )
-            connectorAccount(it, id, query)
-        }
+        val account =
+            transport.read(service) {
+                val query =
+                    if (action.custom)
+                        ConnectorAccountQueryVariant2(
+                            ConnectorAccountQueryVariant2Kind.CUSTOM,
+                            connector,
+                        )
+                    else
+                        ConnectorAccountQueryVariant1(
+                            ConnectorAccountQueryVariant1Kind.BUILTIN,
+                            connector,
+                        )
+                connectorAccount(it, id, query)
+            }
         val belongsToTarget =
             when (val target = account.target) {
                 is ConnectorAccountTargetVariant1 ->
@@ -86,20 +90,21 @@ internal constructor(
                     action.custom && target.customConnectorId == connector
             }
         if (account.id != id || !belongsToTarget) throw ApiFailure.IncompatibleResponse()
-        val policies = api.read {
-            val query =
-                if (action.custom)
-                    ConnectorAccountPoliciesQueryVariant2(
-                        ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
-                        connector,
-                    )
-                else
-                    ConnectorAccountPoliciesQueryVariant1(
-                        ConnectorAccountPoliciesQueryVariant1Kind.BUILTIN,
-                        connector,
-                    )
-            connectorAccountPolicies(it, query)
-        }
+        val policies =
+            transport.read(service) {
+                val query =
+                    if (action.custom)
+                        ConnectorAccountPoliciesQueryVariant2(
+                            ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
+                            connector,
+                        )
+                    else
+                        ConnectorAccountPoliciesQueryVariant1(
+                            ConnectorAccountPoliciesQueryVariant1Kind.BUILTIN,
+                            connector,
+                        )
+                connectorAccountPolicies(it, query)
+            }
         val policy =
             policies.singleOrNull { it.connectionId == id }
                 ?: throw ApiFailure.IncompatibleResponse()
@@ -118,7 +123,8 @@ internal constructor(
     }
 
     suspend fun customConnectorBranding(id: String): CustomConnectorBranding? =
-        api.read { customConnectors(it) }
+        transport
+            .read(service) { customConnectors(it) }
             .connectors
             .firstOrNull { it.id.equals(id, ignoreCase = true) }
             ?.let { CustomConnectorBranding(it.id, it.displayName, it.iconDataUrl) }
@@ -135,10 +141,15 @@ internal constructor(
                     ApproveConnectorAccountRequestTargetVariant1Kind.BUILTIN,
                     action.connector,
                 )
-        api.reverify()
-        val result = api.write {
-            approveConnectorAccount(it, action.connectionId, ApproveConnectorAccountRequest(target))
-        }
+        reverify()
+        val result =
+            transport.write(service) {
+                approveConnectorAccount(
+                    it,
+                    action.connectionId,
+                    ApproveConnectorAccountRequest(target),
+                )
+            }
         if (result.connectionId != action.connectionId || !result.enabled) {
             throw ApiFailure.IncompatibleResponse()
         }

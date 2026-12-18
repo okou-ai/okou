@@ -57,6 +57,10 @@ export interface ElicitationFormSignals {
   readonly threadId: string;
   readonly payload: McpElicitationPayload;
   readonly toolContext?: string;
+  readonly isToolConfirmation: boolean;
+  readonly currentStep$: Computed<number>;
+  readonly setPointerInput$: Command<void, [boolean]>;
+  readonly moveStep$: Command<boolean, ["previous" | "next" | "auto"]>;
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
   readonly savedDecision$: Computed<"approved" | "refused" | null>;
@@ -344,17 +348,89 @@ export function createElicitationActionSignals(
   };
 }
 
+function createQuestionSteps(
+  payload: McpElicitationPayload,
+  validation$: Computed<ElicitationContentValidationResult>,
+  locked$: Computed<boolean>,
+) {
+  const showValidationState$ = state(false);
+  const keys = Object.keys(payload.requestedSchema.properties);
+  const step$ = state(0);
+  // Arrow keys also change the selected radio. Only pointer choices advance.
+  const pointerInput$ = state(false);
+  const moveStep$ = command(
+    ({ get, set }, direction: "previous" | "next" | "auto") => {
+      const index = get(step$);
+      const next = direction === "previous" ? index - 1 : index + 1;
+      if (
+        next < 0 ||
+        next >= keys.length ||
+        (direction === "auto" && !get(pointerInput$)) ||
+        get(locked$)
+      ) {
+        return false;
+      }
+      if (direction !== "previous") {
+        const validation = get(validation$);
+        if (
+          !validation.valid &&
+          Object.hasOwn(validation.fieldIssues, keys[index]!)
+        ) {
+          set(showValidationState$, true);
+          return false;
+        }
+      }
+      set(showValidationState$, false);
+      set(pointerInput$, false);
+      set(step$, next);
+      return true;
+    },
+  );
+  const validateSubmission$ = command(({ get, set }) => {
+    const validation = get(validation$);
+    set(showValidationState$, true);
+    if (!validation.valid) {
+      const firstInvalid = keys.findIndex((key) => {
+        return Object.hasOwn(validation.fieldIssues, key);
+      });
+      if (firstInvalid !== -1) {
+        set(step$, firstInvalid);
+      }
+    }
+    return validation;
+  });
+  return {
+    validateSubmission$,
+    showValidationState$,
+    currentStep$: computed((get) => {
+      return get(step$);
+    }),
+    setPointerInput$: command(({ set }, pointer: boolean) => {
+      set(pointerInput$, pointer);
+    }),
+    moveStep$,
+  };
+}
+
 function createElicitationFormSignals(
   descriptor: ElicitationForm,
   answeredInTranscript$: Computed<boolean>,
 ): ElicitationFormSignals {
   const { threadId, requestId, payload } = descriptor;
   const draftSignals = createElicitationDraftSignals(payload);
-  const showValidationState$ = state(false);
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
   const { savedDecision$, prepareCallback$ } =
     createElicitationCallbackSignals(descriptor);
   const submitted$ = state(false);
+  const locked$ = computed((get) => {
+    return (
+      get(submitted$) ||
+      get(inFlightActionState$) !== null ||
+      get(answeredInTranscript$)
+    );
+  });
+  const { validateSubmission$, showValidationState$, ...steps } =
+    createQuestionSteps(payload, draftSignals.validation$, locked$);
   const receipt$ = computed(
     async (get): Promise<ElicitationCardReceiptState> => {
       const answered = get(submitted$) || get(answeredInTranscript$);
@@ -411,11 +487,7 @@ function createElicitationFormSignals(
       action: ElicitationResponseAction,
       signal: AbortSignal,
     ): Promise<void> => {
-      if (
-        get(submitted$) ||
-        get(inFlightActionState$) !== null ||
-        get(answeredInTranscript$)
-      ) {
+      if (get(locked$)) {
         return;
       }
 
@@ -423,8 +495,7 @@ function createElicitationFormSignals(
       if (action === "notify") {
         result = action;
       } else if (action === "accept") {
-        set(showValidationState$, true);
-        const validation = get(draftSignals.validation$);
+        const validation = set(validateSubmission$);
         if (!validation.valid) {
           return;
         }
@@ -445,10 +516,12 @@ function createElicitationFormSignals(
     threadId,
     payload,
     toolContext: descriptor.confirmation?.payload.toolContext,
+    isToolConfirmation: descriptor.confirmation !== undefined,
     answeredInTranscript$,
     receipt$,
     savedDecision$,
     ...draftSignals,
+    ...steps,
     showValidation$: computed((get) => {
       return get(showValidationState$);
     }),

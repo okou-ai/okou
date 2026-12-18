@@ -556,6 +556,16 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c2eb6835-5711-4085-968c-00c02484f613/template-card-illustration-cutaway-view-512.jpg",
   "flow-visualization":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
+  "precision-minimalism":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/4850a5e5-4497-41df-901d-21ffed450191/template-card-illustration-precision-minimalism-512.jpg",
+  "functional-design":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/365f6766-a367-43a8-85fd-950975eb1ac5/template-card-illustration-functional-design-512.jpg",
+  glassmorphism:
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/475dfa54-92d3-4fa8-817f-c4b5564f1ec6/template-card-illustration-glassmorphism-512.jpg",
+  "cyber-minimalism":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/8e031129-9064-4d0b-85aa-27d29c9fa9b9/template-card-illustration-cyber-minimalism-512.jpg",
+  "screen-print":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/adc69843-3339-479d-b9f7-2b8f45009bc7/template-card-illustration-screen-print-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -765,6 +775,42 @@ export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[]
       "Flow Visualization",
       "ref-slipstream.png",
       TECHNICAL_IMAGE_SIZE,
+    ),
+  ];
+
+const PRODUCT_MATERIAL_IMAGE_SIZE = { width: 1122, height: 1402 };
+
+export const PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
+  [
+    singleReferenceTemplate(
+      "precision-minimalism",
+      "Precision Minimalism",
+      "ref-camera.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "functional-design",
+      "Functional Design",
+      "ref-table-radio.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "glassmorphism",
+      "Glassmorphism",
+      "ref-glass-player.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "cyber-minimalism",
+      "Cyber Minimalism",
+      "ref-concept-car.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "screen-print",
+      "Screen Print",
+      "ref-coastal-egret.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
     ),
   ];
 

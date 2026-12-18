@@ -976,7 +976,7 @@ function createCardRefRegistrar(
 
 interface EventBodyIdentity {
   readonly content: string;
-  readonly workflowRecap?: "chat" | "mermaid";
+  readonly workflowRecap?: "chat";
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly gmailAttachmentEnabled: boolean;
@@ -1100,8 +1100,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
       content.includes("#gmail-attachment") ||
       content.includes("/mail/drafts/batch") ||
       content.includes("[^") ||
-      (event.eventType === "output.message" &&
-        (content.includes("html-preview") || startsWithWorkflowRecap(content)))
+      (event.eventType === "output.message" && content.includes("html-preview"))
     )
   ) {
     return false;
@@ -1144,9 +1143,6 @@ function planEventTreeUpdates(
   chatActionContext: ChatActionContext,
   features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
 ) {
-  const recapView = features?.[FeatureSwitchKey.WorkflowRecap]
-    ? "chat"
-    : "mermaid";
   let next: Map<string, EventTree> | undefined;
   const richPlans: RichEventTreePlan[] = [];
   for (const event of events) {
@@ -1160,7 +1156,7 @@ function planEventTreeUpdates(
       content,
       workflowRecap:
         event.eventType === "output.message" && startsWithWorkflowRecap(content)
-          ? recapView
+          ? "chat"
           : undefined,
       streaming,
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),

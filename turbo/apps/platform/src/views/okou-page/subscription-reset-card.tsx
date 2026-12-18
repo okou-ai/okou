@@ -497,7 +497,6 @@ function SubscriptionResetControls({
           {resetSupported(account) ? (
             <Button
               size="sm"
-              variant="outline"
               aria-label={label}
               aria-description={`${creditLabel} ${t(($) => {
                 return $.chat.subscriptionReset.confirmation;

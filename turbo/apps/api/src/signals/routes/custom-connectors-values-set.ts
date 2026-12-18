@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { customConnectorValuesSetPublicOAuthIosTransforms } from "@okouai/api-contracts/client-transforms/custom-connector-public-oauth";
 import { customConnectorValuesContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -46,5 +47,6 @@ export const customConnectorsValuesSetRoutes: readonly RouteEntry[] = [
       },
       setValuesInner$,
     ),
+    responseTransforms: customConnectorValuesSetPublicOAuthIosTransforms,
   },
 ];

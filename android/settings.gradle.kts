@@ -30,6 +30,8 @@ include(":core:api")
 
 include(":core:api-common")
 
+include(":core:api-connectors")
+
 include(":core:api-push")
 
 include(":core:api-remote-devices")

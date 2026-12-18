@@ -100,6 +100,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -151,12 +152,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WorkflowRecap]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show workflow recap cards instead of Mermaid diagrams in chat and an overview with triggers and the recap flow on workflow detail pages.",
-    enabled: true,
   },
   [FeatureSwitchKey.MarkdownFootnotes]: {
     maintainer: "bingjie@okou.ai",

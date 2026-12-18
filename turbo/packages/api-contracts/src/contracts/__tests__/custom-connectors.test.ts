@@ -142,6 +142,37 @@ describe("Custom connector no-auth contracts", () => {
       }).authMode,
     ).toBe("none");
   });
+
+  it("accepts public PKCE OAuth clients with tokenEndpointAuthMethod none", () => {
+    const publicMcpOAuth = {
+      kind: "mcp" as const,
+      displayName: "Public PKCE MCP",
+      endpoint: "https://mcp.example.com/server",
+      transport: "streamable-http" as const,
+      authMode: "oauth" as const,
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+      oauthConfig: {
+        providerAdapter: "standard" as const,
+        clientId: "public-client-id",
+        authorizationUrl: "https://example.com/authorize",
+        tokenUrl: "https://example.com/token",
+        tokenEndpointAuthMethod: "none" as const,
+        pkceMethod: "S256" as const,
+        scopes: ["mcp.read"],
+        authorizationParams: { resource: "https://mcp.example.com/server" },
+      },
+    };
+    expect(
+      customConnectorMcpCreateBodySchema.parse(publicMcpOAuth),
+    ).toStrictEqual(publicMcpOAuth);
+  });
 });
 
 describe("Custom connector Automatic auth contracts", () => {

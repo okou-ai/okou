@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use api_contracts::generated::routes;
 use chrono::{DateTime, Utc};
+use guest_contracts::epoch_milliseconds::is_plausible_epoch_milliseconds;
 use serde::Serialize;
 use tokio::task::JoinHandle;
 use tracing::warn;
@@ -17,6 +18,7 @@ use runner_host::home_observation::{
     HomeObservation, HomeObservationLocalDetails, HomeObservationOutcome,
 };
 use runner_lifecycle::home_image_cache::HomeImageSourceIdentity;
+use runner_network::proxy::{MitmRunUsage, RunUsageObservation};
 use runner_provider::http::HttpClient;
 use runner_storage::ArchiveConnectionAttempt;
 use runner_types::ids::RunId;
@@ -262,8 +264,20 @@ pub struct JobTelemetry {
     home_startup_source: Option<HomeStartupSource>,
     home_non_reuse_reason: Option<&'static str>,
     runner_pre_spawn_attribution: Option<RunnerPreSpawnAttribution>,
+    first_llm_request: Option<Box<FirstLlmRequest>>,
     pending: PendingOperations,
     in_flight_flushes: Vec<JoinHandle<()>>,
+}
+
+struct FirstLlmRequest {
+    usage: MitmRunUsage,
+    spawn_ms: u64,
+    api_start_ms: Option<u64>,
+}
+
+pub(crate) fn elapsed_since_api_start_ms(api_start_ms: u64, now_ms: u64) -> Option<Duration> {
+    is_plausible_epoch_milliseconds(api_start_ms)
+        .then(|| Duration::from_millis(now_ms.saturating_sub(api_start_ms)))
 }
 
 /// Return a concurrent collector's records and send ownership even when the
@@ -513,6 +527,7 @@ impl JobTelemetry {
             home_startup_source: None,
             home_non_reuse_reason: None,
             runner_pre_spawn_attribution: None,
+            first_llm_request: None,
             pending: PendingOperations::default(),
             in_flight_flushes: Vec::new(),
         }
@@ -561,6 +576,7 @@ impl JobTelemetry {
             home_startup_source: None,
             home_non_reuse_reason: None,
             runner_pre_spawn_attribution: None,
+            first_llm_request: None,
             pending: PendingOperations::default(),
             in_flight_flushes: Vec::new(),
         };
@@ -631,6 +647,7 @@ impl JobTelemetry {
             home_startup_source: self.home_startup_source.clone(),
             home_non_reuse_reason: self.home_non_reuse_reason,
             runner_pre_spawn_attribution: self.runner_pre_spawn_attribution.clone(),
+            first_llm_request: None,
             pending: PendingOperations::default(),
             in_flight_flushes: Vec::new(),
         }
@@ -961,9 +978,56 @@ impl JobTelemetry {
         }
     }
 
+    pub(crate) fn track_first_llm_request(
+        &mut self,
+        usage: MitmRunUsage,
+        spawn_ms: u64,
+        api_start_ms: Option<u64>,
+    ) {
+        self.first_llm_request = Some(Box::new(FirstLlmRequest {
+            usage,
+            spawn_ms,
+            api_start_ms,
+        }));
+    }
+
+    // Read once at final flush, off the execution path. A partial or interrupted
+    // response still has a valid dispatch timestamp. Never substitute flush time.
+    async fn record_first_llm_request(&mut self) {
+        let Some(first) = self.first_llm_request.take() else {
+            return;
+        };
+        let Ok(RunUsageObservation::Available(sample)) = first.usage.snapshot().await else {
+            return;
+        };
+        let Some(request_ms) = sample.first_llm_request_at_ms else {
+            return;
+        };
+        let Some(gap_ms) = request_ms.checked_sub(first.spawn_ms) else {
+            return;
+        };
+        let Some(at) = DateTime::from_timestamp_millis(request_ms as i64) else {
+            return;
+        };
+        self.record_at(
+            "spawn_to_first_llm_request",
+            Duration::from_millis(gap_ms),
+            true,
+            None,
+            at,
+        );
+        if let Some(duration) = first
+            .api_start_ms
+            .and_then(|start| elapsed_since_api_start_ms(start, request_ms))
+        {
+            self.record_at("api_to_first_llm_request", duration, true, None, at);
+        }
+    }
+
     /// Final flush — awaits buffered and already-started HTTP requests.
     /// Consumes self so callers can't accidentally record after flushing.
     pub async fn flush(mut self) {
+        self.record_first_llm_request().await;
         if self.pending.is_empty() && self.in_flight_flushes.is_empty() {
             return;
         }

@@ -18,7 +18,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
-import { startCustomConnectorAutomaticOAuthReauthorization$ } from "../services/custom-connector-oauth2.service";
+import { startCustomConnectorMcpOAuthReauthorization$ } from "../services/custom-connector-oauth2.service";
 import { db$ } from "../external/db";
 import {
   chatConnectorExecutionReadPlan,
@@ -237,7 +237,7 @@ const reauthorizeMcpOAuthInner$ = command(
       return conflict("MCP OAuth reauthorization is unavailable for this run");
     }
     const result = await set(
-      startCustomConnectorAutomaticOAuthReauthorization$,
+      startCustomConnectorMcpOAuthReauthorization$,
       {
         orgId: auth.orgId,
         userId: auth.userId,

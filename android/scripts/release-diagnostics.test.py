@@ -79,6 +79,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             services,
             (
                 "ai.okou.android.api.generated.CanonicalApi",
+                "ai.okou.android.api.generated.connectors.ConnectorsApi",
                 "ai.okou.android.api.generated.push.PushApi",
                 "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
             ),
@@ -95,8 +96,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
 """
         mapping_lines = [
             "ai.okou.android.api.generated.CanonicalApi -> a.a:",
-            "ai.okou.android.api.generated.push.PushApi -> a.b:",
-            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.c:",
+            "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.b:",
+            "ai.okou.android.api.generated.push.PushApi -> a.c:",
+            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.d:",
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -115,23 +117,23 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(inspected, ["a.a", "a.b", "a.c"])
+            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d"])
 
             # Fail closed when a generated service has an erased response type.
-            def erased_remote(argv, text):
-                if argv[4] == "a.c":
+            def erased_connectors(argv, text):
+                if argv[4] == "a.b":
                     return suspend.replace("Litem;", "Ljava/lang/Object;")
                 return suspend
 
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
-                 mock.patch.object(subprocess, "check_output", side_effect=erased_remote), \
-                 self.assertRaisesRegex(ValueError, "RemoteDevicesApi: GET /api/items"):
+                 mock.patch.object(subprocess, "check_output", side_effect=erased_connectors), \
+                 self.assertRaisesRegex(ValueError, "ConnectorsApi: GET /api/items"):
                 main(str(root / "app.apk"), str(mapping))
 
             # Fail closed when R8 removes a generated service from mapping.txt.
-            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[3:]) + "\n", encoding="utf-8")
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[4:]) + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
-                 self.assertRaisesRegex(ValueError, "PushApi.*RemoteDevicesApi"):
+                 self.assertRaisesRegex(ValueError, "ConnectorsApi.*PushApi.*RemoteDevicesApi"):
                 main(str(root / "app.apk"), str(mapping))
 
     def test_release_smoke_requires_app_owned_auth_surface(self):

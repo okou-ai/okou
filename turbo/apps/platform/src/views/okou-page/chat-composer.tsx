@@ -192,11 +192,7 @@ import {
 } from "./template-category-filter.tsx";
 import { TemplateCoverImage } from "./website-motion-preview.tsx";
 import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
-import {
-  ComposerRail,
-  RAIL_ITEM_ENTER,
-  railItemEnterDelay,
-} from "./composer-rail.tsx";
+import { ComposerRail } from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
   TemplateCard,
@@ -1929,7 +1925,8 @@ export function ComposerPresentationRecommendations({
 
 /**
  * The template page's grid: the same columns the tray's window wraps the
- * shelf into, resolving in reading order on the shelf's stagger.
+ * shelf into. Covers paint immediately without the rail's opacity-0 stagger so
+ * opening the full page never flashes blank.
  */
 const TEMPLATE_PAGE_GRID =
   "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2";
@@ -2057,10 +2054,7 @@ export function PresentationRail({
           return (
             <div
               key={`template-page-item-${String(index)}`}
-              // Each cover's corner control ranks above the cover inside its
-              // own frame, never against the page's sticky line.
-              className={cn("isolate min-w-0", RAIL_ITEM_ENTER)}
-              style={{ animationDelay: railItemEnterDelay(index) }}
+              className="min-w-0"
             >
               {card}
             </div>

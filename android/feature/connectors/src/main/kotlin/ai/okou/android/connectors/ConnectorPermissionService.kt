@@ -1,29 +1,34 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ConnectorPermissionGrants
-import ai.okou.android.api.generated.ConnectorPermissionGrantsGrantsItemAction
-import ai.okou.android.api.generated.ConnectorPermissionGrantsQueryVariant1
-import ai.okou.android.api.generated.ConnectorPermissionGrantsQueryVariant1Kind
-import ai.okou.android.api.generated.ConnectorPermissionGrantsTargetVariant1
-import ai.okou.android.api.generated.ConnectorPermissionPatch
-import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant1
-import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant1Action
-import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant1ExpiresIn
-import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2
-import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2Action
-import ai.okou.android.api.generated.ConnectorPermissionPatchMode
-import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1
-import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1Kind
-import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault
-import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy
-import ai.okou.android.api.generated.connectorPermissionGrants
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.connectors.ConnectorPermissionGrants
+import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsGrantsItemAction
+import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsQueryVariant1
+import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsQueryVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorPermissionGrantsTargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatch
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchGrantsItemVariant1
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchGrantsItemVariant1Action
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchGrantsItemVariant1ExpiresIn
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchGrantsItemVariant2
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchGrantsItemVariant2Action
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchMode
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchTargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorPermissionPatchTargetVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault
+import ai.okou.android.api.generated.connectors.ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy
+import ai.okou.android.api.generated.connectors.ConnectorsApi
+import ai.okou.android.api.generated.connectors.connectorPermissionGrants
 import kotlin.time.Instant
 
-internal class ConnectorPermissionService(private val api: ApiClient) {
+internal class ConnectorPermissionService(
+    private val transport: ApiTransport,
+    private val service: ApiTransport.Service<ConnectorsApi>,
+    private val reverify: suspend () -> Unit,
+) {
     suspend fun catalog(slug: String): ConnectorPermissionCatalog {
-        val result = api.read { connectorPermissions(it, slug) }.permissions
+        val result = transport.read(service) { connectorPermissions(it, slug) }.permissions
         if (result.connectorSlug != slug) throw ApiFailure.IncompatibleResponse()
         val policy = result.defaultPolicy
         val overrides = buildMap {
@@ -63,7 +68,8 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
     }
 
     suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant> =
-        api.read {
+        transport
+            .read(service) {
                 connectorPermissionGrants(
                     it,
                     ConnectorPermissionGrantsQueryVariant1(
@@ -79,9 +85,10 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
         plan: ConnectorFirewallSavePlan,
     ): Map<String, ConnectorPermissionGrant> {
         if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
-            api.reverify()
+            reverify()
         }
-        return api.write {
+        return transport
+            .write(service) {
                 patchConnectorPermissionGrants(
                     it,
                     ConnectorPermissionPatch(

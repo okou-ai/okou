@@ -70,11 +70,13 @@ export function TemplateCoverImage({
           }}
           onError={(event) => {
             delete event.currentTarget.dataset.playing;
+            delete event.currentTarget.dataset.active;
           }}
           className={cn(
             "pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-reduce:hidden",
-            !hoverVideoRef &&
-              "motion-safe:transition-opacity motion-safe:duration-200",
+            hoverVideoRef
+              ? "hidden data-[active]:block"
+              : "motion-safe:transition-opacity motion-safe:duration-200",
           )}
         />
       )}

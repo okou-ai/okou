@@ -9,6 +9,7 @@ import {
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import {
@@ -95,6 +96,7 @@ function mockElicitationReceipt(requestId: string, answered = false) {
 async function openChatWithAssistantText(
   text: string,
   onSendRequest?: (body: CallbackReceipt) => void,
+  chatForms = true,
 ) {
   const runId = crypto.randomUUID();
   const events = [
@@ -106,7 +108,12 @@ async function openChatWithAssistantText(
     chatEvents: events,
     ...(onSendRequest ? { onSendRequest } : {}),
   });
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: chatForms },
+  });
   return lifecycle;
 }
 
@@ -282,6 +289,169 @@ test("inline elicitation card submits decline intent without requiring form inpu
   await expectSubmitted(view);
 });
 
+test("existing inline forms stay on one page when chat forms are disabled", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      message: "Choose a layout and explain why.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          q1: { type: "string", title: "Layout", enum: ["Compact", "Full"] },
+          q2: { type: "string", title: "Notes" },
+        },
+        required: ["q1", "q2"],
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(
+    url,
+    (body) => {
+      sent.resolve(body);
+    },
+    false,
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Submit", card);
+  expect(queryButton("Next", card)).toBeNull();
+  click(view.getByText("Compact"));
+  await fill(view.getByLabelText("Notes"), "Fits on mobile");
+  click(await findEnabledButton("Submit", card));
+  expect((await sent.promise).prompt).toContain(
+    '"content":{"q1":"Compact","q2":"Fits on mobile"}',
+  );
+  await expectSubmitted(view);
+});
+
+test.each([
+  ["Skip this form", "decline"],
+  ["Cancel request", "cancel"],
+] as const)(
+  "inline %s ends the request without sending partial answers",
+  async (button, action) => {
+    const requestId = crypto.randomUUID();
+    const url = buildElicitationActionUrl({
+      origin: ORIGIN,
+      requestId,
+      threadId: RUN_THREAD_ID,
+      payload: {
+        v: 1,
+        message: "Choose a device and add a note.",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            device: {
+              type: "string",
+              title: "Device",
+              enum: ["Phone", "Desktop"],
+            },
+            notes: { type: "string", title: "Notes" },
+          },
+          required: ["device", "notes"],
+        },
+      },
+    });
+    mockElicitationReceipt(requestId);
+    const sent = context.mocks.deferred<CallbackReceipt>();
+    await openChatWithAssistantText(url, (body) => {
+      sent.resolve(body);
+    });
+    const card = await screen.findByTestId("elicitation-action-card");
+    const view = within(card);
+    await findEnabledButton("Skip this form", card);
+    click(view.getByText("Phone"));
+    await fill(await view.findByLabelText("Notes"), "unsent");
+    expect(view.getByText("Submit")).toBeVisible();
+    click(await findEnabledButton(button, card));
+    const receipt = await sent.promise;
+    expect(receipt.prompt).toContain(
+      JSON.stringify({ elicitationId: requestId, action }),
+    );
+    expect(receipt.prompt).not.toContain("unsent");
+    expect(receipt.prompt).not.toContain("Phone");
+    await expectSubmitted(view);
+  },
+);
+
+test("inline questions advance on pointer choices, retain corrections and send only the final response", async () => {
+  const requestId = crypto.randomUUID();
+  const message = "Answer below or reply in chat with your own response.";
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      message,
+      requestedSchema: {
+        type: "object",
+        properties: {
+          q1: { type: "string", title: "Device", enum: ["Phone", "Desktop"] },
+          q2: { type: "string", title: "Optional note" },
+          q3: { type: "string", title: "Layout", enum: ["Compact", "Full"] },
+        },
+        required: ["q1", "q3"],
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Cancel request", card);
+  expect(view.queryByText("Action required")).toBeNull();
+  expect(view.queryByText(message)).toBeNull();
+  expect(view.getByText("1 / 3")).toBeInTheDocument();
+  expect(queryButton("Next question", card)).toBeDisabled();
+  expect(queryButton("Next", card)).toBeNull();
+  expect(view.getByText("Skip")).toBeVisible();
+  expect(view.queryByText("Cancel request")).toBeNull();
+  expect(queryButton("Decline to answer", card)).toBeNull();
+  expect(queryButton("Submit", card)).toBeNull();
+  click(view.getByText("Phone"));
+  await view.findByLabelText("Optional note");
+  click(await findEnabledButton("Next question", card));
+  expect(view.getByText("3 / 3")).toBeInTheDocument();
+  click(view.getByText("Compact"));
+  click(await findEnabledButton("Previous question", card));
+  await fill(view.getByLabelText("Optional note"), "Looks good");
+  click(await findEnabledButton("Previous question", card));
+  const [phone, desktop] = queryAllByRoleFast("radio", card);
+  expect(phone).toHaveAccessibleName("Phone");
+  expect(phone).toHaveAttribute("aria-checked", "true");
+  phone!.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(desktop).toHaveAccessibleName("Desktop");
+  expect(desktop).toHaveAttribute("aria-checked", "true");
+  expect(view.getByText("1 / 3")).toBeInTheDocument();
+  click(await findEnabledButton("Next question", card));
+  expect(view.getByLabelText("Optional note")).toHaveValue("Looks good");
+  click(await findEnabledButton("Next question", card));
+  expect(queryAllByRoleFast("radio", card)[0]).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  click(view.getByText("Full"));
+  expect(sent.settled()).toBeFalsy();
+  click(await findEnabledButton("Submit", card));
+  const receipt = await sent.promise;
+  expect(receipt.clientEventId).toBe(requestId);
+  expect(receipt.prompt).toContain(
+    '"content":{"q1":"Desktop","q2":"Looks good","q3":"Full"}',
+  );
+  await expectSubmitted(view);
+});
+
 test("inline elicitation card supports multi-select, boolean, and integer validation", async () => {
   const requestId = crypto.randomUUID();
   const actionUrl = buildElicitationActionUrl({
@@ -334,9 +504,8 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   const view = within(card);
   await view.findByText("Configure release sync");
 
-  await fill(view.getByLabelText(/Max retries/), "9");
-  click(await findEnabledButton("Submit", card));
-  await view.findByText("Must be at most 5");
+  expect(view.queryByLabelText(/Max retries/)).toBeNull();
+  click(await findEnabledButton("Next question", card));
   await view.findByText("Select at least 1");
   expect(view.getByRole("group", { name: "Targets" })).toHaveAttribute(
     "aria-invalid",
@@ -344,8 +513,21 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   );
   expect(sent.settled()).toBeFalsy();
 
-  await fill(view.getByLabelText(/Max retries/), "3");
   click(view.getByText("Web app"));
+  click(await findEnabledButton("Next question", card));
+  await fill(view.getByLabelText(/Max retries/), "9");
+  click(await findEnabledButton("Next question", card));
+  await view.findByText("Must be at most 5");
+  click(await findEnabledButton("Previous question", card));
+  expect(view.getByRole("checkbox", { name: "Web app" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  click(await findEnabledButton("Next question", card));
+  expect(view.getByLabelText(/Max retries/)).toHaveValue(9);
+  await fill(view.getByLabelText(/Max retries/), "3");
+  click(await findEnabledButton("Next question", card));
+  expect(sent.settled()).toBeFalsy();
   click(view.getByText("Notify team"));
   click(await findEnabledButton("Submit", card));
 
@@ -758,6 +940,42 @@ test("reopening an already queued Chat notification keeps the tool decision subm
   expect(queryButton("Send saved approval to chat", card)).toBeNull();
 });
 
+test("standalone multi-question forms keep all fields visible together", async () => {
+  const requestId = crypto.randomUUID();
+  const url = new URL(
+    buildElicitationActionUrl({
+      origin: ORIGIN,
+      requestId,
+      threadId: RUN_THREAD_ID,
+      payload: {
+        v: 1,
+        message: "Choose an option and explain why.",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            q1: { type: "string", title: "Layout", enum: ["Compact", "Full"] },
+            q2: { type: "string", title: "Notes" },
+          },
+          required: ["q1", "q2"],
+        },
+      },
+    }),
+  );
+  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+  mockElicitationReceipt(requestId);
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: url.pathname + url.search,
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  await findEnabledButton("Submit", card);
+  expect(within(card).getByText("Compact")).toBeInTheDocument();
+  expect(within(card).getByLabelText("Notes")).toBeInTheDocument();
+  expect(queryButton("Next", card)).toBeNull();
+});
+
 test("standalone elicitation page renders interactive card with conversation link and submits", async () => {
   const requestId = crypto.randomUUID();
   const actionUrl = new URL(
@@ -1100,9 +1318,12 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(secondView.getByText("Select an option")).toBeInTheDocument();
   click(secondView.getByLabelText("Region"));
   click(await screen.findByText("Asia Pacific (Tokyo)"));
+  await secondView.findByText("Canary 10%");
+  click(await findEnabledButton("Previous question", secondCard));
   expect(secondView.getByLabelText("Region")).toHaveTextContent(
     "Asia Pacific (Tokyo)",
   );
+  click(await findEnabledButton("Next question", secondCard));
   click(secondView.getByText("Canary 10%"));
   expect(sent.settled()).toBeFalsy();
   click(await findEnabledButton("Submit", secondCard));
@@ -1113,8 +1334,11 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(receipt.prompt).toContain('"mode":"canary"');
   await expectSubmitted(within(cards[0]!));
   await expectSubmitted(secondView);
-  expect(secondView.getByLabelText("Region")).toHaveTextContent(
-    "Select an option",
+  expect(secondView.getByText("2 / 2")).toBeInTheDocument();
+  expect(secondView.queryByLabelText("Region")).toBeNull();
+  expect(queryAllByRoleFast("radio", secondCard)[0]).toHaveAttribute(
+    "aria-disabled",
+    "true",
   );
 });
 
@@ -1241,7 +1465,12 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
     chatEvents: events,
   });
 
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
 
   const cards = await screen.findAllByTestId("elicitation-action-card");
   expect(cards).toHaveLength(2);
@@ -1252,10 +1481,12 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   await expectSubmitted(within(firstCard));
   expect(queryButton("Submit", firstCard)).toBeNull();
   const secondView = within(secondCard);
+  click(await findEnabledButton("Next question", secondCard));
   click(await findEnabledButton("Submit", secondCard));
   await expect(secondView.findByRole("alert")).resolves.toHaveTextContent(
     "This field is required",
   );
+  click(await findEnabledButton("Previous question", secondCard));
   click(secondView.getByLabelText("Region"));
   await expect(screen.findByRole("listbox")).resolves.toBeInTheDocument();
 
@@ -1273,10 +1504,8 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(secondView.getByLabelText("Region")).toBeDisabled();
   expect(secondView.queryByRole("alert")).toBeNull();
-  expect(secondView.getByLabelText("Project")).not.toHaveAttribute(
-    "aria-invalid",
-    "true",
-  );
+  expect(secondView.getByText("1 / 2")).toBeInTheDocument();
+  expect(secondView.queryByLabelText("Project")).toBeNull();
   expect(queryButton("Submit", secondCard)).toBeNull();
 });
 

@@ -131,6 +131,16 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
   "flow-visualization":
     "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
+  "precision-minimalism":
+    "481b6943a139ee3e88378a1899186cf11e386336a493967dd7b247183aa4adfd",
+  "functional-design":
+    "fd1740895bd4441b6f27eaaf6b166f360b1a2d5e07020433d0aead5bb3393338",
+  glassmorphism:
+    "26022234ea93288d1fbb25af2e537c20c1530c36352e5a3bd846732e0d96ce5c",
+  "cyber-minimalism":
+    "56ff8be4527e38d9f0a9a2b2efcc768af700574c1b37752d45c5260342aa4fa5",
+  "screen-print":
+    "b673c790cc038658cd89035634ec19563520e68a4ea16d81a13f34ef50e3eb57",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3192,6 +3202,46 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
     source: imageStyleSource("flow-visualization"),
+  },
+  {
+    id: "image-style:precision-minimalism",
+    kind: "image-style",
+    name: "Precision Minimalism",
+    description:
+      "Minimalist studio product photography with an oversized subject, seamless backdrop, material contrast and controlled optical highlights.",
+    source: imageStyleSource("precision-minimalism"),
+  },
+  {
+    id: "image-style:functional-design",
+    kind: "image-style",
+    name: "Functional Design",
+    description:
+      "Braun-inspired functional industrial design studies with legible mechanisms, aligned controls, tactile matte finishes and restrained contrast.",
+    source: imageStyleSource("functional-design"),
+  },
+  {
+    id: "image-style:glassmorphism",
+    kind: "image-style",
+    name: "Glassmorphism",
+    description:
+      "Layered translucent frosted glass studies with thin specular bevels, localized background diffusion and crisp foreground details.",
+    source: imageStyleSource("glassmorphism"),
+  },
+  {
+    id: "image-style:cyber-minimalism",
+    kind: "image-style",
+    name: "Cyber Minimalism",
+    description:
+      "Low-key futuristic product silhouettes revealed by a dominant luminous edge, fading grazing reflections and clean negative space.",
+    source: imageStyleSource("cyber-minimalism"),
+  },
+  {
+    id: "image-style:screen-print",
+    kind: "image-style",
+    name: "Screen Print",
+    description:
+      "Flat silkscreen prints with bold stencil silhouettes, opaque spot-ink fields, open paper knockouts and subtle edge registration shifts.",
+    source: imageStyleSource("screen-print"),
   },
 ];
 

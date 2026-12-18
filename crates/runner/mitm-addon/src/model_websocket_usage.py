@@ -187,8 +187,8 @@ def observe_client_event(
 ) -> None:
     """Track bounded request intent on one WebSocket flow."""
     state = _usage_state(flow)
-    if event.request_kind != "unknown" and not event.is_prewarm:
-        run_usage.mark_websocket_pending(flow)
+    if event.request_kind == "create" and not event.is_prewarm:
+        run_usage.mark_websocket_pending(flow, client_create=True)
     if state is None:
         return
 

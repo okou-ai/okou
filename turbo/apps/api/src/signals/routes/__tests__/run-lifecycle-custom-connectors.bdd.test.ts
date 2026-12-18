@@ -2468,7 +2468,14 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         }),
       );
       expect(provider.tokenBodies).toHaveLength(1);
-      await envSetup.cancelRun(firstRun, true);
+      const firstFirewall = findInlineCustomFirewall(
+        firstRun.execution.firewalls,
+        created.body.id,
+      );
+      const firstApi = firstFirewall.firewall.apis[0];
+      if (!firstApi) {
+        throw new Error("Expected custom OAuth firewall API");
+      }
 
       mockNow(startTime + 31_000);
       const expiredAccounts = await accept(
@@ -2483,34 +2490,15 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         reconnectReason: "credential_expired",
       });
 
-      const secondRun = await envSetup.startRun({
-        prompt: "Run after short-lived custom OAuth token expiry",
-      });
-      expect(secondRun.execution.connectorRuntimeTargets).toContainEqual(
-        expect.objectContaining({
-          kind: "custom",
-          customConnectorId: created.body.id,
-          sourceId: connectionId,
-        }),
-      );
-      const firewall = findInlineCustomFirewall(
-        secondRun.execution.firewalls,
-        created.body.id,
-      );
-      const api = firewall.firewall.apis[0];
-      if (!api) {
-        throw new Error("Expected custom OAuth firewall API");
-      }
-
-      const authRes = await accept(
+      const inFlightAuthRes = await accept(
         firewallAuthApi.firewallAuth({
-          headers: bearerHeaders(secondRun.execution.firewallToken),
+          headers: bearerHeaders(firstRun.execution.firewallToken),
           body: {
-            authHeaders: api.auth.headers ?? {},
+            authHeaders: firstApi.auth.headers ?? {},
             matchedFirewall: {
-              name: firewall.firewall.name,
-              apiId: api.id ?? "api-0",
-              base: api.base,
+              name: firstFirewall.firewall.name,
+              apiId: firstApi.id ?? "api-0",
+              base: firstApi.base,
               customConnectorId: created.body.id,
               sourceId: connectionId,
               routingVariables: {},
@@ -2519,11 +2507,25 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         }),
         [502],
       );
-      expect(authRes.body.error).toMatchObject({
+      expect(inFlightAuthRes.body.error).toMatchObject({
         code: "TOKEN_REFRESH_FAILED",
         failureReason: "reconnect_required",
       });
-      expect(authRes.body.error.connectors).toContain(created.body.id);
+      expect(inFlightAuthRes.body.error.connectors).toContain(created.body.id);
+      expect(provider.tokenBodies).toHaveLength(1);
+      await envSetup.cancelRun(firstRun, true);
+
+      const secondRun = await envSetup.startRun({
+        prompt: "Run after short-lived custom OAuth token expiry",
+      });
+      expect(
+        secondRun.execution.connectorRuntimeTargets.some((target) => {
+          return (
+            target.kind === "custom" &&
+            target.customConnectorId === created.body.id
+          );
+        }),
+      ).toBeFalsy();
       expect(provider.tokenBodies).toHaveLength(1);
     },
   );

@@ -17,6 +17,7 @@ import {
   webhookCompleteContract,
   webhookHeartbeatContract,
   webhookMemoryArchiveContract,
+  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -144,6 +145,10 @@ const webhooksAgentHeartbeatApi = setupApp({
   context,
   routes: webhooksAgentHealthUsageTelemetryRoutes,
 })(webhookHeartbeatContract);
+const webhooksAgentTelemetryApi = setupApp({
+  context,
+  routes: webhooksAgentHealthUsageTelemetryRoutes,
+})(webhookTelemetryContract);
 const webhooksMemoryArchiveApi = setupApp({
   context,
   routes: webhooksRunMemoryArchiveRoutes,
@@ -557,6 +562,50 @@ async function setupTokenRunMember() {
 }
 
 describe("auth tokens issued through real Run dispatch", () => {
+  it("binds the launch framework to the sandbox token used for final telemetry", async () => {
+    const setup = await setupTokenRunMember();
+    const launched = await setup.launchChatRun({
+      prompt: "Report first inference timings after completion",
+    });
+    const { runId, execution } = launched;
+    const { sandboxToken, cliAgentType } = execution;
+    expect(
+      decodePrefixedJwtPayload(sandboxToken, "vm0_sandbox_"),
+    ).toMatchObject({
+      scope: "sandbox",
+      runId,
+      launchFramework: cliAgentType,
+    });
+
+    signOutClerk();
+    const ts = new Date(now()).toISOString();
+    await setup.finishRun(launched);
+    const result = await accept(
+      webhooksAgentTelemetryApi.send({
+        headers: bearerHeaders(sandboxToken),
+        body: {
+          runId,
+          sandboxOperations: [
+            {
+              ts,
+              action_type: "spawn_to_first_llm_request",
+              duration_ms: 800,
+              success: true,
+            },
+            {
+              ts,
+              action_type: "api_to_first_llm_request",
+              duration_ms: 950,
+              success: true,
+            },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(result.body).toStrictEqual({ success: true, id: runId });
+  });
+
   it(
     "tokens-012 gates banking capability behind its feature switch",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

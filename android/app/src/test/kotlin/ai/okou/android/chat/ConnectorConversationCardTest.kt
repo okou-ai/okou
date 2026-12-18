@@ -9,11 +9,11 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.PermissionDuration
@@ -299,7 +299,7 @@ class ConnectorConversationCardTest {
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
                     account,
-                    ConnectorAccountPolicyRequestPolicy.DENY,
+                    ConnectorAccountPolicyChoice.Deny,
                 )
             }
             renderActionCard(fixture.service, memberApprovalBlock(requestId)) { request ->
@@ -404,7 +404,7 @@ class ConnectorConversationCardTest {
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
                     account,
-                    ConnectorAccountPolicyRequestPolicy.DENY,
+                    ConnectorAccountPolicyChoice.Deny,
                 )
             }
             emitChange(changes, ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
@@ -985,14 +985,14 @@ class ConnectorConversationCardTest {
         MockWebServer().use { server ->
             server.dispatcher = dispatcher
             server.start()
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use { verify(ConnectorService(api)) }
+            transport.use { verify(ConnectorService(transport) {}) }
         }
     }
 

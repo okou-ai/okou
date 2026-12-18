@@ -6,7 +6,6 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -75,7 +74,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
         model.memberPolicies.savePolicy(
             CONNECTOR_CALENDAR,
             id,
-            ConnectorAccountPolicyRequestPolicy.DENY,
+            ConnectorAccountPolicyChoice.Deny,
         )
         model.await {
             it.selectedAccountContent?.single { account -> account.id == id }?.policy?.enabled ==
@@ -104,7 +103,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 model.memberPolicies.savePolicy(
                     CONNECTOR_CALENDAR,
                     id,
-                    ConnectorAccountPolicyRequestPolicy.DENY,
+                    ConnectorAccountPolicyChoice.Deny,
                 )
                 withTimeout(10.seconds) {
                     model.memberPolicies.state.first { key !in it.pendingPolicies }
@@ -141,7 +140,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             fixture.rejectPolicyWrite = 403
             model.setMemberPolicy(
                 CONNECTOR_CALENDAR_PRIMARY,
-                ConnectorAccountPolicyRequestPolicy.DENY,
+                ConnectorAccountPolicyChoice.Deny,
             )
             withTimeout(10.seconds) {
                 policies.state.first { it.policyFailures.size == 1 && it.pendingPolicies.isEmpty() }
@@ -181,7 +180,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 policies.savePolicy(
                     "slack",
                     CONNECTOR_SLACK_ACCOUNT,
-                    ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
+                    ConnectorAccountPolicyChoice.AllowHour,
                 )
                 withTimeout(10.seconds) {
                     policies.state.first {

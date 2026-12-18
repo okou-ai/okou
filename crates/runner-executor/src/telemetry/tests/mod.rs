@@ -11,6 +11,90 @@ fn http_client() -> HttpClient {
 }
 
 #[tokio::test]
+async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrupted() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use runner_network::proxy::ProxyRegistryHandle;
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixListener;
+
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let root = directory.path();
+    let listener = UnixListener::bind(root.join("control.sock")).unwrap();
+    let registry = ProxyRegistryHandle::new(root.join("registry"), root.join("lock"));
+    registry.set_control_target_for_test(root.into(), "generation-1".into());
+    let spawn = 1_700_000_000_000_u64;
+    for (api_start, request, expected) in [
+        (Some(spawn - 250), Some(spawn + 800), 2),
+        (None, Some(spawn + 800), 1),
+        (Some(123), Some(spawn + 800), 1),
+        (Some(spawn - 250), None, 0),
+        (None, Some(spawn - 1), 0),
+    ] {
+        let server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
+            "200 OK",
+            r#"{"success":true}"#,
+        ))])
+        .await;
+        let run_id = RunId::new_v4();
+        let mut telemetry = JobTelemetry::new(
+            http_client_for_api_url(&server.url()),
+            run_id,
+            "sandbox-token".into(),
+            None,
+        );
+        telemetry.track_first_llm_request(registry.run_usage(run_id), spawn, api_start);
+        telemetry.record("agent_execute", Duration::from_secs(5), false, None);
+        let addon = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut bytes = vec![0; stream.read_u32().await.unwrap() as usize];
+            stream.read_exact(&mut bytes).await.unwrap();
+            let query: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(query["method"], "usage.snapshot");
+            assert_eq!(query["params"]["runId"], run_id.to_string());
+            let reply = serde_json::to_vec(&json!({
+                "type": "result", "requestId": query["requestId"], "generation": "generation-1",
+                "data": {
+                    "state": "available", "runId": run_id, "revision": 3,
+                    "sampledAtMs": spawn + 5000, "firstLlmRequestAtMs": request,
+                    "observedResponses": 0, "outstandingResponses": 0,
+                    "complete": false, "reasons": ["interrupted"],
+                    "totals": {"input": 0, "cacheRead": 0, "cacheCreation": 0, "output": 0, "total": 0}
+                }
+            })).unwrap();
+            stream.write_u32(reply.len() as u32).await.unwrap();
+            stream.write_all(&reply).await.unwrap();
+            stream.shutdown().await.unwrap();
+        };
+        let ((), served) = tokio::join!(
+            telemetry.flush(),
+            tokio::time::timeout(Duration::from_secs(5), addon)
+        );
+        served.unwrap();
+        let requests = server.assert_finished_with_requests().await;
+        let body: Value =
+            serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
+        let ops = body["sandboxOperations"].as_array().unwrap();
+        assert_eq!(ops.len(), 1 + expected);
+        assert_eq!(ops[0]["action_type"], "agent_execute");
+        if expected > 0 {
+            assert_eq!(ops[1]["action_type"], "spawn_to_first_llm_request");
+            assert_eq!(ops[1]["duration_ms"], 800);
+            assert_eq!(ops[1]["ts"], "2023-11-14T22:13:20.800Z");
+        }
+        if expected == 2 {
+            assert_eq!(ops[2]["action_type"], "api_to_first_llm_request");
+            assert_eq!(ops[2]["duration_ms"], 1050);
+            assert_eq!(ops[2]["ts"], ops[1]["ts"]);
+        }
+    }
+}
+
+#[tokio::test]
 async fn staging_observations_reach_the_authenticated_bounded_telemetry_payload() {
     let server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
         "200 OK",

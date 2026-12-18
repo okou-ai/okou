@@ -7,7 +7,13 @@ import { connectorCallbackResultUrl } from "../services/connector-native-return"
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
+import { OAuthError } from "@modelcontextprotocol/client";
+import {
+  isOAuthProviderHttpError,
+  standardOAuthErrorCode,
+} from "@okouai/connectors/auth-providers/oauth/error";
 import { command } from "ccstate";
+import { customConnectorOAuthStartPublicOAuthIosTransforms } from "@okouai/api-contracts/client-transforms/custom-connector-public-oauth";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -21,7 +27,9 @@ import {
   getConnectorOAuthStateStatus$,
   type StoredCustomConnectorOAuthState,
 } from "../services/connector-oauth-state.service";
+import { CustomConnectorNetworkError } from "../services/custom-connector-network-error";
 import {
+  CustomConnectorOAuthTokenResponseError,
   customConnectorOAuth2EffectiveInitialToken as effectiveInitialToken,
   customConnectorOAuthStateMatchesDefinition,
   isCustomConnectorAutomaticOAuthStateContext,
@@ -46,7 +54,7 @@ import {
   type CustomConnectorOAuthConfigRow,
   type CustomConnectorRow,
 } from "../services/custom-connector.service";
-import { safeSync, tapError } from "../utils";
+import { safeSync, settle, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
   connectorOAuthRedirectResponse,
@@ -287,16 +295,96 @@ const persistCustomConnectorOAuth2Connection$ = command(
   },
 );
 
-function customConnectorOAuthPersistenceResult(
-  result: CustomOAuthPersistenceResult | undefined,
-): CustomOAuthPersistenceResult {
-  if (!result) {
-    return {
-      ok: false,
-      message: "OAuth token exchange failed - please try again",
-    };
+const GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE =
+  "OAuth token exchange failed - please try again";
+
+function safeOAuthErrorCodeMessage(
+  oauthCode: string | undefined,
+): string | null {
+  switch (oauthCode) {
+    case "invalid_client": {
+      return "OAuth client authentication failed (invalid_client) - check client ID, client secret, and token endpoint authentication method";
+    }
+    case "invalid_grant": {
+      return "OAuth authorization code was rejected or expired (invalid_grant) - please try again";
+    }
+    case "invalid_request": {
+      return "OAuth token request was rejected (invalid_request) - check redirect URI, PKCE, and authorization parameters";
+    }
+    case "unauthorized_client": {
+      return "OAuth client is not authorized for this grant type (unauthorized_client)";
+    }
+    case "invalid_scope": {
+      return "OAuth provider rejected the requested scopes (invalid_scope)";
+    }
+    case "server_error":
+    case "temporarily_unavailable": {
+      return "OAuth provider is temporarily unavailable - please try again later";
+    }
+    default: {
+      return null;
+    }
   }
-  return result;
+}
+
+function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
+  const oauthError =
+    error instanceof OAuthError
+      ? error
+      : error instanceof McpAutomaticOAuthError &&
+          error.cause instanceof OAuthError
+        ? error.cause
+        : null;
+  if (oauthError) {
+    const codeMessage = safeOAuthErrorCodeMessage(
+      standardOAuthErrorCode(oauthError.code),
+    );
+    if (codeMessage) {
+      return codeMessage;
+    }
+  }
+  if (isOAuthProviderHttpError(error)) {
+    const codeMessage = safeOAuthErrorCodeMessage(
+      standardOAuthErrorCode(error.oauthError),
+    );
+    if (codeMessage) {
+      return codeMessage;
+    }
+    return `OAuth provider rejected token exchange (HTTP ${error.status}) - please try again`;
+  }
+  if (error instanceof CustomConnectorOAuthTokenResponseError) {
+    switch (error.code) {
+      case "invalid_expires_in": {
+        return "OAuth provider returned an invalid token expiry (expires_in)";
+      }
+      case "invalid_access_token": {
+        return "OAuth provider returned an invalid access token";
+      }
+      case "invalid_response": {
+        return "OAuth provider returned an invalid token response";
+      }
+    }
+  }
+  if (error instanceof McpAutomaticOAuthError) {
+    switch (error.kind) {
+      case "binding-drift": {
+        return "Automatic MCP OAuth configuration changed during authorization - please try again";
+      }
+      case "temporary": {
+        return "OAuth provider is temporarily unavailable - please try again later";
+      }
+      case "network": {
+        return "Could not reach the OAuth provider token endpoint - please try again";
+      }
+      default: {
+        return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
+      }
+    }
+  }
+  if (error instanceof CustomConnectorNetworkError) {
+    return "Could not reach the OAuth provider token endpoint - check the connector URL and network settings";
+  }
+  return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
 }
 
 const codeLessCustomOAuthCallbackResponse$ = command(
@@ -330,7 +418,7 @@ const exchangeCustomCallbackToken$ = command(
       readonly authorizationCode: string;
       readonly iss: string | undefined;
       readonly featureContext: FeatureSwitchContext;
-      readonly clientSecret: string | undefined;
+      readonly clientSecret: string | null | undefined;
     },
     signal: AbortSignal,
   ): Promise<CustomConnectorOAuthTokenResult> => {
@@ -370,7 +458,9 @@ const exchangeCustomCallbackToken$ = command(
     }
     if (
       !isCurrentOAuthCustomConnector(args.connector, args.context) ||
-      args.clientSecret === undefined
+      args.clientSecret === undefined ||
+      (args.connector.oauthConfig.tokenEndpointAuthMethod !== "none" &&
+        args.clientSecret === null)
     ) {
       throw new Error(
         "Custom connector OAuth configuration changed during callback",
@@ -409,7 +499,7 @@ const completeCurrentOAuthCallback$ = command(
     const automatic = isCustomConnectorAutomaticOAuthStateContext(args.context)
       ? args.context
       : null;
-    let clientSecret: string | undefined;
+    let clientSecret: string | null | undefined;
     if (automatic) {
       if (!isCurrentAutomaticOAuthCustomConnector(args.connector, automatic)) {
         throw new Error(
@@ -443,7 +533,7 @@ const completeCurrentOAuthCallback$ = command(
       }
       clientSecret = credentials.clientSecret;
     }
-    const completed = await tapError(
+    const completed = await settle(
       (async () => {
         const token = await set(
           exchangeCustomCallbackToken$,
@@ -487,9 +577,16 @@ const completeCurrentOAuthCallback$ = command(
           signal,
         );
       })(),
+      signal,
     );
     signal.throwIfAborted();
-    return customConnectorOAuthPersistenceResult(completed);
+    if (!completed.ok) {
+      return {
+        ok: false,
+        message: safeCustomOAuthCallbackErrorMessage(completed.error),
+      };
+    }
+    return completed.value;
   },
 );
 
@@ -669,6 +766,7 @@ export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
       },
       startOAuth2Inner$,
     ),
+    responseTransforms: customConnectorOAuthStartPublicOAuthIosTransforms,
   },
   {
     route: customConnectorOAuth2Contract.callback,

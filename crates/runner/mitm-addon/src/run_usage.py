@@ -73,6 +73,13 @@ class _Run:
     recent: dict[int, tuple[int, int]] = field(default_factory=dict)
     tool_calls: int = 0
     first_token_ms: int | None = None
+    first_llm_request_at_ms: int | None = None
+
+    def record_first_request(self) -> None:
+        # Shared by HTTP and WebSocket dispatch, even without live diagnostics.
+        if self.first_llm_request_at_ms is None and "history_lost" not in self.reasons:
+            self.first_llm_request_at_ms = time.time_ns() // 1_000_000
+            self.revision += 1
 
     def record_delta(self, timestamp: int) -> None:
         self.advance(timestamp)
@@ -129,6 +136,7 @@ class _Flow:
     flow_id: str
     websocket: bool
     partitioned_input: bool
+    http_inference: bool
     pending_response_id: str | None = None
     response_key: tuple[str, str] | None = None
     finished: bool = False
@@ -274,7 +282,14 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
         if len(namespace.encode()) > MAX_ID_BYTES or len(run.pending) >= MAX_RESPONSES_PER_RUN:
             _mark(run, "retention_lost")
             return
-        state = _Flow(run, namespace, flow.id, websocket, partitioned_input)
+        state = _Flow(
+            run,
+            namespace,
+            flow.id,
+            websocket,
+            partitioned_input,
+            http_inference=not websocket and protocol is not None,
+        )
         if run.diagnostics and not websocket:
             state.started = time.monotonic_ns()
         flow.metadata[_FLOW_STATE] = state
@@ -283,6 +298,14 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
         if not websocket:
             run.pending.add(flow.id)
             run.revision += 1
+
+
+def observe_http_dispatch(flow: http.HTTPFlow) -> None:
+    """Admission precedes auth. Only count requests cleared to go upstream."""
+    state = _state(flow)
+    if state is not None and state.http_inference:
+        with _lock:
+            state.run.record_first_request()
 
 
 def _mark(run: _Run, reason: Reason) -> None:
@@ -378,12 +401,16 @@ def observe(
             run.revision += 1
 
 
-def mark_websocket_pending(flow: http.HTTPFlow, *, response_id: str | None = None) -> None:
+def mark_websocket_pending(
+    flow: http.HTTPFlow, *, client_create: bool = False, response_id: str | None = None
+) -> None:
     with _lock:
         state = _state(flow)
         if state is None:
             return
         run = state.run
+        if client_create:
+            run.record_first_request()
         if state.flow_id not in run.pending:
             if len(run.pending) >= MAX_RESPONSES_PER_RUN:
                 _mark(run, "retention_lost")
@@ -475,6 +502,11 @@ def snapshot(run_id: str) -> dict[str, object]:
             "runId": run_id,
             "revision": run.revision,
             "sampledAtMs": time.time_ns() // 1_000_000,
+            **(
+                {"firstLlmRequestAtMs": run.first_llm_request_at_ms}
+                if run.first_llm_request_at_ms is not None
+                else {}
+            ),
             "observedResponses": len(run.responses),
             "outstandingResponses": len(run.pending),
             "complete": not reasons,

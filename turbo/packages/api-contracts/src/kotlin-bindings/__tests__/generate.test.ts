@@ -9,6 +9,7 @@ import {
 } from "zod";
 import {
   generatedKotlinCommonRelativeDirectory,
+  generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
@@ -226,13 +227,19 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("splits production Kotlin bindings into common, push, remote-devices, and core domains without duplication", () => {
+  it("splits production Kotlin bindings into common, connectors, push, remote-devices, and core domains without duplication", () => {
     const files = renderKotlinProductionFiles();
     const commonModels = files.get(
       `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
     )!;
     const commonHeaders = files.get(
       `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
+    )!;
+    const connectorsApi = files.get(
+      `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
+    )!;
+    const connectorsModels = files.get(
+      `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsModels.kt`,
     )!;
     const pushApi = files.get(
       `${generatedKotlinPushRelativeDirectory}/PushApi.kt`,
@@ -264,6 +271,31 @@ describe("selected Kotlin wire generation", () => {
     expect(commonModels).toContain("data object CanonicalTrue");
     expect(commonModels).toContain("sealed interface CanonicalOptional<out T>");
 
+    expect(connectorsApi).toContain(
+      "package ai.okou.android.api.generated.connectors",
+    );
+    expect(connectorsApi).toContain("interface ConnectorsApi {");
+    expect(connectorsApi).toContain('@GET("/api/connector-catalog/discovery")');
+    expect(connectorsApi).toContain('@PUT("/api/connector-permissions")');
+    expect(connectorsApi).toContain('@GET("/api/custom-connectors")');
+    expect(connectorsApi).toContain(
+      '@POST("/api/custom-connectors/{id}/oauth2/start")',
+    );
+    expect(connectorsApi).toContain(
+      '@PUT("/api/custom-connectors/{id}/values")',
+    );
+    expect(connectorsModels).toContain(
+      "package ai.okou.android.api.generated.connectors",
+    );
+    expect(connectorsModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalTrue",
+    );
+    expect(connectorsModels).toContain(
+      "sealed interface CustomConnectorOauthStart",
+    );
+    expect(connectorsModels).toContain("data class ConnectorDiscovery(");
+    expect(connectorsModels).not.toContain("data object CanonicalTrue");
+
     expect(pushApi).toContain("package ai.okou.android.api.generated.push");
     expect(pushApi).toContain("interface PushApi {");
     expect(pushApi).toContain('@POST("/api/android-push-registrations")');
@@ -292,13 +324,24 @@ describe("selected Kotlin wire generation", () => {
     expect(remoteModels).toContain("data class RemoteDeviceDirectory(");
     expect(remoteModels).not.toContain("data object CanonicalTrue");
 
+    expect(coreApi).toContain('@GET("/api/connectors/connected")');
+    expect(coreApi).not.toContain("/api/connector-catalog");
+    expect(coreApi).not.toContain("/api/connector-accounts");
+    expect(coreApi).not.toContain("/api/connector-account-access");
+    expect(coreApi).not.toContain("/api/connector-permissions");
+    expect(coreApi).not.toContain("/api/custom-connectors");
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
     expect(coreApi).not.toContain("/remote-connection-approval");
+    expect(coreModels).toContain("data class ConnectedConnectors(");
     expect(coreModels).not.toContain("data class ApiError(");
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
+    expect(coreModels).not.toContain("data class ConnectorDiscovery(");
+    expect(coreModels).not.toContain(
+      "sealed interface CustomConnectorOauthStart",
+    );
     expect(coreModels).not.toContain("data class RegisterAndroidPushRequest(");
     expect(coreModels).not.toContain("data class RemoteDeviceDirectory(");
   });

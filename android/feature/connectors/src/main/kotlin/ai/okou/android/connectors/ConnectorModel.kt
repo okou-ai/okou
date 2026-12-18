@@ -4,7 +4,6 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.freshestMemorySnapshotMark
@@ -723,7 +722,7 @@ class ConnectorModel(
         }
     }
 
-    fun setMemberPolicy(id: String, choice: ConnectorAccountPolicyRequestPolicy) {
+    fun setMemberPolicy(id: String, choice: ConnectorAccountPolicyChoice) {
         val target = mutableState.value.currentAccount(id) ?: return
         if (!authorization.canStart()) return
         val account = mutableState.value.accountsFor(target.slug).find { it.id == id } ?: return

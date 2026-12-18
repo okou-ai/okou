@@ -133,6 +133,7 @@ export function buildExecutionContext(args: {
       {
         threadId: args.run.chatThreadId,
         threadHidden: args.run.threadHidden,
+        launchFramework: args.run.framework,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,
       },

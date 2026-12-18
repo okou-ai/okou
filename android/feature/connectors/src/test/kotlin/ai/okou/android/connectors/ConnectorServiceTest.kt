@@ -10,8 +10,11 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,7 +31,7 @@ class ConnectorServiceTest {
                 service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
                     CONNECTOR_CALENDAR_SECONDARY,
-                    ConnectorAccountPolicyRequestPolicy.ALLOW_24H,
+                    ConnectorAccountPolicyChoice.AllowDay,
                 )
             assertTrue(saved.enabled)
             assertTrue(saved.expiresAt != null)
@@ -101,7 +104,7 @@ class ConnectorServiceTest {
                     .setAccountPolicy(
                         CONNECTOR_CALENDAR,
                         CONNECTOR_CALENDAR_PRIMARY,
-                        ConnectorAccountPolicyRequestPolicy.DENY,
+                        ConnectorAccountPolicyChoice.Deny,
                     )
                     .enabled,
             )
@@ -147,5 +150,144 @@ class ConnectorServiceTest {
             .forEach {
                 assertThrows(ApiFailure.IncompatibleResponse::class.java) { authorizationUrl(it) }
             }
+    }
+
+    @Test
+    fun declinedReverificationStopsSensitiveWritesWhileDenySkipsReverify() = runBlocking {
+        var reverifyCalls = 0
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"connectionId":"$CONNECTOR_CALENDAR_PRIMARY","allowed":false,"enabled":false,"expiresAt":null}""",
+                    ),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"target":{"kind":"builtin","connectorSlug":"$CONNECTOR_CALENDAR"},"grants":[{"permission":"calendar:write","action":"deny","expiresAt":null}]}""",
+                    ),
+            )
+            ApiTransport(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val service =
+                        ConnectorService(transport) {
+                            reverifyCalls++
+                            throw IllegalArgumentException("cancelled")
+                        }
+                    val method =
+                        ConnectorAuthMethod(
+                            id = "oauth",
+                            label = "OAuth",
+                            grantKind = ConnectorAuthGrantKind.AuthCode,
+                        )
+                    val customId = "44444444-4444-4444-8444-444444444444"
+                    val blockedResults =
+                        listOf(
+                            runCatching {
+                                service.setAccountPolicy(
+                                    CONNECTOR_CALENDAR,
+                                    CONNECTOR_CALENDAR_PRIMARY,
+                                    ConnectorAccountPolicyChoice.AllowAlways,
+                                )
+                            },
+                            runCatching {
+                                service.start(
+                                    ConnectorAccountTarget(CONNECTOR_CALENDAR, null),
+                                    method,
+                                    emptyMap(),
+                                )
+                            },
+                            runCatching { service.startCustomOAuth(customId, null) },
+                            runCatching {
+                                service.setCustomValues(
+                                    customId,
+                                    null,
+                                    listOf(
+                                        CustomConnectorFieldValue(
+                                            key = "api_key",
+                                            kind = CustomConnectorFieldKind.Secret,
+                                            value = "secret-value",
+                                        ),
+                                    ),
+                                )
+                            },
+                            runCatching {
+                                service.conversation.approve(
+                                    ConnectorMemberApprovalTarget(
+                                        CONNECTOR_CALENDAR,
+                                        custom = false,
+                                        CONNECTOR_CALENDAR_PRIMARY,
+                                    ),
+                                )
+                            },
+                            runCatching {
+                                service.firewall.save(
+                                    CONNECTOR_CALENDAR,
+                                    ConnectorFirewallSavePlan(
+                                        replace = true,
+                                        grants =
+                                            mapOf("calendar:write" to ConnectorFirewallChoice.Deny),
+                                    ),
+                                )
+                            },
+                            runCatching {
+                                service.firewall.save(
+                                    CONNECTOR_CALENDAR,
+                                    ConnectorFirewallSavePlan(
+                                        replace = false,
+                                        grants =
+                                            mapOf(
+                                                "calendar:write" to
+                                                    ConnectorFirewallChoice.AllowHour,
+                                            ),
+                                    ),
+                                )
+                            },
+                        )
+                    for (result in blockedResults) {
+                        assertEquals("cancelled", result.exceptionOrNull()?.message)
+                    }
+                    assertEquals(7, reverifyCalls)
+                    assertEquals(0, server.requestCount)
+
+                    val deniedPolicy =
+                        service.setAccountPolicy(
+                            CONNECTOR_CALENDAR,
+                            CONNECTOR_CALENDAR_PRIMARY,
+                            ConnectorAccountPolicyChoice.Deny,
+                        )
+                    assertFalse(deniedPolicy.enabled)
+                    val deniedGrants =
+                        service.firewall.save(
+                            CONNECTOR_CALENDAR,
+                            ConnectorFirewallSavePlan(
+                                replace = false,
+                                grants = mapOf("calendar:write" to ConnectorFirewallChoice.Deny),
+                            ),
+                        )
+                    assertEquals(
+                        ConnectorFirewallPolicy.Deny,
+                        deniedGrants["calendar:write"]?.policy,
+                    )
+                    assertEquals(7, reverifyCalls)
+                    assertEquals(
+                        "/api/connector-account-access/$CONNECTOR_CALENDAR_PRIMARY/policy",
+                        server.requireRequest().requestUrl?.encodedPath,
+                    )
+                    assertEquals(
+                        "/api/connector-permissions",
+                        server.requireRequest().requestUrl?.encodedPath,
+                    )
+                }
+        }
     }
 }

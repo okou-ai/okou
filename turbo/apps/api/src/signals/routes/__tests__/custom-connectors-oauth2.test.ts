@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -316,4 +317,171 @@ describe("Custom connector OAuth callbacks", () => {
       oauthScopes: ["read"],
     });
   });
+
+  it("custom-connectors-oauth2-006 forwards RFC 8707 resource on static OAuth code exchange and supports public PKCE clients", async () => {
+    const provider = mockCustomConnectorOAuth2Provider(context, {
+      initialScope: "mcp.read",
+    });
+    const owner = bdd.user();
+    const resource = "https://mcp-static.example.test/mcp";
+    const connector = await connectors.createCustomConnector(owner, {
+      kind: "mcp",
+      displayName: "Public MCP OAuth",
+      endpoint: resource,
+      transport: "streamable-http",
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+      authMode: "oauth",
+      oauthConfig: {
+        providerAdapter: "standard",
+        clientId: "public-mcp-client",
+        authorizationUrl: provider.authorizationUrl,
+        tokenUrl: provider.tokenUrl,
+        tokenEndpointAuthMethod: "none",
+        pkceMethod: "S256",
+        scopes: ["mcp.read"],
+        authorizationParams: {
+          resource,
+          prompt: "consent",
+        },
+      },
+    });
+
+    const started = await startAuthorization(owner, connector.id);
+    const authUrl = new URL(started.authorizationUrl);
+    expect(authUrl.searchParams.get("resource")).toBe(resource);
+    expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
+
+    const callback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(started.authorizationUrl),
+        code: `code-${randomUUID()}`,
+      });
+    expect(callback.body.status).toBe("success");
+    expect(provider.authorizationHeaders).toStrictEqual([null]);
+    expect(provider.tokenBodies).toHaveLength(1);
+    const exchangeBody = provider.tokenBodies[0];
+    expect(exchangeBody?.get("client_id")).toBe("public-mcp-client");
+    expect(exchangeBody?.get("client_secret")).toBeNull();
+    expect(exchangeBody?.get("code_verifier")).toBeTruthy();
+    expect(exchangeBody?.get("resource")).toBe(resource);
+    expect(exchangeBody?.get("prompt")).toBeNull();
+  });
+
+  it("custom-connectors-oauth2-007 accepts empty or null optional fields in token responses", async () => {
+    const provider = mockCustomConnectorOAuth2Provider(context, {
+      exchangeResponse: () => {
+        return HttpResponse.json({
+          access_token: "tolerant-access-token",
+          refresh_token: "",
+          id_token: "",
+          token_type: null,
+          expires_in: null,
+          scope: "",
+        });
+      },
+    });
+    const owner = bdd.user();
+    const connector = await createStaticOAuthConnector(owner, provider);
+    const started = await startAuthorization(owner, connector.id);
+
+    const callback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(started.authorizationUrl),
+        code: `code-${randomUUID()}`,
+      });
+    expect(callback.body.status).toBe("success");
+
+    const accounts = await connectors.listCustomConnectorAccounts(
+      owner,
+      connector.id,
+    );
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({
+      connectionStatus: "connected",
+      tokenExpiresAt: null,
+      oauthScopes: ["read"],
+    });
+  });
+
+  it.each([
+    {
+      label: "invalid_client",
+      response: () => {
+        return HttpResponse.json(
+          {
+            error: "invalid_client",
+            error_description: "sensitive-provider-internal-detail",
+          },
+          { status: 401 },
+        );
+      },
+      expected:
+        "OAuth client authentication failed (invalid_client) - check client ID, client secret, and token endpoint authentication method",
+    },
+    {
+      label: "invalid_request",
+      response: () => {
+        return HttpResponse.json(
+          {
+            error: "invalid_request",
+            error_description: "sensitive-provider-internal-detail",
+          },
+          { status: 400 },
+        );
+      },
+      expected:
+        "OAuth token request was rejected (invalid_request) - check redirect URI, PKCE, and authorization parameters",
+    },
+    {
+      label: "invalid expires_in",
+      response: () => {
+        return HttpResponse.json({
+          access_token: "token",
+          expires_in: -10,
+        });
+      },
+      expected: "OAuth provider returned an invalid token expiry (expires_in)",
+    },
+    {
+      label: "unrecognized HTTP error",
+      response: () => {
+        return new HttpResponse("sensitive-provider-internal-detail", {
+          status: 500,
+        });
+      },
+      expected:
+        "OAuth provider rejected token exchange (HTTP 500) - please try again",
+    },
+  ])(
+    "custom-connectors-oauth2-008 reports safe actionable callback errors for $label without leaking provider text",
+    async ({ response, expected }) => {
+      const provider = mockCustomConnectorOAuth2Provider(context, {
+        exchangeResponse: response,
+      });
+      const owner = bdd.user();
+      const connector = await createStaticOAuthConnector(owner, provider);
+      const started = await startAuthorization(owner, connector.id);
+
+      const callback =
+        await connectors.completeCustomConnectorOAuth2CallbackResult({
+          state: stateOf(started.authorizationUrl),
+          code: `code-${randomUUID()}`,
+        });
+      expect(callback.body).toStrictEqual({
+        status: "error",
+        customConnectorId: connector.id,
+        message: expected,
+      });
+      expect(JSON.stringify(callback.body)).not.toContain(
+        "sensitive-provider-internal-detail",
+      );
+    },
+  );
 });

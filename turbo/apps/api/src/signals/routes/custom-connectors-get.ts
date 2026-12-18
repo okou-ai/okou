@@ -1,4 +1,5 @@
 import { computed } from "ccstate";
+import { customConnectorGetPublicOAuthIosTransforms } from "@okouai/api-contracts/client-transforms/custom-connector-public-oauth";
 import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -54,6 +55,7 @@ export const customConnectorsGetRoutes: readonly RouteEntry[] = [
       },
       getInner$,
     ),
+    responseTransforms: customConnectorGetPublicOAuthIosTransforms,
   },
   {
     route: customConnectorByIdContract.permissions,

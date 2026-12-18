@@ -10,6 +10,12 @@ import {
 } from "./artifact-mentions";
 import { chatThreadDetailTransforms } from "./chat-thread-detail";
 import {
+  customConnectorGetPublicOAuthIosTransforms,
+  customConnectorListPublicOAuthIosTransforms,
+  customConnectorOAuthStartPublicOAuthIosTransforms,
+  customConnectorValuesSetPublicOAuthIosTransforms,
+} from "./custom-connector-public-oauth";
+import {
   imageModelPreferenceTransforms,
   modelListImagePreferenceTransforms,
 } from "./image-model-preference";
@@ -26,6 +32,10 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...imageModelPreferenceTransforms,
   ...modelListImagePreferenceTransforms,
   ...chatThreadDetailTransforms,
+  ...customConnectorListPublicOAuthIosTransforms,
+  ...customConnectorGetPublicOAuthIosTransforms,
+  ...customConnectorOAuthStartPublicOAuthIosTransforms,
+  ...customConnectorValuesSetPublicOAuthIosTransforms,
   ...chatThreadDraftArtifactTransforms,
   ...threadComposerDraftArtifactTransforms,
   ...composerDraftArtifactTransforms,

@@ -4,7 +4,6 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.isUnauthenticatedFailure
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -24,7 +23,7 @@ import kotlinx.coroutines.launch
 data class ConnectorAccountKey(val slug: String, val connectionId: String)
 
 data class PendingMemberPolicy(
-    val choice: ConnectorAccountPolicyRequestPolicy,
+    val choice: ConnectorAccountPolicyChoice,
     val projected: ConnectorMemberPolicy,
     val version: Long,
 )
@@ -125,7 +124,7 @@ class ConnectorMemberPolicyStore(
     fun savePolicy(
         slug: String,
         connectionId: String,
-        policy: ConnectorAccountPolicyRequestPolicy,
+        policy: ConnectorAccountPolicyChoice,
         confirmedPolicy: ConnectorMemberPolicy? = null,
     ) {
         if (!authorized()) return
@@ -381,38 +380,38 @@ class ConnectorMemberPolicyStore(
     }
 }
 
-internal fun ConnectorAccountPolicyRequestPolicy.optimisticPolicy(
+internal fun ConnectorAccountPolicyChoice.optimisticPolicy(
     now: Instant,
 ): ConnectorMemberPolicy =
     when (this) {
-        ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS ->
+        ConnectorAccountPolicyChoice.AllowAlways ->
             ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
-        ConnectorAccountPolicyRequestPolicy.ALLOW_1H ->
+        ConnectorAccountPolicyChoice.AllowHour ->
             ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = now + 1.hours)
-        ConnectorAccountPolicyRequestPolicy.ALLOW_24H ->
+        ConnectorAccountPolicyChoice.AllowDay ->
             ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = now + 24.hours)
-        ConnectorAccountPolicyRequestPolicy.ALLOW_7D ->
+        ConnectorAccountPolicyChoice.AllowWeek ->
             ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = now + 7.days)
-        ConnectorAccountPolicyRequestPolicy.DENY ->
+        ConnectorAccountPolicyChoice.Deny ->
             ConnectorMemberPolicy(allowed = false, enabled = false, expiresAt = null)
     }
 
-private fun ConnectorAccountPolicyRequestPolicy.isTimedGrant(): Boolean =
+private fun ConnectorAccountPolicyChoice.isTimedGrant(): Boolean =
     when (this) {
-        ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_24H,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_7D -> true
-        ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS,
-        ConnectorAccountPolicyRequestPolicy.DENY -> false
+        ConnectorAccountPolicyChoice.AllowHour,
+        ConnectorAccountPolicyChoice.AllowDay,
+        ConnectorAccountPolicyChoice.AllowWeek -> true
+        ConnectorAccountPolicyChoice.AllowAlways,
+        ConnectorAccountPolicyChoice.Deny -> false
     }
 
 private fun ConnectorMemberPolicy.matchesPermanentChoice(
-    choice: ConnectorAccountPolicyRequestPolicy,
+    choice: ConnectorAccountPolicyChoice,
 ): Boolean =
     when (choice) {
-        ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS -> enabled && expiresAt == null
-        ConnectorAccountPolicyRequestPolicy.DENY -> !enabled && expiresAt == null
-        ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_24H,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_7D -> false
+        ConnectorAccountPolicyChoice.AllowAlways -> enabled && expiresAt == null
+        ConnectorAccountPolicyChoice.Deny -> !enabled && expiresAt == null
+        ConnectorAccountPolicyChoice.AllowHour,
+        ConnectorAccountPolicyChoice.AllowDay,
+        ConnectorAccountPolicyChoice.AllowWeek -> false
     }

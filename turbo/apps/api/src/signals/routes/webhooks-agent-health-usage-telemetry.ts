@@ -851,8 +851,10 @@ const telemetry$ = command(async ({ get }, signal: AbortSignal) => {
       )
       .limit(1);
     signal.throwIfAborted();
+    // Runner flushes after completion releases the active run. Its signed
+    // sandbox token still identifies the framework used for this launch.
     attribution = run?.attribution ?? {
-      launchFramework: null,
+      launchFramework: auth.launchFramework ?? null,
       modelProvider: null,
     };
   }

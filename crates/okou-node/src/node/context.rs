@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::fs_search::WorkspaceFileIndex;
 use crate::node::shell::ShellEnv;
-use crate::node::ticket::{TicketClaims, TicketError, TicketKeys};
+use crate::node::ticket::{TicketClaims, TicketError, TicketKeys, now_unix};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
@@ -69,6 +69,7 @@ pub struct NodeContext {
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
     shutdown: CancellationToken,
+    clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
 #[derive(Clone, Default)]
@@ -91,7 +92,22 @@ impl NodeContext {
         Self::with_caches(options, WorkerCaches::default())
     }
 
+    pub fn with_clock(
+        options: NodeContextOptions,
+        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    ) -> Arc<Self> {
+        Self::new_inner(options, WorkerCaches::default(), clock)
+    }
+
     pub(super) fn with_caches(options: NodeContextOptions, caches: WorkerCaches) -> Arc<Self> {
+        Self::new_inner(options, caches, Arc::new(now_unix))
+    }
+
+    fn new_inner(
+        options: NodeContextOptions,
+        caches: WorkerCaches,
+        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    ) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
         Arc::new(Self {
@@ -116,7 +132,12 @@ impl NodeContext {
             revoke: Mutex::new(shutdown.child_token()),
             goaway,
             shutdown,
+            clock,
         })
+    }
+
+    pub fn now_unix(&self) -> u64 {
+        (self.clock)()
     }
 
     /// The shell and environment `svc:exec` scripts run with, read from the
@@ -173,7 +194,9 @@ impl NodeContext {
         let Some(node_id) = self.node_id() else {
             return Err(TicketError::Invalid);
         };
-        self.keys.verify(ticket, &node_id).await
+        self.keys
+            .verify_with_clock(ticket, &node_id, || self.now_unix())
+            .await
     }
 
     /// Token that is cancelled when access is revoked or the node shuts down.
@@ -265,5 +288,64 @@ mod tests {
         assert!(Arc::ptr_eq(&first.fs_index, &second.fs_index));
         assert!(Arc::ptr_eq(&first.shell_env, &second.shell_env));
         assert!(Arc::ptr_eq(&first.resources, &second.resources));
+    }
+
+    #[tokio::test]
+    async fn with_clock_controls_ticket_expiry_checks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use serde_json::json;
+
+        use crate::node::ticket::{SCOPE_META, TICKET_TYPE};
+
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[41u8; 32]).unwrap();
+        let mut keys = HashMap::new();
+        keys.insert("k-clock".to_owned(), pair.public_key().as_ref().to_vec());
+
+        let exp = 1_700_000_010u64;
+        let header = json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": "k-clock" });
+        let payload = json!({
+            "iss": "okou-api",
+            "aud": "node-clock",
+            "sub": "org_1:user_1",
+            "scope": [SCOPE_META],
+            "exp": exp,
+            "jti": "clock-test-jti",
+        });
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap()),
+        );
+        let sig = pair.sign(input.as_bytes());
+        let ticket = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()));
+
+        let clock = Arc::new(AtomicU64::new(exp - 1));
+        let ctx = NodeContext::with_clock(
+            NodeContextOptions {
+                kind: NodeKind::Standalone,
+                desktop_version: None,
+                keys: TicketKeys::from_static(keys),
+                directories: Arc::new(DirectoryBrowser::new(PathBuf::from("/"))),
+                node_id: Some("node-clock".to_owned()),
+            },
+            {
+                let clock = Arc::clone(&clock);
+                Arc::new(move || clock.load(Ordering::Acquire))
+            },
+        );
+
+        assert_eq!(ctx.now_unix(), exp - 1);
+        assert!(ctx.verify_ticket(&ticket).await.is_ok());
+
+        clock.store(exp, Ordering::Release);
+        assert_eq!(ctx.now_unix(), exp);
+        assert_eq!(
+            ctx.verify_ticket(&ticket).await.unwrap_err(),
+            TicketError::Expired
+        );
     }
 }

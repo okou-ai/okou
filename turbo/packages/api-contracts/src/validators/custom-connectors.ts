@@ -88,6 +88,7 @@ export function isIntegrationManagedCustomConnectorProviderAdapter(
 }
 
 export const customConnectorOAuthTokenEndpointAuthMethodSchema = zEnum([
+  "none",
   "client_secret_basic",
   "client_secret_post",
 ]);

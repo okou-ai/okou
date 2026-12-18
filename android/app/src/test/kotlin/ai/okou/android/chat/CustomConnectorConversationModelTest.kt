@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL as VALID_ICON
-import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
@@ -489,18 +489,18 @@ class CustomConnectorConversationModelTest {
             MockWebServer().use { server ->
                 server.dispatcher = apiFixture
                 server.start()
-                ApiClient(
+                ApiTransport(
                         server.url("/"),
                         { "fixture-token" },
                         version = "1.0.0",
                         allowLoopbackCleartext = true,
                     )
-                    .use { api ->
+                    .use { transport ->
                         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
                         val store = ViewModelStore()
                         val jobs = mutableListOf<Job>()
                         try {
-                            val service = ConnectorService(api)
+                            val service = ConnectorService(transport) {}
                             val auth =
                                 ConnectorModel(service, { true }, sessionFailure = { throw it })
                             store.put("auth", auth)

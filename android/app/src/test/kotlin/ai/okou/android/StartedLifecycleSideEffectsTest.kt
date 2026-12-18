@@ -1,10 +1,9 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.CustomConnectorAuthMode
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.ReadState
@@ -71,6 +70,7 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.CustomConnectorAuthMode
 import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationStep
@@ -865,53 +865,60 @@ internal class StartedLifecycleSideEffectsTest {
                 )
             } else MockResponse().setResponseCode(404)
         }) { transport, _ ->
-            val api = ApiClient(transport.server.url("/"), { "connector-test" }, version = "0.1.0")
-            withMainScope { scope ->
-                val authorization =
-                    CustomConnectorAuthorization(
-                        ConnectorService(api),
-                        scope,
-                        onSessionFailure = { throw it },
-                    )
-                val connector =
-                    CustomConnectorDefinition(
-                        "custom-1",
-                        "_crm",
-                        "CRM",
-                        null,
-                        CustomConnectorAuthMode.OAUTH,
-                        emptyList(),
-                        false,
-                        null,
-                    )
-                try {
-                    val lifecycle =
-                        mountScoped(ScopedTheme.Okou) {
-                            val current by authorization.state.collectAsStateWithLifecycle()
-                            current?.let {
-                                CustomConnectorAuthorizationSheet(authorization, it, cancel = {})
+            ApiTransport(transport.server.url("/"), { "connector-test" }, version = "0.1.0").use {
+                apiTransport ->
+                withMainScope { scope ->
+                    val authorization =
+                        CustomConnectorAuthorization(
+                            ConnectorService(apiTransport) {},
+                            scope,
+                            onSessionFailure = { throw it },
+                        )
+                    val connector =
+                        CustomConnectorDefinition(
+                            "custom-1",
+                            "_crm",
+                            "CRM",
+                            null,
+                            CustomConnectorAuthMode.OAuth,
+                            emptyList(),
+                            false,
+                            null,
+                        )
+                    try {
+                        val lifecycle =
+                            mountScoped(ScopedTheme.Okou) {
+                                val current by authorization.state.collectAsStateWithLifecycle()
+                                current?.let {
+                                    CustomConnectorAuthorizationSheet(
+                                        authorization,
+                                        it,
+                                        cancel = {},
+                                    )
+                                }
                             }
+                        compose.runOnIdle {
+                            authorization.open(connector, account = null, connectionId = null)
+                            authorization.startOAuth()
                         }
-                    compose.runOnIdle {
-                        authorization.open(connector, account = null, connectionId = null)
-                        authorization.startOAuth()
+                        awaitCondition {
+                            authorization.state.value?.step is
+                                CustomConnectorAuthorizationStep.Browser
+                        }
+                        lifecycle.onIdleThenResume {
+                            assertEquals(false, authorization.state.value?.browserOpened)
+                            assertNull(authorization.state.value?.problem)
+                            assertNull(shadowOf(compose.activity).peekNextStartedActivity())
+                        }
+                        awaitCondition {
+                            val state = authorization.state.value
+                            state != null &&
+                                (state.browserOpened ||
+                                    state.problem == ConnectorProblem.BrowserUnavailable)
+                        }
+                    } finally {
+                        compose.runOnUiThread { authorization.clear() }
                     }
-                    awaitCondition {
-                        authorization.state.value?.step is CustomConnectorAuthorizationStep.Browser
-                    }
-                    lifecycle.onIdleThenResume {
-                        assertEquals(false, authorization.state.value?.browserOpened)
-                        assertNull(authorization.state.value?.problem)
-                        assertNull(shadowOf(compose.activity).peekNextStartedActivity())
-                    }
-                    awaitCondition {
-                        val state = authorization.state.value
-                        state != null &&
-                            (state.browserOpened ||
-                                state.problem == ConnectorProblem.BrowserUnavailable)
-                    }
-                } finally {
-                    compose.runOnUiThread { authorization.clear() }
                 }
             }
         }

@@ -2,8 +2,6 @@ import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import { command, computed } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -13,7 +11,6 @@ import {
 } from "@okouai/api-contracts/validators/workflow-recap";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$, type Db } from "../external/db";
-import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { assistantEventIdForRunEvent } from "./assistant-event-id";
 import {
   canonicalChatEventInputQueries,
@@ -24,11 +21,6 @@ import {
   type RecapDefinition,
 } from "./workflow-recap-generation.service";
 import { prepareChatEvent } from "./chat-event.service";
-
-const context$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const workflowRecapEnabled$ = computed(async (get) => {
-  return isFeatureEnabled(FeatureSwitchKey.WorkflowRecap, await get(context$));
-});
 
 // The editing run may be in a different thread from the original automation.
 // Derive the destination from the authenticated run, never a supplied chat ID.
@@ -93,12 +85,10 @@ export const prepareRecapWrite$ = command(
     },
     signal: AbortSignal,
   ) => {
-    // A supplied recap contains both views. Only an extra generation request
-    // for an edit without one depends on the editor's switch.
     signal.throwIfAborted();
     const recap =
       body.recap ??
-      (body.definition && (await get(workflowRecapEnabled$))
+      (body.definition
         ? await generateWorkflowRecap(
             await get(openRouterKey$),
             body.definition,

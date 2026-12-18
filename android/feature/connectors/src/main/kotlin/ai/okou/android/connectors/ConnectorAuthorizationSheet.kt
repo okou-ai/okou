@@ -13,9 +13,6 @@ import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.normalizedRenameName
@@ -193,15 +190,15 @@ fun ConnectorAuthorizationSheet(
     val methodSubmitLabel =
         when (method?.grantKind) {
             null -> null
-            ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
-            ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL -> actionLabel
+            ConnectorAuthGrantKind.None,
+            ConnectorAuthGrantKind.Manual -> actionLabel
             else -> R.string.connector_continue_provider
         }
     val directSubmission =
         when (method?.grantKind) {
-            ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
-            ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL,
-            ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTOMATIC -> true
+            ConnectorAuthGrantKind.None,
+            ConnectorAuthGrantKind.Manual,
+            ConnectorAuthGrantKind.Automatic -> true
             else -> false
         }
     val chosenOptions = remember(method?.id) { mutableStateMapOf<String, String>() }
@@ -248,10 +245,9 @@ fun ConnectorAuthorizationSheet(
     val hasSecretField =
         externalCodeSessionId != null ||
             (showMethodForm &&
-                method?.grantKind == ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL &&
+                method?.grantKind == ConnectorAuthGrantKind.Manual &&
                 method.manualFields.any {
-                    it.inputType ==
-                        ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType.PASSWORD
+                    it.inputType == ConnectorManualFieldInputType.Password
                 })
     val browserVerification = step is ConnectorAuthorization.Browser && browserOpened
     val browserReceipt = step is ConnectorAuthorization.Receipt && step.fromBrowser
@@ -586,7 +582,7 @@ private fun ConnectorExternalCodeForm(
 
 @Composable
 private fun ConnectorMethodFields(
-    method: ConnectorDetailConnectorAuthMethodsItem,
+    method: ConnectorAuthMethod,
     enabled: Boolean,
     fields: Map<String, TextFieldState>,
     options: Map<String, String>,
@@ -596,7 +592,7 @@ private fun ConnectorMethodFields(
     val description = method.description
     if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
     when (method.grantKind) {
-        ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL ->
+        ConnectorAuthGrantKind.Manual ->
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (field in method.manualFields) {
                     key(field.id) {
@@ -604,16 +600,13 @@ private fun ConnectorMethodFields(
                             field.label,
                             fields.getValue(field.id),
                             readOnly = !enabled,
-                            secret =
-                                field.inputType ==
-                                    ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
-                                        .PASSWORD,
+                            secret = field.inputType == ConnectorManualFieldInputType.Password,
                             placeholder = field.placeholder,
                         )
                     }
                 }
             }
-        ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE ->
+        ConnectorAuthGrantKind.None ->
             Text(
                 stringResource(R.string.connector_authorize_no_auth),
                 style = connectorBodyType(),

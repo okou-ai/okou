@@ -14,6 +14,7 @@ import sys
 
 SERVICES = (
     "ai.okou.android.api.generated.CanonicalApi",
+    "ai.okou.android.api.generated.connectors.ConnectorsApi",
     "ai.okou.android.api.generated.push.PushApi",
     "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
 )

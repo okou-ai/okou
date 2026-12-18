@@ -13,7 +13,6 @@ import {
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { readWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { beforeEach, expect, test } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -25,7 +24,6 @@ import {
   requireOrgId,
 } from "./helpers/chat-events-fixture";
 import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -51,13 +49,9 @@ beforeEach(() => {
   installWorkflowStorageHttp(context);
 });
 
-test("workflow-recap-001 saves both views in a single message regardless of the creator's switch", async () => {
+test("workflow-recap-001 saves both views in a single message and keeps historical cards immutable", async () => {
   const { actor } = await fixture.entitledChatActor();
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: requireOrgId(actor) },
-    { [FeatureSwitchKey.WorkflowRecap]: false },
-  );
+  createRouteMocks(context).clerk.session(actor.userId, requireOrgId(actor));
   const first = await fixture.sendChatRun(actor, {
     prompt: "Save the review flow",
   });
@@ -119,11 +113,6 @@ test("workflow-recap-001 saves both views in a single message regardless of the 
   await fixture.completeChatRunOk(first.runId, {
     authorization: "Bearer " + execution.sandboxToken,
   });
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: requireOrgId(actor) },
-    { [FeatureSwitchKey.WorkflowRecap]: true },
-  );
   const second = await fixture.sendChatRun(actor, { prompt: "Add approval" });
   const next = await fixture.api.executionInput(second.runId);
   const editor = { authorization: "Bearer " + okouTokenFromExecution(next) };
@@ -193,9 +182,7 @@ test("workflow-recap-002 refreshes from saved files and instructions only for au
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.WorkflowRecap]: true,
-  });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   const created = await accept(
     collection.create({
       headers,
@@ -217,9 +204,7 @@ test("workflow-recap-002 refreshes from saved files and instructions only for au
   );
   const copyParams = { workflowId: copied.body.id };
   const viewer = { userId: "user_" + randomUUID(), orgId: owner.orgId };
-  await updateFeatureSwitchesForUser(context, viewer, {
-    [FeatureSwitchKey.WorkflowRecap]: true,
-  });
+  createRouteMocks(context).clerk.session(viewer.userId, viewer.orgId);
   const files = [{ path: "step.md", content: "Ask for approval" }];
   const inputs: unknown[] = [];
   server.use(
@@ -291,9 +276,7 @@ test("workflow-recap-003 discards generation that races a private edit", async (
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.WorkflowRecap]: true,
-  });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   const created = await accept(
     collection.create({
       headers,
@@ -332,14 +315,12 @@ test("workflow-recap-003 discards generation that races a private edit", async (
   expect(result.body.recap).toStrictEqual(recap);
 });
 
-test("workflow-recap-004 leaves legacy workflows untouched until a content edit, and respects the switch", async () => {
+test("workflow-recap-004 leaves legacy workflows untouched until a content edit", async () => {
   const owner = {
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.WorkflowRecap]: true,
-  });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   const created = await accept(
     collection.create({
       headers,
@@ -370,18 +351,6 @@ test("workflow-recap-004 leaves legacy workflows untouched until a content edit,
   );
   const saved = await accept(details.get({ params, headers }), [200]);
   expect(saved.body.recap).toStrictEqual(revised);
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.WorkflowRecap]: false,
-  });
-  const changed = await accept(
-    details.update({
-      headers,
-      params,
-      body: { instruction: "A different task" },
-    }),
-    [200],
-  );
-  expect(changed.body.recap).toBeNull();
   expect(inputs).toMatchObject([{ instruction }]);
   expect(inputs[0]).not.toHaveProperty("recapLanguageSample");
 });

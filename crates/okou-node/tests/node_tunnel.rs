@@ -87,16 +87,26 @@ async fn start_node() -> Node {
 }
 
 async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
+    start_node_with_clock(keys, Arc::new(now_unix)).await
+}
+
+async fn start_node_with_clock(
+    keys: Arc<TicketKeys>,
+    clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+) -> Node {
     // Give worker processes the same activity logging as in-process services.
     okou_node::configure_activity_log(true, false);
     let home = std::env::temp_dir();
-    let ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Desktop,
-        desktop_version: Some("9.9.9".to_string()),
-        keys,
-        directories: Arc::new(DirectoryBrowser::new(home)),
-        node_id: Some(NODE_ID.to_string()),
-    });
+    let ctx = NodeContext::with_clock(
+        NodeContextOptions {
+            kind: NodeKind::Desktop,
+            desktop_version: Some("9.9.9".to_string()),
+            keys,
+            directories: Arc::new(DirectoryBrowser::new(home)),
+            node_id: Some(NODE_ID.to_string()),
+        },
+        clock,
+    );
     ctx.update_state(|state| {
         state.workspaces = vec![Workspace {
             id: "ws_1".to_string(),
@@ -1246,18 +1256,28 @@ async fn fs_write_then_ranged_read_round_trips() {
 
 #[tokio::test]
 async fn expired_session_tickets_reject_new_streams_until_reauth() {
-    let node = start_node().await;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let initial_now = now_unix();
+    let clock = Arc::new(AtomicU64::new(initial_now));
+    let node = start_node_with_clock(static_keys(), {
+        let clock = Arc::clone(&clock);
+        Arc::new(move || clock.load(Ordering::Acquire))
+    })
+    .await;
     let mut client = Client::connect(&node).await;
-    client
-        .hello(&sign_ticket(NODE_ID, &["svc:meta"], now_unix() + 1), "web")
+    let short_exp = initial_now + 10;
+    let welcome = client
+        .hello(&sign_ticket(NODE_ID, &["svc:meta"], short_exp), "web")
         .await;
-    tokio::time::sleep(Duration::from_millis(2100)).await;
+    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+    clock.store(short_exp, Ordering::Release);
     assert_eq!(
         rejection_code(&client.open("svc:meta").await),
         "unauthorized"
     );
     let reauth = Control::Reauth {
-        ticket: ticket(&["svc:meta"]),
+        ticket: sign_ticket(NODE_ID, &["svc:meta"], initial_now + 300),
     };
     let reply = client.exchange(reauth).await;
     assert!(matches!(reply, Control::ReauthOk { .. }), "{reply:?}");
