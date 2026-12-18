@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/okou-ai/okou/compare/runner-browser-v0.2.1...runner-browser-v0.2.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runner-browser:** attribute extension startup failures and fix readiness races ([#57481](https://github.com/okou-ai/okou/issues/57481)) ([849c8f0](https://github.com/okou-ai/okou/commit/849c8f0086862c5d5e9b67310dd69c16e8e0f100))
+
 ## [0.2.1](https://github.com/okou-ai/okou/compare/runner-browser-v0.2.0...runner-browser-v0.2.1) (2026-12-10)
 
 

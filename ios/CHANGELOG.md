@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.108.0](https://github.com/okou-ai/okou/compare/ios-v0.107.1...ios-v0.108.0) (2026-12-18)
+
+
+### Features
+
+* **ios:** align bulk email sending and batch review with web ([#57451](https://github.com/okou-ai/okou/issues/57451)) ([e544504](https://github.com/okou-ai/okou/commit/e54450449bd654773c766bd84e24c714bf30284d))
+
 ## [0.107.1](https://github.com/okou-ai/okou/compare/ios-v0.107.0...ios-v0.107.1) (2026-12-17)
 
 
