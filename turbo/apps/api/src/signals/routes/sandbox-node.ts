@@ -29,7 +29,7 @@ import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { cfIpCountry$, setResHeader$ } from "../context/hono";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
@@ -139,7 +139,7 @@ const sandboxV3Enabled$ = command(
 // authorization to that exact lease even if the publisher rotates now.
 const authorizeSandbox$ = command(
   async (
-    { get, set },
+    { set },
     auth: Principal,
     offer: {
       nodeId: string;
@@ -157,7 +157,6 @@ const authorizeSandbox$ = command(
           {
             userId: auth.userId,
             orgId: auth.orgId,
-            callerCountry: get(cfIpCountry$),
             targetRelayUrls: transport.relayUrls,
           },
           signal,
@@ -227,7 +226,7 @@ function offeredPort(targets: readonly string[]) {
 // a signed Pipe credential. V3 uses an opaque UUID for lease rotation.
 const offerTransport$ = command(
   async (
-    { get, set },
+    { set },
     auth: { orgId: string; userId: string },
     iroh: StoredSandboxIroh | null,
     instant: number,
@@ -239,7 +238,6 @@ const offerTransport$ = command(
         {
           userId: auth.userId,
           orgId: auth.orgId,
-          callerCountry: get(cfIpCountry$),
         },
         signal,
       );

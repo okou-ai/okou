@@ -1716,10 +1716,15 @@ describe("node tunnel routes", () => {
     expect(missingKeyConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
   });
 
-  it("gates CN2 relay routing and okr1 scopes on org cn2RelayAllowed entitlement, caller country, and target home relay", async () => {
+  it("grants configured CN2 relays and signed scopes by org entitlement regardless of country or target home", async () => {
     const US_CN2_URL = "https://us-cn2.relay.okou.site";
     const AP_CN2_URL = "https://ap-cn2.relay.okou.site";
-    const { publicKeyBase64Url } = setupOkouRelayEnv();
+    // Neither the public directory nor an advertised home can grant CN2.
+    const { publicKeyBase64Url } = setupOkouRelayEnv([
+      "https://wnam.relay.okou.site/",
+      "https://apac.relay.okou.site/",
+      US_CN2_URL,
+    ]);
     mockEnv("OKOU_RELAY_CN2_US_URL", US_CN2_URL);
     mockEnv("OKOU_RELAY_CN2_AP_URL", AP_CN2_URL);
 
@@ -1815,7 +1820,7 @@ describe("node tunnel routes", () => {
       orgRole: "org:admin",
     };
 
-    // 2a. Overseas host in entitled org never receives Bandwagon relays or CN2 scopes.
+    // A proxy exit in the US must not change the entitlement.
     const overseasInstall = randomUUID();
     const overseasIdentity = makeIrohTransport(overseasInstall);
     const overseasHost = await computerUse.startComputerUseHost(entitledOwner, {
@@ -1829,16 +1834,16 @@ describe("node tunnel routes", () => {
       headers: { "cf-ipcountry": "US" },
     });
     expect(overseasHost.irohRelays).toStrictEqual([
+      AP_CN2_URL,
+      US_CN2_URL,
       "https://wnam.relay.okou.site",
       "https://apac.relay.okou.site",
     ]);
     expect(
       verifyRelayToken(overseasHost.irohRelayToken ?? "", entitledPubKey)
         .scopes,
-    ).toBeUndefined();
+    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
 
-    // 2b. Mainland China host in entitled org receives [ap-cn2, us-cn2, ...CF]
-    // and signed okr1 scopes ["standard", "cn2-us", "cn2-ap"].
     const cnInstall = randomUUID();
     const cnIdentity = makeIrohTransport(cnInstall);
     const cnHost = await computerUse.startComputerUseHost(entitledOwner, {
@@ -1881,56 +1886,35 @@ describe("node tunnel routes", () => {
       [200],
     );
 
-    // 2c. Non-CN dialer (US Sandbox / overseas client) dialing a CN2 host is
-    // pinned to [us-cn2, ap-cn2] without CF relays so its home relay lands on us-cn2.
-    const usDialCn = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        extraHeaders: { "cf-ipcountry": "US" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta", "svc:fs"],
-        },
-      }),
-      [200],
-    );
-    expect(usDialCn.body.target.relayUrls).toStrictEqual([
-      US_CN2_URL,
-      AP_CN2_URL,
-    ]);
-    expect(
-      verifyRelayToken(usDialCn.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+    // The host's current relay stays first for all callers.
+    for (const country of ["US", "CN"]) {
+      const connected = await accept(
+        nodeTunnelApi.connectV3({
+          headers,
+          extraHeaders: { "cf-ipcountry": country },
+          body: {
+            connectionId: cnHost.hostId,
+            services: ["svc:meta", "svc:fs"],
+          },
+        }),
+        [200],
+      );
+      expect(connected.body.target.relayUrls).toStrictEqual([
+        AP_CN2_URL,
+        US_CN2_URL,
+        "https://apac.relay.okou.site",
+        "https://wnam.relay.okou.site",
+      ]);
+      expect(
+        verifyRelayToken(connected.body.target.relayToken ?? "", entitledPubKey)
+          .scopes,
+      ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+    }
 
-    // 2d. China dialer dialing a CN2 host gets [ap-cn2, us-cn2, ...CF] + CN2 scopes.
-    const cnDialCn = await accept(
+    // An older host may advertise only a standard relay.
+    const standardHome = await accept(
       nodeTunnelApi.connectV3({
         headers,
-        extraHeaders: { "cf-ipcountry": "CN" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [200],
-    );
-    expect(cnDialCn.body.target.relayUrls).toStrictEqual([
-      AP_CN2_URL,
-      US_CN2_URL,
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
-    ]);
-    expect(
-      verifyRelayToken(cnDialCn.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
-
-    // 2e. Dialing an overseas CF host (even from CN) stays CF-only with standard token.
-    const cnDialUs = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        extraHeaders: { "cf-ipcountry": "CN" },
         body: {
           connectionId: overseasHost.hostId,
           services: ["svc:meta"],
@@ -1938,14 +1922,18 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(cnDialUs.body.target.relayUrls).toStrictEqual([
+    expect(standardHome.body.target.relayUrls).toStrictEqual([
       "https://wnam.relay.okou.site",
+      AP_CN2_URL,
+      US_CN2_URL,
       "https://apac.relay.okou.site",
     ]);
     expect(
-      verifyRelayToken(cnDialUs.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toBeUndefined();
+      verifyRelayToken(
+        standardHome.body.target.relayToken ?? "",
+        entitledPubKey,
+      ).scopes,
+    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
 
     // A dial can race a home relay change. Keep the advertised AP candidate
     // even when the last signed registration still lists US first.
@@ -1977,6 +1965,8 @@ describe("node tunnel routes", () => {
     expect(duringSwitch.body.target.relayUrls).toStrictEqual([
       US_CN2_URL,
       AP_CN2_URL,
+      "https://apac.relay.okou.site",
+      "https://wnam.relay.okou.site",
     ]);
     expect(
       verifyRelayToken(
@@ -1985,8 +1975,7 @@ describe("node tunnel routes", () => {
       ).scopes,
     ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
 
-    // 2f. Circuit breaker removes ap-cn2: CN host heartbeat drops ap-cn2 and cn2-ap scope;
-    // when the host switches home relay to us-cn2, US dialer gets [us-cn2] + cn2-us only.
+    // Removing AP from configuration revokes it even if still advertised.
     mockEnv("OKOU_RELAY_CN2_AP_URL", undefined);
     const cnIdentityUsHome = makeIrohTransport(cnInstall);
     const hbUsOnly = await computerUse.heartbeatComputerUseHost(
@@ -2000,9 +1989,8 @@ describe("node tunnel routes", () => {
         ],
         irohTransport: {
           ...cnIdentityUsHome.transport,
-          relayUrls: [US_CN2_URL, "https://apac.relay.okou.site"],
+          relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
         },
-        headers: { "cf-ipcountry": "CN" },
       },
     );
     expect(hbUsOnly.irohRelays).toStrictEqual([
@@ -2032,14 +2020,17 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(usDialUsCn2.body.target.relayUrls).toStrictEqual([US_CN2_URL]);
+    expect(usDialUsCn2.body.target.relayUrls).toStrictEqual([
+      US_CN2_URL,
+      "https://apac.relay.okou.site",
+      "https://wnam.relay.okou.site",
+    ]);
     expect(
       verifyRelayToken(usDialUsCn2.body.target.relayToken ?? "", entitledPubKey)
         .scopes,
     ).toStrictEqual(["standard", "cn2-us"]);
 
-    // 2g. When the CN host itself has fallen back to CF (home relay = apac),
-    // dialers receive only CF relays (stale CN2 entries stripped) and standard token.
+    // Returning to a standard home keeps the configured US candidate.
     const cnIdentityCfFallback = makeIrohTransport(cnInstall);
     await computerUse.heartbeatComputerUseHost(cnHost.connection, {
       installationId: cnInstall,
@@ -2071,6 +2062,7 @@ describe("node tunnel routes", () => {
     );
     expect(usDialCfFallback.body.target.relayUrls).toStrictEqual([
       "https://apac.relay.okou.site",
+      US_CN2_URL,
       "https://wnam.relay.okou.site",
     ]);
     expect(
@@ -2078,6 +2070,6 @@ describe("node tunnel routes", () => {
         usDialCfFallback.body.target.relayToken ?? "",
         entitledPubKey,
       ).scopes,
-    ).toBeUndefined();
+    ).toStrictEqual(["standard", "cn2-us"]);
   });
 });
