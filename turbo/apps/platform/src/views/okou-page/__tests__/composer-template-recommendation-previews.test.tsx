@@ -9,13 +9,19 @@ import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-t
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { test, expect } from "vitest";
+import { beforeEach, test, expect } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createChatRunFixtures } from "./chat-run-test-fixtures.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 import { captureTemplateSubmission } from "./template-submission-fixtures.ts";
 const context = testContext();
+
+beforeEach(() => {
+  mockSmallTemplateCatalog(context);
+});
+
 const title = "Candy charts";
 function servePresentationSlides(slides: number) {
   const item = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((i) => {
