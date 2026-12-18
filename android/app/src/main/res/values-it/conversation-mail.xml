@@ -36,6 +36,8 @@
     <string name="mail_review_deleted">Eliminata</string>
     <string name="mail_review_unavailable">Bozza non disponibile</string>
     <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>
+    <string name="mail_review_load_failed">Impossibile caricare la bozza</string>
+    <string name="mail_review_gmail_timeout">Gmail ha impiegato troppo tempo a rispondere.</string>
     <string name="mail_review_batch_read_failed">Impossibile caricare questo gruppo di email.</string>
     <string name="mail_review_rate_limited">Il tuo provider di posta sta limitando le richieste. Riprova più tardi.</string>
     <string name="mail_review_write_rejected">Impossibile completare l’azione. Controlla la bozza e riprova.</string>

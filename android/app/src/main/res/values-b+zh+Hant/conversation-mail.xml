@@ -30,6 +30,8 @@
     <string name="mail_review_deleted">已刪除</string>
     <string name="mail_review_unavailable">郵件草稿無法使用</string>
     <string name="mail_review_read_failed">無法載入這封草稿。</string>
+    <string name="mail_review_load_failed">無法載入草稿</string>
+    <string name="mail_review_gmail_timeout">Gmail 回應逾時。</string>
     <string name="mail_review_batch_read_failed">無法載入這批郵件。</string>
     <string name="mail_review_rate_limited">郵件服務暫時限制請求。請稍後再試。</string>
     <string name="mail_review_write_rejected">操作未完成。請檢查草稿後再試一次。</string>

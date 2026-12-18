@@ -30,6 +30,8 @@
     <string name="mail_review_deleted">Dihapus</string>
     <string name="mail_review_unavailable">Draf email tidak tersedia</string>
     <string name="mail_review_read_failed">Draf ini tidak dapat dimuat.</string>
+    <string name="mail_review_load_failed">Draf gagal dimuat</string>
+    <string name="mail_review_gmail_timeout">Gmail terlalu lama merespons.</string>
     <string name="mail_review_batch_read_failed">Kumpulan email ini tidak dapat dimuat.</string>
     <string name="mail_review_rate_limited">Penyedia email Anda sedang membatasi permintaan. Coba lagi nanti.</string>
     <string name="mail_review_write_rejected">Tindakan tidak dapat diselesaikan. Periksa draf dan coba lagi.</string>

@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
+import ai.okou.android.api.generated.MailReviewItem
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModelStore
@@ -19,7 +20,9 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -391,6 +394,7 @@ class MailDraftModelTest {
         val drafts = mutableMapOf(firstMailId to mailDraft(), secondMailId to mailDraft("Second"))
         val reads = mutableListOf<String>()
         val batchReads = mutableListOf<String>()
+        val batchReviewStreams = mutableListOf<String>()
         val sends = mutableListOf<String>()
         val batchSends = mutableListOf<List<String>>()
         val deletes = mutableListOf<String>()
@@ -401,6 +405,7 @@ class MailDraftModelTest {
         var readFailure: ApiFailure? = null
         var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
+        var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
         var beforeSwitches: suspend () -> Unit = {}
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var onSendBatch: suspend (List<String>) -> SendMailDraftsResponse = { ids ->
@@ -454,6 +459,17 @@ class MailDraftModelTest {
             val snapshot = mailBatch(drafts)
             beforeBatch()
             return snapshot
+        }
+
+        override fun reviewBatch(id: String): Flow<MailReviewItem> {
+            batchReviewStreams += id
+            reviewStreamHandler?.let { return it(id) }
+            val snapshot = drafts.toMap()
+            return flow {
+                for ((memberId, draft) in snapshot) {
+                    emit(MailReviewItem(mailDraftId = memberId, draft = draft.toReviewDraft()))
+                }
+            }
         }
 
         override suspend fun send(id: String): MailDraft {
@@ -821,7 +837,7 @@ class MailDraftBulkModelTest {
                 model.sendBatch(
                     mailBatchId,
                     listOf(thirdMailId),
-                    mapOf(thirdMailId to reviewedThird),
+                    mapOf(thirdMailId to reviewedThird.toReviewDraft()),
                 )
             }
             assertTrue(fixture.batchSends.isEmpty())
@@ -984,7 +1000,7 @@ class MailDraftBulkModelTest {
         model.openBatchConfirmation(
             mailBatchId,
             MailDraftModel.Write.Send,
-            listOf(firstMailId to fixture[firstMailId]),
+            listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
         )
         val switchStarted = CompletableDeferred<Unit>()
         val releaseSwitch = CompletableDeferred<Unit>()

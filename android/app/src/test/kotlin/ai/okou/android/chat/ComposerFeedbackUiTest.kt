@@ -247,6 +247,8 @@ internal class ComposerFeedbackUiTest {
 
                 override suspend fun getBatch(id: String): MailDraftBatch = error("unused")
 
+                override fun reviewBatch(id: String) = error("unused")
+
                 override suspend fun send(id: String): MailDraft = error("unused")
 
                 override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =

@@ -36,6 +36,8 @@
     <string name="mail_review_deleted">Supprimé</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>
+    <string name="mail_review_load_failed">Impossible de charger le brouillon</string>
+    <string name="mail_review_gmail_timeout">Gmail a mis trop de temps à répondre.</string>
     <string name="mail_review_batch_read_failed">Impossible de charger ce lot d’e-mails.</string>
     <string name="mail_review_rate_limited">Votre fournisseur de messagerie limite les requêtes. Réessayez plus tard.</string>
     <string name="mail_review_write_rejected">Impossible de terminer l’action. Vérifiez le brouillon et réessayez.</string>
