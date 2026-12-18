@@ -31,6 +31,7 @@ pub(crate) struct SparseSegment {
 pub(crate) struct PaxSparseHeader {
     pub(crate) real_size: u64,
     pub(crate) name: Vec<u8>,
+    pub(crate) payload_size: Option<u64>,
 }
 
 /// Encode a validated sparse map into a 512-byte-aligned PAX 1.0 sparse header block sequence.

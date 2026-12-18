@@ -1,8 +1,9 @@
 //! Unified offline sparse-ext4 Home archive validator and atomic importer.
 //!
 //! Treats `full` and `session` archives identically: validates framing, header compatibility,
-//! predecessor `sourceRunId`, PAX 1.0 sparse map, canonical `imageSha256`, and ext4 superblock,
-//! then atomically publishes the ready-to-use sparse ext4 image without running `mkfs.ext4`.
+//! predecessor `sourceRunId`, bounded PAX 1.0 sparse metadata, canonical `imageSha256`, and ext4
+//! superblock, then atomically publishes the ready-to-use sparse ext4 image without running
+//! `mkfs.ext4`.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -22,7 +23,8 @@ use super::HomeArchiveError;
 use super::format::{
     HOME_ARCHIVE_HEADER_ENTRY, HOME_ARCHIVE_HOME_FORMAT_VERSION, HOME_ARCHIVE_HOME_LAYOUT,
     HOME_ARCHIVE_IMAGE_ENTRY, HOME_ARCHIVE_VERSION, HomeArchiveHeader, HomeImportLimits,
-    MAX_HOME_ARCHIVE_HEADER_BYTES, MAX_HOME_ARCHIVE_ZSTD_WINDOW_LOG, UnlinkFileOnDrop,
+    MAX_HOME_ARCHIVE_HEADER_BYTES, MAX_HOME_ARCHIVE_PAX_BYTES, MAX_HOME_ARCHIVE_ZSTD_WINDOW_LOG,
+    UnlinkFileOnDrop,
 };
 use super::sparse::{
     PaxSparseHeader, parse_decimal_u64, read_pax_sparse_map, unpack_sparse_segments,
@@ -101,31 +103,6 @@ impl<R: Read> Read for LimitReader<R> {
     }
 }
 
-struct PrefixReader<R> {
-    prefix: io::Cursor<[u8; TAR_BLOCK_BYTES]>,
-    inner: R,
-}
-
-impl<R> PrefixReader<R> {
-    fn new(prefix: [u8; TAR_BLOCK_BYTES], inner: R) -> Self {
-        Self {
-            prefix: io::Cursor::new(prefix),
-            inner,
-        }
-    }
-
-    fn into_inner(self) -> R {
-        self.inner
-    }
-}
-
-impl<R: Read> Read for PrefixReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.prefix.read(buf)?;
-        if n == 0 { self.inner.read(buf) } else { Ok(n) }
-    }
-}
-
 /// Validate an untrusted sparse-ext4 Home archive and atomically publish `home.ext4`
 /// to `target_image` (which must not already exist).
 ///
@@ -173,101 +150,136 @@ pub fn import_home_archive_to_ext4_image<R: Read>(
         Rc::clone(&limit_hit),
     );
 
-    // Inspect raw entry #0 before tar parses any extension headers.
-    let mut first_block = [0u8; TAR_BLOCK_BYTES];
+    // Entry #0: plain ustar `meta/header.json` (no PAX extensions).
+    let meta_tar_hdr = read_tar_header_block(&mut decompressed, &limit_hit, "meta/header.json")?;
+    if meta_tar_hdr.entry_type() != tar::EntryType::Regular {
+        return Err(HomeArchiveError::CorruptArchive(format!(
+            "archive must start with plain meta/header.json regular entry, got {:?}",
+            meta_tar_hdr.entry_type()
+        )));
+    }
+    if meta_tar_hdr.path_bytes().as_ref() != HOME_ARCHIVE_HEADER_ENTRY.as_bytes() {
+        return Err(HomeArchiveError::CorruptArchive(
+            "archive must start with meta/header.json".into(),
+        ));
+    }
+    let header_size = meta_tar_hdr
+        .entry_size()
+        .map_err(|error| HomeArchiveError::CorruptArchive(format!("read header size: {error}")))?;
+    if header_size == 0 || header_size > MAX_HOME_ARCHIVE_HEADER_BYTES {
+        return Err(HomeArchiveError::CorruptArchive(
+            "meta/header.json size out of bounds".into(),
+        ));
+    }
+    let header_len = usize::try_from(header_size)
+        .map_err(|_| HomeArchiveError::CorruptArchive("meta/header.json size overflow".into()))?;
+    let mut header_bytes = vec![0u8; header_len];
     decompressed
-        .read_exact(&mut first_block)
-        .map_err(|error| map_read_error(error, &limit_hit, "read leading tar header"))?;
-    validate_first_header_block(&first_block)?;
+        .read_exact(&mut header_bytes)
+        .map_err(|error| map_read_error(error, &limit_hit, "read meta/header.json"))?;
+    consume_tar_padding(
+        &mut decompressed,
+        header_size,
+        &limit_hit,
+        "meta/header.json",
+    )?;
+    let header: HomeArchiveHeader = serde_json::from_slice(&header_bytes).map_err(|error| {
+        HomeArchiveError::CorruptArchive(format!("parse meta/header.json: {error}"))
+    })?;
+    validate_header(&header, request)?;
 
-    let mut archive = tar::Archive::new(PrefixReader::new(first_block, decompressed));
-    let header: HomeArchiveHeader;
-    let tmp_name = format!(".home-import-{}.ext4.tmp", uuid::Uuid::new_v4());
-    let tmp_name_cstr = CString::new(tmp_name.as_bytes())
-        .map_err(|_| HomeArchiveError::Internal("tmp ext4 filename contains NUL".into()))?;
-    let tmp_path = parent_path.join(&tmp_name);
-    let mut unlink_guard = UnlinkFileOnDrop::new(tmp_path.clone());
+    // Entry #1 PAX extended header (`x`), strictly capped at `MAX_HOME_ARCHIVE_PAX_BYTES` so an
+    // untrusted archive cannot trigger an unbounded heap allocation before streaming `home.ext4`.
+    let pax_tar_hdr = read_tar_header_block(&mut decompressed, &limit_hit, "home.ext4 PAX")?;
+    if pax_tar_hdr.entry_type() != tar::EntryType::XHeader {
+        return Err(HomeArchiveError::CorruptArchive(format!(
+            "home.ext4 entry must carry POSIX PAX 1.0 sparse header, got {:?}",
+            pax_tar_hdr.entry_type()
+        )));
+    }
+    let pax_size = pax_tar_hdr
+        .entry_size()
+        .map_err(|error| HomeArchiveError::CorruptArchive(format!("read PAX size: {error}")))?;
+    if pax_size == 0 || pax_size > MAX_HOME_ARCHIVE_PAX_BYTES {
+        return Err(HomeArchiveError::CorruptArchive(
+            "home.ext4 PAX header size out of bounds".into(),
+        ));
+    }
+    let pax_len = usize::try_from(pax_size)
+        .map_err(|_| HomeArchiveError::CorruptArchive("PAX header size overflow".into()))?;
+    let mut pax_bytes = vec![0u8; pax_len];
+    decompressed
+        .read_exact(&mut pax_bytes)
+        .map_err(|error| map_read_error(error, &limit_hit, "read home.ext4 PAX header"))?;
+    consume_tar_padding(&mut decompressed, pax_size, &limit_hit, "home.ext4 PAX")?;
+    let sparse = parse_image_pax_records(&pax_bytes)?;
+    if sparse.name != HOME_ARCHIVE_IMAGE_ENTRY.as_bytes() {
+        return Err(HomeArchiveError::CorruptArchive(
+            "home.ext4 entry name mismatch".into(),
+        ));
+    }
+    if sparse.real_size != header.logical_image_size_bytes {
+        return Err(HomeArchiveError::CorruptArchive(format!(
+            "home.ext4 realsize ({}) mismatches header logicalImageSizeBytes ({})",
+            sparse.real_size, header.logical_image_size_bytes
+        )));
+    }
+
+    // Entry #1 ustar header for `home.ext4`.
+    let img_tar_hdr = read_tar_header_block(&mut decompressed, &limit_hit, "home.ext4")?;
+    if img_tar_hdr.entry_type() != tar::EntryType::Regular {
+        return Err(HomeArchiveError::CorruptArchive(
+            "home.ext4 must be a regular sparse entry".into(),
+        ));
+    }
+    if img_tar_hdr.path_bytes().as_ref() != HOME_ARCHIVE_IMAGE_ENTRY.as_bytes() {
+        return Err(HomeArchiveError::CorruptArchive(
+            "home.ext4 tar header path mismatch".into(),
+        ));
+    }
+    let ustar_payload_size = img_tar_hdr.entry_size().map_err(|error| {
+        HomeArchiveError::CorruptArchive(format!("read home.ext4 tar size: {error}"))
+    })?;
+    let entry_payload_size = match sparse.payload_size {
+        Some(pax_payload_size) => {
+            if ustar_payload_size != 0 && ustar_payload_size != pax_payload_size {
+                return Err(HomeArchiveError::CorruptArchive(format!(
+                    "home.ext4 PAX size ({pax_payload_size}) mismatches tar header size ({ustar_payload_size})"
+                )));
+            }
+            pax_payload_size
+        }
+        None => ustar_payload_size,
+    };
+
+    let (segments, _map_bytes, data_bytes) =
+        read_pax_sparse_map(&mut decompressed, sparse.real_size, entry_payload_size)
+            .map_err(|err| classify_limit_override(err, &limit_hit))?;
+    if data_bytes > request.limits.max_stored_bytes {
+        return Err(HomeArchiveError::LimitExceeded(
+            "home.ext4 stored bytes exceed max_stored_bytes".into(),
+        ));
+    }
+    if data_bytes != header.stored_image_bytes {
+        return Err(HomeArchiveError::CorruptArchive(format!(
+            "home.ext4 stored bytes ({data_bytes}) mismatch header ({})",
+            header.stored_image_bytes
+        )));
+    }
+
     let parent_dir = Dir::open(parent_path).map_err(|error| {
         HomeArchiveError::Io(format!(
             "open target parent dir {}: {error}",
             parent_path.display()
         ))
     })?;
+    let tmp_name = format!(".home-import-{}.ext4.tmp", uuid::Uuid::new_v4());
+    let tmp_name_cstr = CString::new(tmp_name.as_bytes())
+        .map_err(|_| HomeArchiveError::Internal("tmp ext4 filename contains NUL".into()))?;
+    let tmp_path = parent_path.join(&tmp_name);
+    let mut unlink_guard = UnlinkFileOnDrop::new(tmp_path.clone());
 
     {
-        let mut entries = archive
-            .entries()
-            .map_err(|error| map_read_error(error, &limit_hit, "iterate tar entries"))?;
-
-        // Entry #0: meta/header.json
-        let mut header_entry = entries
-            .next()
-            .ok_or_else(|| HomeArchiveError::CorruptArchive("home archive is empty".into()))?
-            .map_err(|error| map_read_error(error, &limit_hit, "read header entry"))?;
-        reject_any_pax(&mut header_entry, HOME_ARCHIVE_HEADER_ENTRY)?;
-        if header_entry.header().entry_type() != tar::EntryType::Regular
-            || header_entry.path_bytes().as_ref() != HOME_ARCHIVE_HEADER_ENTRY.as_bytes()
-        {
-            return Err(HomeArchiveError::CorruptArchive(
-                "first entry must be meta/header.json".into(),
-            ));
-        }
-        let header_size = header_entry.size();
-        if header_size == 0 || header_size > MAX_HOME_ARCHIVE_HEADER_BYTES {
-            return Err(HomeArchiveError::CorruptArchive(
-                "meta/header.json size out of bounds".into(),
-            ));
-        }
-        let mut header_bytes = vec![0u8; usize::try_from(header_size).unwrap_or(0)];
-        header_entry
-            .read_exact(&mut header_bytes)
-            .map_err(|error| map_read_error(error, &limit_hit, "read meta/header.json"))?;
-        header = serde_json::from_slice(&header_bytes).map_err(|error| {
-            HomeArchiveError::CorruptArchive(format!("parse meta/header.json: {error}"))
-        })?;
-        validate_header(&header, request)?;
-
-        // Entry #1: PAX 1.0 sparse home.ext4
-        let mut image_entry = entries
-            .next()
-            .ok_or_else(|| {
-                HomeArchiveError::CorruptArchive("home archive missing home.ext4 entry".into())
-            })?
-            .map_err(|error| map_read_error(error, &limit_hit, "read home.ext4 entry"))?;
-        if image_entry.header().entry_type() != tar::EntryType::Regular {
-            return Err(HomeArchiveError::CorruptArchive(
-                "home.ext4 must be a regular sparse entry".into(),
-            ));
-        }
-        let sparse = parse_image_pax(&mut image_entry)?;
-        if sparse.name != HOME_ARCHIVE_IMAGE_ENTRY.as_bytes() {
-            return Err(HomeArchiveError::CorruptArchive(
-                "home.ext4 entry name mismatch".into(),
-            ));
-        }
-        if sparse.real_size != header.logical_image_size_bytes {
-            return Err(HomeArchiveError::CorruptArchive(format!(
-                "home.ext4 realsize ({}) mismatches header logicalImageSizeBytes ({})",
-                sparse.real_size, header.logical_image_size_bytes
-            )));
-        }
-
-        let entry_payload_size = image_entry.size();
-        let (segments, _map_bytes, data_bytes) =
-            read_pax_sparse_map(&mut image_entry, sparse.real_size, entry_payload_size)
-                .map_err(|err| classify_limit_override(err, &limit_hit))?;
-        if data_bytes > request.limits.max_stored_bytes {
-            return Err(HomeArchiveError::LimitExceeded(
-                "home.ext4 stored bytes exceed max_stored_bytes".into(),
-            ));
-        }
-        if data_bytes != header.stored_image_bytes {
-            return Err(HomeArchiveError::CorruptArchive(format!(
-                "home.ext4 stored bytes ({data_bytes}) mismatch header ({})",
-                header.stored_image_bytes
-            )));
-        }
-
         let mut tmp_file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -282,14 +294,25 @@ pub fn import_home_archive_to_ext4_image<R: Read>(
                 ))
             })?;
 
-        let digest =
-            unpack_sparse_segments(&mut image_entry, &mut tmp_file, sparse.real_size, &segments)
-                .map_err(|err| classify_limit_override(err, &limit_hit))?;
+        let digest = unpack_sparse_segments(
+            &mut decompressed,
+            &mut tmp_file,
+            sparse.real_size,
+            &segments,
+        )
+        .map_err(|err| classify_limit_override(err, &limit_hit))?;
         if hex::encode(digest) != header.image_sha256 {
             return Err(HomeArchiveError::CorruptArchive(
                 "home.ext4 SHA-256 does not match meta/header.json".into(),
             ));
         }
+
+        consume_tar_padding(
+            &mut decompressed,
+            entry_payload_size,
+            &limit_hit,
+            "home.ext4 payload",
+        )?;
 
         // Verify the restored sparse file is a valid ext4 image with matching logical size.
         let restored_len = validate_ext4_superblock(&tmp_file)?;
@@ -299,30 +322,20 @@ pub fn import_home_archive_to_ext4_image<R: Read>(
             ));
         }
 
-        // Reject any unexpected trailing tar entry after home.ext4.
-        if let Some(extra_entry) = entries.next() {
-            extra_entry.map_err(|error| map_read_error(error, &limit_hit, "read extra entry"))?;
-            return Err(HomeArchiveError::CorruptArchive(
-                "unexpected tar entry after home.ext4".into(),
-            ));
-        }
-
         tmp_file
             .sync_all()
             .map_err(|error| HomeArchiveError::Io(format!("fsync restored ext4 image: {error}")))?;
     }
 
-    // Verify exact 2-block zero tar trailer, zero trailing decompressed bytes, and zero trailing
-    // compressed bytes after the single zstd frame.
-    let prefix_reader = archive.into_inner();
-    let mut decompressed = prefix_reader.into_inner();
-    let mut second_zero_block = [0u8; TAR_BLOCK_BYTES];
+    // Verify exact 2-block zero tar trailer (rejects any 3rd entry or extension header without
+    // allocating), zero trailing decompressed bytes, and zero trailing compressed bytes.
+    let mut trailer = [0u8; TAR_BLOCK_BYTES * 2];
     decompressed
-        .read_exact(&mut second_zero_block)
+        .read_exact(&mut trailer)
         .map_err(|error| map_read_error(error, &limit_hit, "read tar trailer"))?;
-    if second_zero_block.iter().any(|&b| b != 0) {
+    if trailer.iter().any(|&b| b != 0) {
         return Err(HomeArchiveError::CorruptArchive(
-            "home archive has non-zero tar trailer".into(),
+            "home archive has unexpected entry or non-zero tar trailer".into(),
         ));
     }
     let mut extra = [0u8; 1];
@@ -376,31 +389,66 @@ pub fn import_home_archive_to_ext4_image<R: Read>(
     Ok(header)
 }
 
-fn validate_first_header_block(block: &[u8; TAR_BLOCK_BYTES]) -> Result<(), HomeArchiveError> {
+fn read_tar_header_block<R: Read>(
+    reader: &mut R,
+    limit_hit: &Rc<Cell<Option<LimitKind>>>,
+    context: &str,
+) -> Result<tar::Header, HomeArchiveError> {
+    let mut block = [0u8; TAR_BLOCK_BYTES];
+    reader
+        .read_exact(&mut block)
+        .map_err(|error| map_read_error(error, limit_hit, &format!("read {context} tar header")))?;
     if block.iter().all(|&b| b == 0) {
-        return Err(HomeArchiveError::CorruptArchive(
-            "home archive is empty".into(),
-        ));
-    }
-    let header = tar::Header::from_byte_slice(block);
-    if header.entry_type() != tar::EntryType::Regular {
         return Err(HomeArchiveError::CorruptArchive(format!(
-            "archive must start with plain meta/header.json regular entry, got {:?}",
-            header.entry_type()
+            "unexpected end of tar archive before {context}"
         )));
     }
-    if header.path_bytes().as_ref() != HOME_ARCHIVE_HEADER_ENTRY.as_bytes() {
-        return Err(HomeArchiveError::CorruptArchive(
-            "archive must start with meta/header.json".into(),
-        ));
+    let hdr = tar::Header::from_byte_slice(&block).clone();
+    let stored_cksum = hdr.cksum().map_err(|error| {
+        HomeArchiveError::CorruptArchive(format!("bad {context} tar header checksum: {error}"))
+    })?;
+    let head_part = block
+        .get(..148)
+        .ok_or_else(|| HomeArchiveError::Internal("tar checksum head slice".into()))?;
+    let tail_part = block
+        .get(156..)
+        .ok_or_else(|| HomeArchiveError::Internal("tar checksum tail slice".into()))?;
+    let computed_cksum: u32 = head_part
+        .iter()
+        .chain(tail_part)
+        .map(|&b| u32::from(b))
+        .sum::<u32>()
+        + 8 * u32::from(b' ');
+    if stored_cksum != computed_cksum {
+        return Err(HomeArchiveError::CorruptArchive(format!(
+            "{context} tar header checksum mismatch"
+        )));
     }
-    let size = header
-        .size()
-        .map_err(|error| HomeArchiveError::CorruptArchive(format!("read header size: {error}")))?;
-    if size == 0 || size > MAX_HOME_ARCHIVE_HEADER_BYTES {
-        return Err(HomeArchiveError::CorruptArchive(
-            "meta/header.json size out of bounds".into(),
-        ));
+    Ok(hdr)
+}
+
+fn consume_tar_padding<R: Read>(
+    reader: &mut R,
+    payload_bytes: u64,
+    limit_hit: &Rc<Cell<Option<LimitKind>>>,
+    context: &str,
+) -> Result<(), HomeArchiveError> {
+    let rem = (payload_bytes % TAR_BLOCK_BYTES as u64) as usize;
+    if rem == 0 {
+        return Ok(());
+    }
+    let pad_len = TAR_BLOCK_BYTES - rem;
+    let mut pad = [0u8; TAR_BLOCK_BYTES];
+    let slice = pad
+        .get_mut(..pad_len)
+        .ok_or_else(|| HomeArchiveError::Internal("tar padding slice".into()))?;
+    reader
+        .read_exact(slice)
+        .map_err(|error| map_read_error(error, limit_hit, &format!("read {context} padding")))?;
+    if slice.iter().any(|&b| b != 0) {
+        return Err(HomeArchiveError::CorruptArchive(format!(
+            "non-zero tar block padding after {context}"
+        )));
     }
     Ok(())
 }
@@ -469,54 +517,61 @@ fn validate_header(
     Ok(())
 }
 
-fn reject_any_pax<R: Read>(
-    entry: &mut tar::Entry<'_, R>,
-    entry_name: &str,
-) -> Result<(), HomeArchiveError> {
-    let pax = entry.pax_extensions().map_err(|error| {
-        HomeArchiveError::CorruptArchive(format!("read PAX headers on {entry_name}: {error}"))
-    })?;
-    if let Some(mut iter) = pax
-        && iter.next().is_some()
-    {
-        return Err(HomeArchiveError::CorruptArchive(format!(
-            "unexpected PAX extension on {entry_name}"
-        )));
-    }
-    Ok(())
-}
-
-fn parse_image_pax<R: Read>(
-    entry: &mut tar::Entry<'_, R>,
-) -> Result<PaxSparseHeader, HomeArchiveError> {
-    let Some(pax_iter) = entry
-        .pax_extensions()
-        .map_err(|error| HomeArchiveError::CorruptArchive(format!("read PAX headers: {error}")))?
-    else {
-        return Err(HomeArchiveError::CorruptArchive(
-            "home.ext4 entry must carry POSIX PAX 1.0 sparse headers".into(),
-        ));
-    };
-
+/// Strictly parse POSIX PAX extended header records (`<len> <key>=<value>\n`) for `home.ext4`.
+fn parse_image_pax_records(mut remaining: &[u8]) -> Result<PaxSparseHeader, HomeArchiveError> {
     let mut seen_keys: BTreeSet<String> = BTreeSet::new();
     let mut sparse_major: Option<Vec<u8>> = None;
     let mut sparse_minor: Option<Vec<u8>> = None;
     let mut sparse_realsize: Option<u64> = None;
     let mut sparse_name: Option<Vec<u8>> = None;
+    let mut payload_size: Option<u64> = None;
 
-    for ext in pax_iter {
-        let ext = ext.map_err(|error| {
-            HomeArchiveError::CorruptArchive(format!("malformed PAX extension: {error}"))
+    while !remaining.is_empty() {
+        let space_pos = remaining.iter().position(|&b| b == b' ').ok_or_else(|| {
+            HomeArchiveError::CorruptArchive("malformed PAX record length".into())
         })?;
-        let key = ext.key().map_err(|error| {
-            HomeArchiveError::CorruptArchive(format!("non-UTF-8 PAX key: {error}"))
-        })?;
+        let len_bytes = remaining
+            .get(..space_pos)
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX length slice".into()))?;
+        let rec_len = parse_decimal_u64(len_bytes)
+            .and_then(|v| usize::try_from(v).ok())
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("invalid PAX record length".into()))?;
+        if rec_len <= space_pos + 2 || rec_len > remaining.len() {
+            return Err(HomeArchiveError::CorruptArchive(
+                "PAX record length out of bounds".into(),
+            ));
+        }
+        let record = remaining
+            .get(..rec_len)
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX record slice".into()))?;
+        remaining = remaining
+            .get(rec_len..)
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX remaining slice".into()))?;
+        if record.last() != Some(&b'\n') {
+            return Err(HomeArchiveError::CorruptArchive(
+                "PAX record missing trailing newline".into(),
+            ));
+        }
+        let body = record
+            .get(space_pos + 1..rec_len - 1)
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX body slice".into()))?;
+        let eq_pos = body
+            .iter()
+            .position(|&b| b == b'=')
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX record missing '='".into()))?;
+        let key_bytes = body
+            .get(..eq_pos)
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX key slice".into()))?;
+        let val = body
+            .get(eq_pos + 1..)
+            .ok_or_else(|| HomeArchiveError::CorruptArchive("PAX value slice".into()))?;
+        let key = std::str::from_utf8(key_bytes)
+            .map_err(|_| HomeArchiveError::CorruptArchive("non-UTF-8 PAX key".into()))?;
         if !seen_keys.insert(key.to_owned()) {
             return Err(HomeArchiveError::CorruptArchive(format!(
                 "duplicate PAX extension key {key:?}"
             )));
         }
-        let val = ext.value_bytes();
         match key {
             "GNU.sparse.major" => sparse_major = Some(val.to_vec()),
             "GNU.sparse.minor" => sparse_minor = Some(val.to_vec()),
@@ -527,6 +582,12 @@ fn parse_image_pax<R: Read>(
                 sparse_realsize = Some(size);
             }
             "GNU.sparse.name" => sparse_name = Some(val.to_vec()),
+            "size" => {
+                let size = parse_decimal_u64(val).ok_or_else(|| {
+                    HomeArchiveError::CorruptArchive("invalid PAX size extension".into())
+                })?;
+                payload_size = Some(size);
+            }
             other => {
                 return Err(HomeArchiveError::CorruptArchive(format!(
                     "unsupported PAX extension key {other:?} on home.ext4"
@@ -545,7 +606,11 @@ fn parse_image_pax<R: Read>(
     let name = sparse_name
         .ok_or_else(|| HomeArchiveError::CorruptArchive("missing GNU.sparse.name".into()))?;
 
-    Ok(PaxSparseHeader { real_size, name })
+    Ok(PaxSparseHeader {
+        real_size,
+        name,
+        payload_size,
+    })
 }
 
 fn map_read_error(

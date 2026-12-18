@@ -248,11 +248,6 @@ fn write_sparse_ext4_archive<W: Write>(
     let payload_size = (map_bytes.len() as u64)
         .checked_add(data_bytes)
         .ok_or_else(|| HomeArchiveError::LimitExceeded("sparse tar payload overflow".into()))?;
-    if payload_size > MAX_USTAR_OCTAL_SIZE {
-        return Err(HomeArchiveError::LimitExceeded(
-            "sparse home.ext4 tar payload exceeds 8 GiB ustar limit".into(),
-        ));
-    }
 
     let (hashed_bytes, expected_digest) =
         compute_sparse_file_digest(image_file, logical_size, &segments)?;
@@ -305,12 +300,16 @@ fn write_sparse_ext4_archive<W: Write>(
 
     // Entry #1: PAX 1.0 sparse home.ext4
     let real_size_str = logical_size.to_string();
-    let pax_items: [(&str, &[u8]); 4] = [
+    let payload_size_str = payload_size.to_string();
+    let mut pax_items: Vec<(&str, &[u8])> = vec![
         ("GNU.sparse.major", b"1"),
         ("GNU.sparse.minor", b"0"),
         ("GNU.sparse.realsize", real_size_str.as_bytes()),
         ("GNU.sparse.name", HOME_ARCHIVE_IMAGE_ENTRY.as_bytes()),
     ];
+    if payload_size > MAX_USTAR_OCTAL_SIZE {
+        pax_items.push(("size", payload_size_str.as_bytes()));
+    }
     builder
         .append_pax_extensions(pax_items)
         .map_err(|error| HomeArchiveError::Io(format!("append PAX sparse header: {error}")))?;
