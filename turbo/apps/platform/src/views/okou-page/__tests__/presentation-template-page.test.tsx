@@ -21,6 +21,14 @@ import {
   presentationPart,
 } from "./template-submission-fixtures.ts";
 
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+import {
+  promptEvent,
+  assistantEvent,
+  completedEvent,
+  createChatRunFixtures,
+  RUN_THREAD_ID,
+} from "./chat-run-test-fixtures.ts";
 const context = testContext();
 
 async function openHome() {
@@ -144,7 +152,7 @@ test("presentation-template-page-004 a cover opens its preview from both keyboar
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("presentation-template-page-005 the Create card keeps its kinds as tabs instead of opening the page", async () => {
+test("presentation-template-page-005 the Create card keeps type tabs above preview-first templates", async () => {
   await openHome();
   const create = await screen.findByRole("region", { name: "Create" });
   click(within(create).getByTestId("capability-card-cover"));
@@ -153,7 +161,9 @@ test("presentation-template-page-005 the Create card keeps its kinds as tabs ins
     "aria-selected",
     "true",
   );
-  await findAction("button", "Preview template " + deck.title);
+  await findAction("button", "Use template " + deck.title);
+  click(await findAction("button", deck.title));
+  await screen.findByRole("dialog");
   expect(screen.queryByRole("region", { name: "Presentation" })).toBeNull();
 });
 
@@ -194,6 +204,11 @@ test("presentation-template-page-007 opening and closing the page skips the home
   const create = await screen.findByRole("region", { name: "Create" });
   click(within(create).getByTestId("capability-card-cover"));
   await screen.findByRole("tablist", { name: "Create" });
+  click(await findAction("button", "All capabilities"));
+  await findAction("button", "Presentation");
+  expect(transitions.startedTypes.slice(prior)).toStrictEqual([]);
+  click(await findAction("button", "Scheduled tasks"));
+  await screen.findByRole("region", { name: "Schedule a task" });
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);
@@ -258,4 +273,151 @@ test("presentation-template-page-009 ambient motion clips stay inactive until ho
   await waitFor(() => {
     expect(clip).not.toHaveAttribute("data-active");
   });
+});
+
+test("Add > Create lets a member preview a document, switch to Chart and keep the draft", async () => {
+  const editor = await openHome();
+  await fill(editor, "Keep this brief.");
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(await findAction("tab", "Document", types));
+  click(await findAction("button", "Content brief"));
+  await screen.findByRole("dialog");
+  expect(editor).toHaveTextContent(/^Keep this brief\.$/);
+  await userEvent.keyboard("{Escape}");
+  click(await findAction("button", "Use template Content brief"));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Content brief");
+  });
+  click(await findAction("tab", "Chart", types));
+  await screen.findByRole("region", { name: "Visualization options" });
+  const bar = await findAction("button", "Bar chart");
+  click(bar);
+  click(await findAction("button", "Line chart"));
+  expect(bar).toHaveAttribute("aria-pressed", "true");
+  expect(editor).toHaveTextContent("Keep this brief.");
+});
+
+test("an image opens at full size before Use adds it to the draft", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      [FeatureSwitchKey.ComposerImageCategories]: true,
+    },
+  });
+  const editor = await screen.findByLabelText("Message");
+  click(await findAction("button", "Image"));
+  const page = await screen.findByRole("region", { name: "Image" });
+  click(await findAction("button", "Solar Veil", page));
+  const modal = await screen.findByRole("dialog");
+  await within(modal).findByRole("img", { name: "Solar Veil" });
+  expect(editor).not.toHaveTextContent("Solar Veil");
+  click(await findAction("button", "Use this template", modal));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Solar Veil");
+  });
+});
+
+test("slash Create in a thread previews a website and returns to the same draft", async () => {
+  captureTemplateSubmission(context);
+  await setupPage({
+    context,
+    path: "/chats/" + RUN_THREAD_ID,
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      [FeatureSwitchKey.SlashActions]: true,
+      [FeatureSwitchKey.ComposerWebsiteCategories]: false,
+    },
+  });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Keep this brief. /create");
+  const menu = await screen.findByTestId("slash-workflow-menu");
+  click(await within(menu).findByText("Create", { exact: true }));
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(await findAction("tab", "Website", types));
+  click(await findAction("button", "Blueprint Grid"));
+  const modal = await screen.findByRole("dialog");
+  expect(editor).not.toHaveTextContent("Blueprint Grid");
+  click(await findAction("button", "Use this template", modal));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Blueprint Grid");
+  });
+  click(await findAction("button", "All capabilities"));
+  expect(editor).toHaveTextContent("Keep this brief.");
+  expect(location.pathname).toBe("/chats/" + RUN_THREAD_ID);
+  expect(types).not.toBeInTheDocument();
+});
+
+test("website purpose and search narrow the gallery before using an example", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+    },
+  });
+  const editor = await screen.findByLabelText("Message");
+  click(await findAction("button", "Website"));
+  click(await findAction("tab", "Booking"));
+  await fill(await screen.findByLabelText("Search examples"), "Blueprint Grid");
+  click(await findAction("button", "Court and lesson booking"));
+  const modal = await screen.findByRole("dialog");
+  expect(editor).not.toHaveTextContent("book a court");
+  click(await findAction("button", "Use this example", modal));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("book a court");
+  });
+  await expect(findAction("tab", "Booking")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(screen.findByLabelText("Search examples")).resolves.toHaveValue(
+    "Blueprint Grid",
+  );
+  await expect(
+    findAction("button", "Use template Court and lesson booking"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("Add > Create in an ongoing conversation keeps the transcript and composer mounted", async () => {
+  const runId = crypto.randomUUID();
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId: 1,
+        text: "Prepare a launch brief.",
+      }),
+      assistantEvent({
+        id: "reply",
+        runId,
+        seqId: 2,
+        text: "Your brief is ready.",
+      }),
+      completedEvent({ id: "done", runId, seqId: 3 }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + RUN_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
+  });
+  const reply = await screen.findByText("Your brief is ready.");
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Use the brief.");
+  await clickComposerAddMenuItem("Create");
+  await findAction("button", deck.title);
+  expect(reply.closest("[inert]")).not.toBeNull();
+  click(await findAction("button", "Use template " + deck.title));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(deck.title);
+  });
+  click(await findAction("button", "All capabilities"));
+  expect(reply).toBeInTheDocument();
+  expect(reply.closest("[inert]")).toBeNull();
+  expect(editor).toHaveTextContent("Use the brief.");
 });

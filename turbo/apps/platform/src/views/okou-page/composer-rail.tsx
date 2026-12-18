@@ -76,15 +76,27 @@ interface RailGeometryStyle extends CSSProperties {
  */
 export function ComposerRail({
   rail,
+  page = false,
   itemWidth,
   items,
 }: {
+  readonly page?: boolean;
   readonly rail: string;
   /** The frame owns width; its tile fills it rather than choosing another one. */
   readonly itemWidth: number;
   /** The row's items, in order; the rail frames and staggers each one. */
   readonly items: readonly ReactNode[];
 }) {
+  if (page) {
+    return (
+      <div
+        data-slot="template-page-grid"
+        className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2"
+      >
+        {items}
+      </div>
+    );
+  }
   const geometry: RailGeometryStyle = {
     "--rail-item-width": `${String(itemWidth)}px`,
   };

@@ -150,6 +150,7 @@ export interface ComposerTemplatePreview {
   readonly coverUrl: string;
   readonly template: GenerationTemplateRequest;
   readonly attachment: ComposerTemplateAttachment;
+  readonly imageUrl?: string;
   readonly websiteItem?: BuiltinWebsiteTemplateItem;
 }
 
@@ -165,6 +166,7 @@ export function illustrationPreview(
     slug: item.slug,
     title: item.title,
     coverUrl: cover,
+    imageUrl: item.cardPreviewImage,
     template: toIllustrationGenerationTemplate(item),
     attachment: {
       type: "illustration",

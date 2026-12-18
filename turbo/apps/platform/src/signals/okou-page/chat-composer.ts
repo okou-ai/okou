@@ -18,8 +18,18 @@ import {
   openCustomTemplate$,
 } from "./custom-template-library.ts";
 
+import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ComposerTemplateAttachment } from "./tiptap-workflow-composer.ts";
+
+export interface ComposerImagePreview {
+  readonly url: string | null;
+  readonly template: GenerationTemplateRequest;
+  readonly attachment: ComposerTemplateAttachment;
+}
+
 export type ComposerWebsitePreview = BuiltinWebsiteTemplateItem & {
   readonly examplePrompt?: string;
+  readonly fromPage?: boolean;
 };
 
 function createBasicComposerUiSignals() {
@@ -68,7 +78,8 @@ function createTemplatePreviewReturnFocusSignals() {
   return { capture$, setFinalFocus$, finalFocus$ };
 }
 
-type TemplatePreviewKind = "presentation" | "document" | "website" | "custom";
+type TemplatePreviewKind =
+  "image" | "presentation" | "document" | "website" | "custom";
 
 function createTemplatePreviewSignals(
   presentation: ReturnType<typeof createPresentationTemplatePreviewSignals>,
@@ -86,6 +97,7 @@ function createTemplatePreviewSignals(
   const templatePreviewOpen$ = computed((get) => {
     return get(open$);
   });
+  const imagePreview$ = state<ComposerImagePreview | null>(null);
   const websiteItem$ = state<ComposerWebsitePreview | null>(null);
   const websiteLoaded$ = state(false);
   const websiteTemplatePreviewItem$ = computed((get) => {
@@ -108,6 +120,7 @@ function createTemplatePreviewSignals(
     set(document.closeDocumentPreview$);
     set(closeCustomTemplate$);
     set(cancelDeleteCustomTemplate$);
+    set(imagePreview$, null);
     set(websiteItem$, null);
     set(websiteLoaded$, false);
   });
@@ -154,6 +167,7 @@ function createTemplatePreviewSignals(
     setTemplatePreviewFinalFocus$: focus.setFinalFocus$,
     focusTemplatePreviewRef$,
     deleteCustomTemplate$,
+    imagePreview$,
     websiteTemplatePreviewItem$,
     websiteTemplatePreviewLoaded$,
     markWebsiteTemplatePreviewLoaded$,
@@ -219,6 +233,7 @@ export function createComposerUiSignals() {
 export type ComposerUiSignalGroups = ReturnType<typeof createComposerUiSignals>;
 
 type TemplateRecommendationPreview =
+  | { readonly type: "image"; readonly item: ComposerImagePreview }
   | {
       readonly type: "presentation";
       readonly selection: SelectTemplatePreview;
@@ -243,6 +258,10 @@ export function createTemplateRecommendationPreviewCommand(
   return command(({ set }, preview: TemplateRecommendationPreview) => {
     set(template.openTemplatePreview$, preview.type);
     switch (preview.type) {
+      case "image": {
+        set(template.imagePreview$, preview.item);
+        break;
+      }
       case "presentation": {
         set(template.openPresentationTemplate$, preview.selection);
         break;

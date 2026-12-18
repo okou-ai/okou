@@ -13,15 +13,15 @@ import {
 } from "../../signals/okou-page/composer-website-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import {
   TemplateCoverImage,
   TemplatePreviewGroup,
 } from "./website-motion-preview.tsx";
-import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
-import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
+import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
+import { templateCardSkeletons } from "./template-card.tsx";
 import {
-  CATEGORY_FILTER_BODY,
+  TemplateCategoryBody,
+  type TemplatePage,
   TemplateCategoryFilter,
 } from "./template-category-filter.tsx";
 
@@ -34,7 +34,9 @@ const EXAMPLE_GRID =
  */
 export function ComposerWebsiteExamples({
   signals,
+  page,
 }: {
+  readonly page?: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -59,6 +61,7 @@ export function ComposerWebsiteExamples({
       className="flex min-w-0 flex-col"
     >
       <TemplateCategoryFilter
+        page={page}
         value={category}
         onValueChange={setCategory}
         label={copy.categoryLabel}
@@ -68,7 +71,7 @@ export function ComposerWebsiteExamples({
         search={<WebsiteExampleSearch filters={filters} label={copy.search} />}
       >
         <TabsContent value={category} className="min-w-0">
-          <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
+          <TemplateCategoryBody page={page}>
             <div className="@container">
               {isLoading ? (
                 <div className={EXAMPLE_GRID}>
@@ -118,6 +121,7 @@ export function ComposerWebsiteExamples({
                   {matches.map(({ item, title, prompt }) => {
                     return (
                       <WebsiteExampleCard
+                        page={!!page}
                         key={item.id}
                         item={item}
                         title={title}
@@ -130,7 +134,7 @@ export function ComposerWebsiteExamples({
                 </TemplatePreviewGroup>
               )}
             </div>
-          </CapabilityTrayBody>
+          </TemplateCategoryBody>
         </TabsContent>
       </TemplateCategoryFilter>
     </section>
@@ -216,12 +220,14 @@ function WebsiteExampleCard({
   title,
   prompt,
   useLabel,
+  page,
   signals,
 }: {
   readonly item: BuiltinWebsiteTemplateItem;
   readonly title: string;
   readonly prompt: string;
   readonly useLabel: string;
+  readonly page: boolean;
   readonly signals: ComposerSignals;
 }) {
   const preview = useSet(signals.template.previewRecommendation$);
@@ -229,32 +235,35 @@ function WebsiteExampleCard({
   const lifetime = useGet(pageSignal$);
   const selection = websitePreview(item);
   return (
-    <ComposerTemplateSuggestion
-      title={item.title}
+    <TemplateSuggestionCard
+      page={page}
+      previewTitle={page ? title : item.title}
       onPreview={() => {
-        preview({ type: "website", item: { ...item, examplePrompt: prompt } });
+        preview({
+          type: "website",
+          item: { ...item, examplePrompt: prompt, fromPage: page },
+        });
+      }}
+      title={title}
+      label={title}
+      description={prompt}
+      ratio="aspect-video"
+      onSelect={() => {
+        detach(choose(selection, prompt, page, lifetime), Reason.DomCallback);
       }}
     >
-      <TemplateCard
-        title={title}
-        label={title}
-        description={prompt}
-        ratio="aspect-video"
-        onSelect={() => {
-          detach(choose(selection, prompt, lifetime), Reason.DomCallback);
-        }}
-      >
-        <TemplateCoverImage
-          coverUrl={selection.coverUrl}
-          previewVideoUrl={item.previewVideoUrl}
-        />
+      <TemplateCoverImage
+        coverUrl={selection.coverUrl}
+        previewVideoUrl={item.previewVideoUrl}
+      />
+      {!page && (
         <span
           aria-hidden
           className="pointer-events-none absolute bottom-2 left-2 hidden items-center gap-1 rounded-md bg-card px-2 py-1 text-xs font-medium text-foreground group-focus-visible/tile:inline-flex [@media(hover:hover)]:group-hover/tile:inline-flex"
         >
           {useLabel} <ArrowUpRight size={13} />
         </span>
-      </TemplateCard>
-    </ComposerTemplateSuggestion>
+      )}
+    </TemplateSuggestionCard>
   );
 }
