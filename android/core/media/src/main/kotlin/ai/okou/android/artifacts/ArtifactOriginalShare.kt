@@ -44,10 +44,6 @@ private val externalOpenExtensionMimeTypes =
         "rtf" to "application/rtf",
         "epub" to "application/epub+zip",
         "pdf" to "application/pdf",
-        "zip" to "application/zip",
-        "tar" to "application/x-tar",
-        "tgz" to "application/gzip",
-        "gz" to "application/gzip",
         "html" to "text/html",
         "htm" to "text/html",
         "ts" to "text/plain",
@@ -97,6 +93,9 @@ fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
     val normalized = contentType.normalizedBaseMime()
     if (concreteMimePattern.matches(normalized) && normalized != "application/octet-stream") {
         return normalized
+    }
+    archiveMimeTypeForFilename(filename.sanitizedBasename())?.let {
+        return it
     }
     val ext = filename.normalizedExtension()
     if (ext.isNotEmpty()) {

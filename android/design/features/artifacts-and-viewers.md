@@ -148,19 +148,28 @@ only when original export is authorized (omitting export guidance when
 
 ### Archives
 
-Inspect `.zip`, `.tar`, `.tar.gz`, and `.tgz` archives on-device using the
-unified `Archive` type label (excluding plain single-file `.gz` payloads whose
-filename does not end with `.tar.gz` or `.tgz`). Enforce a `32 MiB` archive
+Inspect system-supported archives on-device using Android's built-in
+`java.util.zip` codecs and the unified `Archive` type label: `.zip` and
+ZIP-container packages (`.jar`, `.war`, `.ear`, `.aar`, `.whl`, `.egg`, `.cbz`,
+`.nupkg`, `.vsix`, `.xpi`, `.ipa`), `.tar`, `.tar.gz`, `.tgz`, and standalone
+`.gz` files (presented as a 1-entry archive list, or expanded automatically as
+TAR when the decompressed stream is a valid TAR archive). Explicitly exclude
+Android package installers (`.apk`, `.xapk`, `.apks`, `.apkm`) and office/ebook
+ZIP documents (`.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.epub`,
+`.pages`, `.numbers`, `.key` and macro/template variants) from archive
+unpacking even when served as `application/zip`. Enforce a `32 MiB` archive
 ceiling, entry count (`2,000`) and extracted-size safety limits (`128 MiB`
-total uncompressed TAR stream ceiling with gzip-bomb rejection—with `256 KiB`
-head-only truncated preview for oversized text entries while retaining full
-validated extraction for exports), safe path validation (normalizing leading
-`./` in TAR archives while rejecting traversal, absolute paths, and
-non-regular TAR links/devices), non-UTF-8 filename decoding with `GB18030`
-fallback, macOS metadata filtering (`__MACOSX/`, `.DS_Store`, `._*`), and ZIP
-encrypted-entry detection without failing the listing. TAR entries seek
-directly by recorded offset, while `.tar.gz`/`.tgz` entries stream on demand
-without caching an intermediate decoded `.tar` file on disk.
+total uncompressed GZIP/TAR stream ceiling with gzip-bomb rejection—with
+`256 KiB` head-only truncated preview for oversized text entries while
+retaining full validated extraction for exports), safe path validation
+(normalizing leading `./` in TAR archives, indexing POSIX `'7'` contiguous
+regular files, and rejecting traversal, absolute paths, and non-regular TAR
+links/devices), non-UTF-8 filename decoding with `GB18030` fallback, macOS
+metadata filtering (`__MACOSX/`, `.DS_Store`, `._*`), and ZIP encrypted-entry
+detection without failing the listing. TAR entries seek directly by recorded
+offset (including `.tar.gz`/`.tgz` payloads transparently decompressed by an
+upstream proxy into checksum-verified plain TAR), while `.tar.gz`/`.tgz`/`.gz`
+entries stream on demand without caching an intermediate decoded file on disk.
 
 - **Directory-grouped flat layout:** Centered reading frame with `folder_zip`
   header (`Archive` type label) and single-line `bodyMedium` `OnSurfaceVariant`
@@ -175,9 +184,9 @@ without caching an intermediate decoded `.tar` file on disk.
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers only
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
-  never parent link/source actions). Nested `.zip`, `.tar`, `.tar.gz`, and
-  `.tgz` entries push unbounded child archive layers across formats on demand,
-  extracting only the active settled entry and cleaning temporary files
+  never parent link/source actions). Nested archive entries (`.zip` and
+  ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
+  child archive layers across formats on demand, extracting only the active settled entry and cleaning temporary files
   immediately when swiping away, popping Back, closing, or losing
   access—restoring scroll position and row focus on Back.
 

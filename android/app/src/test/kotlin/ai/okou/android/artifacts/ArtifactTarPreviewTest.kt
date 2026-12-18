@@ -426,4 +426,106 @@ class ArtifactTarPreviewTest {
             .assertIsDisplayed()
         compose.onNodeWithText("targz-log-header-line", substring = true).assertIsDisplayed()
     }
+
+    @Test
+    fun rendersStandaloneGzipAsOneEntryListWithTruncatedTextPreview() {
+        val header = "standalone-gzip-header\n"
+        val oversizedPayload =
+            (header + "g".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 12_000)).encodeToByteArray()
+        val standaloneGzBytes =
+            ByteArrayOutputStream()
+                .apply { GZIPOutputStream(this).use { it.write(oversizedPayload) } }
+                .toByteArray()
+        val standaloneFile =
+            temporary.newFile("opaque-mail-temp.tmp").apply { writeBytes(standaloneGzBytes) }
+
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "local-standalone-gz",
+                                    kind = LocalFilePreviewKind.Zip,
+                                    filename = "server.log.gz",
+                                    contentType = "application/gzip",
+                                    size = standaloneFile.length(),
+                                    file = LocalFileState.Ready(standaloneFile),
+                                ),
+                            ),
+                        wide = false,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("server.log"), 5_000)
+        compose.onNodeWithText("server.log").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
+        compose.onNodeWithText("standalone-gzip-header", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun rendersNestedGzAndJarEntriesInsideLocalZip() {
+        val innerGzBytes =
+            ByteArrayOutputStream()
+                .apply {
+                    GZIPOutputStream(this).use { it.write("Inside GZ inside ZIP".toByteArray()) }
+                }
+                .toByteArray()
+        val innerJarBytes =
+            buildZipBytes(listOf("README.txt" to "Inside JAR package".toByteArray()))
+        val outerZipFile =
+            temporary.newFile("packages-nested.zip").apply {
+                writeBytes(
+                    buildZipBytes(
+                        listOf(
+                            "logs/service.log.gz" to innerGzBytes,
+                            "libs/demo.jar" to innerJarBytes,
+                        ),
+                    ),
+                )
+            }
+        val backToArchive = compose.activity.getString(R.string.artifact_zip_back)
+
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "local-outer-zip-nested",
+                                    kind = LocalFilePreviewKind.Zip,
+                                    filename = "packages-nested.zip",
+                                    contentType = "application/zip",
+                                    size = outerZipFile.length(),
+                                    file = LocalFileState.Ready(outerZipFile),
+                                ),
+                            ),
+                        wide = false,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("service.log.gz"), 5_000)
+        compose.onNodeWithText("service.log.gz").performClick()
+        compose.waitUntilExactlyOneExists(hasText("service.log"), 5_000)
+        compose.onNodeWithText("service.log").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Inside GZ inside ZIP"), 5_000)
+
+        compose.onNodeWithContentDescription(backToArchive).performClick()
+        compose.waitUntilExactlyOneExists(hasText("service.log"), 5_000)
+        compose.onNodeWithContentDescription(backToArchive).performClick()
+        compose.waitUntilExactlyOneExists(hasText("demo.jar"), 5_000)
+
+        compose.onNodeWithText("demo.jar").performClick()
+        compose.waitUntilExactlyOneExists(hasText("README.txt"), 5_000)
+        compose.onNodeWithText("README.txt").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Inside JAR package"), 5_000)
+    }
 }

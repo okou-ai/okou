@@ -1801,6 +1801,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                                         file = localZip,
                                         format = archiveFormat,
                                         checkActive = { coroutineContext.ensureActive() },
+                                        archiveFilename = access.name,
                                     )
                             ) {
                                 is ZipInspectResult.Ready ->
@@ -1887,6 +1888,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                                     file = file.file,
                                     format = archiveFormat,
                                     checkActive = { coroutineContext.ensureActive() },
+                                    archiveFilename = access.name,
                                 )
                             }
                     ) {

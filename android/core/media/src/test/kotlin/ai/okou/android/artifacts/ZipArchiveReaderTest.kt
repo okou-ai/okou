@@ -471,6 +471,16 @@ class ZipArchiveReaderTest {
         assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("README"))
         assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("LICENSE"))
         assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("archive.tar"))
+        assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("server.log.gz"))
+        assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("lib.jar"))
+        assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("sdk.aar"))
+        assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("pkg.whl"))
+        assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("comic.cbz"))
+        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("app.apk"))
+        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("bundle.xapk"))
+        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("report.docx"))
+        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("deck.pptx"))
+        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("book.epub"))
         assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("archive.7z"))
         assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("binaryblob"))
 
@@ -480,6 +490,13 @@ class ZipArchiveReaderTest {
         assertEquals("text/yaml", ZipArchiveReader.mimeTypeForEntry("deploy.yml"))
         assertEquals("text/javascript", ZipArchiveReader.mimeTypeForEntry("index.mjs"))
         assertEquals("application/zip", ZipArchiveReader.mimeTypeForEntry("nested.zip"))
+        assertEquals("application/java-archive", ZipArchiveReader.mimeTypeForEntry("lib.jar"))
+        assertEquals(
+            "application/vnd.comicbook+zip",
+            ZipArchiveReader.mimeTypeForEntry("comic.cbz"),
+        )
+        assertEquals("application/gzip", ZipArchiveReader.mimeTypeForEntry("server.log.gz"))
+        assertEquals("application/zip", ZipArchiveReader.mimeTypeForEntry("pkg.whl"))
         assertEquals("text/plain", ZipArchiveReader.mimeTypeForEntry("README"))
         assertEquals("application/octet-stream", ZipArchiveReader.mimeTypeForEntry("archive.bin"))
     }
