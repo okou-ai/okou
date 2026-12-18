@@ -365,40 +365,65 @@ def _select_authorized_https_request_host(flow: http.HTTPFlow, *, host: str) -> 
     flow.request.headers.fields = wire_headers
 
 
-def _admit_platform_api_request(
-    flow: http.HTTPFlow, classification: request_classification.ApiAllow
+def _admit_privileged_upstream_destination(
+    flow: http.HTTPFlow,
+    *,
+    kind: upstream_destination_binding.BindingKind,
+    api_url: str,
+    allow_disconnected_host_selection: bool,
+    platform_connector_auth: bool = False,
 ) -> bool:
-    api_url = get_api_url()
     if flow.server_conn.connected:
-        if flow.server_conn.error or not upstream_admission.ensure_bound_destination(
+        return not flow.server_conn.error and upstream_admission.ensure_bound_destination(
             flow,
-            kind="api_allow",
+            kind=kind,
             api_url=api_url,
+            platform_connector_auth=platform_connector_auth,
+        )
+    if upstream_admission.server_was_attempted(flow.server_conn):
+        if not allow_disconnected_host_selection or not _can_select_disconnected_https_destination(
+            flow
         ):
-            return False
-    elif upstream_admission.server_was_attempted(flow.server_conn):
-        if not _can_select_disconnected_https_destination(flow):
             return False
         destination = upstream_admission.authorized_flow_destination(
             flow,
-            kind="api_allow",
+            kind=kind,
             api_url=api_url,
+            platform_connector_auth=platform_connector_auth,
         )
         if destination is None:
             return False
         upstream_admission.forget_server_binding(flow.server_conn)
         _select_authorized_https_request_host(flow, host=destination.host)
-    else:
-        if not upstream_admission.ensure_bound_destination(
-            flow,
-            kind="api_allow",
-            api_url=api_url,
-        ):
-            return False
-        if _can_select_disconnected_https_destination(flow):
-            bound_address = connection_endpoints.server_address(flow.server_conn)
-            if bound_address is not None:
-                _select_authorized_https_request_host(flow, host=bound_address[0])
+        return True
+    if not upstream_admission.ensure_bound_destination(
+        flow,
+        kind=kind,
+        api_url=api_url,
+        platform_connector_auth=platform_connector_auth,
+    ):
+        return False
+    if (
+        allow_disconnected_host_selection
+        and _can_select_disconnected_https_destination(flow)
+        and isinstance(flow.server_conn.sni, str)
+        and flow.server_conn.sni
+    ):
+        _select_authorized_https_request_host(flow, host=flow.server_conn.sni)
+    return True
+
+
+def _admit_platform_api_request(
+    flow: http.HTTPFlow, classification: request_classification.ApiAllow
+) -> bool:
+    api_url = get_api_url()
+    if not _admit_privileged_upstream_destination(
+        flow,
+        kind="api_allow",
+        api_url=api_url,
+        allow_disconnected_host_selection=True,
+    ):
+        return False
     platform_api.add_vercel_bypass_header(flow.request.headers)
     if upstream_admission.is_exact_https_api_origin(flow, api_url):
         platform_api.inject_agent_authorization(flow.request.headers, classification.sandbox_info)
@@ -414,48 +439,18 @@ def _admit_connector_auth_request(
     if flow.request.scheme == "http" and request_authority.custom_http_binding(flow) is not None:
         request_authority.get_trusted_authority(flow)
         return True
-    api_url = get_api_url()
-    if flow.server_conn.connected:
-        if flow.server_conn.error or not upstream_admission.ensure_bound_destination(
-            flow,
-            kind="connector_auth",
-            api_url=api_url,
-            platform_connector_auth=platform_connector_auth,
-        ):
-            return False
-    elif upstream_admission.server_was_attempted(flow.server_conn):
-        if (
-            allow is None
-            or request_classification.firewall_allow_uses_public_destination(allow)
-            or not _can_select_disconnected_https_destination(flow)
-        ):
-            return False
-        destination = upstream_admission.authorized_flow_destination(
-            flow,
-            kind="connector_auth",
-            api_url=api_url,
-            platform_connector_auth=platform_connector_auth,
-        )
-        if destination is None:
-            return False
-        upstream_admission.forget_server_binding(flow.server_conn)
-        _select_authorized_https_request_host(flow, host=destination.host)
-    else:
-        if not upstream_admission.ensure_bound_destination(
-            flow,
-            kind="connector_auth",
-            api_url=api_url,
-            platform_connector_auth=platform_connector_auth,
-        ):
-            return False
-        if (
-            allow is not None
-            and not request_classification.firewall_allow_uses_public_destination(allow)
-            and _can_select_disconnected_https_destination(flow)
-        ):
-            bound_address = connection_endpoints.server_address(flow.server_conn)
-            if bound_address is not None:
-                _select_authorized_https_request_host(flow, host=bound_address[0])
+    allow_disconnected_host_selection = (
+        allow is not None
+        and not request_classification.firewall_allow_uses_public_destination(allow)
+    )
+    if not _admit_privileged_upstream_destination(
+        flow,
+        kind="connector_auth",
+        api_url=get_api_url(),
+        allow_disconnected_host_selection=allow_disconnected_host_selection,
+        platform_connector_auth=platform_connector_auth,
+    ):
+        return False
     if platform_connector_auth:
         platform_api.add_vercel_bypass_header(flow.request.headers)
     return True

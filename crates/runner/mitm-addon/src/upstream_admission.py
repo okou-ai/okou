@@ -283,7 +283,8 @@ def _bind_privileged_upstream_destination(
 ) -> None:
     if isinstance(registry_state, registry.RegistryUnavailable):
         return
-    if getattr(server, "error", None):
+    connected = bool(getattr(server, "connected", False))
+    if getattr(server, "error", None) or (not connected and server_was_attempted(server)):
         return
 
     tls_admission = tls_admission_for_client(client)
@@ -323,7 +324,7 @@ def _bind_privileged_upstream_destination(
         destination=destination,
         kind=reusable_kind,
     ):
-        if not bool(getattr(server, "connected", False)) and not server_was_attempted(server):
+        if not connected:
             server.sni = destination.host
         return
 
@@ -346,12 +347,12 @@ def _bind_privileged_upstream_destination(
             )
             for kind in kinds
         ):
-            if not bool(getattr(server, "connected", False)) and not server_was_attempted(server):
+            if not connected:
                 server.sni = destination.host
             return
         return
 
-    if bool(getattr(server, "connected", False)) or server_was_attempted(server):
+    if connected:
         return
 
     server.address = (destination.host, destination.port)
@@ -390,10 +391,11 @@ def handle_server_connect(
     must currently qualify before a matching binding is extended or a new binding is recorded. A
     nonmatching binding is preserved.
 
-    Without a matching binding, only an unconnected server may be retargeted and bound; SNI alone
-    never binds an already-connected server. This connection-phase binding records eligibility,
-    not HTTP request authorization. Request handling must still authorize the current request
-    before platform API allowance or connector credential mutation.
+    Without a matching binding, only a fresh never-opened server may be retargeted and bound; SNI
+    alone never binds an already-connected server, and errored or previously-attempted disconnected
+    servers are never retargeted, bound, reused, or extended. This connection-phase binding records
+    eligibility, not HTTP request authorization. Request handling must still authorize the current
+    request before platform API allowance or connector credential mutation.
     """
     client = getattr(data, "client", None)
     server = getattr(data, "server", None)
@@ -576,8 +578,6 @@ def _bind_flow_upstream_destination(
     destination: upstream_destination_binding.NormalizedUpstreamDestination,
     kind: upstream_destination_binding.BindingKind,
 ) -> bool:
-    if getattr(flow.server_conn, "error", None):
-        return False
     original_address = connection_endpoints.server_address(flow.server_conn)
     has_server_binding = upstream_destination_binding.has_server_binding(flow.server_conn)
 
@@ -611,7 +611,7 @@ def _bind_flow_upstream_destination(
                 )
             )
         original_address = connected_address
-    elif has_server_binding or server_was_attempted(flow.server_conn):
+    elif has_server_binding:
         return False
     else:
         flow.server_conn.address = (destination.host, destination.port)
