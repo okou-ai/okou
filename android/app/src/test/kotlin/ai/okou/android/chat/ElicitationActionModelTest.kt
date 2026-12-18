@@ -52,7 +52,7 @@ class ElicitationActionModelTest {
             assertTrue(model.open(r))
         }
 
-        fun editName(v: String = "Ada") = model.edit(form, "name", JsonPrimitive(v))
+        fun editName() = model.edit(form, "name", JsonPrimitive("Ada"))
 
         fun submit(r: ElicitationActionRequest = form) {
             model.submit(r)
@@ -93,7 +93,7 @@ class ElicitationActionModelTest {
                     .contains(sub),
             )
 
-        suspend fun assertSettled(expected: FollowupState = Sent) {
+        suspend fun assertEditorClosed(expected: FollowupState = Sent) {
             val c = card()
             assertEquals(expected, c.entry)
             assertNull(c.editor)
@@ -145,7 +145,7 @@ class ElicitationActionModelTest {
         submit()
         try {
             model.closeEditor(form)
-            assertSettled(Sending)
+            assertEditorClosed(Sending)
         } finally {
             reply.complete(Unit)
         }
@@ -212,7 +212,7 @@ class ElicitationActionModelTest {
 
         api.send = {}
         submit()
-        assertSettled()
+        assertEditorClosed()
         assertEquals(listOf(form.threadId), accepted)
         assertEquals(2, api.writes.size)
         assertEquals(listOf(form.requestId, form.requestId), api.writes.map { it.clientEventId })
@@ -224,7 +224,7 @@ class ElicitationActionModelTest {
         recordReceipt(form)
         model.decline(form)
         assertTrue(api.writes.isEmpty())
-        assertSettled()
+        assertEditorClosed()
     }
 
     @Test
@@ -309,7 +309,7 @@ class ElicitationActionModelTest {
 
             history.value = ConversationUiState()
             runCurrent()
-            assertSettled(Revoked)
+            assertEditorClosed(Revoked)
 
             val otherForm =
                 form.copy(
@@ -382,6 +382,6 @@ class ElicitationActionModelTest {
 
         editName()
         submit()
-        assertSettled()
+        assertEditorClosed()
     }
 }

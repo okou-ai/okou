@@ -521,19 +521,19 @@ internal class WorkspaceNavigationTransitionsTest {
             wide: Boolean = false,
         ) =
             computeWorkspaceHubVisibility(
-                nav,
-                wf,
-                art,
-                dir,
-                type,
-                kw,
-                direct,
-                slug,
-                wide,
-                true,
-                true,
-                true,
-                true,
+                navigation = nav,
+                workflowRoute = wf,
+                artifactSelectedId = art,
+                connectorDirectory = dir,
+                activeHubSearchType = type,
+                activeHubSearchKeyword = kw,
+                showingDirectConnector = direct,
+                directConnectorSlug = slug,
+                wide = wide,
+                hasWorkflows = true,
+                hasArtifacts = true,
+                hasConnectors = true,
+                hasListOwner = true,
             )
 
         val hub =
@@ -589,17 +589,17 @@ internal class WorkspaceNavigationTransitionsTest {
         workflows: Boolean = false,
     ) =
         resolveWorkspaceBackStep(
-            settings,
-            direct,
-            hasFind,
-            hasFindTarget,
-            depth,
-            recovery,
-            target,
-            forYou,
-            artifact,
-            search,
-            workflows,
+            settings = settings,
+            settingsReturnDirectly = direct,
+            hasFind = hasFind,
+            hasFindTarget = hasFindTarget,
+            linkReturnDepth = depth,
+            recoveryNewChatOrigin = recovery,
+            target = target,
+            returnsToForYou = forYou,
+            artifactSource = artifact,
+            searchOpen = search,
+            chatFromWorkflows = workflows,
         )
 
     private fun linkReturn(

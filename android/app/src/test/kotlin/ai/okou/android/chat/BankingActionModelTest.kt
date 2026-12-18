@@ -56,8 +56,12 @@ class BankingActionModelTest {
 
         fun followup(card: BankingCardKey = key) = model.currentCard(card, bankingRequest).followup
 
-        fun sortEventId(id: String = key.clientEventId) =
-            api.composer.inputs.getValue(id).getValue("chatThreadSortEventId").toString().trim('"')
+        fun sortEventId() =
+            api.composer.inputs
+                .getValue(key.clientEventId)
+                .getValue("chatThreadSortEventId")
+                .toString()
+                .trim('"')
 
         suspend fun awaitState(pred: (BankingState) -> Boolean) {
             val _ = model.state.first(pred)
@@ -70,12 +74,12 @@ class BankingActionModelTest {
                 !it.busy && it.continuations[card.clientEventId] == expected
             }
 
-        suspend fun activateAndAwait(card: BankingCardKey = key) {
+        suspend fun activateAndAwait(card: BankingCardKey) {
             model.activate(card)
             awaitState { !it.reading }
         }
 
-        suspend fun refresh(pred: (BankingState) -> Boolean = { true }) {
+        suspend fun refresh(pred: (BankingState) -> Boolean) {
             model.refresh()
             awaitState { !it.reading && pred(it) }
         }
@@ -278,8 +282,9 @@ class BankingActionModelTest {
     @Test
     fun connectsConsumeOneValidatedUrlAndRejectRepairAccounts() {
         val broken = bankingStatusFixture(repair = true)
+        val initial = bankingStatusFixture()
         val healthy = broken.connection!!.accounts.map { it.copy(repairRequired = false) }
-        bankingTest(broken.copy(connection = broken.connection!!.copy(accounts = healthy))) {
+        bankingTest(initial.copy(connection = initial.connection!!.copy(accounts = healthy))) {
             api.status = broken
             refresh { it.status == broken }
             save(setOf(BANK_REPAIR_ACCOUNT))

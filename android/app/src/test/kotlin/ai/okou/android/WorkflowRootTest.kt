@@ -188,7 +188,25 @@ internal abstract class WorkflowRootTestFixture {
     }
 
     protected fun openWorkflowDetail(id: String = WORKFLOW_RELEASE) {
-        openDetail(id)
+        openHubWithCatalog(waitRowId = id)
+        tag("workflow_row_$id").performClick()
+        awaitAny(hasTestTag("workflow_detail_title"))
+    }
+
+    protected fun openAutomations(id: String = WORKFLOW_RELEASE) {
+        openWorkflowDetail(id)
+        tag("workflow_tab_automations").performClick()
+    }
+
+    protected fun openAddAutomation(id: String = WORKFLOW_RELEASE, keyboard: Boolean = false) {
+        openAutomations(id)
+        val add = text("Add automation")
+        if (keyboard) add.focus().assertIsFocused().press(Key.Enter) else add.performClick()
+    }
+
+    protected fun openEditInstructions() {
+        openWorkflowDetail()
+        text("Edit instructions").performClick()
     }
 
     protected fun scrollToRule(id: String) {
@@ -1768,7 +1786,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
     fun pendingDraftHandoffSurvivesRecreationAndReturnsToItsOriginatingTab() {
         app.gate.countDown()
         waitFor("Personal chat")
-        openDetail()
+        openWorkflowDetail()
         val instructions = tag("workflow_tab_instructions").assertIsSelected()
         val requested = CountDownLatch(1)
         val releaseDraft = CountDownLatch(1)
@@ -2414,9 +2432,9 @@ private fun WorkflowRootTestFixture.selectTab(name: String) {
     tag("search_type_$name").performScrollTo().performClick()
 }
 
-private fun WorkflowRootTestFixture.openSearch(query: String? = null) {
+private fun WorkflowRootTestFixture.openSearch(query: String) {
     tag("workspace_search_entry").performClick()
-    if (query != null) tag("chat_search_query").performTextInput(query)
+    tag("chat_search_query").performTextInput(query)
 }
 
 private fun WorkflowRootTestFixture.openHubWithCatalog(
@@ -2427,31 +2445,6 @@ private fun WorkflowRootTestFixture.openHubWithCatalog(
     tag("workspace_search_entry").performClick()
     selectTab("Workflows")
     awaitAny(if (waitLabel != null) hasText(waitLabel) else hasTestTag("workflow_row_$waitRowId"))
-}
-
-private fun WorkflowRootTestFixture.openDetail(id: String = WORKFLOW_RELEASE) {
-    openHubWithCatalog(waitRowId = id)
-    tag("workflow_row_$id").performClick()
-    awaitAny(hasTestTag("workflow_detail_title"))
-}
-
-private fun WorkflowRootTestFixture.openAutomations(id: String = WORKFLOW_RELEASE) {
-    openDetail(id)
-    tag("workflow_tab_automations").performClick()
-}
-
-private fun WorkflowRootTestFixture.openAddAutomation(
-    id: String = WORKFLOW_RELEASE,
-    keyboard: Boolean = false,
-) {
-    openAutomations(id)
-    val add = text("Add automation")
-    if (keyboard) add.focus().assertIsFocused().press(Key.Enter) else add.performClick()
-}
-
-private fun WorkflowRootTestFixture.openEditInstructions(id: String = WORKFLOW_RELEASE) {
-    openDetail(id)
-    text("Edit instructions").performClick()
 }
 
 private fun WorkflowRootTestFixture.useInChat(expectedDraft: String? = null) {
@@ -2522,7 +2515,7 @@ private fun WorkflowRootTestFixture.withPausedClock(block: () -> Unit) {
 }
 
 private fun WorkflowRootTestFixture.withFontScale(
-    scale: Float = 2f,
+    scale: Float,
     recreate: Boolean = true,
     block: () -> Unit,
 ) {
@@ -2604,8 +2597,8 @@ private fun searchHit(label: String) =
 private fun hasState(value: String) =
     SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
 
-private fun hasLiveRegion(mode: LiveRegionMode = LiveRegionMode.Polite) =
-    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, mode)
+private fun hasLiveRegion() =
+    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
 private fun discardMessage(title: String = "Release checklist") =
     "Unsaved changes to “$title” on this device will be discarded."

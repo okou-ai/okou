@@ -70,7 +70,9 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             lease.save(initial)
             val writer = async {
                 lease.appendSingle(listOf(reply), 2345) {
-                    model.st().thread?.id.also { barrier.hold() }
+                    val selected = model.st().thread?.id
+                    barrier.hold()
+                    selected
                 }
             }
             barrier.run {
@@ -134,7 +136,11 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             }
             svc.rowsRead = { _, _ -> throw error }
             val writer = async {
-                lease.saveWarmed(snapshot, 2345) { model.st().thread?.id.also { barrier.hold() } }
+                lease.saveWarmed(snapshot, 2345) {
+                    val selected = model.st().thread?.id
+                    barrier.hold()
+                    selected
+                }
             }
             barrier.await()
             model.open(thread())
@@ -515,10 +521,9 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                     null
                 }
             }
-            lateinit var foreground: Map<String, HistoryWarmBaseline>
-            barrier.run {
+            val foreground = barrier.run {
                 barrier.await()
-                foreground = lease.historyBaselines(listOf(CHAT_PERSONAL))
+                lease.historyBaselines(listOf(CHAT_PERSONAL))
             }
             push.await()
             val baseline = foreground.getValue(CHAT_PERSONAL)
@@ -932,7 +937,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
 
         fun release() = release.countDown()
 
-        suspend fun run(block: suspend () -> Unit) =
+        suspend fun <T> run(block: suspend () -> T): T =
             try {
                 block()
             } finally {

@@ -265,16 +265,16 @@ internal class OkouLiveTransitionTest {
         renderUnderlay {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
-                    UiR.string.back,
-                    {},
-                    false,
-                    false,
-                    null,
-                    true,
-                    null,
-                    null,
-                    {},
-                    null,
+                    backLabel = UiR.string.back,
+                    onBack = {},
+                    wide = false,
+                    expanded = false,
+                    onExpand = null,
+                    saveEnabled = true,
+                    onSave = null,
+                    onShare = null,
+                    onSource = {},
+                    links = null,
                     restoreSourceFocus = toolbarRestored == 0,
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
@@ -700,18 +700,18 @@ internal class OkouLiveTransitionTest {
                     FocusProbeBox(otherFocus, "other_control")
                     Box(Modifier.weight(1f)) {
                         ForYouScreen(
-                            forYou,
-                            state,
-                            composer,
-                            null,
-                            rememberForYouCardPositions(),
-                            rememberForYouEditorState(),
-                            false,
-                            false,
-                            ComposerWorkflowOverlay(),
-                            0.dp,
-                            null,
-                            null,
+                            model = forYou,
+                            stateInput = state,
+                            composer = composer,
+                            attachmentPicker = null,
+                            cardPositions = rememberForYouCardPositions(),
+                            editorState = rememberForYouEditorState(),
+                            wide = false,
+                            compactEditor = false,
+                            workflowOverlay = ComposerWorkflowOverlay(),
+                            appBarHeight = 0.dp,
+                            openUploadedAttachment = null,
+                            attachmentImages = null,
                         )
                     }
                 }
@@ -774,14 +774,14 @@ internal class OkouLiveTransitionTest {
                                 ),
                         )
                         ChatDraftAttachments(
-                            composer,
-                            listOf(attachment),
-                            emptyMap(),
-                            {},
-                            {},
-                            null,
-                            CHAT_PERSONAL,
-                            {},
+                            model = composer,
+                            attachments = listOf(attachment),
+                            progress = emptyMap(),
+                            reselect = {},
+                            openUploaded = {},
+                            remoteImages = null,
+                            threadId = CHAT_PERSONAL,
+                            openLocalPreview = {},
                             restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                             onImageFocusRestored = { imageFocusRestored++ },
                         )
@@ -1052,21 +1052,21 @@ internal class OkouLiveTransitionTest {
                 Column(Modifier.fillMaxSize()) {
                     FocusProbeBox(fallbackFocus, "workflow-fallback")
                     WorkflowCatalogBody(
-                        WorkflowState(catalog = emptyList()),
-                        WorkflowScope.All,
-                        null,
-                        "unmatched",
-                        false,
-                        rememberLazyListState(),
-                        PaneReadAnnouncements(),
-                        true,
-                        true,
-                        false,
-                        null,
-                        false,
-                        null,
-                        {},
-                        restoreCreateFocus,
+                        state = WorkflowState(catalog = emptyList()),
+                        scope = WorkflowScope.All,
+                        selectedId = null,
+                        keyword = "unmatched",
+                        hasPendingInput = false,
+                        position = rememberLazyListState(),
+                        announced = PaneReadAnnouncements(),
+                        canNavigate = true,
+                        canCreate = true,
+                        waitingForWorkspace = false,
+                        startupRecovery = null,
+                        keepCreateFocus = false,
+                        createError = null,
+                        onCreate = {},
+                        restoreCreateFocus = restoreCreateFocus,
                         onCreateFocusRestored = {
                             restoreCreateFocus = false
                             restored++

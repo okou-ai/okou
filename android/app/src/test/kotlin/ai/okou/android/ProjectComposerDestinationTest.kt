@@ -147,12 +147,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private fun projectCreatedEventsHandler(
         projectId: () -> String?,
-        name: String = "Interviews",
     ): (RecordedRequest) -> MockResponse = { request ->
         val id = projectId()
         val event =
             if (id != null && request.requestUrl?.queryParameter("sinceSeqId") == "0")
-                """{"id":"$id","seqId":1,"projectId":"$id","kind":"created","name":"$name","createdAt":"$CHAT_DATE"}"""
+                """{"id":"$id","seqId":1,"projectId":"$id","kind":"created","name":"Interviews","createdAt":"$CHAT_DATE"}"""
             else ""
         jsonResponse("""{"events":[$event],"hasMore":false}""")
     }

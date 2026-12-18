@@ -46,9 +46,9 @@ class ConversationHandoffTest {
 
         fun status(r: ConversationHandoff) = entry(r)?.result?.status
 
-        fun followup(r: ConversationHandoff = consentReq) = entry(r)?.followup
+        fun followup() = entry(consentReq)?.followup
 
-        suspend fun observed(r: ConversationHandoff = consentReq) = model.observe(r).first()
+        suspend fun observed() = model.observe(consentReq).first()
 
         fun activate(r: ConversationHandoff) {
             model.activate(r)

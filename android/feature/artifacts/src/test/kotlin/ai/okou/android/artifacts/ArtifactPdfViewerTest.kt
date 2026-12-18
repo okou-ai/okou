@@ -326,7 +326,10 @@ internal class ArtifactPdfViewerTest {
             openReadyPdf(
                 "links.pdf",
                 "%PDF-links",
-                launcher = { link -> launched.add(link).let { launchSucceeds } },
+                launcher = { link ->
+                    launched.add(link)
+                    launchSucceeds
+                },
                 chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
             )
         val listener = requireLinkListener()
@@ -373,7 +376,10 @@ internal class ArtifactPdfViewerTest {
         showPdf(
             { localSource(file) },
             "Predictive Back PDF",
-            opener = { _, _ -> openCalls.incrementAndGet().let { handle.document } },
+            opener = { _, _ ->
+                openCalls.incrementAndGet()
+                handle.document
+            },
             interactive = { interactive.value },
         )
 

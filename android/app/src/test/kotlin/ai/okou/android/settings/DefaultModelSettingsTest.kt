@@ -72,13 +72,13 @@ private fun ChatListApiFixture.onCommand(
 private fun ChatListApiFixture.failWrites(
     status: Int,
     after: Boolean = false,
-    whenWrite: (RecordedRequest) -> Boolean = { true },
+    whenWrite: () -> Boolean,
 ) = onCommand { req, prev ->
     val isPut = req.method == "PUT" && req.requestUrl?.encodedPath == PREF_PATH
     if (after) {
         val res = prev(req)
-        if (isPut && whenWrite(req)) jsonResponse("{}").setResponseCode(status) else res
-    } else if (isPut && whenWrite(req)) jsonResponse("{}").setResponseCode(status) else prev(req)
+        if (isPut && whenWrite()) jsonResponse("{}").setResponseCode(status) else res
+    } else if (isPut && whenWrite()) jsonResponse("{}").setResponseCode(status) else prev(req)
 }
 
 private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String) {
@@ -636,16 +636,23 @@ class DefaultModelSettingsTest {
     fun aDefinitiveRejectionImmediatelyRestoresTheConfirmedValue() =
         withDefaultModel { api, fixture ->
             val writes = AtomicInteger()
-            api.failWrites(400) { writes.incrementAndGet() > 0 }
+            api.onCommand { req, prev ->
+                if (req.method == "PUT" && req.requestUrl?.encodedPath == PREF_PATH) {
+                    writes.incrementAndGet()
+                    jsonResponse("{}").setResponseCode(400)
+                } else prev(req)
+            }
             val store = temporary.modelStore(backgroundScope)
             val m = model(api, store) { assertEquals(400, (it as ApiFailure.Http).status) }
             val _ = m.openAfterSync()
             m.fast(true)
             assertTrue(m.ui.fast)
             assertEquals(Notice.SaveRolledBack, m.notices.first())
+            assertFalse(m.ui.fast)
+            assertNull(m.ui.pending)
             assertEquals(JsonNull, fixture.preference["serviceTier"])
             runCurrent()
-            m.assertStandardCleared(store, api.identity)
+            assertNull(store.load(api.identity).confirmed.serviceTier)
             m.foreground(false)
             advanceTimeBy(600_000)
             m.foreground(true)

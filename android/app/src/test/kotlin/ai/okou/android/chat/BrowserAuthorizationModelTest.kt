@@ -36,11 +36,8 @@ internal class BrowserAuthorizationModelTest {
             cloudBrowserEnabled = enabled,
         )
 
-    private fun authEntry(
-        f: FollowupState = Idle,
-        id: String = browserId,
-        reading: Boolean = false,
-    ) = Entry(Authorized, id, f, reading)
+    private fun authEntry(f: FollowupState = Idle, id: String = browserId) =
+        Entry(Authorized, id, f)
 
     private fun readyEntry(reading: Boolean = false) = Entry(Ready, browserId, reading = reading)
 

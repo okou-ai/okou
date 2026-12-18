@@ -61,13 +61,13 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
     }
 
     private inner class RetryService(
-        val events: MutableList<String> = mutableListOf(chatEventWire()),
-        var unread: Boolean = true,
         var onArchive: suspend (Boolean, String) -> Unit = { _, _ -> },
         var onDelete: suspend (String) -> Unit = {},
         var onMarkRead: suspend () -> ReadState = { ReadState(CHAT_DATE) },
-        var onMarkUnread: suspend () -> ReadState = { ReadState(null) },
     ) : Service() {
+        val events: MutableList<String> = mutableListOf(chatEventWire())
+        var unread: Boolean = true
+        var onMarkUnread: suspend () -> ReadState = { ReadState(null) }
         var listReads = 0
 
         override suspend fun chatEvents(since: Long?): ChatEvents {

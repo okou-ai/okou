@@ -157,10 +157,12 @@ class VoiceGestureTest {
     private fun assertCenterNear(node: SemanticsNodeInteraction, expected: Offset) =
         assertTrue((node.screenCenter() - expected).getDistance() <= 1f)
 
-    private fun Color.closeTo(other: Color, tol: Float = 2f / 255f) =
-        abs(red - other.red) <= tol &&
+    private fun Color.closeTo(other: Color): Boolean {
+        val tol = 2f / 255f
+        return abs(red - other.red) <= tol &&
             abs(green - other.green) <= tol &&
             abs(blue - other.blue) <= tol
+    }
 
     private fun mountMic(
         accepted: Boolean = true,

@@ -69,12 +69,9 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     private fun ChatComposerModel.draft(target: ComposerTarget = existing) =
         checkNotNull(uiState.value.draft(target))
 
-    private fun ChatComposerModel.addFeedbackId(
-        selection: ComposerFeedbackSelection,
-        target: ComposerTarget = existing,
-    ): String {
-        assertTrue(addFeedback(target, selection))
-        return draft(target).feedbackBlocks.last().id
+    private fun ChatComposerModel.addFeedbackId(selection: ComposerFeedbackSelection): String {
+        assertTrue(addFeedback(existing, selection))
+        return draft(existing).feedbackBlocks.last().id
     }
 
     private fun expectedFeedbackMessage(quote: String, noteText: String = "") =

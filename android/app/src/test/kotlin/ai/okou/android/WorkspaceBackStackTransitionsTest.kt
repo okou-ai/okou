@@ -373,8 +373,8 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
 
-        assertTrue(fallbackBack(showBack = true))
-        assertFalse(fallbackBack(outer = true, code = true, showBack = true))
+        assertTrue(fallbackBack())
+        assertFalse(fallbackBack(outer = true, code = true))
 
         fun checkStep(
             expected: WorkspaceFallbackBackStep,
@@ -413,7 +413,17 @@ internal class WorkspaceBackStackTransitionsTest {
         target: WorkspaceTarget = WorkspaceTarget.Chat("c1"),
         forYou: String? = null,
         wide: Boolean = true,
-    ) = resolveShowWorkspaceBack(false, recovery, null, false, target, forYou, wide, false)
+    ) =
+        resolveShowWorkspaceBack(
+            hasLinkedFrom = false,
+            hasRecoveryNewChatOrigin = recovery,
+            artifactSource = null,
+            chatFromWorkflows = false,
+            target = target,
+            forYouReturnThread = forYou,
+            wide = wide,
+            workspaceSearchOpen = false,
+        )
 
     private fun connectorFilter(
         open: Boolean = true,
@@ -439,7 +449,18 @@ internal class WorkspaceBackStackTransitionsTest {
         wsDepth: Int = 0,
         direct: Boolean = false,
         fromWf: Boolean = false,
-    ) = buildOuterBackStack(screen, wf, false, search, 1, wsDepth, direct, fromWf, false)
+    ) =
+        buildOuterBackStack(
+            screen = screen,
+            workflowRoute = wf,
+            workflowOriginSearchOpen = false,
+            searchOpen = search,
+            workflowDepth = 1,
+            workspaceDepth = wsDepth,
+            settingsReturnDirectly = direct,
+            chatFromWorkflows = fromWf,
+            wide = false,
+        )
 
     private fun contextualBack(
         linked: Boolean = false,
@@ -485,20 +506,20 @@ internal class WorkspaceBackStackTransitionsTest {
 
     private fun phoneReturnsToStart(target: WorkspaceTarget, recovery: Boolean = false) =
         isPhoneDetailReturnsToStart(
-            true,
-            target,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            recovery,
-            false,
+            phonePage = true,
+            target = target,
+            searchActive = false,
+            hasActiveShare = false,
+            hasCodeVisit = false,
+            hasFindVisit = false,
+            hasResources = false,
+            hasInlineArtifact = false,
+            hasDraftPreview = false,
+            hasLinkReturns = false,
+            hasArtifactSource = false,
+            returnsToForYou = false,
+            hasRecoveryNewChatOrigin = recovery,
+            chatFromWorkflows = false,
         )
 
     private fun searchPredictiveBack(
@@ -507,38 +528,34 @@ internal class WorkspaceBackStackTransitionsTest {
         guards: WorkspaceWorkflowGuards? = null,
     ) =
         isSearchPredictiveBackEnabled(
-            true,
-            null,
-            true,
-            false,
-            false,
-            wide,
-            find,
-            false,
-            false,
-            false,
-            guards,
+            searchOwnsFallbackBack = true,
+            selectedHubDetail = null,
+            showList = true,
+            hasActiveShare = false,
+            hasCodeVisit = false,
+            wide = wide,
+            hasFindVisit = find,
+            hasResources = false,
+            hasInlineArtifact = false,
+            hasDraftPreview = false,
+            workflowGuards = guards,
         )
 
-    private fun fallbackBack(
-        outer: Boolean = false,
-        code: Boolean = false,
-        showBack: Boolean = false,
-    ) =
+    private fun fallbackBack(outer: Boolean = false, code: Boolean = false) =
         isFallbackBackEnabled(
-            false,
-            false,
-            outer,
-            false,
-            false,
-            false,
-            false,
-            false,
-            code,
-            false,
-            showBack,
-            false,
-            false,
+            directTool = false,
+            hasActiveShare = false,
+            hasOuterBackAction = outer,
+            hasPanePredictiveBack = false,
+            hasDetailBackAction = false,
+            searchPredictiveBackEnabled = false,
+            connectorPermissionsOpen = false,
+            hubWorkflowHandlesBack = false,
+            codeVisible = code,
+            hasSettings = false,
+            showWorkspaceBack = true,
+            searchActive = false,
+            hasFindVisit = false,
         )
 
     private fun codeVisit(expanded: Boolean) =

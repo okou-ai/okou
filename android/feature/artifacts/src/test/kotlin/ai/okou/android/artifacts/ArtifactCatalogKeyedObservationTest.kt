@@ -166,18 +166,27 @@ class ArtifactCatalogKeyedObservationTest {
             awaitFailure(query, failure)
         }
 
-        suspend fun switchCatalog(query: ArtifactQuery, clear: Boolean = false) =
-            model.query(query, debounce = false).let { awaitCatalog(query, clear) }
+        suspend fun switchCatalog(
+            query: ArtifactQuery,
+            clear: Boolean = false,
+        ): ArtifactCatalogState {
+            model.query(query, debounce = false)
+            return awaitCatalog(query, clear)
+        }
 
         suspend inline fun <reified T : ArtifactContent> awaitContent(
             id: String,
             clear: Boolean = false,
         ) = model.observePreview(id).first { it?.content is T && (!clear || it.problem == null) }
 
-        suspend fun selectText(id: String, chat: String? = null, clear: Boolean = false) =
-            model.select(id, sourceChatId = chat).let {
-                awaitContent<ArtifactContent.Text>(id, clear)
-            }
+        suspend fun selectText(
+            id: String,
+            chat: String? = null,
+            clear: Boolean = false,
+        ): ArtifactPreviewState? {
+            model.select(id, sourceChatId = chat)
+            return awaitContent<ArtifactContent.Text>(id, clear)
+        }
 
         suspend fun resumeText(id: String) {
             pauseResume()

@@ -65,10 +65,10 @@ class BuiltInToolsCatalogCacheTest {
         val _ = state.first { it.options != null && (!requireRecord || it.record != null) }
     }
 
-    private fun BuiltInToolsSettings.assertCold(label: String = "cold read") {
-        assertNull(label, cat.value)
-        assertFalse(label, cat.refreshing)
-        assertNotNull(label, cat.initialReadStartedAt)
+    private fun BuiltInToolsSettings.assertCold() {
+        assertNull(cat.value)
+        assertFalse(cat.refreshing)
+        assertNotNull(cat.initialReadStartedAt)
     }
 
     private fun toolsCatalog(fn: suspend () -> List<DataToolFamily>): BuiltInToolsService =

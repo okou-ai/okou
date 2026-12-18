@@ -46,8 +46,36 @@ class ConnectorPolicyApprovalStoreTest {
             ),
         )
 
+    private fun withClockPolicy(
+        start: Instant = Clock.System.now(),
+        block:
+            suspend TestScope.(
+                ConnectorApiFixture,
+                ComposerApiFixture,
+                ConnectorPolicyApprovalStore,
+                TestClock,
+            ) -> Unit,
+    ) =
+        runTest(timeout = 5.seconds) {
+            val clock = TestClock(start) { testScheduler.currentTime }
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                            overlays = ConversationCardOverlaySlot(),
+                            clock = clock,
+                        )
+                    block(fixture, composer, policy, clock)
+                }
+            }
+        }
+
     private fun withPolicy(
-        clock: (TestScope) -> Clock = { Clock.System },
         overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
         block:
             suspend TestScope.(
@@ -67,7 +95,7 @@ class ConnectorPolicyApprovalStoreTest {
                             { throw it },
                             backgroundScope,
                             overlays = overlays,
-                            clock = clock(this),
+                            clock = Clock.System,
                         )
                     block(fixture, composer, policy)
                 }
@@ -141,8 +169,7 @@ class ConnectorPolicyApprovalStoreTest {
 
     @Test
     fun grantExpiringDuringAnotherWriteRequiresConfirmationBeforeFollowup() {
-        val clock = TestClock()
-        withPolicy(clock = { clock }) { fixture, composer, policy ->
+        withClockPolicy { fixture, composer, policy, clock ->
             val expiry = clock.now() + 60.seconds
             fixture.authorizeGmail()
             fixture.setFirewallGrant(calendar.slug, calendar.name, "allow", expiry)
@@ -169,10 +196,7 @@ class ConnectorPolicyApprovalStoreTest {
     @Test
     fun expiredPermissionDuringFailedFollowupRevertsInsteadOfRetrying() {
         val start = Clock.System.now()
-        lateinit var clock: TestClock
-        withPolicy(
-            clock = { s -> TestClock(start) { s.testScheduler.currentTime }.also { clock = it } },
-        ) { fixture, composer, policy ->
+        withClockPolicy(start) { fixture, composer, policy, clock ->
             fixture.authorizeGmail()
             suspend fun confirmFailed(
                 id: String,
@@ -221,8 +245,7 @@ class ConnectorPolicyApprovalStoreTest {
     @Test
     fun selectDurationPersistsChoiceAndClearsOnCompletionAndExpiry() {
         val start = Clock.System.now()
-        withPolicy(clock = { s -> TestClock(start) { s.testScheduler.currentTime } }) { _, _, policy
-            ->
+        withClockPolicy(start) { _, _, policy, _ ->
             val id = cardId(31)
             assertNull(policy.activateReady(id).chosenDuration)
             policy.chooseAndAssert(id, Dur.Week)

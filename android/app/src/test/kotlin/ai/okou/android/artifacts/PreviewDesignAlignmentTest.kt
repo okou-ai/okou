@@ -101,13 +101,13 @@ class PreviewDesignAlignmentTest {
     }
 
     private fun withArtifactCatalog(
-        customize: (ChatListApiFixture, ArtifactApiFixture) -> Unit = { _, _ -> },
-        block: (ChatListApiFixture, ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
+        customize: (ChatListApiFixture) -> Unit = {},
+        block: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
     ) {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             fixture.install()
-            customize(api, fixture)
+            customize(api)
             val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
@@ -118,7 +118,7 @@ class PreviewDesignAlignmentTest {
                     },
                 )[ArtifactCatalogModel::class.java]
             }
-            block(api, fixture, model)
+            block(fixture, model)
         }
     }
 
@@ -150,8 +150,8 @@ class PreviewDesignAlignmentTest {
         title: String,
         url: String,
         video: Boolean,
-        kind: ArtifactKind = if (video) ArtifactKind.Video else ArtifactKind.File,
     ): ViewerMediaSource.Artifact {
+        val kind = if (video) ArtifactKind.Video else ArtifactKind.File
         val item = ArtifactItem(id, title, kind, null)
         val media = ArtifactContent.Media(url = url.toHttpUrl(), video = video)
         return ViewerMediaSource.Artifact(
@@ -317,7 +317,7 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun chatArtifactLinkPreviewPopulatesCenteredScopeTitleAcrossEntryTypes() =
-        withArtifactCatalog { _, fixture, model ->
+        withArtifactCatalog { fixture, model ->
             val linkState = mutableStateOf(fixture.summary.id)
             val threadState = mutableStateOf<String?>(null)
             setInteractiveContent {
@@ -346,7 +346,7 @@ class PreviewDesignAlignmentTest {
     @Test
     fun documentLinkedArtifactOverlaySetsArtifactsScopeTitle() =
         withArtifactCatalog(
-            customize = { api, _ ->
+            customize = { api ->
                 val previous = api.commandResponse
                 api.commandResponse = { request ->
                     if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
@@ -354,7 +354,7 @@ class PreviewDesignAlignmentTest {
                     } else previous(request)
                 }
             },
-        ) { _, fixture, model ->
+        ) { fixture, model ->
             setInteractiveContent {
                 ChatArtifactLinkPreview(
                     model,
@@ -717,7 +717,7 @@ class PreviewDesignAlignmentTest {
                 "/api/artifact-references/missing103.md",
             )
         withArtifactCatalog(
-            customize = { api, _ ->
+            customize = { api ->
                 val previous = api.commandResponse
                 api.commandResponse = { request ->
                     val path = request.requestUrl?.encodedPath.orEmpty()
@@ -740,7 +740,7 @@ class PreviewDesignAlignmentTest {
                     }
                 }
             },
-        ) { _, _, model ->
+        ) { _, model ->
             val date = "2026-01-01T00:00:00Z"
             val sourceThread =
                 ConfirmedChat(
