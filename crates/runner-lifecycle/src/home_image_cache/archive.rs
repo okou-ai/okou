@@ -84,6 +84,16 @@ pub enum HomeSnapshotError {
         /// Actual cached generation string.
         actual: String,
     },
+    /// A newer (or equal-timestamp different) cached Home generation is already committed.
+    #[error(
+        "newer home image generation {existing_generation} (completed at {existing_completed_at}) already committed"
+    )]
+    NewerGenerationPresent {
+        /// Currently committed generation UUID string.
+        existing_generation: String,
+        /// `lastCompletedAt` timestamp of the committed generation.
+        existing_completed_at: String,
+    },
     /// Cached entry metadata uses an incompatible Home cache format version.
     #[error("incompatible home cache formatVersion {actual} (expected {expected})")]
     IncompatibleFormat {
@@ -444,7 +454,6 @@ impl HomeImageCache {
                 TryLock::Acquired(guard) => guard,
                 TryLock::Busy => return Err(HomeSnapshotError::EntryBusy),
             };
-        self.ensure_home_cache_entry_dir(&cache_key).await?;
 
         let source_run_id = header.source_run_id;
         let generation = source_run_id.to_string();
@@ -465,15 +474,31 @@ impl HomeImageCache {
             .ok()
             .flatten();
 
+        if let Some(prev) = &previous {
+            // Exact same generation already validly committed on disk: treat import as idempotent.
+            if prev.image_generation == generation {
+                return Ok((header, manifest));
+            }
+            // Mirror `promote_locked`: never overwrite a newer (or equal-timestamp) local Home.
+            if prev.last_completed_at.as_str() >= target.completed_at.as_str() {
+                return Err(HomeSnapshotError::NewerGenerationPresent {
+                    existing_generation: prev.image_generation.clone(),
+                    existing_completed_at: prev.last_completed_at.clone(),
+                });
+            }
+        }
+
+        self.ensure_home_cache_entry_dir(&cache_key).await?;
+
         // Atomically move verified ext4 image into the immutable generation path without overwriting.
         // If scratch_dir is on a different filesystem (EXDEV), sparse-copy into a lock-protected
-        // entry temp file first, fsync it, and move_noreplace onto candidate_path.
+        // unique entry temp file first, fsync it, and move_noreplace onto candidate_path.
         match move_noreplace(&staging_image_path, &candidate_path) {
             Ok(()) => {
                 staging_cleanup.disarm();
             }
             Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-                let entry_tmp = paths.tmp_image(source_run_id);
+                let entry_tmp = paths.tmp_image(RunId::new_v4());
                 let src_for_copy = staging_image_path.clone();
                 let dst_for_copy = entry_tmp.clone();
                 let copy_size = target.image_size_bytes;
@@ -557,13 +582,15 @@ impl HomeImageCache {
             .await
         {
             // A late error after `fs::rename` (for example on trailing `sync_directory`)
-            // means `metadata.json` may already commit `candidate_path`. Never delete a
-            // candidate whose generation is visible in `metadata.json`.
-            let committed_visible = self
-                .read_metadata_file(&paths.metadata())
-                .await
-                .is_ok_and(|committed| committed.image_generation == metadata.image_generation);
-            if committed_visible {
+            // means `metadata.json` may already commit `candidate_path`. Only unlink the
+            // candidate when `metadata.json` is affirmatively proven not to commit it;
+            // on matching generation or any ambiguous read error, preserve `candidate_path`.
+            let proved_uncommitted = match self.read_metadata_file(&paths.metadata()).await {
+                Ok(committed) => committed.image_generation != metadata.image_generation,
+                Err(LifecycleError::Io(io_err)) if io_err.kind() == io::ErrorKind::NotFound => true,
+                Err(_) => false,
+            };
+            if !proved_uncommitted {
                 candidate_cleanup.disarm();
             }
             return Err(HomeSnapshotError::Lifecycle(error));

@@ -513,7 +513,7 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
                 image_size_bytes: EXT4_SIZE,
                 completed_at: "2026-12-18T01:00:00Z".into(),
             },
-            Cursor::new(archive_bytes),
+            Cursor::new(archive_bytes.clone()),
             HomeImportRequest {
                 expected_source_run_id: source_run,
                 expected_kind: Some(HomeBackupKind::Full),
@@ -527,7 +527,85 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
     assert_eq!(header.source_run_id, source_run);
     assert_eq!(manifest.sessions.len(), 1);
 
-    // Verify metadata committed with empty storageFingerprints and valid formatVersion 4.
+    // Re-importing the exact same committed generation is idempotent.
+    let (reimported_header, _) = dest_fixture
+        .cache
+        .import_home_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+            },
+            Cursor::new(archive_bytes.clone()),
+            HomeImportRequest {
+                expected_source_run_id: source_run,
+                expected_kind: Some(HomeBackupKind::Full),
+                owner_policy: owner(),
+                limits: HomeImportLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(reimported_header.source_run_id, source_run);
+
+    // Importing an older different generation must preserve the newer committed local Home.
+    let older_source_fixture = Fixture::new().await;
+    let older_run = promote_real_ext4(&older_source_fixture, reuse, b"older-home").await;
+    let (_, older_archive) = older_source_fixture
+        .cache
+        .export_home_archive(
+            &snapshot_target(
+                reuse,
+                Some(older_run),
+                &staging_dir,
+                HomeSnapshotPolicy::default(),
+            ),
+            HomeExportRequest {
+                source_run_id: older_run,
+                backup_kind: HomeBackupKind::Full,
+                selected_session: Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned())),
+                owner_policy: owner(),
+                encoding: ArchiveEncoding::default(),
+                exclusions: ExportExclusions::default(),
+                logical_image_size_bytes: None,
+                scratch_dir: scratch_dir.clone(),
+            },
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    let older_err = dest_fixture
+        .cache
+        .import_home_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T00:30:00Z".into(),
+            },
+            Cursor::new(older_archive),
+            HomeImportRequest {
+                expected_source_run_id: older_run,
+                expected_kind: Some(HomeBackupKind::Full),
+                owner_policy: owner(),
+                limits: HomeImportLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        older_err,
+        HomeSnapshotError::NewerGenerationPresent {
+            ref existing_generation,
+            ..
+        } if existing_generation == &source_run.to_string()
+    ));
+
+    // Verify metadata committed with empty storageFingerprints and valid formatVersion 4,
+    // and still points to the newer `source_run` generation.
     let committed = dest_fixture
         .cache
         .read_valid_metadata(
