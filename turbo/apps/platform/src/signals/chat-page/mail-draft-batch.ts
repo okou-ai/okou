@@ -202,6 +202,8 @@ export interface MailDraftBatchSignals extends BatchBulk {
   >;
   /** Reload the batch summary (`GET /api/mail/batches/:batchId`). */
   readonly reloadBatch$: Command<void, []>;
+  /** Reload the batch summary only if `mailDraftId` belongs to this batch (or membership is not loaded yet). */
+  readonly reloadIfMember$: Command<void, [string]>;
   /** Reload the streaming review + batch summary. */
   readonly refresh$: Command<void, [AbortSignal]>;
   /** Record the latest card preview into the bounded session cache on unmount. */
@@ -340,6 +342,7 @@ function createBatchRowsRef() {
 function createBatchSummarySignals(batchId: string) {
   const batchReloadVersion$ = state(0);
   let lastPreview: MailDraftBatchCardPreview | null | undefined;
+  let knownMemberIds: ReadonlySet<string> | null = null;
 
   const storedBatch$ = computed(
     async (get): Promise<StoredMailDraftBatch | null> => {
@@ -354,7 +357,16 @@ function createBatchSummarySignals(batchId: string) {
         }),
         [200, 404],
       );
-      return response.status === 200 ? response.body : null;
+      if (response.status === 200) {
+        knownMemberIds = new Set(
+          response.body.drafts.map((draft) => {
+            return draft.mailDraftId.toLowerCase();
+          }),
+        );
+        return response.body;
+      }
+      knownMemberIds = new Set();
+      return null;
     },
   );
 
@@ -395,12 +407,22 @@ function createBatchSummarySignals(batchId: string) {
     });
   });
 
+  const reloadIfMember$ = command(({ set }, mailDraftId: string) => {
+    if (
+      knownMemberIds === null ||
+      knownMemberIds.has(mailDraftId.toLowerCase())
+    ) {
+      set(reloadBatch$);
+    }
+  });
+
   return {
     storedBatch$,
     cardSummary$,
     cachedPreview$,
     rememberPreview$,
     reloadBatch$,
+    reloadIfMember$,
   };
 }
 
@@ -802,9 +824,10 @@ export function createMailDraftBatchCardSignalsRegistry(
   const byId = new Map<string, MailDraftBatchSignals>();
 
   const onDraftNotice$ = command(({ set }, notice: unknown): boolean => {
-    if (parseMailDraftChangedId(notice)) {
+    const mailDraftId = parseMailDraftChangedId(notice);
+    if (mailDraftId) {
       for (const batch of byId.values()) {
-        set(batch.reloadBatch$);
+        set(batch.reloadIfMember$, mailDraftId);
       }
     }
     return false;

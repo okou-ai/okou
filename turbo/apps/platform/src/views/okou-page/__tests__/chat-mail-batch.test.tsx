@@ -1977,3 +1977,43 @@ test("Gmail batch recovery narrows the selection to ready drafts and never sends
   expect(requests).toStrictEqual([first]);
   expect(mailbox.sends).toStrictEqual([]);
 });
+
+test("Ably mailDraftChanged reloads a batch card only when the changed draft belongs to that batch", async () => {
+  const memberId = batchMailId(1);
+  const unrelatedId = batchMailId(99);
+  const url = batchMailUrl(context, [memberId], "Partner outreach");
+  const batchId = new URL(url).searchParams.get("batch")!;
+  const mailbox = installBatchMailApi(context, [
+    [memberId, batchGmailDraft(1)],
+  ]);
+  installCapabilityChat({ events: completedConversation(url) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const card = await findMailButton("Review batch emails");
+  expect(within(card).getByText("Draft")).toBeInTheDocument();
+  expect(mailbox.batchReads).toStrictEqual([batchId]);
+
+  context.mocks.ably.triggerOnChannel(
+    `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
+    `mailDraftChanged:${unrelatedId}`,
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(mailbox.batchReads).toStrictEqual([batchId]);
+
+  mailbox.drafts.set(
+    memberId,
+    batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
+  );
+  context.mocks.ably.triggerOnChannel(
+    `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
+    `mailDraftChanged:${memberId}`,
+  );
+  await within(card).findByText("Sent");
+  expect(mailbox.batchReads).toStrictEqual([batchId, batchId]);
+});
