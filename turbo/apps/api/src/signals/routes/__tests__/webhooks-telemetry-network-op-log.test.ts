@@ -6,6 +6,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
@@ -25,7 +26,7 @@ function ingestedSandboxOpEvents(): Record<string, unknown>[] {
 }
 
 describe("telemetry webhook network operation metrics", () => {
-  it("records model-provider request timings and sandbox network summary from network logs", async () => {
+  it("attributes first inference timings and network metrics after run completion", async () => {
     const owner = await publicChatActor(context);
     const run = await owner.sendChatRun(owner.actor, {
       prompt: "Summarize telemetry metrics",
@@ -38,6 +39,12 @@ describe("telemetry webhook network operation metrics", () => {
 
     const t1 = nowDate().toISOString();
     const t2 = new Date(nowDate().getTime() + 2500).toISOString();
+    const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      { runId: run.runId, exitCode: 0, completion: {} },
+      headers,
+      [200],
+    );
 
     for (const client of context.mocks.axiom.clients) {
       client.ingest.mockClear();
@@ -45,11 +52,25 @@ describe("telemetry webhook network operation metrics", () => {
 
     await accept(
       telemetry.send({
-        headers: { authorization: `Bearer ${execution.sandboxToken}` },
+        headers,
         body: {
           runId: run.runId,
           runnerHostname: "runner-metrics.okou.test",
           runnerVersion: "1.2.3",
+          sandboxOperations: [
+            {
+              ts: t1,
+              action_type: "spawn_to_first_llm_request",
+              duration_ms: 800,
+              success: true,
+            },
+            {
+              ts: t1,
+              action_type: "api_to_first_llm_request",
+              duration_ms: 950,
+              success: true,
+            },
+          ],
           networkLogs: [
             {
               timestamp: t1,
@@ -112,6 +133,21 @@ describe("telemetry webhook network operation metrics", () => {
     const events = ingestedSandboxOpEvents().filter((event) => {
       return event.run_id === run.runId;
     });
+
+    expect(events).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          op_type: "spawn_to_first_llm_request",
+          framework: execution.cliAgentType,
+          duration_ms: 800,
+        }),
+        expect.objectContaining({
+          op_type: "api_to_first_llm_request",
+          framework: execution.cliAgentType,
+          duration_ms: 950,
+        }),
+      ]),
+    );
 
     const modelRequests = events.filter((event) => {
       return event.op_type === "model_provider_request";
