@@ -13,6 +13,7 @@ import {
   canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
+  canonicalChatEventRunModel,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
@@ -205,6 +206,7 @@ export const loadChannelChatDeliveryRunAndEvent$ = command(
         orgId: runEvents.orgId,
         userId: runEvents.userId,
         chatThreadId: runEvents.chatThreadId,
+        runModel: canonicalChatEventRunModel(runEvents.payload),
         content: canonicalChatEventDeliveryContent(),
         error: canonicalChatEventError(),
         runFailureId: canonicalChatEventRunFailureId(),
@@ -258,6 +260,7 @@ export const loadChannelChatDeliveryRunAndEvent$ = command(
         userId: row.userId,
         chatThreadId: row.chatThreadId,
       },
+      runModel: row.runModel,
       messageContent: row.content,
       messageError: row.error,
       runFailureId: row.runFailureId,

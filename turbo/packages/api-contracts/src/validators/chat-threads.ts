@@ -631,7 +631,7 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
   remoteDeviceMentionSchema,
 ]);
 
-const userMessageModelPartSchema = object({
+export const userMessageModelPartSchema = object({
   type: literal("model"),
   selectedModel: string().min(1),
   serviceTier: chatThreadServiceTierSchema.optional(),

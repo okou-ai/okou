@@ -86,9 +86,21 @@ async function chatAndReply(platform: FeishuPlatform) {
   expect(inbox.installation.reactionCount(incoming.messageId)).toBe(1);
   const answer = "The approval checklist is ready to review.";
   await inbox.finish(execution, answer);
-  expect(
-    JSON.stringify(inbox.installation.replies(incoming.messageId)),
-  ).toContain(answer);
+  const replies = inbox.installation.replies(incoming.messageId);
+  expect(replies).toHaveLength(1);
+  expect(JSON.parse(replies[0]?.content ?? "")).toMatchObject({
+    body: {
+      elements: [
+        { tag: "markdown", content: answer },
+        { tag: "hr" },
+        {
+          tag: "markdown",
+          content: "<font color='grey'>*Fable 5.1*</font>",
+          text_size: "notation",
+        },
+      ],
+    },
+  });
 }
 
 test(
@@ -317,12 +329,20 @@ test(
       inbox.finish(firstRun),
       inbox.finish(secondRun, answer),
     ]);
-    const serializedReplies = JSON.stringify(
-      inbox.installation.replies(secondMention.messageId),
-    );
-    expect(serializedReplies).toContain(answer);
-    expect(serializedReplies).toContain(
-      `Reply to <at id=${secondOpenId}></at>`,
-    );
+    const replies = inbox.installation.replies(secondMention.messageId);
+    expect(replies).toHaveLength(1);
+    expect(JSON.parse(replies[0]?.content ?? "")).toMatchObject({
+      body: {
+        elements: [
+          { tag: "markdown", content: answer },
+          { tag: "hr" },
+          {
+            tag: "markdown",
+            content: `<font color='grey'>*Reply to <at id=${secondOpenId}></at> · Okou*</font>`,
+            text_size: "notation",
+          },
+        ],
+      },
+    });
   },
 );
