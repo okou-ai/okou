@@ -244,12 +244,10 @@ class QuickCaptureWidgetProviderTest {
                 .single()
         assertEquals(expected14sp, qc2x1Label.textSize, 0.01f)
 
-        for (layoutRes in
-            listOf(R.layout.widget_status_chats_4x2, R.layout.widget_status_chats_large)) {
-            val view = inflater.inflate(layoutRes, FrameLayout(app), false)
-            val emptyLabel = view.findViewById<TextView>(R.id.widget_sc_empty)
-            assertEquals(expected14sp, emptyLabel.textSize, 0.01f)
-        }
+        val statusList =
+            inflater.inflate(R.layout.widget_status_chats_list, FrameLayout(app), false)
+        val emptyLabel = statusList.findViewById<TextView>(R.id.widget_sc_empty)
+        assertEquals(expected14sp, emptyLabel.textSize, 0.01f)
     }
 
     @Test

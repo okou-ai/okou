@@ -20,13 +20,9 @@ private const val REQUEST_CODE_PHOTOS = 7504
 private const val REQUEST_CODE_FILES = 7505
 private const val REQUEST_CODE_SEARCH = 7506
 private const val REQUEST_CODE_OPEN_CHAT_TEMPLATE = 7507
-private const val REQUEST_CODE_OPEN_CHAT_BASE = 7600
+private const val REQUEST_CODE_OPEN_CHAT = 7600
 
-internal fun widgetEntryPendingIntent(
-    context: Context,
-    action: AppEntryAction,
-    slotOffset: Int = 0,
-): PendingIntent {
+internal fun widgetEntryPendingIntent(context: Context, action: AppEntryAction): PendingIntent {
     val requestCode =
         when (action) {
             AppEntryAction.NewChat -> REQUEST_CODE_NEW_CHAT
@@ -35,7 +31,7 @@ internal fun widgetEntryPendingIntent(
             AppEntryAction.PickPhotos -> REQUEST_CODE_PHOTOS
             AppEntryAction.PickFiles -> REQUEST_CODE_FILES
             AppEntryAction.Search -> REQUEST_CODE_SEARCH
-            is AppEntryAction.OpenChat -> REQUEST_CODE_OPEN_CHAT_BASE + slotOffset
+            is AppEntryAction.OpenChat -> REQUEST_CODE_OPEN_CHAT
         }
     return PendingIntent.getActivity(
         context,
