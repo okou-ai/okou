@@ -1,28 +1,26 @@
-name: Isolated hosted simulator product replay
+name: Verify simulator cleanup limits on isolated hosted runners
 on:
   push:
     branches: [ci/ios-routing-replay-57631]
 permissions:
   contents: read
-  actions: read
 jobs:
-  simulator:
+  shutdown:
     if: github.repository == 'okou-ai/okou' && github.actor_id == '1206841' && github.run_attempt == 1
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 7
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
-      IOS_BUILD_CACHE_ENABLED: "true"
-      IOS_PARALLEL_APP_TESTS: "true"
-      PARENT_RUN: "50289678993"
-      QUEUE_SHA: e6dfc9871cf18268d6a8b54961c6660ab5fff30f
     steps:
-      - name: Require a disposable GitHub Mac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /ios/scripts/select-simulator-runner.py
+          sparse-checkout-cone-mode: false
+      - name: Confirm a GitHub hosted Mac
         run: |
-          set -euo pipefail
           [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
-          sw_vers
           xcodebuild -version
       - name: Reserve and boot the iOS simulator
         id: device
@@ -41,99 +39,47 @@ jobs:
           print("id=" + device["udid"], flush=True)
           subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"], "-b"], check=True, timeout=90, stdout=subprocess.DEVNULL)
           PYTHON
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: e6dfc9871cf18268d6a8b54961c6660ab5fff30f
-          persist-credentials: false
-      - name: Check Swift formatting and property lists
-        run: bash ios/scripts/check-simulator-sources.sh
-      - name: Verify parent test products
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "$QUEUE_SHA" ]]
-          python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/toolchain.json"
-          export IOS_PRODUCT_TOOLCHAIN="$RUNNER_TEMP/toolchain.json"
-          # The producer belongs to attempt 1 of the parent, not the dispatch on main.
-          GITHUB_RUN_ID="$PARENT_RUN" GITHUB_SHA="$QUEUE_SHA" RUN_HEAD_SHA="$QUEUE_SHA" \
-            python3 ios/scripts/wait-ci-test-artifact.py products --download-dir "$RUNNER_TEMP/ios-native-products"
-          unset GH_TOKEN
-          GITHUB_RUN_ID="$PARENT_RUN" GITHUB_SHA="$QUEUE_SHA" bash ios/scripts/transfer-ci-test-products.sh unpack
-      - name: Build app and run isolated simulator tests
-        id: tests
-        run: |
-          bash ios/scripts/ci-test.sh run || {
-            status=$?
-            echo "exit_code=$status" >> "$GITHUB_OUTPUT"
-            exit "$status"
-          }
-      - name: Confirm Xcode lost the destination before testing
-        if: failure() && steps.tests.outcome == 'failure' && steps.tests.outputs.exit_code == '70'
-        run: |
-          set -euo pipefail
-          xcrun xcresulttool get object --legacy --format json --path "$RUNNER_TEMP/okou-ios-ci/Tests.xcresult" |
-            python3 -I ios/scripts/select-simulator-runner.py --destination-failure
-      - name: Record simulator inputs
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/mini"
-          python3 ios/scripts/archive-promotion.py inputs --toolchain "$RUNNER_TEMP/toolchain.json" --output "$RUNNER_TEMP/mini/test-inputs.json"
-          echo "$PARENT_RUN $QUEUE_SHA $GITHUB_RUN_ID" > "$RUNNER_TEMP/mini/identity"
-      - name: Transfer simulator inputs and evidence
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-mini-e6dfc9871cf18268d6a8b54961c6660ab5fff30f-50289678993
-          path: ${{ runner.temp }}/mini/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload failed test results
-        if: failure() && steps.tests.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-test-results-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/okou-ios-ci/*.xcresult
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Stop the reserved simulator
         if: always() && steps.device.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          DEVICE: ${{ steps.device.outputs.id }}
+        run: python3 -I ios/scripts/select-simulator-runner.py --shutdown
+      - name: Confirm the exact simulator is shut down
         env:
           DEVICE: ${{ steps.device.outputs.id }}
         run: |
-          set -euo pipefail
-          if xcrun simctl list devices booted | grep -F "$DEVICE"; then
-            xcrun simctl shutdown "$DEVICE"
-          fi
-  verify:
-    needs: simulator
+          python3 -I - <<'PYTHON'
+          import json, subprocess, os
+          data = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"], timeout=30)
+          device, = [d for devices in json.loads(data)["devices"].values() for d in devices if d["udid"] == os.environ["DEVICE"]]
+          print(device["name"],device["state"])
+          assert device["state"] == "Shutdown"
+          PYTHON
+  stalled-inventory:
+    if: github.repository == 'okou-ai/okou' && github.actor_id == '1206841' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 3
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: ios-mini-e6dfc9871cf18268d6a8b54961c6660ab5fff30f-50289678993
-          path: replay
-      - name: Wait for the hosted parent evidence
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /ios/scripts/select-simulator-runner.py
+          sparse-checkout-cone-mode: false
+      - name: Verify the executable terminates the stalled inventory call
         env:
-          GH_TOKEN: ${{ github.token }}
+          DEVICE: 12345678-1234-1234-1234-123456789ABC
         run: |
           set -euo pipefail
-          for ((i=0; i<120; i++)); do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/50289678993/artifacts?name=ios-tests-e6dfc9871cf18268d6a8b54961c6660ab5fff30f-1" --jq '.total_count' | grep -qx 1; then exit 0; fi
-            sleep 5
-          done
-          exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ios-tests-e6dfc9871cf18268d6a8b54961c6660ab5fff30f-1
-          github-token: ${{ github.token }}
-          run-id: 50289678993
-          path: original
-      - name: Verify the result identity and compare both test input manifests
-        run: |
-          set -euo pipefail
-          [[ "$(<replay/identity)" == "50289678993 e6dfc9871cf18268d6a8b54961c6660ab5fff30f $GITHUB_RUN_ID" ]]
-          [[ "$(<original/ran-tests.txt)" == true ]]
-          jq -e '.testInputSha256 and .toolchain' replay/test-inputs.json >/dev/null
-          cmp replay/test-inputs.json original/test-inputs.json
-          sha256sum replay/test-inputs.json original/test-inputs.json
+          printf '%s\n' '#!/bin/bash' 'exec sleep 50' > "$RUNNER_TEMP/xcrun"
+          chmod 700 "$RUNNER_TEMP/xcrun"
+          export PATH="$RUNNER_TEMP:$PATH"
+          started=$SECONDS
+          if python3 -I ios/scripts/select-simulator-runner.py --shutdown 2>"$RUNNER_TEMP/result.log"; then
+            exit 1
+          fi
+          grep 'TimeoutExpired:.*timed out after 15 seconds' "$RUNNER_TEMP/result.log"
+          elapsed=$((SECONDS-started))
+          echo "Inventory timeout after $elapsed seconds"
+          [[ "$elapsed" -ge 15 && "$elapsed" -lt 25 ]]
