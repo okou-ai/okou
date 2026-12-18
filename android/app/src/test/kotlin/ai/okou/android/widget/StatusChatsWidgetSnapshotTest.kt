@@ -9,11 +9,15 @@ import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -366,7 +370,6 @@ class StatusChatsWidgetSnapshotTest {
     @Test
     fun dataStorePersistsRoundTripRecoversCorruptFileAndClears() = runTest {
         val file = temp.newFolder().resolve("status-chats-widget.preferences_pb")
-        val ioScope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val expected =
             StatusChatsWidgetSnapshot(
                 userId = "user-a",
@@ -385,17 +388,12 @@ class StatusChatsWidgetSnapshotTest {
                         ),
                     ),
             )
-        try {
-            val writer = DataStoreWidgetSnapshotStore.create(ioScope1) { file }
+        withStore(file) { writer ->
             writer.write(expected)
             assertEquals(expected, writer.read())
-        } finally {
-            ioScope1.cancel()
         }
 
-        val ioScope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        try {
-            val reader = DataStoreWidgetSnapshotStore.create(ioScope2) { file }
+        withStore(file) { reader ->
             assertFalse(reader.hasCachedValue)
             val restored = reader.read()
             assertNotNull(restored)
@@ -404,18 +402,25 @@ class StatusChatsWidgetSnapshotTest {
 
             reader.clear()
             assertNull(reader.read())
-        } finally {
-            ioScope2.cancel()
         }
+
+        withStore(file) { afterClear -> assertNull(afterClear.read()) }
 
         val corruptFile = temp.newFolder().resolve("corrupt.preferences_pb")
         corruptFile.writeBytes(byteArrayOf(0x00, 0x01, 0x7f, 0x55))
-        val ioScope3 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        withStore(corruptFile) { recovered -> assertNull(recovered.read()) }
+    }
+
+    private suspend fun TestScope.withStore(
+        file: File,
+        block: suspend (DataStoreWidgetSnapshotStore) -> Unit,
+    ) {
+        val job = SupervisorJob(backgroundScope.coroutineContext[Job])
+        val scope = CoroutineScope(backgroundScope.coroutineContext + job)
         try {
-            val recovered = DataStoreWidgetSnapshotStore.create(ioScope3) { corruptFile }
-            assertNull(recovered.read())
+            block(DataStoreWidgetSnapshotStore.create(scope) { file })
         } finally {
-            ioScope3.cancel()
+            withContext(NonCancellable) { job.cancelAndJoin() }
         }
     }
 
