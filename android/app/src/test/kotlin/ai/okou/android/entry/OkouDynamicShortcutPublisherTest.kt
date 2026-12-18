@@ -13,10 +13,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -441,6 +444,49 @@ class OkouDynamicShortcutPublisherTest {
             assertEquals(1, store.clearCount)
         } finally {
             allowClearFinish.countDown()
+            sync.close()
+            syncScope.cancel()
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun homeScreenSyncRunsPendingClearEvenWhenConflatedByHoldOrSameWorkspace() = runTest {
+        val store = RecordingDynamicShortcutStore()
+        store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val publisher =
+            OkouDynamicShortcutPublisher(store = store, ioDispatcher = dispatcher) { "New chat" }
+        val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+        val sync =
+            HomeScreenSync(
+                scope = syncScope,
+                dynamicShortcuts = { publisher },
+                widgetSnapshot = { null },
+                projectionDispatcher = dispatcher,
+            )
+        val owner = Any()
+        try {
+            sync.update(owner, HomeScreenSource.Clear)
+            sync.update(owner, HomeScreenSource.Hold)
+            advanceUntilIdle()
+            assertEquals(1, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+
+            val confirmed =
+                ChatListUiState(
+                    threads = listOf(chat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z")),
+                    confirmedAt = 1_000L,
+                )
+            publisher.publish(identity, confirmed)
+            assertEquals(1, store.persisted.size)
+
+            sync.update(owner, HomeScreenSource.Clear)
+            sync.update(owner, HomeScreenSource.Active(identity))
+            advanceUntilIdle()
+            assertEquals(2, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+        } finally {
             sync.close()
             syncScope.cancel()
         }

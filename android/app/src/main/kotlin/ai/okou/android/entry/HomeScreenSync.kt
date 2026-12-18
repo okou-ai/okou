@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,9 +50,10 @@ private data class HomeScreenChatInput(
  * Process-owned coordinator driving dynamic App Shortcuts and the Status & Chats home-screen widget
  * from a single `collectLatest` pipeline on the application scope.
  *
- * Because `collectLatest` cancels and joins the previous state before starting the next and runs
- * privacy clears under [NonCancellable], clears survive Activity teardown and always finish before
- * any recreated session can publish.
+ * Because `collectLatest` cancels and joins the previous state before starting the next, tracks
+ * pending clears by monotonic generation so conflation cannot drop a privacy wipe, and runs clears
+ * under [NonCancellable], clears survive Activity teardown and always finish before any recreated
+ * session can publish.
  */
 class HomeScreenSync(
     private val scope: CoroutineScope,
@@ -61,48 +61,54 @@ class HomeScreenSync(
     private val widgetSnapshot: () -> StatusChatsWidgetPublisher?,
     private val projectionDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private data class Revision(val generation: Long, val source: HomeScreenSource)
+    private data class Snapshot(
+        val generation: Long,
+        val clearGeneration: Long,
+        val source: HomeScreenSource,
+    )
 
     private val lock = Any()
     private var activeOwner: Any? = null
     private var generation = 0L
     private var collectorJob: Job? = null
-    private val state = MutableStateFlow(Revision(0L, HomeScreenSource.Hold))
-    private val settledGeneration = MutableStateFlow(0L)
+    private val state = MutableStateFlow(Snapshot(0L, 0L, HomeScreenSource.Hold))
+    private val settledClearGeneration = MutableStateFlow(0L)
 
     internal fun update(owner: Any, source: HomeScreenSource): Long {
-        val targetGeneration: Long
+        val targetClearGeneration: Long
         synchronized(lock) {
             activeOwner = owner
             val current = state.value
-            targetGeneration =
-                if (current.source == source) {
-                    current.generation
-                } else {
-                    val next = ++generation
-                    state.value = Revision(next, source)
-                    next
-                }
+            if (current.source == source) {
+                targetClearGeneration = current.clearGeneration
+            } else {
+                val next = ++generation
+                val nextClear =
+                    if (source is HomeScreenSource.Clear) next else current.clearGeneration
+                state.value = Snapshot(next, nextClear, source)
+                targetClearGeneration = nextClear
+            }
             if (collectorJob == null) {
                 collectorJob = scope.launch { state.collectLatest(::handle) }
             }
         }
-        return targetGeneration
+        return targetClearGeneration
     }
 
     internal suspend fun clearAndAwait(owner: Any) {
         val target = update(owner, HomeScreenSource.Clear)
-        settledGeneration.first { it >= target }
+        settledClearGeneration.first { it >= target }
     }
 
     internal fun detach(owner: Any) {
         synchronized(lock) {
             if (activeOwner !== owner) return
             activeOwner = null
+            val current = state.value
             // Preserve an in-flight Clear so sign-out/unauthorized wipes finish after teardown.
-            if (state.value.source !is HomeScreenSource.Clear) {
+            if (current.source is HomeScreenSource.Active) {
                 val next = ++generation
-                state.value = Revision(next, HomeScreenSource.Hold)
+                state.value = Snapshot(next, current.clearGeneration, HomeScreenSource.Hold)
             }
         }
     }
@@ -111,27 +117,28 @@ class HomeScreenSync(
         val job =
             synchronized(lock) {
                 activeOwner = null
-                state.value = Revision(++generation, HomeScreenSource.Hold)
+                val next = ++generation
+                state.value = Snapshot(next, settledClearGeneration.value, HomeScreenSource.Hold)
                 collectorJob.also { collectorJob = null }
             }
         job?.cancel()
     }
 
-    private suspend fun handle(revision: Revision) {
-        when (val source = revision.source) {
-            HomeScreenSource.Hold -> markSettled(revision.generation)
-            HomeScreenSource.Clear -> {
-                withContext(NonCancellable) {
-                    dynamicShortcuts()?.clear()
-                    widgetSnapshot()?.clear()
-                    markSettled(revision.generation)
-                }
+    private suspend fun handle(snapshot: Snapshot) {
+        if (snapshot.clearGeneration > settledClearGeneration.value) {
+            withContext(NonCancellable) {
+                dynamicShortcuts()?.clear()
+                widgetSnapshot()?.clear()
+                settledClearGeneration.value = snapshot.clearGeneration
             }
+        }
+        when (val source = snapshot.source) {
+            HomeScreenSource.Hold,
+            HomeScreenSource.Clear -> Unit
             is HomeScreenSource.Active -> {
                 withContext(NonCancellable) {
                     dynamicShortcuts()?.clearIfMismatch(source.identity)
                     widgetSnapshot()?.clearIfMismatch(source.identity)
-                    markSettled(revision.generation)
                 }
                 val chats = source.chats ?: return
                 val composer = source.composer ?: return
@@ -187,10 +194,8 @@ class HomeScreenSync(
             val confirmedDraftIdsFlow =
                 chats.uiState.map { it.draftThreadIds }.distinctUntilChanged()
             val draftIdsFlow =
-                combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) {
-                        confirmedIds,
-                        localFlags ->
-                        draftThreadIdsFromFlags(confirmedIds, localFlags)
+                combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) { confirmed, flags ->
+                        draftThreadIdsFromFlags(confirmed, flags)
                     }
                     .distinctUntilChanged()
                     .flowOn(projectionDispatcher)
@@ -204,9 +209,5 @@ class HomeScreenSync(
                     snapshotPublisher.publish(identity, projection, draftIds)
                 }
         }
-    }
-
-    private fun markSettled(generation: Long) {
-        settledGeneration.update { current -> maxOf(current, generation) }
     }
 }
