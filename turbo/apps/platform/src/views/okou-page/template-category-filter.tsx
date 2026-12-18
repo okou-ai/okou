@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Tabs, TabsList, TabsTrigger } from "@okouai/ui";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import { cn, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 
 /**
  * A category is the shared plain tab, with the type, radius and selected
@@ -18,8 +19,92 @@ const CATEGORY_TAB = "focus-visible:ring-inset";
  * window takes that gap back inside (see `CapabilityTrayBody`), so covers
  * scroll out from the foot of the line.
  */
-export const CATEGORY_FILTER_BODY =
-  "h-[calc(var(--capability-tray-body)_-_2.25rem)]";
+const CATEGORY_FILTER_BODY = "h-[calc(var(--capability-tray-body)_-_2.25rem)]";
+
+/** A sticky tab can change the entire catalog while its scroller is far down. */
+export function resetTemplateScroll(event: Event) {
+  if (event.target instanceof Element) {
+    const viewport = event.target.closest<HTMLElement>(
+      "[data-template-scroller]",
+    );
+    if (viewport) {
+      viewport.scrollTop = 0;
+    }
+  }
+}
+
+export function revealTemplateTab(tab: HTMLElement | null) {
+  tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+export interface TemplatePage {
+  readonly title: string;
+  readonly closeButton: ReactNode;
+  readonly tabbed: boolean;
+}
+
+/** When opened through Create, the type tabs above already name and close the page. */
+export function TemplatePageHeader({
+  page,
+  children,
+  search,
+}: {
+  readonly page: TemplatePage;
+  readonly children?: ReactNode;
+  readonly search?: ReactNode;
+}) {
+  if (page.tabbed && !children && !search) {
+    return null;
+  }
+  return (
+    <div
+      className={cn(
+        "sticky z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pb-2",
+        page.tabbed ? "top-16 pt-1" : "top-0 pt-6",
+        search && !page.tabbed && "@max-lg:flex-wrap @max-lg:gap-y-2",
+      )}
+    >
+      {!page.tabbed && (
+        <h2 className="shrink-0 text-base leading-6 font-semibold text-foreground">
+          {page.title}
+        </h2>
+      )}
+      {children}
+      {search && (
+        <div
+          className={cn(
+            "w-28 shrink-0 @lg:w-40",
+            !page.tabbed && "@max-lg:order-last @max-lg:w-full",
+          )}
+        >
+          {search}
+        </div>
+      )}
+      {!page.tabbed && (
+        <div className="ml-auto flex shrink-0 items-center">
+          {page.closeButton}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The page owns scrolling. Only the legacy tray needs a second viewport. */
+export function TemplateCategoryBody({
+  page,
+  children,
+}: {
+  readonly page?: TemplatePage;
+  readonly children: ReactNode;
+}) {
+  return page ? (
+    children
+  ) : (
+    <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
+      {children}
+    </CapabilityTrayBody>
+  );
+}
 
 /**
  * A catalog's own categories, as one line at the top of its panel. A `search`
@@ -31,6 +116,7 @@ export const CATEGORY_FILTER_BODY =
  * `CATEGORY_FILTER_BODY` for its window.
  */
 export function TemplateCategoryFilter<Value extends string>({
+  page,
   label,
   categories,
   value,
@@ -39,6 +125,7 @@ export function TemplateCategoryFilter<Value extends string>({
   search,
   children,
 }: {
+  readonly page?: TemplatePage;
   readonly label: string;
   readonly categories: readonly {
     readonly value: Value;
@@ -51,36 +138,61 @@ export function TemplateCategoryFilter<Value extends string>({
   /** The categories' panels, as `TabsContent`. */
   readonly children: ReactNode;
 }) {
+  const list = (
+    <TabsList
+      variant="plain"
+      activateOnFocus
+      aria-label={label}
+      className="-my-1 h-10 min-w-0 flex-1 justify-start gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
+    >
+      {categories.map((category) => {
+        return (
+          <TabsTrigger
+            key={category.value}
+            ref={
+              page && category.value === value ? revealTemplateTab : undefined
+            }
+            value={category.value}
+            className={CATEGORY_TAB}
+          >
+            {category.label}
+          </TabsTrigger>
+        );
+      })}
+    </TabsList>
+  );
   return (
     <Tabs
       value={value}
       defaultValue={defaultValue}
-      onValueChange={onValueChange}
-      className="@container flex min-w-0 flex-col gap-4"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <TabsList
-          variant="plain"
-          activateOnFocus
-          aria-label={label}
-          className="-my-1 h-10 min-w-0 flex-1 justify-start gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
-        >
-          {categories.map((category) => {
-            return (
-              <TabsTrigger
-                key={category.value}
-                value={category.value}
-                className={CATEGORY_TAB}
-              >
-                {category.label}
-              </TabsTrigger>
+      onValueChange={(next: Value, details) => {
+        if (page) {
+          resetTemplateScroll(details.event);
+          if (details.event.target instanceof Element) {
+            revealTemplateTab(
+              details.event.target.closest<HTMLElement>('[role="tab"]'),
             );
-          })}
-        </TabsList>
-        {search !== undefined && (
-          <div className="w-28 shrink-0 @lg:w-40">{search}</div>
-        )}
-      </div>
+          }
+        }
+        onValueChange?.(next);
+      }}
+      className={cn(
+        "@container flex min-w-0 flex-col",
+        page ? "gap-2" : "gap-4",
+      )}
+    >
+      {page ? (
+        <TemplatePageHeader page={page} search={search}>
+          {categories.length > 1 ? list : null}
+        </TemplatePageHeader>
+      ) : (
+        <div className="flex min-w-0 items-center gap-3">
+          {list}
+          {search !== undefined && (
+            <div className="w-28 shrink-0 @lg:w-40">{search}</div>
+          )}
+        </div>
+      )}
       {children}
     </Tabs>
   );

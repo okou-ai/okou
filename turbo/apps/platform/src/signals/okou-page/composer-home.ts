@@ -261,9 +261,11 @@ function createTrayDismissActions(
     set(internalMenuOpen$, false);
   });
   const useWebsiteExample$ = command(
-    async ({ set }, prompt: string, signal: AbortSignal) => {
+    async ({ set }, prompt: string, keepOpen: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
-      set(hide$);
+      if (!keepOpen) {
+        set(hide$);
+      }
       set(actions.insertPrompt$, prompt);
       set(actions.focusEditor$);
       await set(actions.saveDraft$, signal);

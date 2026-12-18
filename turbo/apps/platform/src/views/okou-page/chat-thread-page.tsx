@@ -31,6 +31,7 @@ import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.ts
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
+import { isCreateTask, useTemplatePages } from "./create-template-page.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { RunEstimateChip } from "./run-estimate-chip.tsx";
@@ -3049,10 +3050,34 @@ function ChatThreadMainContent({
 }) {
   const empty = useEmptyThreadReady(thread);
   const sharingPhase = useGet(thread.sharing.phase$);
-  return empty && sharingPhase === "idle" ? (
-    <CapabilityHomeContent signals={thread.composer} />
-  ) : (
-    children
+  const pages = useTemplatePages();
+  const menu = useGet(thread.composer.taskChips.home.menuTask$);
+  if (empty && sharingPhase === "idle") {
+    return <CapabilityHomeContent signals={thread.composer} />;
+  }
+  // Keep the transcript mounted at its reading position while the catalog
+  // occupies the same space. The composer below remains the thread's own.
+  const browsing = pages && isCreateTask(menu);
+  return (
+    <div
+      className={
+        browsing ? "relative flex min-h-0 flex-1 flex-col" : "contents"
+      }
+    >
+      <div
+        inert={browsing}
+        className={
+          browsing ? "invisible flex min-h-0 flex-1 flex-col" : "contents"
+        }
+      >
+        {children}
+      </div>
+      {browsing && (
+        <div className="absolute inset-0 flex flex-col">
+          <CapabilityHomeContent signals={thread.composer} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -3438,7 +3463,9 @@ function ThreadComposerCapabilityTray({
 }: {
   thread: ChatPanelSignals;
 }) {
-  return useEmptyThreadReady(thread) ? null : (
+  const pages = useTemplatePages();
+  const menu = useGet(thread.composer.taskChips.home.menuTask$);
+  return useEmptyThreadReady(thread) || (pages && isCreateTask(menu)) ? null : (
     <ComposerCapabilityTray signals={thread.composer} />
   );
 }

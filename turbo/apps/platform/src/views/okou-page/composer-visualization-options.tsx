@@ -108,7 +108,9 @@ function VisualizationChartButton({
 
 function VisualizationChartPicker({
   signals,
+  page,
 }: {
+  readonly page: boolean;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -123,6 +125,7 @@ function VisualizationChartPicker({
     >
       <p className={COMPOSER_SECTION_LABEL}>{preferredCharts}</p>
       <ComposerRail
+        page={page}
         rail="charts"
         // The shelf labels its own wrapper, so the rail inside stays unnamed:
         // two groups of the same name would be two things to address.
@@ -143,7 +146,9 @@ function VisualizationChartPicker({
 
 export function ComposerVisualizationOptions({
   signals,
+  page,
 }: {
+  readonly page: boolean;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -157,7 +162,7 @@ export function ComposerVisualizationOptions({
       aria-label={panelLabel}
     >
       <VisualizationOutputPicker signals={signals} />
-      <VisualizationChartPicker signals={signals} />
+      <VisualizationChartPicker page={page} signals={signals} />
     </section>
   );
 }

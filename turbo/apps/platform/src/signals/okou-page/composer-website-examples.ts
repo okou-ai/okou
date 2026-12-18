@@ -56,7 +56,7 @@ export function hasWebsiteExampleCopy(
 export function createWebsiteExampleSignals(
   editor: WorkflowComposerSignals["editor"],
   insertTemplate$: WorkflowComposerSignals["insertTemplate$"],
-  usePrompt$: Command<Promise<void>, [string, AbortSignal]>,
+  usePrompt$: Command<Promise<void>, [string, boolean, AbortSignal]>,
 ) {
   const lastChip$ = state<ProseMirrorNode | null>(null);
   const choose$ = command(
@@ -67,6 +67,7 @@ export function createWebsiteExampleSignals(
         readonly attachment: ComposerTemplateAttachment;
       },
       prompt: string,
+      keepOpen: boolean,
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
@@ -86,7 +87,7 @@ export function createWebsiteExampleSignals(
       const position = editor.state.selection.from;
       set(insertTemplate$, selection.template, selection.attachment);
       set(lastChip$, editor.state.doc.nodeAt(position));
-      await set(usePrompt$, prompt, signal);
+      await set(usePrompt$, prompt, keepOpen, signal);
     },
   );
   return {

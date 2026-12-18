@@ -42,7 +42,7 @@ import {
   useComposerProjectMenuItem,
 } from "../projects/composer-project.tsx";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
-import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
+import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import type {
@@ -183,9 +183,9 @@ import type { ConnectorConnectHandlers } from "./components/settings/launch-conn
 
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
-import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import {
-  CATEGORY_FILTER_BODY,
+  TemplateCategoryBody,
+  type TemplatePage,
   TemplateCategoryFilter,
 } from "./template-category-filter.tsx";
 import { TemplateCoverImage } from "./website-motion-preview.tsx";
@@ -193,7 +193,6 @@ import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview
 import { ComposerRail } from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
-  TemplateCard,
   TemplateCardFace,
   templateCardSkeletons,
 } from "./template-card.tsx";
@@ -1734,49 +1733,10 @@ export function TemplateImportCard({
 }
 
 /**
- * On the shelf a card selects its template and its corner previews it. On the
- * template page a card opens its preview, and its corner offers Use instead.
- */
-function ComposerPresentationSuggestion({
-  title,
-  previewTone,
-  children,
-  onSelect,
-  onPreview,
-  page,
-}: {
-  readonly previewTone?: "light" | "dark";
-  readonly title: string;
-  readonly children: ReactNode;
-  readonly onSelect: () => void;
-  readonly onPreview: () => void;
-  readonly page: boolean;
-}) {
-  return (
-    <ComposerTemplateSuggestion
-      title={title}
-      onPreview={page ? undefined : onPreview}
-      onUse={page ? onSelect : undefined}
-      previewTone={previewTone}
-    >
-      <TemplateCard
-        title={title}
-        label={title}
-        ratio="aspect-video"
-        opensDialog={page}
-        onSelect={page ? onPreview : onSelect}
-      >
-        {children}
-      </TemplateCard>
-    </ComposerTemplateSuggestion>
-  );
-}
-
-/**
  * The presentation catalog as the shelf and the template page both offer it,
  * grouped into its category tabs.
  */
-export function usePresentationTemplatePanels() {
+function usePresentationTemplatePanels() {
   const { t } = useTranslation();
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const items = catalog?.presentations ?? [];
@@ -1825,7 +1785,9 @@ export function usePresentationTemplatePanels() {
 
 export function ComposerPresentationRecommendations({
   signals,
+  page,
 }: {
+  readonly page?: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -1842,6 +1804,7 @@ export function ComposerPresentationRecommendations({
       aria-busy={isLoading || undefined}
     >
       <TemplateCategoryFilter
+        page={page}
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
@@ -1856,15 +1819,16 @@ export function ComposerPresentationRecommendations({
               value={panel.value}
               className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
             >
-              <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
+              <TemplateCategoryBody page={page}>
                 <PresentationRail
+                  page={!!page}
                   signals={signals}
                   items={panel.items}
                   custom={custom}
                   all={all}
                   isLoading={isLoading}
                 />
-              </CapabilityTrayBody>
+              </TemplateCategoryBody>
             </TabsContent>
           );
         })}
@@ -1873,30 +1837,21 @@ export function ComposerPresentationRecommendations({
   );
 }
 
-/**
- * The template page's grid: the same columns the tray's window wraps the
- * shelf into. Covers paint immediately without the rail's opacity-0 stagger so
- * opening the full page never flashes blank.
- */
-const TEMPLATE_PAGE_GRID =
-  "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2";
-
-export function PresentationRail({
+function PresentationRail({
   signals,
   items,
   custom,
   all,
   isLoading,
-  layout = "rail",
+  page,
 }: {
   readonly signals: ComposerSignals;
   readonly items: readonly PresentationTemplateItem[];
   readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
   readonly all: boolean;
   readonly isLoading: boolean;
-  readonly layout?: "rail" | "page";
+  readonly page: boolean;
 }) {
-  const page = layout === "page";
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -1916,7 +1871,7 @@ export function PresentationRail({
         />,
         ...custom.map((template) => {
           return (
-            <ComposerPresentationSuggestion
+            <TemplateSuggestionCard
               key={template.id}
               title={template.title}
               page={page}
@@ -1946,7 +1901,7 @@ export function PresentationRail({
                   <ImageIcon size={24} aria-hidden />
                 </span>
               )}
-            </ComposerPresentationSuggestion>
+            </TemplateSuggestionCard>
           );
         }),
       ]
@@ -1962,7 +1917,7 @@ export function PresentationRail({
       : items.map((item) => {
           const showcase = ambientShowcase(item);
           return (
-            <ComposerPresentationSuggestion
+            <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
               page={page}
@@ -1991,28 +1946,17 @@ export function PresentationRail({
                   })}
                 </span>
               )}
-            </ComposerPresentationSuggestion>
+            </TemplateSuggestionCard>
           );
         })),
   ];
-  if (page) {
-    return (
-      <div data-slot="template-page-grid" className={TEMPLATE_PAGE_GRID}>
-        {cards.map((card, index) => {
-          return (
-            <div
-              key={`template-page-item-${String(index)}`}
-              className="min-w-0"
-            >
-              {card}
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
   return (
-    <ComposerRail rail="templates:presentation" itemWidth={200} items={cards} />
+    <ComposerRail
+      page={page}
+      rail="templates:presentation"
+      itemWidth={200}
+      items={cards}
+    />
   );
 }
 
@@ -2030,6 +1974,10 @@ function BuiltInTemplatePreviewDialog({
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
   const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
+  const image = useGet(signals.template.imagePreview$);
+  const insert = useSet(signals.taskChips.insertTemplateAndSave$);
+  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
+  const lifetime = useGet(pageSignal$);
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
     <Dialog
@@ -2055,7 +2003,39 @@ function BuiltInTemplatePreviewDialog({
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
         aria-describedby={undefined}
       >
-        {documentPreview ? (
+        {image ? (
+          <>
+            <DialogHeader className="shrink-0 px-6 py-5 pr-14">
+              <DialogTitle className="truncate">
+                {image.attachment.title}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
+              {image.url ? (
+                <img
+                  src={image.url}
+                  alt={image.attachment.title}
+                  className="size-full object-contain"
+                />
+              ) : (
+                <ImageIcon aria-hidden />
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end p-4">
+              <Button
+                onClick={() => {
+                  setFinalFocus(signals.editor.editor.view.dom);
+                  close();
+                  detach(insert(image, lifetime), Reason.DomCallback);
+                }}
+              >
+                {t(($) => {
+                  return $.artifacts.templates.useThisTemplate;
+                })}
+              </Button>
+            </div>
+          </>
+        ) : documentPreview ? (
           <DocumentTemplatePreviewPage
             signals={signals}
             item={documentPreview}

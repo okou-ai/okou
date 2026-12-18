@@ -170,7 +170,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.PresentationTemplatePage]: {
     maintainer: "tongx@okou.ai",
     description:
-      "Open Presentation templates as a full page above the composer. Clicking a template previews it; its hover Use button adds it to the message.",
+      "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
