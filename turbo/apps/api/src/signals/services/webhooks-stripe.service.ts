@@ -81,7 +81,7 @@ import { nowDate } from "../../lib/time";
 import { uuid } from "zod";
 import { clerk$ } from "../external/clerk";
 import { waitUntil } from "../context/wait-until";
-import { db$, writeDb$, type Db } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import {
   getStripeClient,
   isStripeResourceMissingError,
@@ -791,55 +791,6 @@ function planInvoiceEntitlementValues(
   };
 }
 
-type BillingTransaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
-async function lockPlanGrantWallet(
-  tx: BillingTransaction,
-  details: PlanGrantInvoiceDetails,
-) {
-  const [inserted] = await tx
-    .insert(orgMetadataCanonicalWrites)
-    .values({
-      orgId: details.orgId,
-      ...(details.customerId ? { stripeCustomerId: details.customerId } : {}),
-    })
-    .onConflictDoNothing({ target: orgMetadataCanonicalWrites.orgId })
-    .returning({ tier: orgMetadata.tier });
-  const insertedTier = orgTierSchema.safeParse(inserted?.tier);
-  if (insertedTier.success) {
-    await tx
-      .insert(orgPlanEntitlements)
-      .values(
-        orgPlanEntitlementValues(
-          {
-            orgId: details.orgId,
-            tier: insertedTier.data,
-            source: "org_metadata_migration",
-          },
-          { stripeSubscriptionId: null, sourceMetadata: {} },
-        ),
-      )
-      .onConflictDoNothing({ target: orgPlanEntitlements.orgId });
-  }
-  const [wallet] = await tx
-    .select({
-      tier: orgMetadata.tier,
-      orgCustomerId: orgMetadata.stripeCustomerId,
-      subscriptionId: orgMetadata.stripeSubscriptionId,
-      lastInvoiceId: orgMetadata.lastProcessedInvoiceId,
-      planKey: orgPlanEntitlements.planKey,
-      status: orgPlanEntitlements.status,
-      planSubscriptionId: orgPlanEntitlements.stripeSubscriptionId,
-    })
-    .from(orgMetadata)
-    .leftJoin(
-      orgPlanEntitlements,
-      eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
-    )
-    .where(eq(orgMetadata.orgId, details.orgId))
-    .for("update", { of: orgMetadata });
-  return wallet;
-}
-
 const publishPlanGrantInvoice$ = command(
   async (
     { set },
@@ -874,7 +825,49 @@ const publishPlanGrantInvoice$ = command(
     signal.throwIfAborted();
     // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: the plan invoice receipt and entitlement publication must commit together; single-statement alternative: wallet arbitration precedes a fresh eligibility check.
     return await db.transaction(async (tx) => {
-      const wallet = await lockPlanGrantWallet(tx, details);
+      const [inserted] = await tx
+        .insert(orgMetadataCanonicalWrites)
+        .values({
+          orgId: details.orgId,
+          ...(details.customerId
+            ? { stripeCustomerId: details.customerId }
+            : {}),
+        })
+        .onConflictDoNothing({ target: orgMetadataCanonicalWrites.orgId })
+        .returning({ tier: orgMetadata.tier });
+      const insertedTier = orgTierSchema.safeParse(inserted?.tier);
+      if (insertedTier.success) {
+        await tx
+          .insert(orgPlanEntitlements)
+          .values(
+            orgPlanEntitlementValues(
+              {
+                orgId: details.orgId,
+                tier: insertedTier.data,
+                source: "org_metadata_migration",
+              },
+              { stripeSubscriptionId: null, sourceMetadata: {} },
+            ),
+          )
+          .onConflictDoNothing({ target: orgPlanEntitlements.orgId });
+      }
+      const [wallet] = await tx
+        .select({
+          tier: orgMetadata.tier,
+          orgCustomerId: orgMetadata.stripeCustomerId,
+          subscriptionId: orgMetadata.stripeSubscriptionId,
+          lastInvoiceId: orgMetadata.lastProcessedInvoiceId,
+          planKey: orgPlanEntitlements.planKey,
+          status: orgPlanEntitlements.status,
+          planSubscriptionId: orgPlanEntitlements.stripeSubscriptionId,
+        })
+        .from(orgMetadata)
+        .leftJoin(
+          orgPlanEntitlements,
+          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+        )
+        .where(eq(orgMetadata.orgId, details.orgId))
+        .for("update", { of: orgMetadata });
       if (
         !wallet ||
         (wallet.orgCustomerId && wallet.orgCustomerId !== customerId)
