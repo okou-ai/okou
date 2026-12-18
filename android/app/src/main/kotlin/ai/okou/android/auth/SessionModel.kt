@@ -336,6 +336,7 @@ class SessionModel(
     private var workspaceSwitchJob: Job? = null
     private val notificationSwitch = ExternalWorkspaceSwitchState()
     private val appEntrySwitch = ExternalWorkspaceSwitchState()
+    private var observedShortcutScope: Pair<String, String>? = null
     private var shortcutSyncJob: Job? = null
     private var shortcutSyncIdentity: WorkspaceIdentity? = null
     private var widgetClearJob: Job? = null
@@ -612,11 +613,11 @@ class SessionModel(
         syncDynamicShortcuts(state)
     }
 
-    private fun scheduleWidgetClear(snapshotPublisher: StatusChatsWidgetPublisher) {
+    private fun enqueueWidgetMaintenance(action: suspend () -> Unit) {
         val previous = widgetClearJob
         widgetClearJob = viewModelScope.launch {
             previous?.join()
-            snapshotPublisher.clear()
+            action()
         }
     }
 
@@ -636,9 +637,10 @@ class SessionModel(
             shortcutSyncJob?.cancel()
             shortcutSyncJob = null
             shortcutSyncIdentity = null
+            observedShortcutScope = null
             shortcutPublisher?.clear()
             if (snapshotPublisher != null) {
-                scheduleWidgetClear(snapshotPublisher)
+                enqueueWidgetMaintenance { snapshotPublisher.clear() }
             }
             return
         }
@@ -647,13 +649,21 @@ class SessionModel(
             shortcutSyncJob = null
             return
         }
-        if (shortcutSyncIdentity != null && shortcutSyncIdentity != activeIdentity) {
+        val activeScope = activeIdentity.userId to activeIdentity.workspaceId
+        val previousScope = observedShortcutScope
+        if (previousScope == null) {
+            observedShortcutScope = activeScope
+            if (snapshotPublisher != null) {
+                enqueueWidgetMaintenance { snapshotPublisher.clearIfMismatch(activeIdentity) }
+            }
+        } else if (previousScope != activeScope) {
             shortcutSyncJob?.cancel()
             shortcutSyncJob = null
             shortcutSyncIdentity = null
+            observedShortcutScope = activeScope
             shortcutPublisher?.clear()
             if (snapshotPublisher != null) {
-                scheduleWidgetClear(snapshotPublisher)
+                enqueueWidgetMaintenance { snapshotPublisher.clear() }
             }
         }
         val ready = state.ready ?: return
@@ -2385,6 +2395,7 @@ class SessionModel(
         shortcutSyncJob?.cancel()
         shortcutSyncJob = null
         shortcutSyncIdentity = null
+        observedShortcutScope = null
         widgetClearJob = null
         cancelSignOut()
         retire()

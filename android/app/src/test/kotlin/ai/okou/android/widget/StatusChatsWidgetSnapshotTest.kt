@@ -194,6 +194,58 @@ class StatusChatsWidgetSnapshotTest {
     }
 
     @Test
+    fun clearIfMismatchPreservesMatchingWorkspaceAndClearsStaleWorkspaceOrUser() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val refreshed = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val publisher =
+            StatusChatsWidgetPublisher(
+                store = store,
+                untitledLabel = { "New chat" },
+                onChanged = { refreshed += it },
+            )
+        val storedOrgA =
+            StatusChatsWidgetSnapshot(
+                userId = "user-a",
+                workspaceId = "org-a",
+                unreadCount = 1,
+                workingCount = 0,
+                updatedAtMillis = 1_000L,
+                chats =
+                    listOf(
+                        WidgetChatRow(
+                            threadId = "t-old",
+                            title = "Private org A chat",
+                            state = WidgetChatState.Unread,
+                            hasDraft = false,
+                            sortAtMillis = 900L,
+                        ),
+                    ),
+            )
+        store.write(storedOrgA)
+
+        // Matching user + workspace stays intact with no clear or refresh flicker.
+        publisher.clearIfMismatch(identity)
+        assertEquals(0, store.clearCount)
+        assertEquals(0, refreshed.size)
+        assertEquals(storedOrgA, store.read())
+
+        // Different workspace clears immediately and refreshes widget with null.
+        val orgB = identity.copy(workspaceId = "org-b")
+        publisher.clearIfMismatch(orgB)
+        assertEquals(1, store.clearCount)
+        assertEquals(listOf<StatusChatsWidgetSnapshot?>(null), refreshed)
+        assertNull(store.read())
+
+        // Different user also clears immediately.
+        store.write(storedOrgA)
+        val userB = identity.copy(userId = "user-b")
+        publisher.clearIfMismatch(userB)
+        assertEquals(2, store.clearCount)
+        assertEquals(listOf<StatusChatsWidgetSnapshot?>(null, null), refreshed)
+        assertNull(store.read())
+    }
+
+    @Test
     fun pushReceiptPromotesWorkingChatInsertsNewChatAndAdjustsCounts() = runTest {
         val store = InMemoryWidgetSnapshotStore()
         var lastSnapshot: StatusChatsWidgetSnapshot? = null

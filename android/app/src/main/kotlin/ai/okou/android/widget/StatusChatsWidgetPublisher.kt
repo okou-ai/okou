@@ -190,6 +190,19 @@ class StatusChatsWidgetPublisher(
         }
     }
 
+    suspend fun clearIfMismatch(identity: WorkspaceIdentity) {
+        access.withLock {
+            val current = store.read() ?: return
+            if (current.userId == identity.userId && current.workspaceId == identity.workspaceId) {
+                return
+            }
+            lastPublishedKey = null
+            cleared = true
+            store.clear()
+            onChanged(null)
+        }
+    }
+
     suspend fun onRunPushReceived(payload: AndroidPushPayload): Boolean = access.withLock {
         val current = store.read() ?: return@withLock false
         val updated =

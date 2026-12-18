@@ -29,6 +29,8 @@ import ai.okou.android.entry.buildAppEntryIntent
 import ai.okou.android.entry.extractAppEntryRequest
 import ai.okou.android.widget.StatusChatsWidgetPublisher
 import ai.okou.android.widget.StatusChatsWidgetSnapshot
+import ai.okou.android.widget.WidgetChatRow
+import ai.okou.android.widget.WidgetChatState
 import ai.okou.android.widget.WidgetSnapshotStore
 import android.content.Intent
 import android.os.Looper
@@ -46,6 +48,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -427,6 +430,65 @@ class MainActivityAppEntryTest {
             }
             assertTrue(store.latest.isEmpty())
             assertNull(widgetStore.latest)
+        }
+    }
+
+    @Test
+    fun coldStartWithStaleWidgetSnapshotForAnotherWorkspaceClearsBeforeNewWorkspaceConfirms() {
+        val widgetStore = RecordingWidgetSnapshotStore()
+        widgetStore.latest =
+            StatusChatsWidgetSnapshot(
+                userId = "user-a",
+                workspaceId = "org-stale",
+                unreadCount = 1,
+                workingCount = 0,
+                updatedAtMillis = 1_000L,
+                chats =
+                    listOf(
+                        WidgetChatRow(
+                            threadId = THREAD_B,
+                            title = "Stale org secret",
+                            state = WidgetChatState.Unread,
+                            hasDraft = false,
+                            sortAtMillis = 900L,
+                        ),
+                    ),
+            )
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
+        val allowChatEvents = CompletableDeferred<Unit>()
+        val delegate =
+            workspaceChatService(
+                listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    object : ChatListService by delegate {
+                        override suspend fun chatEvents(since: Long?): ChatEvents {
+                            allowChatEvents.await()
+                            return delegate.chatEvents(since)
+                        }
+                    },
+            )
+        try {
+            withMainController { _, _ ->
+                waitUntilIdle { widgetStore.clearCount == 1 && widgetStore.latest == null }
+                assertNull(widgetStore.latest)
+
+                allowChatEvents.complete(Unit)
+                waitUntilIdle {
+                    widgetStore.latest?.workspaceId == "org-a" &&
+                        widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_A)
+                }
+            }
+        } finally {
+            allowChatEvents.complete(Unit)
         }
     }
 

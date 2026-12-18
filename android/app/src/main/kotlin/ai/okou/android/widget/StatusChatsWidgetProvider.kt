@@ -36,7 +36,7 @@ internal enum class StatusChatsWidgetSize {
 internal fun selectStatusChatsWidgetSize(widthDp: Int, heightDp: Int): StatusChatsWidgetSize {
     if (widthDp <= 0 && heightDp <= 0) return StatusChatsWidgetSize.Size4x2
     return when {
-        heightDp >= 180 -> StatusChatsWidgetSize.SizeLarge
+        heightDp >= 180 && widthDp >= 220 -> StatusChatsWidgetSize.SizeLarge
         widthDp >= 220 -> StatusChatsWidgetSize.Size4x2
         else -> StatusChatsWidgetSize.Size2x2
     }

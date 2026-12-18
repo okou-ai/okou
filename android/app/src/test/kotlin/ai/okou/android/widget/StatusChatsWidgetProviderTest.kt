@@ -80,6 +80,16 @@ class StatusChatsWidgetProviderTest {
         )
 
     @Test
+    fun selectStatusChatsWidgetSizeMatchesApi31BreakpointsIncludingNarrowTall() {
+        assertEquals(StatusChatsWidgetSize.Size4x2, selectStatusChatsWidgetSize(0, 0))
+        assertEquals(StatusChatsWidgetSize.Size2x2, selectStatusChatsWidgetSize(110, 110))
+        assertEquals(StatusChatsWidgetSize.Size2x2, selectStatusChatsWidgetSize(150, 220))
+        assertEquals(StatusChatsWidgetSize.Size4x2, selectStatusChatsWidgetSize(220, 110))
+        assertEquals(StatusChatsWidgetSize.SizeLarge, selectStatusChatsWidgetSize(220, 180))
+        assertEquals(StatusChatsWidgetSize.SizeLarge, selectStatusChatsWidgetSize(360, 240))
+    }
+
+    @Test
     fun signedOutLayoutShowsPlaceholderAndNoPrivateTitlesAtEverySize() {
         for (size in StatusChatsWidgetSize.entries) {
             val view =
