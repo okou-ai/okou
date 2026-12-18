@@ -203,6 +203,7 @@ private fun ArtifactPreviewSequenceContent(
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
+    val allowOpenWith = !presentation && current?.content !is ArtifactContent.ZipUnsafe
     val export =
         rememberArtifactExportControls(
             model,
@@ -210,6 +211,7 @@ private fun ArtifactPreviewSequenceContent(
             selected,
             saveLauncher,
             original,
+            allowOpenWith = allowOpenWith,
         )
     val currentHasContent = current?.content != null
     val currentUnavailableForReturn = current?.content == null && current?.problem != null
@@ -342,8 +344,7 @@ private fun ArtifactPreviewSequenceContent(
     }
     val toolbarSave = if (presentation) null else original?.let { { export.save(it) } }
     val toolbarShare = if (presentation) null else export.share
-    val toolbarOpenWith =
-        if (presentation || current?.content is ArtifactContent.ZipUnsafe) null else export.openWith
+    val toolbarOpenWith = export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
     val hasMediaActions =
         toolbarSource != null ||

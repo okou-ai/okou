@@ -70,8 +70,14 @@ suspend fun openArtifactOriginal(
     model: ArtifactCatalogModel,
     id: String,
     original: ArtifactSave,
+    allowPackageInstall: Boolean = false,
 ): ArtifactOpenResult =
-    openOriginalFile(context, original.filename, original.contentType) { copy ->
+    openOriginalFile(
+        context = context,
+        filename = original.filename,
+        contentType = original.contentType,
+        allowPackageInstall = allowPackageInstall,
+    ) { copy ->
         model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
     }
 

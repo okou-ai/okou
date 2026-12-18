@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +41,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
@@ -525,12 +527,13 @@ class ArtifactZipPreviewUiTest {
     }
 
     @Test
-    fun zipEntryUnsupportedOfficeFileSupportsOpenWithAndBlocksApk() {
+    fun zipEntryOfficeOpensDirectlyWhileApkRequiresConfirmation() {
         val docxBytes = "PK\u0003\u0004zip-docx-payload".toByteArray()
+        val apkBytes = "apk-bytes".toByteArray()
         val zipBytes =
             buildZipBytes(
                 listOf(
-                    "installer.apk" to "apk-bytes".toByteArray(),
+                    "installer.apk" to apkBytes,
                     "report.docx" to docxBytes,
                 ),
             )
@@ -538,10 +541,13 @@ class ArtifactZipPreviewUiTest {
         val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
+        val packageTitle = compose.activity.getString(MediaR.string.artifact_open_package_title)
+        val packageConfirm = compose.activity.getString(MediaR.string.artifact_open_package_confirm)
+        val cancelLabel = compose.activity.getString(UiR.string.settings_cancel)
 
         mountZipArtifact(zipBytes, title = "deliverables.zip", downloadAllowed = true) { _, _ ->
             // Open report.docx -> unsupported fallback shows inline Open with and launches
-            // ACTION_VIEW with concrete Office MIME.
+            // ACTION_VIEW directly with concrete Office MIME.
             compose.waitUntilExactlyOneExists(hasText("report.docx"), 5_000)
             compose.onNodeWithText("report.docx").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_open_with_button"), 5_000)
@@ -575,10 +581,10 @@ class ArtifactZipPreviewUiTest {
                     ?.toList(),
             )
 
-            // Swipe right to installer.apk -> blocked from Open with while keeping Save/Share.
+            // Swipe right to installer.apk -> Open with is shown and prompts before staging/launch.
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeRight() }
             compose.waitUntilExactlyOneExists(hasText("installer.apk"), 5_000)
-            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed()
             compose
                 .onNode(
                     hasContentDescription(moreDesc) and
@@ -587,7 +593,47 @@ class ArtifactZipPreviewUiTest {
                 .performClick()
             compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
             compose.onNodeWithText(shareLabel).assertIsDisplayed()
-            compose.onNodeWithText(openWithLabel).assertDoesNotExist()
+            val overflowOpenWith =
+                compose.onNode(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
+            overflowOpenWith.assertIsDisplayed()
+
+            val cache = File(compose.activity.cacheDir, "artifact-shares")
+            val beforeApkCopies = cache.list()?.toSet().orEmpty()
+            overflowOpenWith.performClick()
+            compose.waitUntilExactlyOneExists(hasText(packageTitle), 5_000)
+            compose.onNodeWithText(cancelLabel).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(packageTitle).assertDoesNotExist()
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(beforeApkCopies, cache.list()?.toSet().orEmpty())
+
+            compose.onNodeWithTag("artifact_open_with_button").performClick()
+            compose.waitUntilExactlyOneExists(hasText(packageTitle), 5_000)
+            compose.onNodeWithText(packageConfirm).performClick()
+
+            var apkLaunched: Intent? = null
+            compose.waitUntil(5_000) {
+                apkLaunched = shadowOf(compose.activity).nextStartedActivity
+                apkLaunched != null
+            }
+            val apkView = checkNotNull(apkLaunched)
+            assertEquals(Intent.ACTION_VIEW, apkView.action)
+            assertEquals("application/vnd.android.package-archive", apkView.type)
+            assertEquals(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                apkView.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+            )
+            val apkUri = checkNotNull(apkView.data)
+            assertEquals("installer.apk", apkView.clipData?.description?.label)
+            assertEquals(
+                apkBytes.toList(),
+                compose.activity.contentResolver
+                    .openInputStream(apkUri)
+                    ?.use { it.readBytes() }
+                    ?.toList(),
+            )
         }
     }
 
