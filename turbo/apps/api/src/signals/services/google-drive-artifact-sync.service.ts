@@ -119,11 +119,27 @@ const driveErrorReasonSchema = zEnum([
   "authError",
   "badRequest",
   "invalid",
+  "abuse",
+  "activeItemCreationLimitExceeded",
+  "appNotAuthorizedToFile",
+  "cannotAddParent",
+  "cannotModifyInheritedPermission",
+  "cannotModifyRestrictedFile",
   "dailyLimitExceeded",
   "domainPolicy",
+  "fileOwnerNotMemberOfTeamDrive",
+  "fileOwnerNotMemberOfWriterDomain",
+  "forbidden",
   "insufficientFilePermissions",
+  "insufficientParentPermissions",
   "insufficientPermissions",
+  "numChildrenInNonRootLimitExceeded",
+  "quotaExceeded",
   "rateLimitExceeded",
+  "sharingRateLimitExceeded",
+  "storageQuotaExceeded",
+  "teamDriveFileLimitExceeded",
+  "userAccess",
   "userRateLimitExceeded",
   "backendError",
   "notFound",
@@ -1003,17 +1019,23 @@ async function findDriveFolder(
   }
   if (!response.ok) {
     const providerReasons = await readDriveErrorReasons(response, signal);
+    // A token refresh cannot add consent. Only these explicit scope reasons
+    // justify reconnecting; file permissions, policy and quota failures do not.
+    if (isDriveScopeInsufficient(response.status, providerReasons)) {
+      log.debug("Google Drive folder lookup requires reconnect", {
+        phase: "folder_lookup",
+        providerStatus: response.status,
+        providerReasons,
+        attempt: args.attempt,
+      });
+      return { type: "scope-required" };
+    }
     log.warn("Google Drive folder lookup failed", {
       phase: "folder_lookup",
       providerStatus: response.status,
       providerReasons,
       attempt: args.attempt,
     });
-    // A token refresh cannot add consent. Only these explicit scope reasons
-    // justify reconnecting; file permissions, policy and quota failures do not.
-    if (isDriveScopeInsufficient(response.status, providerReasons)) {
-      return { type: "scope-required" };
-    }
     return badRequestMessage(
       `Google Drive folder lookup failed with HTTP ${String(response.status)}`,
     );
@@ -1370,14 +1392,19 @@ async function findWorkspaceImport(
   }
   if (!response.ok) {
     const providerReasons = await readDriveErrorReasons(response, signal);
+    if (isDriveScopeInsufficient(response.status, providerReasons)) {
+      log.debug("Google Drive previous conversion lookup requires reconnect", {
+        providerStatus: response.status,
+        providerReasons,
+        attempt: args.attempt,
+      });
+      return { type: "scope-required" };
+    }
     log.warn("Google Drive previous conversion lookup failed", {
       providerStatus: response.status,
       providerReasons,
       attempt: args.attempt,
     });
-    if (isDriveScopeInsufficient(response.status, providerReasons)) {
-      return { type: "scope-required" };
-    }
     return { type: "unavailable", httpStatus: response.status };
   }
   const files = driveFileListSchema.parse(await response.json()).files;
@@ -1702,27 +1729,44 @@ async function finishDriveUpload(
   args: {
     readonly upload: DriveUploadResponse;
     readonly accessToken: string;
+    readonly connectionId: string;
     readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
   },
   signal: AbortSignal,
 ): Promise<
-  BadRequestResponse | { readonly status: 200; readonly body: DriveSyncResult }
+  | BadRequestResponse
+  | DriveScopeRequiredResponse
+  | { readonly status: 200; readonly body: DriveSyncResult }
 > {
-  const { upload, accessToken, conversionTarget } = args;
+  const { upload, accessToken, connectionId, conversionTarget } = args;
   const { response } = upload;
   if (!response.ok) {
     // Conversion owns the original body when it needs the full provider error.
     // Other failures give their only stream to the bounded diagnostics reader.
     const diagnostics = conversionTarget ? response.clone() : response;
-    const [unsupportedConversion] = await Promise.all([
+    const [unsupportedConversion, providerReasons] = await Promise.all([
       conversionTarget !== undefined &&
         isUnsupportedConversion(response, signal),
-      logTerminalDriveUploadFailure(
-        { ...upload, response: diagnostics },
-        signal,
-      ),
+      readDriveErrorReasons(diagnostics, signal),
     ]);
     signal.throwIfAborted();
+    if (isDriveScopeInsufficient(response.status, providerReasons)) {
+      log.debug("Google Drive artifact upload requires reconnect", {
+        operation: "artifact_upload",
+        phase: upload.phase,
+        providerStatus: response.status,
+        providerReasons,
+        attempt: upload.attempt,
+      });
+      return driveScopeRequired(connectionId);
+    }
+    log.warn("Google Drive artifact upload failed", {
+      operation: "artifact_upload",
+      phase: upload.phase,
+      providerStatus: response.status,
+      providerReasons,
+      attempt: upload.attempt,
+    });
     if (unsupportedConversion) {
       return badRequestMessage(
         "Google could not convert this document or spreadsheet",
@@ -1929,6 +1973,7 @@ const uploadResolvedArtifact$ = command(
       {
         upload: result.value,
         accessToken,
+        connectionId: tokens.connection.connectorId,
         conversionTarget,
       },
       signal,
