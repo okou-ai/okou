@@ -604,7 +604,7 @@ internal class CustomConnectorDirectoryModelTest {
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = false) }
             assertTrue(model.shareCustomConnector(CUSTOM_HTTP_ID, CustomConnectorAccessMode.Editor))
             val forbidden = model.await {
-                it.action?.busy == false && it.action?.problem == ConnectorProblem.Failed
+                it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
             }
             assertEquals(ConnectorProblem.Failed, forbidden.action?.problem)
             val refreshed = model.await {
@@ -629,7 +629,7 @@ internal class CustomConnectorDirectoryModelTest {
             )
             val missing = model.await {
                 it.action?.busy == false &&
-                    it.action?.problem == ConnectorProblem.ConnectorUnavailable
+                    it.action.problem == ConnectorProblem.ConnectorUnavailable
             }
             assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
             assertFalse(missing.userCustomByTarget?.containsKey(target) == true)
@@ -707,7 +707,7 @@ internal class CustomConnectorDirectoryModelTest {
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = false) }
             assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
             model.await {
-                it.action?.busy == false && it.action?.problem == ConnectorProblem.Failed
+                it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
             }
             val refreshed = model.await {
                 it.detail.data?.customDefinition?.access?.owner == false
