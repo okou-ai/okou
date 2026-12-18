@@ -1,12 +1,16 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { PutObjectCommand, UploadPartCommand } from "@aws-sdk/client-s3";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   MAX_ATTACHMENT_UPLOAD_BYTES,
   MAX_SINGLE_PUT_UPLOAD_BYTES,
 } from "@okouai/core/upload-limits";
+import { http, HttpResponse } from "msw";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { env, mockEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi } from "./helpers/api-bdd";
 import { createPublicUnfundedProFixture } from "./helpers/public-unfunded-pro-fixture";
@@ -23,56 +27,139 @@ const publicTextUrl = /^https:\/\/a\.okou\.io\/[A-Za-z0-9_-]{10}\.txt$/;
 const publicPdfUrl = /^https:\/\/a\.okou\.io\/[A-Za-z0-9_-]{10}\.pdf$/;
 const publicPdfKey = /^artifacts\/[A-Za-z0-9_-]{10}\.pdf$/;
 
-interface StorageWrite {
-  readonly name: string;
-  readonly input: Record<string, unknown>;
+interface StorageList {
+  readonly path: string;
+  readonly prefix: string | null;
 }
 
-interface SignedUpload {
-  readonly input: Record<string, unknown>;
+interface StoragePut {
+  readonly path: string;
+  readonly body: string;
+  readonly contentType: string | null;
+}
+
+interface MultipartInit {
+  readonly path: string;
+  readonly contentType: string | null;
+  readonly uploadId: string;
+}
+
+interface SignedPut {
+  readonly input: PutObjectCommand["input"];
   readonly unhoistableHeaders: ReadonlySet<string> | undefined;
 }
 
-/** Record R2 writes and presigned uploads at the storage boundary. */
+interface SignedPart {
+  readonly input: UploadPartCommand["input"];
+}
+
+/** Intercept R2 HTTP requests via MSW and record presigned uploads at the storage boundary. */
 function recordStorage() {
-  const writes: StorageWrite[] = [];
-  const signed: SignedUpload[] = [];
-  context.mocks.s3.send.mockImplementation((command: unknown) => {
-    const { constructor, input } = command as {
-      readonly constructor: { readonly name: string };
-      readonly input: Record<string, unknown>;
-    };
-    writes.push({ name: constructor.name, input });
-    if (constructor.name === "CreateMultipartUploadCommand") {
-      return Promise.resolve({ UploadId: "multipart-upload-id" });
-    }
-    return Promise.resolve({});
-  });
+  const endpoint = `https://${randomUUID()}.r2.example.com`;
+  mockEnv("S3_ENDPOINT", endpoint);
+  mockEnv("S3_FORCE_PATH_STYLE", "true");
+  context.mocks.s3.useRealGetObject.mockReturnValue(true);
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  context.mocks.s3.useRealListObjects.mockReturnValue(true);
+  context.mocks.s3.useRealUploads.mockReturnValue(true);
+
+  const writtenPaths = new Set<string>();
+  const lists: StorageList[] = [];
+  const puts: StoragePut[] = [];
+  const multipartInits: MultipartInit[] = [];
+  const signedPuts: SignedPut[] = [];
+  const signedParts: SignedPart[] = [];
+
+  server.use(
+    http.get(`${endpoint}/*`, ({ request }) => {
+      const url = new URL(request.url);
+      if (url.searchParams.get("list-type") !== "2") {
+        return new HttpResponse(null, { status: 405 });
+      }
+      lists.push({
+        path: decodeURIComponent(url.pathname),
+        prefix: url.searchParams.get("prefix"),
+      });
+      return HttpResponse.xml(
+        '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated></ListBucketResult>',
+      );
+    }),
+    http.put(`${endpoint}/*`, async ({ request }) => {
+      const path = decodeURIComponent(new URL(request.url).pathname);
+      if (
+        request.headers.get("if-none-match") === "*" &&
+        writtenPaths.has(path)
+      ) {
+        return HttpResponse.xml(
+          "<Error><Code>PreconditionFailed</Code></Error>",
+          { status: 412 },
+        );
+      }
+      const bytes = await request.arrayBuffer();
+      const etag = `"${createHash("sha256").update(new Uint8Array(bytes)).digest("hex")}"`;
+      writtenPaths.add(path);
+      puts.push({
+        path,
+        body: new TextDecoder().decode(bytes),
+        contentType: request.headers.get("content-type"),
+      });
+      return new HttpResponse(null, { headers: { etag } });
+    }),
+    http.post(`${endpoint}/*`, ({ request }) => {
+      const url = new URL(request.url);
+      if (!url.searchParams.has("uploads")) {
+        return new HttpResponse(null, { status: 405 });
+      }
+      const uploadId = randomUUID();
+      multipartInits.push({
+        path: decodeURIComponent(url.pathname),
+        contentType: request.headers.get("content-type"),
+        uploadId,
+      });
+      return HttpResponse.xml(
+        `<InitiateMultipartUploadResult><UploadId>${uploadId}</UploadId></InitiateMultipartUploadResult>`,
+      );
+    }),
+  );
+
   context.mocks.s3.getSignedUrl.mockImplementation(
     (_client: unknown, command: unknown, signing: unknown) => {
-      const { input } = command as {
-        readonly input: Record<string, unknown>;
-      };
-      signed.push({
-        input,
-        unhoistableHeaders: (
-          signing as { readonly unhoistableHeaders?: ReadonlySet<string> }
-        ).unhoistableHeaders,
-      });
+      if (
+        !(
+          command instanceof PutObjectCommand ||
+          command instanceof UploadPartCommand
+        ) ||
+        !command.input.Bucket ||
+        !command.input.Key
+      ) {
+        throw new Error("Expected a presigned upload command");
+      }
+      if (command instanceof PutObjectCommand) {
+        signedPuts.push({
+          input: command.input,
+          unhoistableHeaders: (
+            signing as
+              { readonly unhoistableHeaders?: ReadonlySet<string> } | undefined
+          )?.unhoistableHeaders,
+        });
+      } else {
+        signedParts.push({ input: command.input });
+      }
       return Promise.resolve(
-        `https://r2.example.com/${String(input.Bucket)}/${String(input.Key)}`,
+        `${endpoint}/${command.input.Bucket}/${command.input.Key}`,
       );
     },
   );
+
   return {
-    writes,
-    signed,
+    lists,
+    puts,
+    multipartInits,
+    signedPuts,
+    signedParts,
     registration() {
-      const write = writes.find((entry) => {
-        return (
-          entry.name === "PutObjectCommand" &&
-          String(entry.input.Body).includes('"legacy-file"')
-        );
+      const write = puts.find((entry) => {
+        return entry.body.includes('"legacy-file"');
       });
       if (!write) {
         throw new Error("Expected a legacy-file registration");
@@ -138,8 +225,11 @@ describe("POST /api/uploads/prepare", () => {
 
     expect(single.body.error.message).toContain("File too large");
     expect(multipart.body.error.message).toContain("File too large");
-    expect(storage.signed).toStrictEqual([]);
-    expect(storage.writes).toStrictEqual([]);
+    expect(storage.signedPuts).toStrictEqual([]);
+    expect(storage.signedParts).toStrictEqual([]);
+    expect(storage.lists).toStrictEqual([]);
+    expect(storage.puts).toStrictEqual([]);
+    expect(storage.multipartInits).toStrictEqual([]);
   });
 
   it("enforces the R2 single-PUT limit while allowing multipart uploads up to 5 GiB", async () => {
@@ -163,10 +253,10 @@ describe("POST /api/uploads/prepare", () => {
       throw new Error("Expected a single-part upload");
     }
     expect(acceptedSingle.body.size).toBe(exactSingleLimit);
-    expect(storage.signed).toHaveLength(1);
-    expect(storage.signed[0]?.input.ContentLength).toBe(exactSingleLimit);
+    expect(storage.signedPuts).toHaveLength(1);
+    expect(storage.signedPuts[0]?.input.ContentLength).toBe(exactSingleLimit);
 
-    const writesBeforeReject = storage.writes.length;
+    const putsBeforeReject = storage.puts.length;
     const rejectedPublic = await accept(
       client.prepare({
         headers,
@@ -192,8 +282,11 @@ describe("POST /api/uploads/prepare", () => {
     expect(rejectedPublic.body.error.message).toContain("5115 MiB");
     expect(rejectedPublic.body.error.message).toContain("multipart");
     expect(rejectedPrivate.body.error.message).toContain("5115 MiB");
-    expect(storage.signed).toHaveLength(1);
-    expect(storage.writes).toHaveLength(writesBeforeReject);
+    expect(storage.signedPuts).toHaveLength(1);
+    expect(storage.signedParts).toStrictEqual([]);
+    expect(storage.lists).toStrictEqual([]);
+    expect(storage.puts).toHaveLength(putsBeforeReject);
+    expect(storage.multipartInits).toStrictEqual([]);
 
     const acceptedMultipart = await accept(
       client.prepare({
@@ -210,9 +303,20 @@ describe("POST /api/uploads/prepare", () => {
     if (!("multipart" in acceptedMultipart.body)) {
       throw new Error("Expected a multipart upload");
     }
+    expect(storage.multipartInits).toHaveLength(1);
+    const multipartInit = storage.multipartInits[0]!;
+    expect(multipartInit.path).toMatch(
+      new RegExp(`^/${env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")}/`),
+    );
+    expect(multipartInit.contentType).toBe("application/octet-stream");
     expect(acceptedMultipart.body.size).toBe(overSingleLimit);
+    expect(acceptedMultipart.body.multipart.uploadId).toBe(
+      multipartInit.uploadId,
+    );
     expect(acceptedMultipart.body.multipart.partSize).toBe(10 * 1024 * 1024);
     expect(acceptedMultipart.body.multipart.parts).toHaveLength(512);
+    expect(storage.signedParts).toHaveLength(512);
+    expect(storage.signedParts[0]?.input.UploadId).toBe(multipartInit.uploadId);
   });
 
   it("uploads-prepare-003 rejects an unauthenticated caller", async () => {
@@ -285,11 +389,15 @@ describe("POST /api/uploads/prepare", () => {
     );
 
     expect(response.body.contentType).toBe("text/markdown; charset=utf-8");
-    expect(String(storage.registration().input.Body)).toContain(
+    const registration = storage.registration();
+    expect(registration.path).toMatch(
+      new RegExp(`^/${env("R2_HOSTED_SITES_BUCKET_NAME")}/`),
+    );
+    expect(registration.body).toContain(
       '"contentType":"text/markdown; charset=utf-8"',
     );
-    expect(storage.signed).toHaveLength(1);
-    expect(storage.signed[0]?.input.ContentType).toBe(
+    expect(storage.signedPuts).toHaveLength(1);
+    expect(storage.signedPuts[0]?.input.ContentType).toBe(
       "text/markdown; charset=utf-8",
     );
   });
@@ -345,8 +453,8 @@ describe("POST /api/uploads/prepare", () => {
       "x-amz-meta-public-brand": metadata["public-brand"],
       "x-amz-meta-user-id": metadata["user-id"],
     });
-    expect(storage.signed).toHaveLength(1);
-    const upload = storage.signed[0]!;
+    expect(storage.signedPuts).toHaveLength(1);
+    const upload = storage.signedPuts[0]!;
     expect(String(upload.input.Key)).toMatch(publicPdfKey);
     expect(upload.input.Metadata).toStrictEqual(metadata);
     expect([...(upload.unhoistableHeaders ?? [])].sort()).toStrictEqual([
@@ -359,24 +467,26 @@ describe("POST /api/uploads/prepare", () => {
 
   it("uploads-prepare-018 rejects a suspended unfunded Pro organization", async () => {
     const actor = bdd.user();
-    bdd.acceptStorageWrites();
     const workspace = createPublicUnfundedProFixture(context, actor);
     await workspace.initialize();
     await workspace.suspend();
 
     await workspace.run(async () => {
-      recordStorage();
+      const storage = recordStorage();
       const response = await accept(
         signIn(actor).prepare({ headers, body: helloTxt }),
         [402],
       );
       expect(response.body.error.code).toBe("INSUFFICIENT_CREDITS");
+      expect(storage.lists).toStrictEqual([]);
+      expect(storage.puts).toStrictEqual([]);
+      expect(storage.multipartInits).toStrictEqual([]);
+      expect(storage.signedPuts).toStrictEqual([]);
     });
   });
 
   it("uploads-prepare-019 (1/2) allows uploads while the Stripe subscription is trialing and past_due", async () => {
     const actor = bdd.user();
-    bdd.acceptStorageWrites();
     await bdd.completeOnboarding(actor);
     const plan = publicPlanLifecycle(context, actor, "pro");
     recordStorage();
@@ -398,10 +508,9 @@ describe("POST /api/uploads/prepare", () => {
 
   it("uploads-prepare-019 (2/2) rejects uploads once the Stripe subscription is canceled", async () => {
     const actor = bdd.user();
-    bdd.acceptStorageWrites();
     await bdd.completeOnboarding(actor);
     const plan = publicPlanLifecycle(context, actor, "pro");
-    recordStorage();
+    const storage = recordStorage();
 
     await plan.update("canceled");
     const canceled = await accept(
@@ -409,6 +518,10 @@ describe("POST /api/uploads/prepare", () => {
       [402],
     );
     expect(canceled.body.error.code).toBe("INSUFFICIENT_CREDITS");
+    expect(storage.lists).toStrictEqual([]);
+    expect(storage.puts).toStrictEqual([]);
+    expect(storage.multipartInits).toStrictEqual([]);
+    expect(storage.signedPuts).toStrictEqual([]);
   });
 
   it("uploads-prepare-022 accepts representative MIME types from the allowlist", async () => {
