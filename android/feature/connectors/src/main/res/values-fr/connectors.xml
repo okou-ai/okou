@@ -148,4 +148,19 @@
     <string name="connector_basic_auth_username">Nom d’utilisateur</string>
     <string name="connector_basic_auth_password">Mot de passe</string>
     <string name="connector_basic_auth_username_colon_error">Le nom d’utilisateur ne peut pas contenir de deux-points (:).</string>
+    <string name="connector_custom_share">Partager</string>
+    <string name="connector_custom_delete">Supprimer</string>
+    <string name="connector_custom_deleting">Suppression…</string>
+    <string name="connector_custom_share_title">Partager %1$s</string>
+    <string name="connector_custom_share_help">Seuls les paramètres sont partagés. Chaque membre connecte son propre compte.</string>
+    <string name="connector_custom_share_who_can_access">Qui peut y accéder</string>
+    <string name="connector_custom_share_private_description">Vous seul pouvez voir les paramètres ou connecter des comptes</string>
+    <string name="connector_custom_share_viewer_description">Voir les paramètres et connecter un compte</string>
+    <string name="connector_custom_share_editor_description">Modifier aussi les paramètres</string>
+    <string name="connector_custom_share_revoke">Les autres membres perdront l’accès et leurs workflows risquent de ne plus fonctionner.</string>
+    <string name="connector_custom_share_failed">Échec de l’enregistrement. Réessayez.</string>
+    <string name="connector_custom_unavailable">Ce connecteur personnalisé n’est plus disponible.</string>
+    <string name="connector_custom_delete_title">Supprimer %1$s ?</string>
+    <string name="connector_custom_delete_copy">La suppression retire immédiatement l’accès au connecteur et efface les secrets enregistrés par tous les membres de l’espace de travail. Cette action est irréversible.</string>
+    <string name="connector_custom_delete_failed">Impossible de supprimer ce connecteur personnalisé. Réessayez.</string>
 </resources>

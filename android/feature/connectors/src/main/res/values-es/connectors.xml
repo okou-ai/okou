@@ -148,4 +148,19 @@
     <string name="connector_basic_auth_username">Usuario</string>
     <string name="connector_basic_auth_password">Contraseña</string>
     <string name="connector_basic_auth_username_colon_error">El nombre de usuario no puede contener dos puntos (:).</string>
+    <string name="connector_custom_share">Compartir</string>
+    <string name="connector_custom_delete">Eliminar</string>
+    <string name="connector_custom_deleting">Eliminando…</string>
+    <string name="connector_custom_share_title">Compartir %1$s</string>
+    <string name="connector_custom_share_help">Se comparte la configuración. Cada miembro conecta su propia cuenta.</string>
+    <string name="connector_custom_share_who_can_access">Quién tiene acceso</string>
+    <string name="connector_custom_share_private_description">Solo tú puedes ver la configuración o conectar cuentas</string>
+    <string name="connector_custom_share_viewer_description">Ver la configuración y conectar una cuenta</string>
+    <string name="connector_custom_share_editor_description">También editar la configuración</string>
+    <string name="connector_custom_share_revoke">Los demás miembros perderán el acceso y sus flujos de trabajo podrían fallar.</string>
+    <string name="connector_custom_share_failed">No se pudo guardar. Inténtalo de nuevo.</string>
+    <string name="connector_custom_unavailable">Este conector personalizado ya no está disponible.</string>
+    <string name="connector_custom_delete_title">¿Eliminar %1$s?</string>
+    <string name="connector_custom_delete_copy">Eliminar este conector revoca el acceso de inmediato y borra los secretos guardados por todos los miembros del espacio de trabajo. Esta acción es irreversible.</string>
+    <string name="connector_custom_delete_failed">No se pudo eliminar este conector personalizado. Inténtalo de nuevo.</string>
 </resources>

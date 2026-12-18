@@ -1132,6 +1132,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: customConnectorByIdContract.get,
   },
   {
+    name: "customConnectorShare",
+    domain: "connectors",
+    request: "CustomConnectorShareRequest",
+    response: "Unit",
+    route: customConnectorByIdContract.share,
+  },
+  {
+    name: "customConnectorDelete",
+    domain: "connectors",
+    response: "Unit",
+    route: customConnectorByIdContract.delete,
+  },
+  {
     name: "customConnectorOauthStart",
     domain: "connectors",
     request: "CustomConnectorOauthStartRequest",
@@ -1310,6 +1323,12 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
       connectors: array(customConnectorReadSchema),
     }),
     direction: "output",
+  },
+  {
+    name: "CustomConnectorShareRequest",
+    domain: "connectors",
+    schema: customConnectorByIdContract.share.body,
+    direction: "input",
   },
   {
     name: "CustomConnectorOauthStartRequest",

@@ -130,6 +130,8 @@ import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequestAccountVariant2Intent
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartVariant1
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartVariant2
+import ai.okou.android.api.generated.connectors.CustomConnectorShareRequest
+import ai.okou.android.api.generated.connectors.CustomConnectorShareRequestMode
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAccountVariant1
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAccountVariant1Intent
@@ -1342,6 +1344,22 @@ class ConnectorService(
         } catch (error: ApiFailure.Http) {
             if (error.status == 404) null else throw error
         }
+
+    internal suspend fun shareCustomConnector(id: String, mode: CustomConnectorAccessMode) {
+        val wireMode =
+            when (mode) {
+                CustomConnectorAccessMode.Private -> CustomConnectorShareRequestMode.PRIVATE
+                CustomConnectorAccessMode.Viewer -> CustomConnectorShareRequestMode.VIEWER
+                CustomConnectorAccessMode.Editor -> CustomConnectorShareRequestMode.EDITOR
+            }
+        transport.writeNoContent(service) {
+            customConnectorShare(it, id, CustomConnectorShareRequest(wireMode))
+        }
+    }
+
+    internal suspend fun deleteCustomConnector(id: String) {
+        transport.writeNoContent(service) { customConnectorDelete(it, id) }
+    }
 
     internal suspend fun pollDevice(
         slug: String,

@@ -71,6 +71,28 @@ thereafter). Direct opens from a workflow use
   failure or unknown outcome, revert only the failed write (invalidating stale
   policy if unknown) and show one `Couldn’t confirm the access policy change.`
   Snackbar in the open panel or service detail.
+- **Custom connector sharing and deletion (creator only):** When viewing a
+  user-managed custom connector created by the signed-in member
+  (`access.owner == true`), expose a `More` (`more_horiz`, `48 × 48dp`)
+  overflow menu as the trailing `TopAppBar` action on phone and trailing header
+  action on wide two-pane layouts (omitted for non-owner viewers and editors).
+  - *Share:* Opens a [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+    titled `Share <name>` with concise helper copy and three radio choices:
+    `Only me`, `Workspace · Can view`, and `Workspace · Can edit`. Moving from
+    a shared workspace role to `Only me` displays a polite warning that other
+    members will lose access and their workflows may stop working. Enable
+    `Save` only when the selection differs from the confirmed access mode, show
+    inline errors on failure without discarding the selection (evicting the
+    connector on `404` and refreshing stale ownership on `403`), and restore
+    keyboard focus to the `More` trigger on save or dismiss.
+  - *Delete:* Opens the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+    titled `Delete <name>?` explaining irreversible removal of access and
+    workspace members’ saved secrets (`Error` destructive confirm button,
+    pending `Deleting…` state, inline errors on failure). Confirmed deletion
+    removes the custom connector from the directory, `All` search, and overview,
+    closes detail on phone (or clears selection to the empty placeholder on wide
+    two-pane), and restores focus to the nearest surviving directory row or
+    empty fallback.
 
 ### Access policy row
 
@@ -147,8 +169,11 @@ cancel, or exit.
 - Verify optimistic policy coalescing, failure Snackbar routing, proactive
   reconnect, `Setup incomplete` / `Setup unavailable` statuses, account
   rename/disconnect, custom connector detail (omitting `Permissions`), Basic
-  Auth helper validation/encoding, realtime invalidation, and all authorization
-  methods (including secret clearing and inline browser-launch errors).
+  Auth helper validation/encoding, owner-only custom connector `Share` (revoke
+  warning, error retry, focus return) and `Delete` (directory/search eviction,
+  phone exit and wide selection clear, focus restoration), realtime
+  invalidation, and all authorization methods (including secret clearing and
+  inline browser-launch errors).
 - Verify Firewall Permissions read-only vs. editable modes, category batch
   menus vs. overflow `Reset to defaults`, staged apply/reset semantics,
   predictive Back vs. discard guard, and `320dp` / `200%` wrapping.

@@ -134,4 +134,29 @@ class ConnectorsApiModelsTest {
             customPolicyQuery.toQueryParameters(),
         )
     }
+
+    @Test
+    fun customConnectorShareRequestEncodesAllAccessModes() {
+        assertEquals(
+            """{"mode":"private"}""",
+            json.encodeToString(
+                CustomConnectorShareRequest.serializer(),
+                CustomConnectorShareRequest(CustomConnectorShareRequestMode.PRIVATE),
+            ),
+        )
+        assertEquals(
+            """{"mode":"viewer"}""",
+            json.encodeToString(
+                CustomConnectorShareRequest.serializer(),
+                CustomConnectorShareRequest(CustomConnectorShareRequestMode.VIEWER),
+            ),
+        )
+        assertEquals(
+            """{"mode":"editor"}""",
+            json.encodeToString(
+                CustomConnectorShareRequest.serializer(),
+                CustomConnectorShareRequest(CustomConnectorShareRequestMode.EDITOR),
+            ),
+        )
+    }
 }

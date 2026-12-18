@@ -254,10 +254,13 @@ describe("custom connector Kotlin bindings", () => {
     expect(projectedValues.authMode).toBe("manual");
   });
 
-  it("emits the optional native callback header and registers all four routes in ConnectorsApi and androidRoutes", () => {
+  it("emits the optional native callback header and registers all six routes in ConnectorsApi and androidRoutes", () => {
     const production = renderKotlinProductionFiles();
     const apiSource = production.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
+    )!;
+    const modelsSource = production.get(
+      `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsModels.kt`,
     )!;
     const coreApiSource = production.get(
       `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
@@ -267,6 +270,8 @@ describe("custom connector Kotlin bindings", () => {
     )!;
     expect(apiSource).toContain('@GET("/api/custom-connectors")');
     expect(apiSource).toContain('@GET("/api/custom-connectors/{id}")');
+    expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}/access")');
+    expect(apiSource).toContain('@DELETE("/api/custom-connectors/{id}")');
     expect(apiSource).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
@@ -274,6 +279,7 @@ describe("custom connector Kotlin bindings", () => {
     expect(apiSource).toContain(
       '@Header("x-okou-native-connector-callback") `headerXOkouNativeConnectorCallback`: String? = null',
     );
+    expect(modelsSource).toContain("class CustomConnectorShareRequest(");
     expect(headersSource).toContain(
       'const val NATIVE_CONNECTOR_CALLBACK_ANDROID = "android-https"',
     );
@@ -286,6 +292,8 @@ describe("custom connector Kotlin bindings", () => {
     );
     expect(routeKeys.has("GET /api/custom-connectors")).toBe(true);
     expect(routeKeys.has("GET /api/custom-connectors/:id")).toBe(true);
+    expect(routeKeys.has("PUT /api/custom-connectors/:id/access")).toBe(true);
+    expect(routeKeys.has("DELETE /api/custom-connectors/:id")).toBe(true);
     expect(routeKeys.has("POST /api/custom-connectors/:id/oauth2/start")).toBe(
       true,
     );

@@ -64,6 +64,13 @@ internal class ConnectorAuthorizationController(
             actionJob?.isActive != true &&
             mutableState.value.canChangeAccounts
 
+    fun canStartDefinition(): Boolean =
+        authorized() &&
+            isOpen() &&
+            isForeground() &&
+            actionJob?.isActive != true &&
+            mutableState.value.canChangeDefinition
+
     fun pendingTarget(): ConnectorAccountTarget? =
         mutableState.value.action
             ?.takeIf { action ->
@@ -123,6 +130,25 @@ internal class ConnectorAuthorizationController(
                 refreshDirectory.refresh(browse = true)
                 refreshDetail()
             }
+        }
+    }
+
+    fun changeDefinition(
+        target: ConnectorTarget.Custom,
+        result: ConnectorResult,
+        onFailure: (Exception) -> ConnectorProblem? = { null },
+        write: suspend () -> Unit,
+    ): Boolean {
+        if (!canStartDefinition()) return false
+        val accountTarget = ConnectorAccountTarget(target, null)
+        return runAction(
+            ConnectorAction(accountTarget),
+            refreshOnFailure = false,
+            customFailure = onFailure,
+        ) {
+            write()
+            if (!authorized()) return@runAction
+            complete(accountTarget, result)
         }
     }
 
@@ -507,6 +533,7 @@ internal class ConnectorAuthorizationController(
         action: ConnectorAction,
         mayAuthorize: Boolean = false,
         refreshOnFailure: Boolean = true,
+        customFailure: (Exception) -> ConnectorProblem? = { null },
         block: suspend () -> Unit,
     ): Boolean {
         if (!authorized() || actionJob?.isActive == true) return false
@@ -520,6 +547,7 @@ internal class ConnectorAuthorizationController(
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 reportSessionFailure(error, coroutineContext.job)
+                val overrideProblem = if (authorized()) customFailure(error) else null
                 val definitive =
                     error is ApiFailure.Http &&
                         error.status in 400..499 &&
@@ -545,15 +573,16 @@ internal class ConnectorAuthorizationController(
                         authorization =
                             if (definitive && it.reconciling) null else it.authorization,
                         problem =
-                            when {
-                                verifying && connectionFailed ->
-                                    ConnectorProblem.VerificationNetwork
-                                verifying -> ConnectorProblem.VerificationPending
-                                connectionFailed -> ConnectorProblem.Network
-                                mayAuthorize && uncertain ->
-                                    ConnectorProblem.AuthorizationUnconfirmed
-                                else -> ConnectorProblem.Failed
-                            },
+                            overrideProblem
+                                ?: when {
+                                    verifying && connectionFailed ->
+                                        ConnectorProblem.VerificationNetwork
+                                    verifying -> ConnectorProblem.VerificationPending
+                                    connectionFailed -> ConnectorProblem.Network
+                                    mayAuthorize && uncertain ->
+                                        ConnectorProblem.AuthorizationUnconfirmed
+                                    else -> ConnectorProblem.Failed
+                                },
                     )
                 }
                 if (
@@ -651,7 +680,11 @@ internal class ConnectorAuthorizationController(
         pendingNativeReturnAttemptId = null
         cancelPendingPolicy(target, result)
         mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
-        if (result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected) {
+        if (
+            result == ConnectorResult.Authorized ||
+                result == ConnectorResult.Disconnected ||
+                result == ConnectorResult.CustomDeleted
+        ) {
             onAccountChanged?.invoke(target.target, target.connectionId)
         }
     }
