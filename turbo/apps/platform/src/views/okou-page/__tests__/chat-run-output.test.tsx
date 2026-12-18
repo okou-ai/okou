@@ -11,6 +11,7 @@ import {
   promptEvent,
   assistantEvent,
   completedEvent,
+  cancelledEvent,
   RUN_THREAD_ID,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
@@ -54,6 +55,7 @@ async function conversation() {
     expect(subscribed()).toBeTruthy();
   });
   let index = 0;
+  let nextSeqId = 2;
   const createdAt = "2026-08-01T10:00:02.000Z";
   return {
     subscribed,
@@ -68,26 +70,62 @@ async function conversation() {
         delta,
       });
     },
-    nextBlock(text: string) {
+    nextBlock(
+      text: string,
+      blockEventId = crypto.randomUUID(),
+      chunkIndex = 0,
+    ) {
       context.mocks.ably.triggerOnChannel(channel, run, {
         threadId: RUN_THREAD_ID,
         runId: run,
-        eventId: crypto.randomUUID(),
+        eventId: blockEventId,
         runEventId: crypto.randomUUID(),
         createdAt: "2026-08-01T10:00:03.000Z",
-        chunkIndex: 0,
+        chunkIndex,
         delta: text,
       });
+      return blockEventId;
     },
-    persist(text: string) {
+    persist(text: string, persistedEventId = event) {
       events.push(
-        assistantEvent({ id: event, runId: run, seqId: 2, text, createdAt }),
+        assistantEvent({
+          id: persistedEventId,
+          runId: run,
+          seqId: nextSeqId++,
+          text,
+          createdAt,
+        }),
+      );
+      createChatEvent(RUN_THREAD_ID);
+    },
+    persistPrompt(text: string, promptRunId: string | undefined = run) {
+      events.push(
+        promptEvent({
+          id: crypto.randomUUID(),
+          seqId: nextSeqId++,
+          text,
+          runId: promptRunId,
+        }),
       );
       createChatEvent(RUN_THREAD_ID);
     },
     finish() {
       events.push(
-        completedEvent({ id: crypto.randomUUID(), runId: run, seqId: 3 }),
+        completedEvent({
+          id: crypto.randomUUID(),
+          runId: run,
+          seqId: nextSeqId++,
+        }),
+      );
+      createChatEvent(RUN_THREAD_ID);
+    },
+    cancel() {
+      events.push(
+        cancelledEvent({
+          id: crypto.randomUUID(),
+          runId: run,
+          seqId: nextSeqId++,
+        }),
       );
       createChatEvent(RUN_THREAD_ID);
     },
@@ -194,6 +232,69 @@ test("A completed reply replaces an abandoned live preview in the main response"
 
   await expect(screen.findByText("The complete report")).resolves.toBeVisible();
   expect(screen.queryByText("I will check the")).not.toBeInTheDocument();
+});
+
+test("A newer preview or persisted output clears an abandoned preview while the run is still active", async () => {
+  const api = await conversation();
+  const abandonedId = api.nextBlock("Abandoned single fragment");
+  await expect(
+    screen.findByText("Abandoned single fragment"),
+  ).resolves.toBeInTheDocument();
+
+  api.nextBlock("Fresh live draft");
+  await expect(
+    screen.findByText("Fresh live draft"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.queryByText("Abandoned single fragment"),
+  ).not.toBeInTheDocument();
+
+  // A late non-zero chunk from the superseded preview must not disturb the current one.
+  api.nextBlock(" late tail", abandonedId, 1);
+
+  api.persist("Persisted step output", crypto.randomUUID());
+  await expect(
+    screen.findByText("Persisted step output"),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Fresh live draft")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Abandoned single fragment|late tail/),
+  ).not.toBeInTheDocument();
+  expect(api.subscribed()).toBeTruthy();
+});
+
+test("A persisted follow-up prompt does not interrupt an active streaming preview", async () => {
+  const api = await conversation();
+  api.chunk("Drafting the summary");
+  await expect(
+    screen.findByText("Drafting the summary"),
+  ).resolves.toBeInTheDocument();
+
+  api.persistPrompt("Also include harbor totals");
+  await expect(
+    screen.findByText("Also include harbor totals"),
+  ).resolves.toBeInTheDocument();
+
+  api.chunk(" with harbor totals.");
+  await expect(
+    screen.findByText("Drafting the summary with harbor totals."),
+  ).resolves.toBeInTheDocument();
+});
+
+test("A cancelled run clears an abandoned live preview", async () => {
+  const api = await conversation();
+  api.nextBlock("Interrupted partial reply");
+  await expect(
+    screen.findByText("Interrupted partial reply"),
+  ).resolves.toBeInTheDocument();
+
+  api.cancel();
+  await waitFor(() => {
+    expect(api.subscribed()).toBeFalsy();
+  });
+  expect(
+    screen.queryByText("Interrupted partial reply"),
+  ).not.toBeInTheDocument();
 });
 
 test("chat-session-output-stream-010 closing the streamed PDF embed reveals its preview through completion", async () => {

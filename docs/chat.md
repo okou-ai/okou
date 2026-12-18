@@ -94,15 +94,17 @@ Streaming and final event insertion derive the same chat event UUID from the
 run ID and the delta's `runEventId`. The independent public event sequence
 still determines ordering.
 
-Chunk zero creates an optimistic `output.message`. Later chunks append only
-when that optimistic event exists. A persistent event with the same ID always
-wins, including over late packets. Chunk indices have no gap detection or
-replay semantics. Refreshing after missing chunk zero waits for the normal
-durable output. Deltas are never written to the database, IndexedDB, or an
-event log. When persisted `run.completed` arrives, the client also removes any
-unmatched previews from that run. An abandoned preview must not take the place
-of the final persisted reply. The API publishes deltas through the shared Ably
-REST client; publication does not depend on frontend subscriptions.
+Each thread keeps at most one live `output.message` preview. Chunk zero creates
+or replaces that thread's preview; later chunks append only when their event ID
+matches the current preview. A persistent event with the same ID always wins,
+including over late packets. Chunk indices have no gap detection or replay
+semantics. Refreshing after missing chunk zero waits for the normal durable
+output. Deltas are never written to the database, IndexedDB, or an event log.
+When a persisted `output.*` or terminal `run.*` (`run.completed`, `run.failed`,
+`run.cancelled`) event arrives, the client clears the thread's preview so an
+abandoned preview cannot take the place of newer replies. The API publishes
+deltas through the shared Ably REST client; publication does not depend on
+frontend subscriptions.
 
 ### Review Checklist
 
@@ -112,8 +114,8 @@ REST client; publication does not depend on frontend subscriptions.
 - Persistent events are the only normal trigger for removing matching
   optimistic events and the earlier optimistic edits of the same field they
   supersede.
-- A persisted `run.completed` settles unmatched session-output previews for
-  that run.
+- A new preview's chunk zero or a persisted `output.*` / terminal `run.*` event
+  clears any prior session-output preview for that thread.
 - Failure, cancellation, timeout, and missing-event paths do not imperatively
   remove optimistic events.
 - A page refresh remains the recovery path for rare exceptional inconsistency.
