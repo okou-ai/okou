@@ -156,12 +156,20 @@ function getInternalAllowedLiterals() {
 function getConnectorAllowedLiterals() {
   return [
     [
+      "src/signals/okou-page/settings/custom-connectors.ts\u0000Authorization",
+      "default HTTP header name",
+    ],
+    [
       "src/views/okou-page/components/settings/custom-connector-create-dialog.tsx\u0000Acme API",
       "example connector name",
     ],
     [
       "src/views/okou-page/components/settings/custom-connector-create-dialog.tsx\u0000Authorization",
       "example HTTP header name",
+    ],
+    [
+      "src/views/okou-page/components/settings/custom-connector-create-dialog.tsx\u0000api_key",
+      "example query parameter name",
     ],
     [
       "src/views/okou-page/components/settings/custom-connector-create-dialog.tsx\u0000Bearer {{secret}}",

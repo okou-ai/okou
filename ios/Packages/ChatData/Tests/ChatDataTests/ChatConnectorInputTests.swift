@@ -82,4 +82,39 @@ final class ChatConnectorInputTests: XCTestCase {
     let receipt = try await service.start(status: status, method: nil, values: edits, options: [:])
     XCTAssertEqual(try receipt.operatedID, FixtureData.accountID)
   }
+
+  func testCustomConnectTrimsEdgesAndPreservesInternalSpacesInSecrets() async throws {
+    let fixture = ChatHTTPFixture.api { request in
+      switch request.url?.path {
+      case "/api/custom-connectors/\(FixtureData.customID)" where request.httpMethod == "GET":
+        let fields = """
+          [{"key":"secret","label":"Secret","kind":"secret","required":true},
+           {"key":"blank","label":"Optional","kind":"secret","required":false}]
+          """
+        return ChatHTTPResponse(
+          body: FixtureData.custom(mode: "manual", fieldsJSON: fields))
+      case "/api/custom-connectors/\(FixtureData.customID)/values" where request.httpMethod == "PUT":
+        XCTAssertEqual(request.httpMethod, "PUT")
+        let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary
+        XCTAssertEqual(
+          body,
+          [
+            "account": ["intent": "add"],
+            "values": [["key": "secret", "kind": "secret", "value": "Bearer tok-123"]],
+          ])
+        return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
+      default: return try XCTUnwrap(FixtureData.response(request))
+      }
+    }
+    let service = ChatConnectorService(client: fixture.client)
+    let loaded = try await service.status(
+      .configuration(target: .custom(FixtureData.customID), threadID: FixtureData.threadID))
+    let status = try XCTUnwrap(loaded)
+    let custom = try XCTUnwrap(status.custom)
+    XCTAssertFalse(custom.canSubmit(values: ["secret": "\u{FEFF} \n "], account: nil))
+    let values = ["secret": "\u{FEFF} Bearer tok-123 \t\n", "blank": "   "]
+    XCTAssertTrue(custom.canSubmit(values: values, account: nil))
+    let receipt = try await service.start(status: status, method: nil, values: values, options: [:])
+    XCTAssertEqual(try receipt.operatedID, FixtureData.accountID)
+  }
 }

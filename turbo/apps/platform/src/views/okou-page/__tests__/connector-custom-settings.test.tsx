@@ -103,11 +103,19 @@ test("connectors-custom-011 renaming the connected API preserves its prefix unti
     "Add an HTTP API or MCP server for your organization to use.",
   );
 });
-test("connectors-custom-021 saving the advanced query-key definition retains its injection", async () => {
+test("connectors-custom-021 saving an advanced multi-field definition retains its fields and injections", async () => {
   let update: { id: string; body: UpdateCustomConnectorBody } | undefined;
   const api = customConnector({
-    headerInjections: [],
-    queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
+    fields: [
+      { key: "api_key", label: "API Key", kind: "secret", required: true },
+      { key: "tenant", label: "Tenant", kind: "variable", required: true },
+    ],
+    headerInjections: [
+      { name: "X-Tenant", valueTemplate: "{{variables.tenant}}" },
+    ],
+    queryInjections: [
+      { name: "api_key", valueTemplate: "{{secrets.api_key}}" },
+    ],
   });
   mockCustomConnectorStory(context, [{ connector: api }]);
   context.mocks.api(
@@ -133,10 +141,258 @@ test("connectors-custom-021 saving the advanced query-key definition retains its
     id: api.id,
     body: {
       prefixTemplates: api.prefixTemplates,
-      headerInjections: [],
+      fields: api.fields,
+      headerInjections: api.headerInjections,
       queryInjections: api.queryInjections,
     },
   });
+});
+
+test("creating and editing manual MCP connectors supports multiple headers and query parameters", async () => {
+  let createdBody: unknown;
+  let updatedBody: UpdateCustomConnectorBody | undefined;
+  const queryMcp = mcpCustomConnector({
+    displayName: "Query MCP",
+    fields: [
+      {
+        key: "secret",
+        label: "API Token",
+        kind: "secret",
+        required: true,
+        description: "Provider token",
+      },
+    ],
+    headerInjections: [],
+    queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
+  });
+  let entries = [queryMcp];
+  context.mocks.data.org({ id: "org_1", name: "Test Org", role: "admin" });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: entries });
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return [];
+  });
+  context.mocks.api(customConnectorsContract.create, ({ body, respond }) => {
+    createdBody = body;
+    const created = mcpCustomConnector({
+      id: crypto.randomUUID(),
+      slug: "_multi-mcp",
+      displayName: body.displayName,
+      headerInjections: body.headerInjections,
+      queryInjections: body.queryInjections,
+    });
+    entries = [...entries, created];
+    return respond(201, created);
+  });
+  context.mocks.api(customConnectorByIdContract.update, ({ body, respond }) => {
+    updatedBody = body;
+    const updated = {
+      ...queryMcp,
+      headerInjections: body.headerInjections,
+      queryInjections: body.queryInjections,
+    };
+    entries = [updated];
+    return respond(200, updated);
+  });
+  await setupPage({ context, path });
+
+  // Editing an existing single-secret query connector exposes its query row and preserves its field metadata.
+  await screen.findByText("Query MCP");
+  click(await findFastControl("button", "More options"));
+  click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
+  const editor = await screen.findByRole("dialog");
+  expect(within(editor).getByPlaceholderText("api_key")).toHaveValue("api_key");
+  click(
+    await findFastControl("button", "Add header or query parameter", editor),
+  );
+  await fill(within(editor).getByPlaceholderText("Authorization"), "X-Region");
+  await fill(
+    within(editor).getByPlaceholderText("Bearer {{secret}}"),
+    "us-east",
+  );
+  click(await findFastControl("button", "Save", editor));
+  await waitFor(() => {
+    return expect(editor).not.toBeInTheDocument();
+  });
+  expect(updatedBody).toMatchObject({
+    fields: queryMcp.fields,
+    headerInjections: [{ name: "X-Region", valueTemplate: "us-east" }],
+    queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
+  });
+
+  click(await findFastControl("button", "New custom connector"));
+  const form = await screen.findByRole("dialog", {
+    name: "New custom connector",
+  });
+  click(within(form).getByRole("combobox", { name: "Connector type" }));
+  click(await screen.findByRole("option", { name: "MCP · Streamable HTTP" }));
+  await fill(within(form).getByPlaceholderText("Acme API"), "Multi Auth MCP");
+  await fill(
+    within(form).getByPlaceholderText("https://mcp.acme.com/server"),
+    "https://mcp.multi.example.test/mcp",
+  );
+  await chooseConnectorAuthentication(form, "API authentication");
+  click(within(form).getByRole("combobox", { name: "Location 1" }));
+  click(await screen.findByRole("option", { name: "Query parameter" }));
+  expect(within(form).getByPlaceholderText("api_key")).toHaveValue("api_key");
+  expect(within(form).getByPlaceholderText("{{secret}}")).toHaveValue(
+    "{{secret}}",
+  );
+
+  click(await findFastControl("button", "Add header or query parameter", form));
+  await fill(within(form).getByPlaceholderText("Authorization"), "X-Tenant");
+  await fill(
+    within(form).getByPlaceholderText("Bearer {{secret}}"),
+    "acme-prod",
+  );
+
+  click(await findFastControl("button", "Add header or query parameter", form));
+  const headerNameInputs =
+    within(form).getAllByPlaceholderText("Authorization");
+  const headerTemplateInputs =
+    within(form).getAllByPlaceholderText("Bearer {{secret}}");
+  await fill(headerNameInputs[1]!, "x-tenant");
+  await fill(headerTemplateInputs[1]!, "duplicate");
+  await within(form).findByText(
+    "Each header name and query parameter name must be unique.",
+  );
+  const createButton = await findFastControl("button", "Create", form);
+  expect(createButton).toBeDisabled();
+
+  const removeButtons = queryAllByRoleFast("button", form).filter((button) => {
+    return button.getAttribute("aria-label") === "Remove parameter";
+  });
+  click(removeButtons[2]!);
+  expect(createButton).toBeEnabled();
+  click(createButton);
+  await waitFor(() => {
+    return expect(form).not.toBeInTheDocument();
+  });
+  expect(createdBody).toMatchObject({
+    kind: "mcp",
+    displayName: "Multi Auth MCP",
+    endpoint: "https://mcp.multi.example.test/mcp",
+    authMode: "manual",
+    headerInjections: [{ name: "X-Tenant", valueTemplate: "acme-prod" }],
+    queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
+  });
+});
+
+test("connecting a manual custom connector preserves internal spaces and supports Basic Auth encoding", async () => {
+  const spaceConnector = mcpCustomConnector({
+    displayName: "Header Space MCP",
+    headerInjections: [
+      { name: "Authorization", valueTemplate: "{{secrets.secret}}" },
+    ],
+  });
+  const basicConnector = mcpCustomConnector({
+    id: crypto.randomUUID(),
+    slug: "_basic-mcp",
+    displayName: "Basic Auth MCP",
+    headerInjections: [
+      { name: "Authorization", valueTemplate: "Basic {{secrets.secret}}" },
+    ],
+  });
+  context.mocks.data.org({ id: "org_1", name: "Test Org", role: "admin" });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [spaceConnector, basicConnector] });
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return [...createdAccounts.values()];
+  });
+  const submitted = new Map<string, unknown>();
+  const createdAccounts = new Map<
+    string,
+    ReturnType<typeof customConnectorAccount>
+  >();
+  context.mocks.api(
+    customConnectorValuesContract.set,
+    ({ params, body, respond }) => {
+      submitted.set(params.id, body.values);
+      const target =
+        params.id === spaceConnector.id ? spaceConnector : basicConnector;
+      const account = customConnectorAccount(target.id);
+      createdAccounts.set(account.id, account);
+      return respond(200, {
+        ...target,
+        connectionId: account.id,
+      });
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      const account = createdAccounts.get(params.connectionId);
+      return account
+        ? respond(200, account)
+        : respond(404, {
+            error: { code: "NOT_FOUND", message: "Unknown account" },
+          });
+    },
+  );
+  await setupPage({ context, path });
+
+  const spaceCard = getConnectorCard("Header Space MCP");
+  click(await findFastControl("button", "Connect Header Space MCP", spaceCard));
+  const spaceDialog = await screen.findByRole("dialog", {
+    name: "Connect Header Space MCP",
+  });
+  expect(
+    within(spaceDialog).queryByText("Encode username and password"),
+  ).not.toBeInTheDocument();
+  await fill(
+    within(spaceDialog).getByLabelText("Secret"),
+    "  Bearer tok-with-space 123  ",
+  );
+  click(await findFastControl("button", "Save", spaceDialog));
+  await waitFor(() => {
+    return expect(submitted.has(spaceConnector.id)).toBeTruthy();
+  });
+  expect(submitted.get(spaceConnector.id)).toStrictEqual([
+    { key: "secret", kind: "secret", value: "Bearer tok-with-space 123" },
+  ]);
+
+  const namingDialog = await screen.findByRole("dialog", {
+    name: "Name your Header Space MCP account",
+  });
+  click(await findFastControl("button", "Skip", namingDialog));
+  await waitFor(() => {
+    return expect(namingDialog).not.toBeInTheDocument();
+  });
+
+  const basicCard = getConnectorCard("Basic Auth MCP");
+  click(await findFastControl("button", "Connect Basic Auth MCP", basicCard));
+  const basicDialog = await screen.findByRole("dialog", {
+    name: "Connect Basic Auth MCP",
+  });
+  click(within(basicDialog).getByText("Encode username and password"));
+  const usernameInput = within(basicDialog).getByLabelText("Username");
+  const passwordInput = within(basicDialog).getByLabelText("Password");
+  const saveButton = await findFastControl("button", "Save", basicDialog);
+
+  await fill(usernameInput, "bad:user");
+  await fill(passwordInput, "p@ss:word");
+  await within(basicDialog).findByText("Username cannot contain a colon (:).");
+  expect(saveButton).toBeDisabled();
+
+  await fill(usernameInput, "alice");
+  await fill(passwordInput, "p@ss:word 1");
+  expect(
+    within(basicDialog).queryByText("Username cannot contain a colon (:)."),
+  ).not.toBeInTheDocument();
+  expect(saveButton).toBeEnabled();
+  click(saveButton);
+  await waitFor(() => {
+    return expect(submitted.has(basicConnector.id)).toBeTruthy();
+  });
+  expect(submitted.get(basicConnector.id)).toStrictEqual([
+    {
+      key: "secret",
+      kind: "secret",
+      value: btoa("alice:p@ss:word 1"),
+    },
+  ]);
 });
 test("connectors-custom-024 the unconnected API separates card activation from definition actions", async () => {
   const api = customConnector();
