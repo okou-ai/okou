@@ -6,6 +6,7 @@ import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Color
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.ColorDrawable
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +54,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -125,7 +127,13 @@ class ImageViewerAnimatedTest {
         condition: () -> Boolean,
     ) {
         try {
-            compose.waitUntil(5_000, condition)
+            // Compose UI Test v2 waitUntil advances only its TestCoroutineScheduler; drain
+            // Robolectric's paused main looper so snapshot notifications and lifecycle-aware
+            // Coil state collection progress after Dispatchers.IO work completes.
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                condition()
+            }
         } catch (error: ComposeTimeoutException) {
             val states = recorder.animatables.map { it.isRunning }
             val message = "$detail (requests=${recorder.requests}, animatables=$states)"
@@ -171,7 +179,9 @@ class ImageViewerAnimatedTest {
                 }
             }
 
-            compose.waitUntil(5_000) { recorder.animatables.lastOrNull()?.isRunning == true }
+            awaitCondition(recorder, "Expected active animated image to start playing") {
+                recorder.animatables.lastOrNull()?.isRunning == true
+            }
             compose.waitForIdle()
             val animatable = recorder.animatables.last()
             assertTrue(recorder.requests.contains(true))
@@ -215,7 +225,9 @@ class ImageViewerAnimatedTest {
         val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
         val frameZeroKey =
             MemoryCache.Key("reduced-webp", mapOf("viewport" to "320x240", "frame" to "0"))
-        compose.waitUntil(5_000) { memoryCache[frameZeroKey] != null }
+        awaitCondition(recorder, "Expected reduced-motion animated WebP to cache frame 0") {
+            memoryCache[frameZeroKey] != null
+        }
         compose.waitForIdle()
         assertTrue(recorder.requests.isNotEmpty())
         assertTrue(recorder.requests.all { !it })
@@ -273,7 +285,9 @@ class ImageViewerAnimatedTest {
             val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
             val frameZeroKey =
                 MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240", "frame" to "0"))
-            compose.waitUntil(5_000) { memoryCache[frameZeroKey] != null }
+            awaitCondition(recorder, "Expected adjacent animated GIF to cache frame 0") {
+                memoryCache[frameZeroKey] != null
+            }
             compose.waitForIdle()
             assertTrue(recorder.requests.isNotEmpty())
             assertTrue(recorder.requests.all { !it })
@@ -282,7 +296,10 @@ class ImageViewerAnimatedTest {
             assertNotNull(memoryCache[frameZeroKey])
 
             compose.runOnIdle { active.value = true }
-            compose.waitUntil(5_000) { recorder.animatables.lastOrNull()?.isRunning == true }
+            compose.waitForIdle()
+            awaitCondition(recorder, "Expected animated playback when page becomes active") {
+                recorder.animatables.lastOrNull()?.isRunning == true
+            }
             compose.waitForIdle()
             assertTrue(recorder.requests.contains(true))
             assertTrue(recorder.animatables.last().isRunning)
@@ -311,7 +328,9 @@ class ImageViewerAnimatedTest {
             }
         }
 
-        compose.waitUntil(5_000) { zoom.subsampling.subsamplingImage != null }
+        awaitCondition(recorder, "Expected static PNG to configure zoom subsampling") {
+            zoom.subsampling.subsamplingImage != null
+        }
         compose.waitForIdle()
         assertTrue(recorder.requests.isNotEmpty())
         assertTrue(recorder.requests.all { !it })
