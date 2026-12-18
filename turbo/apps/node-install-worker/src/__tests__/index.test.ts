@@ -1,6 +1,10 @@
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 import worker, { type Env } from "../index";
 
@@ -260,5 +264,23 @@ describe("node-install-worker", () => {
         ALLOWED_HOSTNAME: "node.okou.ai",
       }),
     ).rejects.toThrow("NODE_UPDATES_ORIGIN must be configured");
+  });
+
+  it("enables global_fetch_strictly_public in wrangler.jsonc so same-account static.okou.io fetches succeed", () => {
+    const configPath = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../wrangler.jsonc",
+    );
+    const parsed = ts.parseConfigFileTextToJson(
+      configPath,
+      readFileSync(configPath, "utf8"),
+    );
+    expect(parsed.error).toBeUndefined();
+    const config = parsed.config as {
+      readonly compatibility_flags?: readonly string[];
+    };
+    expect(config.compatibility_flags).toContain(
+      "global_fetch_strictly_public",
+    );
   });
 });
