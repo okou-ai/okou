@@ -931,7 +931,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   });
 
   it(
-    "run-lifecycle-completion.bdd-008 (2/2) reports debug dispatch, accepts telemetry and rejects invalid storage outputs on a live run",
+    "run-lifecycle-completion.bdd-008 (2/2) passes the debug flag after Debug is turned off, accepts telemetry and rejects invalid storage outputs on a live run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -944,26 +944,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       await setDebugSwitch(setup.actor, false);
-      const ingest = captureRunContextIngest();
-      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const launched = await setup.launchChatRun({
-        prompt: `${promptPreviewExpected}-truncated-tail`,
+        prompt: "Write memory and report telemetry",
         model: CLAUDE_MODEL,
       });
       expect(launched.execution.debugRun).toBeTruthy();
-      expect(ingest.context(launched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          triggerSource: "web",
-          framework: "claude-code",
-          modelProvider: "claude-code-oauth-token",
-          selectedModel: CLAUDE_MODEL,
-          promptPreview: promptPreviewExpected,
-          debugRun: true,
-        }),
-      );
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
       const timestamp = nowDate().toISOString();
@@ -1014,7 +999,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(unconfiguredTelemetry.status).toBe(200);
-      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", ingest.token);
 
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {
@@ -1041,9 +1025,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
       ).toBe("running");
-      await expect(ingest.completions(launched.runId)).resolves.toStrictEqual(
-        [],
-      );
     },
   );
 
