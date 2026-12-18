@@ -1357,11 +1357,6 @@ fun artifactHttpsUrl(value: String): HttpUrl? =
 
 fun parseArtifactTimestamp(value: String): Long = parseApiTimestampMillis(value)
 
-private val archiveExtensionTypes =
-    mapOf(
-        "pdf" to "application/pdf",
-    )
-
 fun externalVideoMimeType(url: HttpUrl): String? {
     val ext = url.pathSegments.lastOrNull()?.fileExtension().orEmpty()
     if (ext.isEmpty()) return null
@@ -1403,8 +1398,8 @@ fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
     val ext = extension.lowercase(Locale.ROOT)
+    if (ext == "pdf") return "application/pdf"
     return supplementalMediaMimeTypeForExtension(ext)
-        ?: archiveExtensionTypes[ext]
         ?: documentExtensionTypes[ext]
         ?: platformMediaMimeTypeFromOs(ext)
         ?: type
