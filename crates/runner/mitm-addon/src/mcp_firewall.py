@@ -3,8 +3,11 @@
 import json
 import math
 import re
+from typing import Literal
 
 from mitmproxy import http
+
+from request_authority import get_trusted_authority
 
 MAX_REQUEST_BYTES = 256 * 1024
 _PROTOCOL = frozenset(
@@ -19,6 +22,21 @@ _GMAIL_ACTION = re.compile(
 
 class InvalidMcpRequestError(ValueError):
     """The request cannot be unambiguously authorized as a single MCP operation."""
+
+    def __init__(
+        self,
+        reason: Literal[
+            "policy_missing",
+            "endpoint_mismatch",
+            "invalid_request",
+            "tool_not_allowed",
+            "arguments_denied",
+            "invalid_confirmation",
+            "firewall_binding_missing",
+        ] = "invalid_request",
+    ) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _object(pairs: list[tuple[str, object]]) -> dict:
@@ -61,7 +79,7 @@ def _check_gmail_arguments(arguments: dict) -> None:
         elif isinstance(value, dict):
             for key, child in value.items():
                 if _GMAIL_ACTION.match(key) and (child or isinstance(child, (list, dict))):
-                    raise InvalidMcpRequestError
+                    raise InvalidMcpRequestError("arguments_denied")
                 pending.append(child)
 
 
@@ -71,10 +89,14 @@ def authorize(
     """Check every operation locally. Only a saved provider answer needs a callback."""
     request = flow.request
     raw = request.raw_content
+    if allowed_tools is None:
+        raise InvalidMcpRequestError("policy_missing")
+    # Transparent interception can leave the destination IP in request.url.
+    # Use the firewall's validated authority and still match the full path and query.
+    if get_trusted_authority(flow).url != endpoint:
+        raise InvalidMcpRequestError("endpoint_mismatch")
     if (
-        allowed_tools is None
-        or request.url != endpoint
-        or request.stream
+        request.stream
         or raw is None
         or len(raw) > MAX_REQUEST_BYTES
         or "Content-Encoding" in request.headers
@@ -111,17 +133,18 @@ def authorize(
         method != "tools/call"
         or "id" not in message
         or not isinstance(name, str)
-        or name not in allowed_tools
         or request.headers.get("Mcp-Name", name) != name
         or not isinstance(arguments, dict)
         or set(params) - {"name", "arguments", "_meta", "inputResponses", "requestState"}
     ):
         raise InvalidMcpRequestError
-    if connector == "gmail":
+    if name not in allowed_tools:
+        raise InvalidMcpRequestError("tool_not_allowed")
+    if connector in ("gmail", "google-gmail-mcp"):
         _check_gmail_arguments(arguments)
     if "inputResponses" in params or "requestState" in params:
         if not confirmation or not isinstance(params.get("inputResponses"), dict):
-            raise InvalidMcpRequestError
+            raise InvalidMcpRequestError("invalid_confirmation")
         call = {
             "name": name,
             "arguments": arguments,

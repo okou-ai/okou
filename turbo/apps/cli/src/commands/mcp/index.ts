@@ -102,6 +102,7 @@ interface McpJsonFailure {
     readonly code: string;
     readonly message: string;
     readonly retryable: boolean;
+    readonly httpStatus?: number;
     readonly issues?: readonly McpToolErrorIssue[];
   };
   readonly result?: CallToolResult;
@@ -140,6 +141,7 @@ function commandFailure(error: McpCallFailure): McpJsonFailure {
       code: error.code,
       message: error.message,
       retryable: error.retryable,
+      httpStatus: error.httpStatus,
     },
   };
 }
