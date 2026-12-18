@@ -1,3 +1,4 @@
+import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import { computersEnabled$ } from "../computers.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { projects$ } from "../projects/projects.ts";
@@ -21,12 +22,10 @@ export interface ComposerChatThreadSuggestionResult {
   readonly artifactsPending?: boolean;
 }
 
-function* titledChatThreads(
-  threads: Iterable<{ readonly id: string; readonly title?: string | null }>,
-): Generator<ComposerChatThreadSuggestion> {
-  for (const thread of threads) {
-    if (thread.title) {
-      yield { id: thread.id, title: thread.title };
+function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
+  for (const { id, title, projectId } of threads) {
+    if (title) {
+      yield { id, title, projectId };
     }
   }
 }
@@ -82,16 +81,29 @@ export function createComposerChatThreadSuggestions(
       return Promise.resolve({ query: null, chatThreads: [] });
     }
 
-    const projects = get(projects$).map((p): ComposerChatThreadSuggestion => {
+    const projects = get(projects$);
+    const projectChoices = projects.map((p): ComposerChatThreadSuggestion => {
       return { id: p.id, title: p.name, project: true };
     });
+    const chats = rankMentionMatches(
+      titledChatThreads(get(eventDrivenChatThreads$)),
+      range.query,
+      SUGGESTIONS_PER_SOURCE,
+    );
     const chatThreads = [
-      ...rankMentionMatches(projects, range.query, SUGGESTIONS_PER_SOURCE),
       ...rankMentionMatches(
-        titledChatThreads(get(eventDrivenChatThreads$)),
+        projectChoices,
         range.query,
         SUGGESTIONS_PER_SOURCE,
       ),
+      ...chats.map(({ id, title, projectId }) => {
+        const sourceProject = projectId
+          ? projects.find((p) => {
+              return p.id === projectId;
+            })
+          : undefined;
+        return { id, title, sourceProject };
+      }),
     ];
 
     return Promise.resolve({ query: range.query, chatThreads });
