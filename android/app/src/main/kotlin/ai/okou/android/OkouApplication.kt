@@ -19,6 +19,7 @@ import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AndroidDynamicShortcutStore
 import ai.okou.android.entry.AppEntryInbox
+import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
@@ -84,6 +85,20 @@ open class OkouApplication :
     private val applicationScope by lazy {
         CoroutineScope(SupervisorJob() + applicationDispatcher())
     }
+    private val homeScreenSyncLazy = lazy {
+        HomeScreenSync(
+            scope = applicationScope,
+            dynamicShortcuts = { dynamicShortcuts },
+            widgetSnapshot = { widgetSnapshotPublisher },
+        )
+    }
+    internal val homeScreenSync: HomeScreenSync
+        get() = homeScreenSyncLazy.value
+
+    internal fun shutdownHomeScreenSyncIfInitialized() {
+        if (homeScreenSyncLazy.isInitialized()) homeScreenSyncLazy.value.close()
+    }
+
     private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
     // The first image transfer clears working files left by a previous process.
     private val imageReadDirectory by lazy {

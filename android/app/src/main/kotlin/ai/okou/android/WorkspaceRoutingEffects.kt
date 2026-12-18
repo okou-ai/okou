@@ -4,6 +4,7 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
@@ -645,37 +646,37 @@ internal fun WorkspaceNavigationEffects(
             codeVisit = state.codeReading.visit,
             draftPreviewVisit = composer?.draftPreviewVisit,
         )
-    LaunchedEffect(pendingNotification?.destination?.id, chats) {
-        val tap = pendingNotification ?: return@LaunchedEffect
-        val activeChats = chats ?: return@LaunchedEffect
+    suspend fun <T> resolveAndOpenDeepLinkedChat(
+        activeChats: ChatListModel,
+        threadId: String,
+        cancel: () -> Unit,
+        consume: () -> T?,
+        afterOpen: (T) -> Unit = {},
+    ) {
         actions.dismissOverlaysForDeepLink()
         val origin = currentNotificationRouteOrigin()
         val resolved = coroutineScope {
             val watchNavigation = launch {
                 snapshotFlow { currentNotificationRouteOrigin() }.first { it != origin }
-                tap.cancel()
+                cancel()
             }
             try {
-                activeChats.resolveThread(tap.destination.threadId)
+                activeChats.resolveThread(threadId)
             } finally {
                 watchNavigation.cancel()
             }
         }
-        // Keep the tap in the process inbox across recreation until its owner can finish routing.
+        // Keep the entry in the process inbox across recreation until its owner can finish routing.
         if (currentNotificationRouteOrigin() != origin) {
-            tap.cancel()
-            return@LaunchedEffect
+            cancel()
+            return
         }
-        val consumed = tap.consume() ?: return@LaunchedEffect
-        state.deepLinkEpoch++
-        platform.dismissHostOverlays()
+        val consumed = consume() ?: return
+        actions.dismissOverlaysForDeepLink()
         when (resolved) {
             is ThreadResolution.Found -> {
                 actions.openChat(resolved.chat, refreshIfSame = true)
-                state.linkPosition =
-                    ConversationLinkPosition(
-                        destination = ConversationFindTarget(consumed.runId, null, isRun = true),
-                    )
+                afterOpen(consumed)
             }
             ThreadResolution.Missing,
             ThreadResolution.ReadFailed -> {
@@ -688,6 +689,22 @@ internal fun WorkspaceNavigationEffects(
                 )
             }
         }
+    }
+    LaunchedEffect(pendingNotification?.destination?.id, chats) {
+        val tap = pendingNotification ?: return@LaunchedEffect
+        val activeChats = chats ?: return@LaunchedEffect
+        resolveAndOpenDeepLinkedChat(
+            activeChats = activeChats,
+            threadId = tap.destination.threadId,
+            cancel = tap::cancel,
+            consume = tap::consume,
+            afterOpen = { consumed ->
+                state.linkPosition =
+                    ConversationLinkPosition(
+                        destination = ConversationFindTarget(consumed.runId, null, isRun = true),
+                    )
+            },
+        )
     }
     LaunchedEffect(
         target,
@@ -721,41 +738,12 @@ internal fun WorkspaceNavigationEffects(
         val entry = pendingOpenChat ?: return@LaunchedEffect
         val action = entry.request.action as? AppEntryAction.OpenChat ?: return@LaunchedEffect
         val activeChats = chats ?: return@LaunchedEffect
-        actions.dismissOverlaysForDeepLink()
-        val origin = currentNotificationRouteOrigin()
-        val resolved = coroutineScope {
-            val watchNavigation = launch {
-                snapshotFlow { currentNotificationRouteOrigin() }.first { it != origin }
-                entry.cancel()
-            }
-            try {
-                activeChats.resolveThread(action.threadId)
-            } finally {
-                watchNavigation.cancel()
-            }
-        }
-        if (currentNotificationRouteOrigin() != origin) {
-            entry.cancel()
-            return@LaunchedEffect
-        }
-        if (entry.consume() == null) return@LaunchedEffect
-        state.deepLinkEpoch++
-        platform.dismissHostOverlays()
-        when (resolved) {
-            is ThreadResolution.Found -> {
-                actions.openChat(resolved.chat, refreshIfSame = true)
-            }
-            ThreadResolution.Missing,
-            ThreadResolution.ReadFailed -> {
-                state.navigation = state.navigation.copy(target = WorkspaceTarget.List)
-                val message =
-                    if (resolved == ThreadResolution.Missing) platform.strings.missingChat
-                    else platform.strings.historyFailed
-                chrome.listNavigationErrors.add(
-                    ListNavigationError(false, FeedbackReceipt(message)),
-                )
-            }
-        }
+        resolveAndOpenDeepLinkedChat(
+            activeChats = activeChats,
+            threadId = action.threadId,
+            cancel = entry::cancel,
+            consume = entry::consume,
+        )
     }
     LaunchedEffect(pendingQuickEntry?.request?.id, quickEntryReady, composer, chats) {
         val entry = pendingQuickEntry ?: return@LaunchedEffect

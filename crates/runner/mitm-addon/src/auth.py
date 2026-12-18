@@ -1316,6 +1316,8 @@ def _set_firewall_auth_resolution_failure(
             error_code="mcp_request_denied",
             message="Cannot authorize this MCP operation",
             permission=context.allow.name,
+            failure_reason=exc.reason,
+            diagnostic_error_code=f"mcp_request_denied_{exc.reason}",
         )
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
@@ -1706,7 +1708,7 @@ def _with_mcp_operation(
     )
     resolver = context.require_resolver()
     if not resolver.request.matched_firewall:
-        raise mcp_firewall.InvalidMcpRequestError
+        raise mcp_firewall.InvalidMcpRequestError("firewall_binding_missing")
     if confirmation is None:
         return context
     # Keep one-time provider answers out of the shared credential identity.

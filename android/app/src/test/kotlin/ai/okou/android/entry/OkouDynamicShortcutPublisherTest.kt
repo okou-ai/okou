@@ -7,7 +7,24 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OkouDynamicShortcutPublisherTest {
@@ -158,7 +175,53 @@ class OkouDynamicShortcutPublisherTest {
     }
 
     @Test
-    fun publisherIgnoresUnconfirmedStateCapsAtTwoUsesUntitledFallbackAndDeduplicates() {
+    fun projectPriorityChatsComputesFullCountsOrderingAndSortTimestampsInSinglePass() {
+        val threads =
+            listOf(
+                chat("unread-1", sortAt = "2026-12-17T08:00:00Z"),
+                chat("unread-2", sortAt = "2026-12-17T09:00:00Z"),
+                chat("unread-3", sortAt = "2026-12-17T10:00:00Z"),
+                chat("working-1", sortAt = "2026-12-17T11:00:00Z"),
+                chat("bad-timestamp", sortAt = "not-a-timestamp"),
+                chat("muted-unread", sortAt = "2026-12-17T12:00:00Z", muted = true),
+            )
+        val indicators =
+            mapOf(
+                "unread-1" to IndicatorsThreadsValue.UNREAD,
+                "unread-2" to IndicatorsThreadsValue.UNREAD,
+                "unread-3" to IndicatorsThreadsValue.UNREAD,
+                "working-1" to IndicatorsThreadsValue.ACTIVE,
+                "muted-unread" to IndicatorsThreadsValue.UNREAD,
+            )
+        val projection =
+            projectPriorityChats(
+                threads = threads,
+                projects = emptyList(),
+                indicators = indicators,
+                unreadChatIds = setOf("unread-1", "unread-2", "unread-3", "muted-unread"),
+                limit = 2,
+            )
+        assertEquals(3, projection.unreadCount)
+        assertEquals(1, projection.workingCount)
+        assertEquals(listOf("unread-3", "unread-2"), projection.chats.map { it.thread.id })
+        assertEquals(
+            listOf(PriorityChatState.Unread, PriorityChatState.Unread),
+            projection.chats.map { it.state },
+        )
+
+        val full =
+            projectPriorityChats(
+                threads = threads,
+                projects = emptyList(),
+                indicators = indicators,
+                unreadChatIds = setOf("unread-1", "unread-2", "unread-3", "muted-unread"),
+                limit = 10,
+            )
+        assertNull(full.chats.first { it.thread.id == "bad-timestamp" }.sortAtMillis)
+    }
+
+    @Test
+    fun publisherIgnoresUnconfirmedStateCapsAtTwoUsesUntitledFallbackAndDeduplicates() = runTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
         val threads =
@@ -192,7 +255,7 @@ class OkouDynamicShortcutPublisherTest {
     }
 
     @Test
-    fun publisherClearRemovesShortcutsOnceAndAllowsRepublishingSameEntries() {
+    fun publisherClearRemovesShortcutsOnceAndAllowsRepublishingSameEntries() = runTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
         val confirmed =
@@ -211,7 +274,7 @@ class OkouDynamicShortcutPublisherTest {
     }
 
     @Test
-    fun publisherClearsShortcutsWhenConfirmedWorkspaceBecomesEmpty() {
+    fun publisherClearsShortcutsWhenConfirmedWorkspaceBecomesEmpty() = runTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
         val nonEmpty =
@@ -228,7 +291,7 @@ class OkouDynamicShortcutPublisherTest {
     }
 
     @Test
-    fun publisherClearIfMismatchPreservesMatchingScopeAndClearsStaleWorkspaceOrUser() {
+    fun publisherClearIfMismatchPreservesMatchingScopeAndClearsStaleWorkspaceOrUser() = runTest {
         val store = RecordingDynamicShortcutStore()
         store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
         val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
@@ -255,6 +318,185 @@ class OkouDynamicShortcutPublisherTest {
         publisher.clearIfMismatch(identity.copy(userId = "user-b"))
         assertEquals(2, store.clearCount)
         assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
+    }
+
+    @Test
+    fun publisherClearCompletesUnderNonCancellableEvenWhenCallerCancelsWaitingForLock() =
+        runBlocking {
+            val publishEntered = CountDownLatch(1)
+            val allowPublishFinish = CountDownLatch(1)
+            val cleared = CountDownLatch(1)
+            val store =
+                object : DynamicShortcutStore {
+                    @Volatile var persisted: List<DynamicChatShortcut> = emptyList()
+                    @Volatile var clearCount: Int = 0
+
+                    override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
+                        publishEntered.countDown()
+                        assertTrue(allowPublishFinish.await(5, TimeUnit.SECONDS))
+                        persisted = entries
+                    }
+
+                    override fun clear() {
+                        persisted = emptyList()
+                        clearCount++
+                        cleared.countDown()
+                    }
+
+                    override fun clearIfMismatch(userId: String, workspaceId: String): Boolean =
+                        false
+                }
+            val publisher =
+                OkouDynamicShortcutPublisher(store = store, ioDispatcher = Dispatchers.IO) {
+                    "New chat"
+                }
+            val confirmed =
+                ChatListUiState(
+                    threads = listOf(chat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z")),
+                    confirmedAt = 1_000L,
+                )
+
+            try {
+                val publishJob = launch(Dispatchers.IO) { publisher.publish(identity, confirmed) }
+                assertTrue(publishEntered.await(5, TimeUnit.SECONDS))
+
+                val clearJob = launch(start = CoroutineStart.UNDISPATCHED) { publisher.clear() }
+                clearJob.cancel()
+
+                allowPublishFinish.countDown()
+                publishJob.join()
+                clearJob.join()
+                assertTrue(cleared.await(5, TimeUnit.SECONDS))
+                assertEquals(1, store.clearCount)
+                assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
+            } finally {
+                allowPublishFinish.countDown()
+            }
+        }
+
+    @Test
+    fun homeScreenSyncClearAndAwaitWaitsForInFlightClear() = runBlocking {
+        val clearEntered = CountDownLatch(1)
+        val allowClearFinish = CountDownLatch(1)
+        val initial = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val store =
+            object : DynamicShortcutStore {
+                @Volatile var persisted: List<DynamicChatShortcut> = initial
+                @Volatile var clearCount: Int = 0
+
+                override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
+                    persisted = entries
+                }
+
+                override fun clear() {
+                    clearEntered.countDown()
+                    assertTrue(allowClearFinish.await(5, TimeUnit.SECONDS))
+                    persisted = emptyList()
+                    clearCount++
+                }
+
+                override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
+                    if (persisted.isEmpty()) return false
+                    if (persisted.all { it.userId == userId && it.workspaceId == workspaceId }) {
+                        return false
+                    }
+                    clear()
+                    return true
+                }
+            }
+        val publisher =
+            OkouDynamicShortcutPublisher(store = store, ioDispatcher = Dispatchers.IO) {
+                "New chat"
+            }
+        val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val sync =
+            HomeScreenSync(
+                scope = syncScope,
+                dynamicShortcuts = { publisher },
+                widgetSnapshot = { null },
+            )
+        val owner1 = Any()
+        val clearDone = CompletableDeferred<Unit>()
+        try {
+            sync.update(owner1, HomeScreenSource.Clear)
+            assertTrue(clearEntered.await(5, TimeUnit.SECONDS))
+
+            val awaitJob =
+                launch(Dispatchers.IO) {
+                    sync.clearAndAwait(owner1)
+                    clearDone.complete(Unit)
+                }
+            // Detaching owner1 preserves the in-flight Clear until completion.
+            sync.detach(owner1)
+            assertFalse(clearDone.isCompleted)
+
+            allowClearFinish.countDown()
+            awaitJob.join()
+            assertTrue(clearDone.isCompleted)
+            assertEquals(1, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+        } finally {
+            allowClearFinish.countDown()
+            sync.close()
+            syncScope.cancel()
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun homeScreenSyncPreservesConflatedClearsAndIgnoresStaleOwnerDetach() = runTest {
+        val store = RecordingDynamicShortcutStore()
+        store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val publisher =
+            OkouDynamicShortcutPublisher(store = store, ioDispatcher = dispatcher) { "New chat" }
+        val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+        val sync =
+            HomeScreenSync(
+                scope = syncScope,
+                dynamicShortcuts = { publisher },
+                widgetSnapshot = { null },
+                projectionDispatcher = dispatcher,
+            )
+        val owner1 = Any()
+        val owner2 = Any()
+        try {
+            sync.update(owner1, HomeScreenSource.Clear)
+            sync.update(owner1, HomeScreenSource.Hold)
+            advanceUntilIdle()
+            assertEquals(1, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+
+            val confirmed =
+                ChatListUiState(
+                    threads = listOf(chat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z")),
+                    confirmedAt = 1_000L,
+                )
+            publisher.publish(identity, confirmed)
+            assertEquals(1, store.persisted.size)
+
+            sync.update(owner1, HomeScreenSource.Clear)
+            sync.update(owner1, HomeScreenSource.Active(identity))
+            advanceUntilIdle()
+            assertEquals(2, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+
+            // Re-publish org-a, hand ownership to owner2 on org-b, and detach stale owner1 before
+            // dispatch: owner2's Active(org-b) must survive and clear mismatched org-a shortcuts.
+            publisher.publish(identity, confirmed)
+            sync.update(owner1, HomeScreenSource.Active(identity))
+            advanceUntilIdle()
+            assertEquals(1, store.persisted.size)
+
+            sync.update(owner2, HomeScreenSource.Active(identity.copy(workspaceId = "org-b")))
+            sync.detach(owner1)
+            advanceUntilIdle()
+            assertEquals(3, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+        } finally {
+            sync.close()
+            syncScope.cancel()
+        }
     }
 
     private class RecordingDynamicShortcutStore : DynamicShortcutStore {

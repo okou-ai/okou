@@ -32,6 +32,7 @@ import {
 import {
   canonicalizeFirewallBaseUrl,
   expandHostWildcardsInBaseUrl,
+  validateBaseUrlHostPolicy,
 } from "@okouai/connectors/firewall-types";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
@@ -679,8 +680,7 @@ function oauthConfigsEqual(
     left.scopes.every((scope, index) => {
       return scope === right.scopes[index];
     }) &&
-    JSON.stringify(left.authorizationParams) ===
-      JSON.stringify(right.authorizationParams)
+    jsonValuesEqual(left.authorizationParams, right.authorizationParams)
   );
 }
 
@@ -1399,6 +1399,7 @@ function validateTemplateInjections<
 function validateOAuth2Endpoint(
   raw: string,
   label: string,
+  options?: { readonly requirePublicDestination?: boolean },
 ): URL | BadRequestResponse {
   if (!URL.canParse(raw)) {
     return badRequestMessage(`${label} must be a valid URL`);
@@ -1411,6 +1412,19 @@ function validateOAuth2Endpoint(
     return badRequestMessage(
       `${label} must not contain credentials or a fragment`,
     );
+  }
+  if (options?.requirePublicDestination) {
+    const policy = safeSync(() => {
+      validateBaseUrlHostPolicy({
+        base: url.origin,
+        serviceName: label,
+        hostPolicy: { kind: "publicDestination" },
+      });
+      return true;
+    });
+    if ("error" in policy) {
+      return badRequestMessage(`${label} must use a public host`);
+    }
   }
   return url;
 }
@@ -1471,6 +1485,7 @@ function validateOAuthConfigInput(
   const tokenUrl = validateOAuth2Endpoint(
     config.tokenUrl.trim(),
     "OAuth token URL",
+    { requirePublicDestination: true },
   );
   if (isBadRequest(tokenUrl)) {
     return tokenUrl;

@@ -103,6 +103,7 @@ import {
 type ComposerEditorSignals = Pick<
   WorkflowComposerSignals,
   | "editor"
+  | "socialChips$"
   | "deviceChips$"
   | "setContainerRef$"
   | "focus$"
@@ -393,6 +394,7 @@ function composerEditorSignals(
     singleLineOnMobile: options.singleLineOnMobile,
     forwardComposer: options.forwardComposer,
     editor: composer.editor,
+    socialChips$: composer.socialChips$,
     deviceChips$: composer.deviceChips$,
     setContainerRef$: composer.setContainerRef$,
     focus$: composer.focus$,

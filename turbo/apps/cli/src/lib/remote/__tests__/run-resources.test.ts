@@ -5,7 +5,7 @@ import { createServer, type Socket } from "node:net";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
 import { http, HttpResponse } from "msw";
 import { it, expect, vi } from "vitest";
-import { piControlFixture } from "../../../test/fixtures/pi-control";
+import { agentContextFixture } from "../../../test/fixtures/agent-context";
 import { testContext } from "../../../test/cli-context";
 import { piContextService } from "../agent-context";
 import { publishSandbox } from "../sandbox-node";
@@ -40,7 +40,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 it("replays a visited computer and live connectors without a task summary", async ({
   onTestFinished,
 }) => {
-  const guest = await piControlFixture();
+  const guest = await agentContextFixture();
   const run = guest.env.OKOU_RUN_ID;
   vi.stubEnv("OKOU_TOKEN", guest.env.OKOU_TOKEN);
   const connectionId = randomUUID();
@@ -125,7 +125,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
   tunnel.close("completed before opening the panel");
   for (let i = 0; i < 2; i++) {
     const viewer = guest.connect("T");
-    const frame = await viewer.next(undefined);
+    const frame = await viewer.next();
     expect(frame.panel).toStrictEqual({
       tasks: [],
       connectors: ["axiom", "clerk"],

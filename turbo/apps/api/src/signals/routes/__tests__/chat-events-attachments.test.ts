@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomUUID } from "node:crypto";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import type {
@@ -131,6 +133,38 @@ describe("CHAT-02: generation templates and attachments", () => {
     const tracker = createRunTracker(entitled.actor);
     return { ...entitled, s3, tracker };
   }
+
+  it("uses the selected social layout in the active image run when image categories are enabled", async () => {
+    const { actor, tracker } = await setupEntitledMemberWithStorage();
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.ComposerImageCategories]: true,
+    });
+    const prompt = "Introduce the new collection.";
+    const launched = await fixture.sendChatRun(actor, {
+      prompt,
+      userMessage: {
+        version: 1,
+        parts: [
+          {
+            type: "template",
+            titleSnapshot: "Solar Veil",
+            template: {
+              type: "illustration",
+              selection: {
+                illustrationStyleId: "social-image:solar-veil:X:header",
+              },
+            },
+          },
+          { type: "text", text: prompt },
+        ],
+      },
+    });
+    const { execution } = await fixture.runExecution(launched.runId);
+    tracker.track(launched.runId, execution.sandboxToken);
+    expect(execution.prompt).toContain(prompt);
+    expect(execution.prompt).toContain("1500x500");
+    expect(execution.prompt).toContain("social-v1/solar-veil/header.webp");
+  });
 
   it(
     "chat-events-attachments-021 includes cover capture and publishing guidance for templates and revisions",

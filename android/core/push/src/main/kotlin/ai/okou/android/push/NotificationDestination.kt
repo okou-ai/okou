@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+const val MAX_EXTERNAL_IDENTIFIER_LENGTH = 512
+
 private const val UUID_HEX = "[0-9a-fA-F]"
 internal val PushUuidPattern =
     Regex(
@@ -13,7 +15,16 @@ internal val PushUuidPattern =
             "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff",
     )
 
-internal const val MAX_NOTIFICATION_IDENTIFIER_LENGTH = 512
+internal const val MAX_NOTIFICATION_IDENTIFIER_LENGTH = MAX_EXTERNAL_IDENTIFIER_LENGTH
+
+fun isValidExternalUuid(value: String): Boolean = PushUuidPattern.matches(value)
+
+fun safeIntentStringExtra(intent: Intent, name: String): String? =
+    try {
+        intent.getStringExtra(name)?.trim()?.takeIf { it.isNotEmpty() }
+    } catch (_: RuntimeException) {
+        null
+    }
 
 data class NotificationDestination(
     val id: String = UUID.randomUUID().toString(),
@@ -75,21 +86,23 @@ class WorkspaceNotificationTap(
 fun extractNotificationDestination(intent: Intent?): NotificationDestination? {
     if (intent == null) return null
     if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
-    val userId = safeStringExtra(intent, PushNotificationRenderer.EXTRA_USER_ID) ?: return null
+    val userId =
+        safeIntentStringExtra(intent, PushNotificationRenderer.EXTRA_USER_ID) ?: return null
     val workspaceId =
-        safeStringExtra(intent, PushNotificationRenderer.EXTRA_WORKSPACE_ID) ?: return null
-    val threadId = safeStringExtra(intent, PushNotificationRenderer.EXTRA_THREAD_ID) ?: return null
-    val runId = safeStringExtra(intent, PushNotificationRenderer.EXTRA_RUN_ID) ?: return null
+        safeIntentStringExtra(intent, PushNotificationRenderer.EXTRA_WORKSPACE_ID) ?: return null
+    val threadId =
+        safeIntentStringExtra(intent, PushNotificationRenderer.EXTRA_THREAD_ID) ?: return null
+    val runId = safeIntentStringExtra(intent, PushNotificationRenderer.EXTRA_RUN_ID) ?: return null
     val notificationId =
-        safeStringExtra(intent, PushNotificationRenderer.EXTRA_NOTIFICATION_ID) ?: return null
+        safeIntentStringExtra(intent, PushNotificationRenderer.EXTRA_NOTIFICATION_ID) ?: return null
     if (
-        userId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH ||
-            workspaceId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH ||
-            notificationId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH
+        userId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH ||
+            workspaceId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH ||
+            notificationId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH
     ) {
         return null
     }
-    if (!PushUuidPattern.matches(threadId) || !PushUuidPattern.matches(runId)) return null
+    if (!isValidExternalUuid(threadId) || !isValidExternalUuid(runId)) return null
     return NotificationDestination(
         userId = userId,
         workspaceId = workspaceId,
@@ -112,10 +125,3 @@ fun clearNotificationDestinationExtras(intent: Intent?) {
         // Ignore malformed external intent extras.
     }
 }
-
-private fun safeStringExtra(intent: Intent, name: String): String? =
-    try {
-        intent.getStringExtra(name)?.trim()?.takeIf { it.isNotEmpty() }
-    } catch (_: RuntimeException) {
-        null
-    }

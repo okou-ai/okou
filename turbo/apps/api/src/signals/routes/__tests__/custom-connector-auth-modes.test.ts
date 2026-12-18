@@ -19,7 +19,10 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
+import {
+  createConnectorBddApi,
+  mockCustomConnectorOAuth2Provider,
+} from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -933,6 +936,114 @@ describe("Custom connector authentication modes", () => {
     expect(errorOf(requiresSecretAgain.body).message).toBe(
       "OAuth client secret is required",
     );
+  });
+
+  it("custom-connector-auth-modes-035 preserves storageVersion and connected accounts on non-OAuth edits with multi-length authorizationParams", async () => {
+    const admin = bdd.user();
+    const provider = mockCustomConnectorOAuth2Provider(context, {
+      initialExpiresIn: 3600,
+    });
+    const endpoint = `https://${uniqueHost("params-mcp")}/mcp`;
+    const baseBody = {
+      kind: "mcp" as const,
+      displayName: "Multi-Param OAuth MCP",
+      endpoint,
+      transport: "streamable-http" as const,
+      authMode: "oauth" as const,
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+      oauthConfig: {
+        providerAdapter: "standard" as const,
+        clientId: "params-client",
+        authorizationUrl: provider.authorizationUrl,
+        tokenUrl: provider.tokenUrl,
+        tokenEndpointAuthMethod: "none" as const,
+        pkceMethod: "S256" as const,
+        scopes: ["mcp.read"],
+        authorizationParams: {
+          access_type: "offline",
+          prompt: "consent",
+          resource: endpoint,
+        },
+      },
+    };
+    const created = await createMcp(admin, baseBody);
+    const authUrl = await connectors.startCustomConnectorOAuth2(
+      admin,
+      created.id,
+    );
+    const state = new URL(authUrl).searchParams.get("state");
+    if (!state) {
+      throw new Error("Expected OAuth state");
+    }
+    const callback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state,
+        code: `code-${randomUUID()}`,
+      });
+    expect(callback.body.status).toBe("success");
+
+    const updated = await updateMcp(admin, created.id, {
+      ...baseBody,
+      displayName: "Multi-Param OAuth MCP Renamed",
+    });
+    expect(updated.storageVersion).toBe(created.storageVersion);
+    const accounts = await connectors.listCustomConnectorAccounts(
+      admin,
+      created.id,
+    );
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({
+      connectionStatus: "connected",
+      reconnectReason: null,
+    });
+  });
+
+  it("custom-connector-auth-modes-036 rejects non-public IP literal tokenUrl on create and update without echoing it", async () => {
+    const admin = bdd.user();
+    const unsafeTokenUrl = "https://127.0.0.1/oauth/token?secret=1";
+    const validBody = httpOAuthBodyFor([`https://${uniqueHost("api")}/v1/`]);
+
+    const rejectedCreate = await connectors.requestCreateCustomConnector(
+      admin,
+      {
+        ...validBody,
+        oauthConfig: {
+          ...validBody.oauthConfig!,
+          tokenUrl: unsafeTokenUrl,
+        },
+      },
+      [400],
+    );
+    const createError = errorOf(rejectedCreate.body);
+    expect(createError.code).toBe("BAD_REQUEST");
+    expect(createError.message).toBe("OAuth token URL must use a public host");
+    expect(createError.message).not.toContain("127.0.0.1");
+
+    const created = await connectors.createCustomConnector(admin, validBody);
+    const rejectedUpdate = await connectors.requestUpdateCustomConnector(
+      admin,
+      created.id,
+      {
+        ...validBody,
+        oauthConfig: {
+          ...validBody.oauthConfig!,
+          tokenUrl: unsafeTokenUrl,
+          clientSecret: `rotated-${randomUUID()}`,
+        },
+      },
+      [400],
+    );
+    const updateError = errorOf(rejectedUpdate.body);
+    expect(updateError.code).toBe("BAD_REQUEST");
+    expect(updateError.message).toBe("OAuth token URL must use a public host");
+    expect(updateError.message).not.toContain("127.0.0.1");
   });
 });
 
