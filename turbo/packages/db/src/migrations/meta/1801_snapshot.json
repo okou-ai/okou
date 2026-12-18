@@ -1,5 +1,5 @@
 {
-  "id": "2aa2a473-9ebc-40fb-93d6-0bf847fa6717",
+  "id": "de3c9e64-b05b-46b6-b367-37c93d8dde36",
   "prevId": "82ffa051-8f12-4c5f-bba9-d7f7e4337948",
   "version": "7",
   "dialect": "postgresql",
@@ -26235,40 +26235,6 @@
           "method": "btree",
           "with": {}
         },
-        "uq_projects_org_user_connection_path": {
-          "name": "uq_projects_org_user_connection_path",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "connection_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"projects\".\"connection_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_projects_connection_active": {
           "name": "idx_projects_connection_active",
           "columns": [
@@ -26743,74 +26709,6 @@
           "value": "\"remote_member_grants\".\"action\" IN ('allow','deny','ask') AND (\"remote_member_grants\".\"action\" = 'allow' OR \"remote_member_grants\".\"expires_at\" IS NULL)"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.remote_member_versions": {
-      "name": "remote_member_versions",
-      "schema": "",
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "control": {
-          "name": "control",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "network": {
-          "name": "network",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "remote_member_versions_share_fk": {
-          "name": "remote_member_versions_share_fk",
-          "tableFrom": "remote_member_versions",
-          "tableTo": "remote_shares",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "connection_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "remote_member_versions_connection_id_user_id_pk": {
-          "name": "remote_member_versions_connection_id_user_id_pk",
-          "columns": [
-            "connection_id",
-            "user_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.remote_pipes": {

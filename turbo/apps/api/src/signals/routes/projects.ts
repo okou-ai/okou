@@ -43,15 +43,6 @@ const conflict = Object.freeze({
     },
   },
 });
-const duplicateFolderConflict = Object.freeze({
-  status: 409 as const,
-  body: {
-    error: {
-      code: "PROJECT_FOLDER_ALREADY_EXISTS",
-      message: "A project for this folder already exists",
-    },
-  },
-});
 const projectReadAuth = {
   requireOrganization: true,
   requiredCapability: "project:read",
@@ -62,12 +53,7 @@ const projectWriteAuth = {
   requiredCapability: "project:write",
 } as const;
 
-function mutationErrorResponse(
-  result: "conflict" | "duplicate_folder" | "missing",
-) {
-  if (result === "duplicate_folder") {
-    return duplicateFolderConflict;
-  }
+function mutationErrorResponse(result: "conflict" | "missing") {
   return result === "conflict" ? conflict : unavailable;
 }
 

@@ -5059,8 +5059,15 @@
     {
       "idx": 1801,
       "version": "7",
-      "when": 1797606645300,
-      "tag": "1801_remote_member_versions",
+      "when": 1797604487854,
+      "tag": "1801_allow_shared_project_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 1802,
+      "version": "7",
+      "when": 1797608031113,
+      "tag": "1802_remote_member_versions",
       "breakpoints": true
     }
   ]

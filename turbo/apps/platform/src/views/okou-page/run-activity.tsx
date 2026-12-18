@@ -80,7 +80,14 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
       >
         <div className="divide-y divide-divider [&>section]:py-4">
           {tasks.length > 0 && <ActivityTasks tasks={tasks} />}
-          {agents.length > 0 && <Subagents agents={agents} />}
+          {agents.length > 0 && (
+            <Subagents
+              agents={agents}
+              title={t(($) => {
+                return $.agentContext.activity.subagents;
+              })}
+            />
+          )}
           {connectors.length > 0 && (
             <section>
               <h3 className={heading}>
