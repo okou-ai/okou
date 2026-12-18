@@ -296,13 +296,13 @@ internal class PackageOpenConfirmationTest {
             val cache = File(compose.activity.cacheDir, "artifact-shares")
             val beforeCopies = cache.list()?.toSet().orEmpty()
 
+            val moreControl =
+                hasContentDescription(moreDesc) and
+                    hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+
             fun tapOverflowOpenWith() {
-                compose
-                    .onNode(
-                        hasContentDescription(moreDesc) and
-                            hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
-                    )
-                    .performClick()
+                compose.waitUntilExactlyOneExists(moreControl, 5_000)
+                compose.onNode(moreControl).performClick()
                 compose.waitUntilExactlyOneExists(hasText(openWithLabel), 5_000)
                 compose.onNodeWithText(openWithLabel).performClick()
             }
@@ -334,11 +334,11 @@ internal class PackageOpenConfirmationTest {
             compose.runOnIdle { fileState.value = LocalFileState.Unavailable }
             compose.waitForIdle()
             compose.onNodeWithText(title).assertDoesNotExist()
+            compose.onNode(moreControl).assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
 
             // Restoring file and confirming launches ACTION_VIEW with package-archive MIME.
             compose.runOnIdle { fileState.value = LocalFileState.Ready(file) }
-            compose.waitForIdle()
             tapOverflowOpenWith()
             compose.waitUntilExactlyOneExists(hasText(title), 5_000)
             compose.onNodeWithText(confirm).performClick()
