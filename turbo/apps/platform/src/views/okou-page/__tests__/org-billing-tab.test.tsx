@@ -4,6 +4,7 @@ import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-r
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import userEvent from "@testing-library/user-event";
 import {
+  billingStatusContract,
   billingUsagePackManagementContract,
   billingUsagePackMigrationContract,
   billingConcurrencySubscriptionContract,
@@ -85,6 +86,32 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
     "Choose a paid package for each member in the next step, or select No package.",
   );
   expect(within(chooser).queryByRole("combobox")).not.toBeInTheDocument();
+});
+test("Plan chooser hides fallback prices and Pro slot counts until billing and catalog resolve", async () => {
+  const billingReady = createDeferredPromise<void>(context.signal);
+  const catalogReady = createDeferredPromise<void>(context.signal);
+  context.mocks.api(billingStatusContract.get, async ({ respond }) => {
+    await billingReady.promise;
+    return respond(200, {
+      ...billing("limited-free-1"),
+      proPlanConcurrencyLimit: 2,
+    });
+  });
+  packages(context, catalogReady.promise, 400);
+  await openWorkspace(context, "/?settings=billing&billingView=plans");
+  const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
+  const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
+  const team = within(chooser).getByRole("article", { name: "Team plan" });
+  expect(pro).not.toHaveTextContent(/cloud computers/);
+  expect(team).not.toHaveTextContent(/\$160|\$180/);
+  expect(findAction("Start with Pro", chooser)).toBeUndefined();
+  expect(findAction("Start with Team", chooser)).toBeUndefined();
+
+  billingReady.resolve();
+  catalogReady.resolve();
+  await action("Start with Pro", chooser);
+  expect(pro).toHaveTextContent("2 cloud computers for you");
+  expect(team).toHaveTextContent("from $420/month · 21,234 credits");
 });
 async function openPlanChooserWithEnterprise(enabled: boolean) {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
@@ -899,8 +926,9 @@ test("org-billing-tab-024 An ending Team plan can switch to Pro directly from pl
 const september = "2026-09-01T12:00:00.000Z";
 function conversion(
   status: "eligible" | "previewed" | "scheduled" = "eligible",
+  catalogReady?: () => Promise<void>,
 ) {
-  packages(context);
+  packages(context, catalogReady);
   setBilling(context, () => {
     return billing("team", { currentPeriodEnd: september });
   });
@@ -1018,6 +1046,38 @@ function conversion(
     },
   );
 }
+test.each(["Team", "Pro"] as const)(
+  "A %s conversion waits for refreshed package prices before confirmation",
+  async (tier) => {
+    const refreshed = createDeferredPromise<void>(context.signal);
+    let refreshing = false;
+    conversion("eligible", () => {
+      return refreshing ? refreshed.promise : Promise.resolve();
+    });
+    const config = await chooseCard(tier, "Convert plan");
+    await pick("Beck", /^\$50 ·/);
+    click(await action("Review conversion", config));
+    const review = await screen.findByRole("dialog", {
+      name: "Review plan conversion",
+    });
+    await expect(action("Confirm", review)).resolves.toBeEnabled();
+    expect(review).toHaveTextContent("Member packages$70");
+
+    refreshing = true;
+    context.mocks.ably.trigger("billing:changed", {});
+    await expect(
+      within(review).findByRole("status", { busy: true }),
+    ).resolves.toBeInTheDocument();
+    expect(findAction("Confirm", review)).toBeUndefined();
+
+    refreshed.resolve();
+    await expect(action("Confirm", review)).resolves.toBeEnabled();
+    expect(review).toHaveTextContent("Member packages$70");
+    expect(review).toHaveTextContent(
+      tier === "Team" ? "$229.50/month" : "$70/month",
+    );
+  },
+);
 test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new Team bill keeps Legacy active until September", async () => {
   conversion();
   const config = await chooseCard("Team", "Convert plan");

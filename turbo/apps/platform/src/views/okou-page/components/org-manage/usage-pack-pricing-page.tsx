@@ -108,11 +108,37 @@ import {
   type UsagePackFormats,
 } from "./usage-pack-options.ts";
 
-interface UsagePackPlan {
-  readonly slots: number;
+interface UsagePackPlanDisplay {
+  readonly slots: number | null;
   readonly tier: UsagePackPlanTier;
-  readonly basePriceUsd: number;
+  readonly basePriceUsd: number | null;
   readonly image: string;
+}
+
+interface UsagePackPlan extends UsagePackPlanDisplay {
+  readonly slots: number;
+  readonly basePriceUsd: number;
+}
+
+function isResolvedUsagePackPlan(
+  plan: UsagePackPlanDisplay,
+): plan is UsagePackPlan {
+  return plan.basePriceUsd !== null && plan.slots !== null;
+}
+
+function resolvedUsagePackPlan(
+  plan: UsagePackPlanDisplay | undefined,
+  catalogReady: boolean,
+): UsagePackPlan | null {
+  return plan && catalogReady && isResolvedUsagePackPlan(plan) ? plan : null;
+}
+
+function resolveUsagePackPlans(
+  plans: readonly [UsagePackPlanDisplay, UsagePackPlanDisplay],
+): readonly [UsagePackPlan, UsagePackPlan] | null {
+  return isResolvedUsagePackPlan(plans[0]) && isResolvedUsagePackPlan(plans[1])
+    ? [plans[0], plans[1]]
+    : null;
 }
 
 interface MemberDisplay {
@@ -139,13 +165,16 @@ type PlanSelectionAction =
   | "unavailable"
   | "upgrade";
 
-function useUsagePackPlans() {
+function useUsagePackPlans(): readonly [
+  UsagePackPlanDisplay,
+  UsagePackPlanDisplay,
+] {
   const billing = useLastResolved(billingStatusAsync$);
   const catalog = useLoadable(usagePackCatalogResponse$);
   return [
     {
       tier: "pro",
-      slots: billing ? billing.proPlanConcurrencyLimit : 3,
+      slots: billing ? billing.proPlanConcurrencyLimit : null,
       basePriceUsd: 0,
       image: planProImg,
     },
@@ -153,19 +182,19 @@ function useUsagePackPlans() {
       tier: "team",
       slots: 10,
       basePriceUsd:
-        catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : 160,
+        catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : null,
       image: planTeamImg,
     },
-  ] as const satisfies readonly UsagePackPlan[];
+  ];
 }
 
 const USAGE_PACK_DOWNGRADE_NOTICE_CLASS =
   "border border-yellow-200/70 bg-yellow-50/70 text-yellow-800 dark:border-yellow-400/20 dark:bg-yellow-400/10 dark:text-yellow-200";
 
-function usagePackPlan(
-  plans: ReturnType<typeof useUsagePackPlans>,
+function usagePackPlan<T extends UsagePackPlanDisplay>(
+  plans: readonly [T, T],
   tier: UsagePackPlanTier,
-): UsagePackPlan {
+): T {
   return tier === "pro" ? plans[0] : plans[1];
 }
 
@@ -945,21 +974,23 @@ function PlanPrice({
    presenting shared workflows, member management, or permissions as exclusive. */
 function planHighlights(
   computers: boolean,
-  plan: UsagePackPlan,
+  plan: UsagePackPlanDisplay,
   numberFormat: Intl.NumberFormat,
-): readonly string[] {
-  const slots = numberFormat.format(plan.slots);
+): readonly (string | null)[] {
+  const slots = plan.slots === null ? null : numberFormat.format(plan.slots);
   const { tier } = plan;
   if (tier === "team") {
     return [
-      i18n.t(
-        ($) => {
-          return computers
-            ? $.computers.plan
-            : $.billing.plans.highlights.teamCloudComputers;
-        },
-        { slots },
-      ),
+      slots === null
+        ? null
+        : i18n.t(
+            ($) => {
+              return computers
+                ? $.computers.plan
+                : $.billing.plans.highlights.teamCloudComputers;
+            },
+            { slots },
+          ),
       i18n.t(($) => {
         return computers
           ? $.computers.increase
@@ -983,14 +1014,16 @@ function planHighlights(
     ];
   }
   return [
-    i18n.t(
-      ($) => {
-        return computers
-          ? $.computers.plan
-          : $.billing.plans.highlights.cloudComputers;
-      },
-      { slots },
-    ),
+    slots === null
+      ? null
+      : i18n.t(
+          ($) => {
+            return computers
+              ? $.computers.plan
+              : $.billing.plans.highlights.cloudComputers;
+          },
+          { slots },
+        ),
     i18n.t(($) => {
       return $.billing.plans.highlights.create;
     }),
@@ -1044,14 +1077,14 @@ function PlanHighlights({
   plan,
   security,
 }: {
-  readonly plan: UsagePackPlan;
+  readonly plan: UsagePackPlanDisplay;
   readonly security: boolean;
 }) {
   const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
   const { tier } = plan;
-  const highlights = [
+  const highlights: (string | null)[] = [
     ...planHighlights(computers, plan, numberFormat),
     ...(tier === "team"
       ? [
@@ -1088,7 +1121,7 @@ function PlanHighlights({
         {highlights.map((item) => {
           return (
             <li
-              key={item}
+              key={item ?? "pending-slots"}
               className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
             >
               <Check
@@ -1096,7 +1129,11 @@ function PlanHighlights({
                 aria-hidden
                 className="mt-px shrink-0 text-muted-foreground"
               />
-              <span className="min-w-0">{item}</span>
+              {item === null ? (
+                <Skeleton className="mt-0.5 h-4 w-40" />
+              ) : (
+                <span className="min-w-0">{item}</span>
+              )}
             </li>
           );
         })}
@@ -1120,7 +1157,7 @@ function PlanSelectionCard({
   readonly primary: boolean;
   readonly security: boolean;
   readonly onAction: () => void;
-  readonly plan: UsagePackPlan;
+  readonly plan: UsagePackPlanDisplay;
 }) {
   const name = planName(plan.tier);
   const actionLabel =
@@ -1184,7 +1221,7 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      {catalog ? (
+      {catalog && plan.basePriceUsd !== null ? (
         <PlanPrice
           tier={plan.tier}
           basePriceUsd={plan.basePriceUsd}
@@ -1699,7 +1736,10 @@ function PlanSelectionStep({
       >
         {plans.map((plan, index) => {
           const action =
-            catalog && resolveAction && onAction
+            catalog &&
+            resolveAction &&
+            onAction &&
+            isResolvedUsagePackPlan(plan)
               ? resolveAction(plan.tier)
               : "loading";
           return (
@@ -2822,11 +2862,15 @@ function PackageConfigurationStep({
   const managementAnalysis = management
     ? analyzeManagedSubscription(management, members, plan, selections)
     : null;
+  const currentPlan = management ? usagePackPlan(plans, management.tier) : null;
   const comparisonRows =
-    management && managementAnalysis?.hasConfigurationChange
+    management &&
+    currentPlan &&
+    isResolvedUsagePackPlan(currentPlan) &&
+    managementAnalysis?.hasConfigurationChange
       ? managedSubscriptionComparisonRows({
           computers,
-          currentPlan: usagePackPlan(plans, management.tier),
+          currentPlan,
           currentTotals: sumUsagePackTotals(
             managementAnalysis.allocations.map(managedUsagePackSelection),
             catalog,
@@ -2975,7 +3019,7 @@ function MigrationReviewStep({
 }: {
   readonly memberUsagePacks: readonly MemberUsagePack[] | undefined;
   readonly previewState: UsagePackMigrationPreviewState;
-  readonly totals: MemberUsageTotals;
+  readonly totals: MemberUsageTotals | null;
 }) {
   const pageSignal = useGet(pageSignal$);
   const plans = useUsagePackPlans();
@@ -2984,8 +3028,9 @@ function MigrationReviewStep({
   );
   const confirming = confirmLoadable.state === "loading";
   const { preview } = previewState;
-  if (previewState.kind === "revision" && !memberUsagePacks) {
-    return null;
+  const plan = usagePackPlan(plans, preview.targetTier);
+  if (!isResolvedUsagePackPlan(plan) || !memberUsagePacks || !totals) {
+    return <MemberLedgerSkeleton />;
   }
 
   return (
@@ -2997,7 +3042,7 @@ function MigrationReviewStep({
       </p>
       <ManagedSubscriptionSummaryDetails
         monthlyTotalCents={preview.nextRecurringAmountCents}
-        plan={usagePackPlan(plans, preview.targetTier)}
+        plan={plan}
         totals={{
           bonusCredits: preview.bonusCredits,
           totalCredits: preview.totalCredits,
@@ -3033,7 +3078,7 @@ function MigrationReviewStep({
         }
         onAction={() => {
           const args =
-            previewState.kind === "revision" && memberUsagePacks
+            previewState.kind === "revision"
               ? ({
                   kind: "revision",
                   migrationId: preview.migrationId,
@@ -3114,8 +3159,8 @@ function migrationConfigurationViewState({
   totals,
 }: {
   readonly computers: boolean;
-  readonly plans: ReturnType<typeof useUsagePackPlans>;
-  readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly plans: readonly [UsagePackPlan, UsagePackPlan];
+  readonly catalog: readonly MemberUsagePackOption[];
   readonly configuration: UsagePackMigrationConfiguration | null;
   readonly defaultUsage: MemberUsageSelection;
   readonly formats: UsagePackFormats;
@@ -3162,21 +3207,19 @@ function migrationConfigurationViewState({
   const hasConfigurationChange =
     members !== undefined &&
     migrationConfigurationChanged(configuration, plan.tier, requested);
-  const revisionRows = catalog
-    ? managedSubscriptionComparisonRows({
-        computers,
-        currentPlan: usagePackPlan(plans, configuration.tier),
-        currentTotals: sumUsagePackTotals(
-          configuration.memberUsagePacks.map((selection) => {
-            return selection.usagePackUsd;
-          }),
-          catalog,
-        ),
-        formats,
-        plan,
-        totals,
-      })
-    : [];
+  const revisionRows = managedSubscriptionComparisonRows({
+    computers,
+    currentPlan: usagePackPlan(plans, configuration.tier),
+    currentTotals: sumUsagePackTotals(
+      configuration.memberUsagePacks.map((selection) => {
+        return selection.usagePackUsd;
+      }),
+      catalog,
+    ),
+    formats,
+    plan,
+    totals,
+  });
   return {
     comparisonRows: hasConfigurationChange ? revisionRows : undefined,
     hasConfigurationChange,
@@ -3211,36 +3254,61 @@ function UsagePackMigrationPage({
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
   const plans = useUsagePackPlans();
-  const plan = usagePackPlan(plans, targetTier);
+  const resolvedPlans = resolveUsagePackPlans(plans);
   const totals = catalog
     ? memberUsageTotals(members ?? [], selections, catalog, defaultUsage)
-    : { bonusCredits: 0, totalCredits: 0, totalUsd: 0 };
-  const viewState = migrationConfigurationViewState({
-    computers,
-    plans,
-    catalog,
-    configuration,
-    defaultUsage,
-    formats: { number: numberFormat, usdWhole: usdWholeFormat },
-    members,
-    migrationId,
-    plan,
-    selections,
-    sourceTier,
-    totals,
-  });
+    : null;
   const expectedPreviewKind =
-    viewState.revising && migrationId ? "revision" : "initial";
+    configuration !== null && migrationId !== null ? "revision" : "initial";
   if (migrationPreview?.kind === expectedPreviewKind) {
+    if (catalogLoadable.state === "hasError") {
+      return (
+        <p role="status" className="text-sm text-muted-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.loadError;
+          })}
+        </p>
+      );
+    }
     return (
       <MigrationReviewStep
-        memberUsagePacks={members ? viewState.requested : undefined}
+        memberUsagePacks={
+          members
+            ? checkoutMemberUsagePacks(members, selections, defaultUsage)
+            : undefined
+        }
         previewState={migrationPreview}
         totals={totals}
       />
     );
   }
-  const canReview = hasPaidMemberUsagePack(viewState.requested);
+  const ready =
+    catalog && resolvedPlans && totals
+      ? (() => {
+          const plan = usagePackPlan(resolvedPlans, targetTier);
+          const viewState = migrationConfigurationViewState({
+            computers,
+            plans: resolvedPlans,
+            catalog,
+            configuration,
+            defaultUsage,
+            formats: { number: numberFormat, usdWhole: usdWholeFormat },
+            members,
+            migrationId,
+            plan,
+            selections,
+            sourceTier,
+            totals,
+          });
+          return {
+            catalog,
+            plan,
+            totals,
+            viewState,
+            canReview: hasPaidMemberUsagePack(viewState.requested),
+          };
+        })()
+      : null;
   return (
     <div
       className="flex flex-col gap-5 outline-none flex-1"
@@ -3248,21 +3316,21 @@ function UsagePackMigrationPage({
       role="group"
       tabIndex={-1}
     >
-      {!catalog ? (
+      {!ready ? (
         <div className="h-80 animate-pulse rounded-xl bg-muted/40" />
       ) : (
         <>
           <MemberUsageConfiguration
-            catalog={catalog}
-            comparisonRows={viewState.comparisonRows}
+            catalog={ready.catalog}
+            comparisonRows={ready.viewState.comparisonRows}
             defaultUsage={defaultUsage}
             management={null}
             members={members}
-            plan={plan}
-            totals={totals}
+            plan={ready.plan}
+            totals={ready.totals}
           />
           <div className="mt-auto">
-            {members && !canReview && (
+            {members && !ready.canReview && (
               <p className="text-sm text-muted-foreground">
                 {i18n.t(($) => {
                   return $.billing.plans.usagePacks.paidPackageRequired;
@@ -3270,12 +3338,12 @@ function UsagePackMigrationPage({
               </p>
             )}
             <MigrationOrderSummary
-              canReview={canReview}
+              canReview={ready.canReview}
               effectiveAt={effectiveAt}
-              hasConfigurationChange={viewState.hasConfigurationChange}
-              migrationId={viewState.revising ? migrationId : null}
-              plan={plan}
-              requested={viewState.requested}
+              hasConfigurationChange={ready.viewState.hasConfigurationChange}
+              migrationId={ready.viewState.revising ? migrationId : null}
+              plan={ready.plan}
+              requested={ready.viewState.requested}
             />
           </div>
         </>
@@ -3410,6 +3478,70 @@ export function UsagePackPricingContent({
      Stripe from the configuration step, so it has no third step to count. */
   const preview = management === null ? null : changePreview;
   const reviewing = selectedPlan !== undefined && preview !== null;
+  const resolvedSelectedPlan = resolvedUsagePackPlan(
+    selectedPlan,
+    catalog !== null,
+  );
+  const stepBody = !selectedPlan ? (
+    <PlanSelectionStep
+      showEnterprise
+      catalog={catalog}
+      onAction={(plan, action) => {
+        if (action === "disabled" || action === "unavailable") {
+          return;
+        }
+        if (
+          plan === "pro" &&
+          action === "downgrade" &&
+          onReplaceCancellationWithPro
+        ) {
+          onReplaceCancellationWithPro();
+          return;
+        }
+        setMemberUsageSelections(
+          management
+            ? Object.fromEntries(
+                management.allocations.map((allocation) => {
+                  return [
+                    allocation.memberId,
+                    managedUsagePackSelection(allocation),
+                  ] as const;
+                }),
+              )
+            : {},
+        );
+        setSelectedPlan(plan);
+      }}
+      resolveAction={
+        !managementLoaded
+          ? undefined
+          : (targetTier) => {
+              return usagePackPlanAction(
+                checkoutAllowed,
+                grantedPlanCheckoutAllowed,
+                currentTier,
+                management?.tier ?? null,
+                targetTier,
+              );
+            }
+      }
+    />
+  ) : resolvedSelectedPlan && catalog && managementLoaded ? (
+    <PackageConfigurationStep
+      catalog={catalog}
+      configuresGrantedPlan={
+        grantedPlanCheckoutAllowed && currentTier === resolvedSelectedPlan.tier
+      }
+      management={management}
+      plan={resolvedSelectedPlan}
+      preview={preview}
+    />
+  ) : (
+    <MemberLedgerSkeleton
+      plan={resolvedSelectedPlan ?? undefined}
+      rows={management?.allocations.length}
+    />
+  );
   return (
     <PricingStepContent
       flush={!selectedPlan}
@@ -3425,66 +3557,7 @@ export function UsagePackPricingContent({
             : undefined
       }
     >
-      {selectedPlan && (!catalog || !managementLoaded) ? (
-        <MemberLedgerSkeleton
-          plan={catalog ? selectedPlan : undefined}
-          rows={management?.allocations.length}
-        />
-      ) : selectedPlan && catalog ? (
-        <PackageConfigurationStep
-          catalog={catalog}
-          configuresGrantedPlan={
-            grantedPlanCheckoutAllowed && currentTier === selectedPlan.tier
-          }
-          management={management}
-          plan={selectedPlan}
-          preview={preview}
-        />
-      ) : (
-        <PlanSelectionStep
-          showEnterprise
-          catalog={catalog}
-          onAction={(plan, action) => {
-            if (action === "disabled" || action === "unavailable") {
-              return;
-            }
-            if (
-              plan === "pro" &&
-              action === "downgrade" &&
-              onReplaceCancellationWithPro
-            ) {
-              onReplaceCancellationWithPro();
-              return;
-            }
-            setMemberUsageSelections(
-              management
-                ? Object.fromEntries(
-                    management.allocations.map((allocation) => {
-                      return [
-                        allocation.memberId,
-                        managedUsagePackSelection(allocation),
-                      ] as const;
-                    }),
-                  )
-                : {},
-            );
-            setSelectedPlan(plan);
-          }}
-          resolveAction={
-            !managementLoaded
-              ? undefined
-              : (targetTier) => {
-                  return usagePackPlanAction(
-                    checkoutAllowed,
-                    grantedPlanCheckoutAllowed,
-                    currentTier,
-                    management?.tier ?? null,
-                    targetTier,
-                  );
-                }
-          }
-        />
-      )}
+      {stepBody}
     </PricingStepContent>
   );
 }
