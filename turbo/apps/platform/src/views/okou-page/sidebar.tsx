@@ -17,8 +17,7 @@ import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
-  chatRailDestination$,
-  isChatRoute,
+  chatRailNavigation$,
   showChatListToggle$,
   toggleSidebarOff$,
   handleAccountAction$,
@@ -307,8 +306,7 @@ function OkouRailIcon({ className }: { className?: string }) {
 }
 
 function LabeledChatRailLink() {
-  const inChatRoute = isChatRoute(useGet(activeRoute$));
-  const destination = useGet(chatRailDestination$);
+  const { active, destination } = useGet(chatRailNavigation$);
   const assistantName = useGet(assistantName$);
   const showInbox = useSet(showChatThreadInbox$);
   return (
@@ -318,8 +316,8 @@ function LabeledChatRailLink() {
       navOptions={destination.options}
       label={assistantName}
       icon={OkouRailIcon}
-      isActive={inChatRoute}
-      onNavigate={inChatRoute ? showInbox : undefined}
+      isActive={active}
+      onNavigate={active ? showInbox : undefined}
     />
   );
 }
