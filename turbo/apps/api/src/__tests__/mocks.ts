@@ -1,4 +1,5 @@
 import type {
+  AbortMultipartUploadCommandInput,
   CompleteMultipartUploadCommandInput,
   CreateMultipartUploadCommandInput,
   DeleteObjectsCommandInput,
@@ -830,9 +831,9 @@ export function browserUseCdpHandler(
 vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   type RequestOptions = { readonly abortSignal?: AbortSignal };
   class AbortMultipartUploadCommand {
-    readonly input: unknown;
+    readonly input: AbortMultipartUploadCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: AbortMultipartUploadCommandInput) {
       this.input = input;
     }
   }
@@ -960,7 +961,8 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         (command instanceof PutObjectCommand ||
           command instanceof CreateMultipartUploadCommand ||
           command instanceof UploadPartCommand ||
-          command instanceof CompleteMultipartUploadCommand) &&
+          command instanceof CompleteMultipartUploadCommand ||
+          command instanceof AbortMultipartUploadCommand) &&
         apiTestMocks.s3.useRealUploads()
       ) {
         return this.#sendStorageHttp(command, options);
@@ -976,7 +978,8 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         | PutObjectCommand
         | CreateMultipartUploadCommand
         | UploadPartCommand
-        | CompleteMultipartUploadCommand,
+        | CompleteMultipartUploadCommand
+        | AbortMultipartUploadCommand,
       options?: RequestOptions,
     ) {
       const actual =
@@ -1015,6 +1018,12 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
       if (command instanceof CompleteMultipartUploadCommand) {
         return await this.#httpClient.send(
           new actual.CompleteMultipartUploadCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof AbortMultipartUploadCommand) {
+        return await this.#httpClient.send(
+          new actual.AbortMultipartUploadCommand(command.input),
           options,
         );
       }

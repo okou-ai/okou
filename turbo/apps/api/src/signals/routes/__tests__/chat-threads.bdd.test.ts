@@ -26,6 +26,7 @@ import {
   installHostedUploadTransport,
   uploadHostedTextFiles,
 } from "./helpers/api-bdd-host-files";
+import { installHomeBackupDeleteHttp } from "./helpers/home-backup-storage-http";
 import {
   chatThreadByIdContract,
   chatThreadMetadataContract,
@@ -260,7 +261,12 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       title: "Keep me",
     });
     const deleted = randomUUID();
-    context.mocks.s3.send.mockResolvedValue({});
+    if (!member.orgId) {
+      throw new Error("Expected organization member");
+    }
+    installHomeBackupDeleteHttp(context, {
+      expectedKey: `home-backups/${member.orgId}/${member.userId}/${id}.tar.zst`,
+    });
     await accept(remove(deleted), [204]);
     await expect(events(member)).resolves.toMatchObject({
       events: [

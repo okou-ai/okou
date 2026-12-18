@@ -1,17 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  CreateMultipartUploadCommand,
-  UploadPartCommand,
-  CompleteMultipartUploadCommand,
-  AbortMultipartUploadCommand,
-  DeleteObjectsCommand,
-} from "@aws-sdk/client-s3";
+import { GetObjectCommand, UploadPartCommand } from "@aws-sdk/client-s3";
 import {
   runnerHomeBackupsContract,
   type HomeBackupRequest,
 } from "@okouai/api-contracts/contracts/runner-home-backups";
+import { escapeUTF8 } from "entities";
+import { DomUtils, parseDocument } from "htmlparser2";
+import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -23,6 +18,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { runnerHomeBackupRoutes } from "../runner-home-backups";
@@ -32,6 +28,11 @@ import {
   requireOrgId,
   type EntitledChatActor,
 } from "./helpers/chat-events-fixture";
+import {
+  deleteObjectsXmlResponse,
+  parseDeleteObjectKeys,
+  r2UserStoragesOrigin,
+} from "./helpers/home-backup-storage-http";
 import { publicRunOwner } from "./helpers/public-run-owner";
 
 const context = testContext();
@@ -60,21 +61,98 @@ function access(body: HomeBackupRequest, client = backups) {
   });
 }
 
-function revokeDuringStorageRequest() {
-  const storage = context.mocks.s3.send.getMockImplementation()!;
-  context.mocks.s3.send.mockImplementationOnce((command) => {
-    expect(command).toBeInstanceOf(HeadObjectCommand);
+interface StoredBackup {
+  readonly ETag: string;
+  readonly Metadata: Record<string, string>;
+  readonly ContentLength: number;
+}
+
+interface RecordedPublication {
+  readonly Key: string;
+  readonly UploadId: string;
+  readonly IfMatch?: string;
+  readonly IfNoneMatch?: string;
+}
+
+interface CapturedCompletion {
+  readonly url: string;
+  readonly headers: Record<string, string>;
+  readonly body: string;
+}
+
+interface CompletionAttempt {
+  readonly request: Request;
+  readonly uploadId: string;
+  readonly body: string;
+  readonly commit: () => Response;
+}
+
+type CompletionInterceptor = (
+  attempt: CompletionAttempt,
+) => Promise<Response | undefined> | Response | undefined;
+
+function xmlError(code: string, message: string, status: number): Response {
+  return HttpResponse.xml(
+    `<Error><Code>${escapeUTF8(code)}</Code><Message>${escapeUTF8(message)}</Message></Error>`,
+    { status },
+  );
+}
+
+function parseCompletedParts(
+  xml: string,
+): readonly { readonly partNumber: number; readonly etag: string }[] {
+  const doc = parseDocument(xml, { xmlMode: true });
+  return DomUtils.getElementsByTagName("Part", doc.children).map((part) => {
+    const [partNumberNode] = DomUtils.getElementsByTagName(
+      "PartNumber",
+      part.children,
+    );
+    const [etagNode] = DomUtils.getElementsByTagName("ETag", part.children);
+    return {
+      partNumber: Number(
+        partNumberNode ? DomUtils.textContent(partNumberNode) : 0,
+      ),
+      etag: etagNode ? DomUtils.textContent(etagNode) : "",
+    };
+  });
+}
+
+function headResponse(object: {
+  readonly ETag?: string;
+  readonly Metadata?: Readonly<Record<string, string>>;
+  readonly ContentLength?: number;
+}): Response {
+  const headers = new Headers({
+    "last-modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+  });
+  if (object.ContentLength !== undefined) {
+    headers.set("content-length", String(object.ContentLength));
+  }
+  if (object.ETag !== undefined) {
+    headers.set("etag", object.ETag);
+  }
+  for (const [name, value] of Object.entries(object.Metadata ?? {})) {
+    headers.set(`x-amz-meta-${name}`, value);
+  }
+  return new HttpResponse(null, { status: 200, headers });
+}
+
+function revokeDuringStorageRequest(
+  storage: ReturnType<typeof homeStorage>,
+): void {
+  storage.beforeNextHead(() => {
     context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValueOnce(
       { data: [] },
     );
-    return storage(command);
   });
 }
 
 function homeStorage(key: string) {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-  chat.chatCallbacks.acceptChatObjectStorage();
-  const other = context.mocks.s3.send.getMockImplementation()!;
+  const origin = r2UserStoragesOrigin();
+  const objectUrl = `${origin}/${key}`;
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  context.mocks.s3.useRealUploads.mockReturnValue(true);
   const uploads = new Map<
     string,
     {
@@ -84,13 +162,14 @@ function homeStorage(key: string) {
   >();
   const signed = new Map<string, UploadPartCommand["input"]>();
   const downloads: GetObjectCommand["input"][] = [];
-  const publications: CompleteMultipartUploadCommand["input"][] = [];
+  const publications: RecordedPublication[] = [];
   const created: string[] = [];
   const aborted: string[] = [];
   const deletedKeys: string[] = [];
-  let stored:
-    | { ETag: string; Metadata: Record<string, string>; ContentLength: number }
-    | undefined;
+  const beforeHeadHooks: (() => void)[] = [];
+  const headOverrides: (() => Response)[] = [];
+  let completionInterceptor: CompletionInterceptor | undefined;
+  let stored: StoredBackup | undefined;
   context.mocks.s3.getSignedUrl.mockImplementation(
     (_client, command, options) => {
       if (command instanceof UploadPartCommand && command.input.Key === key) {
@@ -115,88 +194,123 @@ function homeStorage(key: string) {
     },
   );
 
-  function complete(input: CompleteMultipartUploadCommand["input"]) {
-    expect(input).toMatchObject({ Bucket: bucket, Key: key });
-    const id = input.UploadId ?? "";
-    const upload = uploads.get(id);
+  function complete(
+    request: Request,
+    uploadId: string,
+    body: string,
+  ): Response {
+    const upload = uploads.get(uploadId);
     if (!upload) {
-      throw Object.assign(new Error("gone"), { name: "NoSuchUpload" });
+      return xmlError("NoSuchUpload", "gone", 404);
     }
+    const ifNoneMatch = request.headers.get("if-none-match") ?? undefined;
+    const ifMatch = request.headers.get("if-match") ?? undefined;
     if (
-      (input.IfNoneMatch === "*" && stored) ||
-      (input.IfMatch && stored?.ETag !== input.IfMatch)
+      (ifNoneMatch === "*" && stored) ||
+      (ifMatch && stored?.ETag !== ifMatch)
     ) {
-      uploads.delete(id);
-      throw Object.assign(new Error("changed"), {
-        name: "PreconditionFailed",
-      });
+      uploads.delete(uploadId);
+      return xmlError("PreconditionFailed", "changed", 412);
     }
     let size = 0;
     const digests: Buffer[] = [];
-    for (const part of input.MultipartUpload?.Parts ?? []) {
-      const data = upload.parts.get(part.PartNumber ?? 0);
-      if (!data || `"${data.digest.toString("hex")}"` !== part.ETag) {
-        throw Object.assign(new Error("incomplete"), { name: "InvalidPart" });
+    for (const part of parseCompletedParts(body)) {
+      const data = upload.parts.get(part.partNumber);
+      if (!data || `"${data.digest.toString("hex")}"` !== part.etag) {
+        return xmlError("InvalidPart", "incomplete", 400);
       }
       digests.push(data.digest);
       size += data.bytes;
     }
-    uploads.delete(id);
-    publications.push(input);
+    uploads.delete(uploadId);
+    publications.push({
+      Key: key,
+      UploadId: uploadId,
+      ...(ifMatch ? { IfMatch: ifMatch } : {}),
+      ...(ifNoneMatch ? { IfNoneMatch: ifNoneMatch } : {}),
+    });
     const hash = createHash("md5").update(Buffer.concat(digests)).digest("hex");
     stored = {
       ETag: `"${hash}-${digests.length}"`,
       Metadata: upload.metadata,
       ContentLength: size,
     };
-    return { ETag: stored.ETag };
+    return HttpResponse.xml(
+      `<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>${escapeUTF8(bucket)}</Bucket><Key>${escapeUTF8(key)}</Key><ETag>${escapeUTF8(stored.ETag)}</ETag></CompleteMultipartUploadResult>`,
+    );
   }
-  context.mocks.s3.send.mockImplementation(async (cmd) => {
-    if (cmd instanceof CreateMultipartUploadCommand) {
-      expect(cmd.input).toMatchObject({
-        Bucket: bucket,
-        Key: key,
-        ContentType: "application/zstd",
-      });
-      const uploadId = randomUUID();
-      created.push(uploadId);
-      uploads.set(uploadId, {
-        metadata: cmd.input.Metadata ?? {},
-        parts: new Map(),
-      });
-      return { UploadId: uploadId };
-    }
-    if (cmd instanceof HeadObjectCommand && cmd.input.Key === key) {
-      expect(cmd.input.Bucket).toBe(bucket);
-      if (!stored) {
-        throw Object.assign(new Error("missing"), { name: "NotFound" });
+
+  server.use(
+    http.head(objectUrl, () => {
+      beforeHeadHooks.shift()?.();
+      const override = headOverrides.shift();
+      if (override) {
+        return override();
       }
-      return { ...stored, LastModified: new Date("2020-01-01T00:00:00Z") };
-    }
-    if (cmd instanceof CompleteMultipartUploadCommand) {
-      return complete(cmd.input);
-    }
-    if (
-      cmd instanceof DeleteObjectsCommand &&
-      cmd.input.Delete?.Objects?.some((item) => {
-        return item.Key === key;
-      })
-    ) {
-      expect(cmd.input).toMatchObject({
-        Bucket: bucket,
-        Delete: { Objects: [{ Key: key }] },
-      });
+      if (!stored) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      return headResponse(stored);
+    }),
+    http.post(objectUrl, async ({ request }) => {
+      const { searchParams } = new URL(request.url);
+      if (searchParams.has("uploads")) {
+        expect(request.headers.get("content-type")).toBe("application/zstd");
+        const metadata: Record<string, string> = {};
+        for (const [name, value] of request.headers) {
+          if (name.startsWith("x-amz-meta-")) {
+            metadata[name.slice("x-amz-meta-".length)] = value;
+          }
+        }
+        const uploadId = randomUUID();
+        created.push(uploadId);
+        uploads.set(uploadId, { metadata, parts: new Map() });
+        return HttpResponse.xml(
+          `<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>${escapeUTF8(bucket)}</Bucket><Key>${escapeUTF8(key)}</Key><UploadId>${escapeUTF8(uploadId)}</UploadId></InitiateMultipartUploadResult>`,
+        );
+      }
+      const uploadId = searchParams.get("uploadId");
+      if (!uploadId) {
+        return;
+      }
+      const body = await request.text();
+      const commit = () => {
+        return complete(request, uploadId, body);
+      };
+      if (completionInterceptor) {
+        const intercepted = await completionInterceptor({
+          request,
+          uploadId,
+          body,
+          commit,
+        });
+        if (intercepted) {
+          return intercepted;
+        }
+      }
+      return commit();
+    }),
+    http.delete(objectUrl, ({ request }) => {
+      const uploadId = new URL(request.url).searchParams.get("uploadId");
+      if (!uploadId) {
+        return;
+      }
+      aborted.push(uploadId);
+      uploads.delete(uploadId);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post(`${origin}/`, async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("delete")) {
+        return;
+      }
+      const keys = parseDeleteObjectKeys(await request.text());
+      expect(keys).toStrictEqual([key]);
       deletedKeys.push(key);
       stored = undefined;
-      return {};
-    }
-    if (cmd instanceof AbortMultipartUploadCommand) {
-      aborted.push(cmd.input.UploadId ?? "");
-      uploads.delete(cmd.input.UploadId ?? "");
-      return {};
-    }
-    return await other(cmd);
-  });
+      return deleteObjectsXmlResponse(keys);
+    }),
+  );
+
   return {
     created,
     aborted,
@@ -205,6 +319,15 @@ function homeStorage(key: string) {
     deletedKeys,
     current: () => {
       return stored;
+    },
+    beforeNextHead(fn: () => void) {
+      beforeHeadHooks.push(fn);
+    },
+    overrideNextHead(build: () => Response) {
+      headOverrides.push(build);
+    },
+    interceptCompletions(interceptor: CompletionInterceptor | undefined) {
+      completionInterceptor = interceptor;
     },
     stage(
       url: string,
@@ -386,28 +509,45 @@ async function completedHome(
 }
 
 function pauseCompletion(
+  storage: ReturnType<typeof homeStorage>,
   outcome: "success" | "retry" | "disconnected" = "success",
 ) {
-  const storage = context.mocks.s3.send.getMockImplementation()!;
   const started = createDeferredPromise<void>(context.signal);
   const resume = createDeferredPromise<void>(context.signal);
-  let pending = true;
-  context.mocks.s3.send.mockImplementation(async (cmd) => {
-    if (pending && cmd instanceof CompleteMultipartUploadCommand) {
-      pending = false;
+  let pausedUploadId: string | undefined;
+  let committedOnDisconnect = false;
+  storage.interceptCompletions(async ({ request, uploadId, commit }) => {
+    if (pausedUploadId === undefined) {
+      pausedUploadId = uploadId;
+      const commitOnce = () => {
+        if (!committedOnDisconnect) {
+          committedOnDisconnect = true;
+          commit();
+        }
+      };
+      if (outcome === "disconnected") {
+        // R2 can finish publishing even if the caller drops the connection.
+        request.signal.addEventListener("abort", commitOnce, { once: true });
+      }
       started.resolve();
       await resume.promise;
-      if (outcome !== "success") {
-        // R2 commits, but the SDK either repeats the command or loses the result.
-        await storage(cmd);
-        if (outcome === "disconnected") {
-          throw Object.assign(new Error("Lost completion response"), {
-            code: "ECONNRESET",
-          });
-        }
+      request.signal.removeEventListener("abort", commitOnce);
+      if (outcome === "success") {
+        storage.interceptCompletions(undefined);
+        return commit();
       }
+      // R2 commits, then either repeats the command or drops every response.
+      commitOnce();
+      if (outcome === "retry") {
+        storage.interceptCompletions(undefined);
+        return commit();
+      }
+      return HttpResponse.error();
     }
-    return storage(cmd);
+    if (outcome === "disconnected" && uploadId === pausedUploadId) {
+      return HttpResponse.error();
+    }
+    return undefined;
   });
   return {
     started: started.promise,
@@ -542,7 +682,7 @@ describe("Runner Home backups", () => {
     },
     async () => {
       const home = await completedHome(entitled);
-      revokeDuringStorageRequest();
+      revokeDuringStorageRequest(home.storage);
       await accept(access(home.prepare), [404]);
       expect(home.storage.publications).toHaveLength(0);
       expect(home.storage.aborted).toStrictEqual(home.storage.created);
@@ -551,7 +691,7 @@ describe("Runner Home backups", () => {
       next.finish();
       const committed = await accept(access(next.commit), [200]);
       expect(committed.body).toStrictEqual({ action: "commit" });
-      revokeDuringStorageRequest();
+      revokeDuringStorageRequest(home.storage);
       await accept(access(home.prepare), [404]);
     },
   );
@@ -567,7 +707,7 @@ describe("Runner Home backups", () => {
       file.finish();
       await accept(access(file.commit), [200]);
       const read = await home.startReader();
-      revokeDuringStorageRequest();
+      revokeDuringStorageRequest(home.storage);
       const denied = await accept(access(read), [404]);
       expect(denied.body.error.code).toBe("NOT_FOUND");
       await accept(access(read), [200]);
@@ -816,29 +956,31 @@ describe("Runner Home backups", () => {
       );
       expect(sameSession.body).toStrictEqual({ action: "commit" });
       const head = home.storage.current();
-      context.mocks.s3.send.mockResolvedValueOnce({
-        ...head,
-        Metadata: {},
+      home.storage.overrideNextHead(() => {
+        return headResponse({ ...head, Metadata: {} });
       });
       await accept(access(read), [404]);
-      context.mocks.s3.send.mockResolvedValueOnce({
-        ...head,
-        Metadata: { ...head?.Metadata, "backup-kind": "unknown" },
+      home.storage.overrideNextHead(() => {
+        return headResponse({
+          ...head,
+          Metadata: { ...head?.Metadata, "backup-kind": "unknown" },
+        });
       });
       await accept(access(read), [404]);
-      context.mocks.s3.send.mockResolvedValueOnce({
-        ...head,
-        Metadata: { ...head?.Metadata, "source-run-id": randomUUID() },
+      home.storage.overrideNextHead(() => {
+        return headResponse({
+          ...head,
+          Metadata: { ...head?.Metadata, "source-run-id": randomUUID() },
+        });
       });
       await accept(access(read), [404]);
-      context.mocks.s3.send.mockResolvedValueOnce({
-        ...head,
-        ETag: undefined,
+      home.storage.overrideNextHead(() => {
+        return headResponse({ ...head, ETag: undefined });
       });
       await accept(access(read), [404]);
-      context.mocks.s3.send.mockRejectedValueOnce(
-        Object.assign(new Error("expired"), { name: "NotFound" }),
-      );
+      home.storage.overrideNextHead(() => {
+        return new HttpResponse(null, { status: 404 });
+      });
       await accept(access(read), [404]);
       await home.remove();
       await accept(access(read), [404]);
@@ -855,7 +997,7 @@ describe("Runner Home backups", () => {
       const home = await completedHome(entitled);
       const file = await home.upload();
       file.finish();
-      const gate = pauseCompletion();
+      const gate = pauseCompletion(home.storage);
       const pending = access(file.commit);
       await gate.started;
       await accept(access(file.commit), [200]).finally(gate.resume);
@@ -878,7 +1020,7 @@ describe("Runner Home backups", () => {
       const full = await home.upload();
       other.finish();
       full.finish();
-      const gate = pauseCompletion();
+      const gate = pauseCompletion(home.storage);
       const pending = access(other.commit);
       await gate.started;
       await accept(access(full.commit), [200]).finally(gate.resume);
@@ -896,7 +1038,7 @@ describe("Runner Home backups", () => {
       const home = await completedHome(entitled);
       const file = await home.upload();
       file.finish();
-      const gate = pauseCompletion("disconnected");
+      const gate = pauseCompletion(home.storage, "disconnected");
       const pending = access(file.commit);
       await gate.started;
       gate.resume();
@@ -920,7 +1062,7 @@ describe("Runner Home backups", () => {
         signal: AbortSignal.any([context.signal, controller.signal]),
         rethrowErrors: true,
       })(runnerHomeBackupsContract);
-      const gate = pauseCompletion("disconnected");
+      const gate = pauseCompletion(home.storage, "disconnected");
       const pending = settleIncludingAbort(access(file.commit, client));
       await gate.started;
       const reason = new DOMException("Request cancelled", "AbortError");
@@ -943,31 +1085,42 @@ describe("Runner Home backups", () => {
       const home = await completedHome(entitled);
       const file = await home.upload();
       file.finish();
-      const storage = context.mocks.s3.send.getMockImplementation()!;
-      const inFlight = createDeferredPromise<CompleteMultipartUploadCommand>(
+      const inFlight = createDeferredPromise<CapturedCompletion>(
         context.signal,
       );
-      const lost = Object.assign(new Error("No response"), {
-        code: "ECONNRESET",
-      });
-      context.mocks.s3.send.mockImplementationOnce((cmd) => {
-        if (!(cmd instanceof CompleteMultipartUploadCommand)) {
-          throw new Error("Expected a multipart completion");
+      let captured = false;
+      home.storage.interceptCompletions(({ request, body }) => {
+        if (!captured) {
+          captured = true;
+          inFlight.resolve({
+            url: request.url,
+            headers: Object.fromEntries(request.headers.entries()),
+            body,
+          });
         }
-        inFlight.resolve(cmd);
-        return Promise.reject(lost);
+        return HttpResponse.error();
       });
       const client = setupApp({
         context,
         routes: runnerHomeBackupRoutes,
         rethrowErrors: true,
       })(runnerHomeBackupsContract);
-      await expect(access(file.commit, client)).rejects.toBe(lost);
+      await expect(access(file.commit, client)).rejects.toThrow(
+        "Network error",
+      );
+      home.storage.interceptCompletions(undefined);
       expect(home.storage.aborted).toStrictEqual(home.storage.created);
       await home.remove();
-      await expect(storage(await inFlight.promise)).rejects.toMatchObject({
-        name: "NoSuchUpload",
+      const late = await inFlight.promise;
+      const replay = await fetch(late.url, {
+        method: "POST",
+        headers: late.headers,
+        body: late.body,
       });
+      expect(replay.status).toBe(404);
+      await expect(replay.text()).resolves.toContain(
+        "<Code>NoSuchUpload</Code>",
+      );
       expect(home.storage.current()).toBeUndefined();
     },
   );
@@ -979,7 +1132,7 @@ describe("Runner Home backups", () => {
       const home = await completedHome(entitled);
       const first = await home.upload();
       first.finish();
-      const gate = pauseCompletion();
+      const gate = pauseCompletion(home.storage);
       const pending = access(first.commit);
       await gate.started;
       const read = await home.startReader();
@@ -1002,7 +1155,7 @@ describe("Runner Home backups", () => {
       const home = await completedHome(entitled, original.id);
       const file = await home.upload();
       file.finish();
-      const gate = pauseCompletion("disconnected");
+      const gate = pauseCompletion(home.storage, "disconnected");
       const pending = access(file.commit);
       await gate.started;
       const recreate = async () => {
@@ -1024,7 +1177,7 @@ describe("Runner Home backups", () => {
       const file = await home.upload();
       const late = await home.upload();
       file.finish();
-      const gate = pauseCompletion(outcome);
+      const gate = pauseCompletion(home.storage, outcome);
       const pending = access(file.commit);
       await gate.started;
       await home.remove().finally(gate.resume);

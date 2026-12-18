@@ -1,6 +1,5 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 
-import { DeleteObjectsCommand } from "@aws-sdk/client-s3";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -19,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -32,6 +31,7 @@ import { webhooksGoogleWorkspaceEventsRoutes } from "../webhooks-google-workspac
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { installHomeBackupDeleteHttp } from "./helpers/home-backup-storage-http";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -263,28 +263,21 @@ describe("POST /api/webhooks/google-calendar", () => {
       );
     }
     provider.stopStatus = 503;
+    const expectedKey = `home-backups/${actor.orgId}/${actor.userId}/${threadId}.tar.zst`;
     const requestedBeforeStop: string[] = [];
-    context.mocks.s3.send.mockImplementation((command) => {
-      if (
-        command instanceof DeleteObjectsCommand &&
-        provider.stopTokens.length === 0 &&
-        command.input.Bucket === env("R2_USER_STORAGES_BUCKET_NAME")
-      ) {
-        for (const entry of command.input.Delete?.Objects ?? []) {
-          if (entry.Key) {
-            requestedBeforeStop.push(entry.Key);
-          }
+    installHomeBackupDeleteHttp(context, {
+      expectedKey,
+      onDelete(keys) {
+        if (provider.stopTokens.length === 0) {
+          requestedBeforeStop.push(...keys);
         }
-      }
-      return Promise.resolve({});
+      },
     });
 
     await createChatFilesBddApi(context).deleteThread(actor, threadId);
     await flushWaitUntilForTest();
     expect(provider.stopTokens).toHaveLength(1);
-    expect(requestedBeforeStop).toContain(
-      `home-backups/${actor.orgId}/${actor.userId}/${threadId}.tar.zst`,
-    );
+    expect(requestedBeforeStop).toContain(expectedKey);
     await accept(notify(provider.channel()), [401]);
   });
 
