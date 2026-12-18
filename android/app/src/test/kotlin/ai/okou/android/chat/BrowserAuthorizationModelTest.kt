@@ -12,6 +12,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -98,16 +99,16 @@ internal class BrowserAuthorizationModelTest {
 
                 override suspend fun allowBrowser(token: String) = allow(token)
             }
-        val composer: ChatComposerService =
-            if (onSend == null) TestChatComposerService()
-            else
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        sent += request
-                        onSend(request)
-                        return AcceptedInput(thread)
-                    }
+        val baseComposer = TestChatComposerService()
+        val composer =
+            object : ChatComposerService by baseComposer {
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request
+                    if (onSend == null) return baseComposer.sendInput(request)
+                    onSend(request)
+                    return AcceptedInput(thread)
                 }
+            }
         val store = ViewModelStore()
         val cards =
             ConversationActionCards.forTesting(invalidations) {
@@ -120,6 +121,7 @@ internal class BrowserAuthorizationModelTest {
         val model = checkNotNull(cards.browserAuthorizations)
         try {
             Env(this, model, invalidations, history, sent).block()
+            if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
         } finally {
             val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()

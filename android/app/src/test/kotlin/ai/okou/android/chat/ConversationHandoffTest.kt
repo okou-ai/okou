@@ -86,16 +86,16 @@ class ConversationHandoffTest {
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val sent = mutableListOf<SendRequestVariant1>()
-        val composer: ChatComposerService =
-            if (onSend == null) TestChatComposerService()
-            else
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        sent += request
-                        onSend(request)
-                        return AcceptedInput(thread)
-                    }
+        val baseComposer = TestChatComposerService()
+        val composer =
+            object : ChatComposerService by baseComposer {
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request
+                    if (onSend == null) return baseComposer.sendInput(request)
+                    onSend(request)
+                    return AcceptedInput(thread)
                 }
+            }
         val store = ViewModelStore()
         val cards =
             ConversationActionCards.forTesting(emptyFlow()) {
@@ -116,6 +116,7 @@ class ConversationHandoffTest {
         val model = checkNotNull(cards.conversationHandoffs)
         try {
             Env(this, model, history, sent).block()
+            if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
         } finally {
             val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
@@ -277,7 +278,7 @@ class ConversationHandoffTest {
             assertEquals(HandoffStatus.Authorized, status(consentReq))
         }
         history.value = receipt()
-        handoffTest({ current }, history = history) {
+        handoffTest({ current }, onSend = {}, history = history) {
             activate(consentReq)
             assertEquals(Sent, observed().followup)
             assertTrue(sent.isEmpty())
