@@ -42,7 +42,6 @@
     <string name="mail_review_changed">La bozza è cambiata. Controlla la versione più recente prima di continuare.</string>
     <string name="mail_review_send_unconfirmed">Non è stato possibile verificare se questa email è stata inviata. Controlla lo stato prima di continuare.</string>
     <string name="mail_review_delete_unconfirmed">Non è stato possibile verificare se questa bozza è stata eliminata. Controlla lo stato prima di continuare.</string>
-    <string name="mail_review_reconnect_required">Riconnessione necessaria</string>
     <string name="mail_review_reconnect">Riconnetti</string>
     <string name="mail_review_no_recipients">Nessun destinatario</string>
     <string name="mail_review_to_summary">A %1$s</string>
@@ -57,7 +56,6 @@
         <item quantity="many">%1$d di %2$d inviate</item>
         <item quantity="other">%1$d di %2$d inviate</item>
     </plurals>
-    <string name="mail_review_check_status">Controlla lo stato</string>
     <string name="mail_review_delete">Elimina</string>
     <string name="mail_review_delete_title">Eliminare la bozza?</string>
     <string name="mail_review_delete_description">La bozza verrà rimossa dal tuo account di posta.</string>

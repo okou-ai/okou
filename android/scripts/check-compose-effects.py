@@ -82,6 +82,12 @@ OUTLINED_TEXT_FIELD_ALLOWED = frozenset(
     }
 )
 
+FILTER_CHIP_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFilterRow.kt"),
+    }
+)
+
 SEGMENTED_LIST_ITEM_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolDirectoryRow.kt"),
@@ -171,6 +177,11 @@ RULES = (
         re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),
         OUTLINED_TEXT_FIELD_ALLOWED,
         "use OkouOutlinedTextField or OkouOutlinedSecureTextField instead of raw OutlinedTextField/OutlinedSecureTextField",
+    ),
+    (
+        re.compile(r"\bFilterChip\b"),
+        FILTER_CHIP_ALLOWED,
+        "use OkouFilterChip instead of raw FilterChip so keyboard focus outline and multi-select check-icon spacing stay consistent",
     ),
     (
         re.compile(r"\bDropdownMenu\b"),

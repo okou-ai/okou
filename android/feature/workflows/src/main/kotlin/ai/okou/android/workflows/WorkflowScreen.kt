@@ -975,7 +975,7 @@ private fun WorkflowEmpty(
                 ) {
                     Text(
                         stringResource(
-                            if (hasQuery) R.string.workflow_clear_search
+                            if (hasQuery) UiR.string.chat_search_clear
                             else R.string.workflow_show_all,
                         ),
                     )

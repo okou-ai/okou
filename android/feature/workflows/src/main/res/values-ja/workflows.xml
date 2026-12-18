@@ -8,7 +8,6 @@
     <string name="workflow_cancel">キャンセル</string>
     <string name="workflow_chat">チャット</string>
     <string name="workflow_chat_finished">チャットの実行が終了</string>
-    <string name="workflow_clear_search">検索をクリア</string>
     <string name="workflow_connect_provider">このルールを有効にするには %1$s を接続してください。</string>
     <string name="workflow_create_uncertain">作成を確認できませんでした。エディタを閉じてルールを確認してから、やり直してください。</string>
     <string name="workflow_daily">毎日</string>
@@ -116,7 +115,6 @@
     <string name="workflow_rule_id">ルール ID</string>
     <string name="workflow_weekday_schedule">平日 %1$s</string>
     <string name="workflow_weekdays">平日</string>
-    <string name="workflow_write_failed">保存できませんでした。変更内容は保持されています。</string>
     <plurals name="workflow_enabled_count">
         <item quantity="other">%d件の自動化が有効</item>
     </plurals>

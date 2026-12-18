@@ -15,7 +15,6 @@
     <string name="recovery_submitted">Continuação aceita. Aguardando o histórico.</string>
     <string name="recovery_reset_newer_message">Uso redefinido. As mensagens enviadas continuarão normalmente.</string>
     <string name="recovery_failed">Recuperação incompleta. Verifique a operação original antes de repetir.</string>
-    <string name="recovery_credits">Redefinições disponíveis</string>
     <string name="recovery_account">Conta do modelo</string>
     <string name="recovery_reset_time">Redefinição de uso</string>
     <string name="recovery_reset_title">Redefinir o uso</string>

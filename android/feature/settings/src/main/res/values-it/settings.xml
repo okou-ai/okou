@@ -208,11 +208,9 @@
     <string name="instructions_discard">Scarta modifiche</string>
     <string name="instructions_draft_clear_failed">Impossibile eliminare la bozza locale.</string>
     <string name="instructions_invalid">Il testo contiene un carattere non supportato.</string>
-    <string name="instructions_load_failed">Impossibile caricare al momento</string>
     <string name="instructions_loading">Caricamento istruzioni…</string>
     <string name="instructions_placeholder">Che cosa vuoi che Okou tenga a mente?</string>
     <string name="instructions_refresh_failed">Impossibile aggiornare le istruzioni. Sono visualizzate le ultime istruzioni caricate.</string>
-    <string name="instructions_save_rejected">Impossibile salvare. Le modifiche sono conservate.</string>
     <string name="instructions_title">Istruzioni personali</string>
     <string name="instructions_unavailable">Le istruzioni personali non sono disponibili in questo contesto.</string>
     <string name="instructions_unsaved">Hai modifiche non salvate.</string>

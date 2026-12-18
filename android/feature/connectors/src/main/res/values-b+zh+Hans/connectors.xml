@@ -3,7 +3,6 @@
     <string name="connector_title">连接器</string>
     <string name="connector_discover">发现</string>
     <string name="connector_connected">已连接</string>
-    <string name="connector_clear">清除关键词</string>
     <string name="connector_filter">筛选连接器</string>
     <string name="connector_connected_only">仅已连接</string>
     <string name="connector_filter_state">%1$s · %2$s</string>

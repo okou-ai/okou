@@ -8,7 +8,6 @@
     <string name="workflow_cancel">取消</string>
     <string name="workflow_chat">聊天</string>
     <string name="workflow_chat_finished">聊天运行结束</string>
-    <string name="workflow_clear_search">清除关键词</string>
     <string name="workflow_connect_provider">连接 %1$s 后才能启用。</string>
     <string name="workflow_create_uncertain">未能确认是否已添加。请退出编辑并查看现有规则。</string>
     <string name="workflow_daily">每天</string>
@@ -116,7 +115,6 @@
     <string name="workflow_rule_id">规则 ID</string>
     <string name="workflow_weekday_schedule">工作日 %1$s</string>
     <string name="workflow_weekdays">工作日</string>
-    <string name="workflow_write_failed">未能保存，修改已保留。</string>
     <plurals name="workflow_enabled_count">
         <item quantity="other">%d 项自动化启用</item>
     </plurals>

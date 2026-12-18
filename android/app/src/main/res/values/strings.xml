@@ -75,9 +75,9 @@
     <string name="updates_version">New version: %1$s</string>
     <string name="updates_open_settings">Open Settings</string>
     <string name="updates_error_check">Couldn’t check for updates.</string>
-    <string name="updates_error_download">The download did not finish.</string>
+    <string name="updates_error_download">The download didn’t finish.</string>
     <string name="updates_error_integrity">Couldn’t verify the downloaded package.</string>
-    <string name="updates_error_identity">This package cannot update this installation of Okou.</string>
+    <string name="updates_error_identity">This package can’t update this installation of Okou.</string>
     <string name="updates_error_storage">Couldn’t save the update.</string>
     <string name="updates_error_interrupted">The download was interrupted.</string>
     <string name="updates_error_install">Android couldn’t install the update.</string>

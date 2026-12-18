@@ -80,10 +80,8 @@
     <string name="chat_row_action_rejected_named">„%1$s“ konnte nicht abgeschlossen werden.</string>
     <string name="chat_row_action_offline_named">„%1$s“ konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="chat_rename_required">Gib einen Namen ein.</string>
-    <string name="inline_image_loading">Bild wird geladen…</string>
     <string name="inline_image_loading_short">Wird geladen</string>
     <string name="inline_image_no_thumbnail">Miniaturansicht nicht verfügbar</string>
-    <string name="inline_image_unavailable">Bild nicht verfügbar</string>
     <string name="inline_image_view_original">Original ansehen</string>
     <string name="inline_image_open_link">Link öffnen</string>
     <string name="chat_list_sync_failed">Chats konnten nicht synchronisiert werden.</string>

@@ -579,7 +579,7 @@ fun ConnectorCatalogBody(
                                 ConnectorDirectoryEmpty(
                                     R.string.connector_no_match,
                                     bodyHeight,
-                                    action = R.string.connector_clear,
+                                    action = UiR.string.chat_search_clear,
                                     onAction = onClearQuery,
                                 )
                             category != null ->

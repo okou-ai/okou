@@ -7,13 +7,13 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouFilterChip
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -52,10 +51,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -79,7 +75,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -616,14 +611,14 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
             WorkflowWriteFailure.UncertainCreate -> R.string.workflow_create_uncertain
             WorkflowWriteFailure.Conflict -> R.string.workflow_write_conflict
             WorkflowWriteFailure.Network,
-            WorkflowWriteFailure.Failed -> R.string.workflow_write_failed
+            WorkflowWriteFailure.Failed -> UiR.string.chat_rename_save_failed
             null -> null
         }
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyMedium
     val hidden = Modifier.clearAndSetSemantics {}.alpha(0f)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
-        Text(stringResource(R.string.workflow_write_failed), hidden, style = style)
+        Text(stringResource(UiR.string.chat_rename_save_failed), hidden, style = style)
         if (reservedLabel != null) Text(stringResource(reservedLabel), hidden, style = style)
         if (message != null) {
             Text(
@@ -852,30 +847,20 @@ private fun WorkflowWeekdayField(
                 val index = day % 7 + 1
                 val selected = day in days
                 val control = WorkflowRuleControl.Weekday(day)
-                WithButtonFocusOutline(
-                    if (selected) colors.onSecondaryContainer else colors.onSurface,
-                ) {
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            fieldFocus.rememberControl(control)
-                            onToggle(day)
+                OkouFilterChip(
+                    selected = selected,
+                    onClick = {
+                        fieldFocus.rememberControl(control)
+                        onToggle(day)
+                    },
+                    label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
+                    modifier =
+                        Modifier.workflowRuleControlFocus(control, fieldFocus).semantics {
+                            contentDescription = full[index]
                         },
-                        label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
-                        modifier =
-                            Modifier.workflowRuleControlFocus(control, fieldFocus).semantics {
-                                contentDescription = full[index]
-                            },
-                        enabled = enabled,
-                        leadingIcon = {
-                            Box(Modifier.size(FilterChipDefaults.IconSize)) {
-                                if (selected) {
-                                    Icon(painterResource(UiR.drawable.okou_ic_check), null)
-                                }
-                            }
-                        },
-                    )
-                }
+                    enabled = enabled,
+                    multiSelect = true,
+                )
             }
         }
     }

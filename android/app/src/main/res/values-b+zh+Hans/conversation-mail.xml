@@ -36,7 +36,6 @@
     <string name="mail_review_changed">草稿已更改。请审阅最新内容后继续。</string>
     <string name="mail_review_send_unconfirmed">无法确认这封邮件是否已发送。请先检查状态，再进行其他操作。</string>
     <string name="mail_review_delete_unconfirmed">无法确认此草稿是否已删除。请先检查状态，再进行其他操作。</string>
-    <string name="mail_review_reconnect_required">需要重新连接</string>
     <string name="mail_review_reconnect">重新连接</string>
     <string name="mail_review_no_recipients">无收件人</string>
     <string name="mail_review_to_summary">收件人 %1$s</string>
@@ -52,7 +51,6 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">%d 封邮件</item>
     </plurals>
-    <string name="mail_review_check_status">检查状态</string>
     <string name="mail_review_delete">删除</string>
     <string name="mail_review_delete_title">删除邮件草稿？</string>
     <string name="mail_review_delete_description">这会从你的邮箱账号中删除该草稿。</string>

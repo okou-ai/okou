@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -9,12 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,11 +38,43 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+
+@Composable
+fun OkouFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    multiSelect: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    WithButtonFocusOutline(if (selected) colors.onSecondaryContainer else colors.onSurface) {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = label,
+            modifier = modifier,
+            enabled = enabled,
+            leadingIcon =
+                if (multiSelect) {
+                    {
+                        Box(Modifier.size(FilterChipDefaults.IconSize)) {
+                            if (selected) {
+                                Icon(painterResource(R.drawable.okou_ic_check), null)
+                            }
+                        }
+                    }
+                } else null,
+        )
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -114,42 +150,38 @@ fun <T : Any> WorkspaceFilterRow(
         ) {
             for (option in options) {
                 val checked = option == selected
-                WithButtonFocusOutline(
-                    if (checked) colors.onSecondaryContainer else colors.onSurface,
-                ) {
-                    FilterChip(
-                        selected = checked,
-                        onClick = { onSelect(option) },
-                        label = {
-                            Box(
-                                Modifier.widthIn(min = 16.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (labelSuffix == null) {
+                OkouFilterChip(
+                    selected = checked,
+                    onClick = { onSelect(option) },
+                    label = {
+                        Box(
+                            Modifier.widthIn(min = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (labelSuffix == null) {
+                                Text(label(option), maxLines = 1)
+                            } else {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Text(label(option), maxLines = 1)
-                                } else {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(label(option), maxLines = 1)
-                                        labelSuffix(option)
-                                    }
+                                    labelSuffix(option)
                                 }
                             }
-                        },
-                        modifier =
-                            Modifier.then(optionModifier(option))
-                                .focusProperties { canFocus = enabled }
-                                .semantics { this.role = role }
-                                .bringIntoViewRequester(reveal.getValue(option))
-                                .onFocusChanged {
-                                    if (it.isFocused) focused = option
-                                    else if (focused == option) focused = null
-                                },
-                        enabled = enabled,
-                    )
-                }
+                        }
+                    },
+                    modifier =
+                        Modifier.then(optionModifier(option))
+                            .focusProperties { canFocus = enabled }
+                            .semantics { this.role = role }
+                            .bringIntoViewRequester(reveal.getValue(option))
+                            .onFocusChanged {
+                                if (it.isFocused) focused = option
+                                else if (focused == option) focused = null
+                            },
+                    enabled = enabled,
+                )
             }
         }
     }

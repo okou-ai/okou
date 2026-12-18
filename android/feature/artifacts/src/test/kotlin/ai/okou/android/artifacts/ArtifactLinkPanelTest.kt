@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.state.rememberArtifactPageState
@@ -100,7 +99,7 @@ class ArtifactLinkPanelTest {
                             model,
                             {},
                         ) {
-                            ArtifactOverflowMenu(MediaR.string.artifact_more_actions, it)
+                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                         }
                     }
                 }
@@ -165,7 +164,7 @@ class ArtifactLinkPanelTest {
                                 model,
                                 export.onLinkCopyFeedback,
                             ) {
-                                ArtifactOverflowMenu(MediaR.string.artifact_more_actions, it)
+                                ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                             }
                             ArtifactActionFeedback(
                                 export.snackbar,
@@ -316,7 +315,7 @@ class ArtifactLinkPanelTest {
                                 model,
                                 export.onLinkCopyFeedback,
                             ) {
-                                ArtifactOverflowMenu(MediaR.string.artifact_more_actions, it)
+                                ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                             }
                             ArtifactActionFeedback(
                                 export.snackbar,
@@ -369,7 +368,7 @@ class ArtifactLinkPanelTest {
                             model,
                             {},
                         ) {
-                            ArtifactOverflowMenu(MediaR.string.artifact_more_actions, it)
+                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                         }
                     }
                 }
@@ -424,7 +423,7 @@ class ArtifactLinkPanelTest {
                         model,
                         {},
                     ) {
-                        ArtifactOverflowMenu(MediaR.string.artifact_more_actions, it)
+                        ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                     }
                 }
             }

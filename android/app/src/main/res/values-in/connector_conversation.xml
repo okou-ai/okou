@@ -13,7 +13,6 @@
     <string name="chat_connector_duration_day">24 jam</string>
     <string name="chat_connector_duration_week">7 hari</string>
     <string name="chat_connector_duration_always">Selalu</string>
-    <string name="chat_connector_other_endpoints">Endpoint lain</string>
     <string name="chat_connector_apply_failed">Permintaan tidak dapat disimpan.</string>
     <string name="chat_connector_saved">Permintaan disimpan</string>
     <string name="chat_connector_saving">Menyimpan permintaan…</string>

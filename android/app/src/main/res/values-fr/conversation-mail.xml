@@ -42,7 +42,6 @@
     <string name="mail_review_changed">Ce brouillon a changé. Vérifiez la dernière version avant de continuer.</string>
     <string name="mail_review_send_unconfirmed">Impossible de confirmer si cet e-mail a été envoyé. Vérifiez l’état avant de continuer.</string>
     <string name="mail_review_delete_unconfirmed">Impossible de confirmer si ce brouillon a été supprimé. Vérifiez l’état avant de continuer.</string>
-    <string name="mail_review_reconnect_required">Reconnexion nécessaire</string>
     <string name="mail_review_reconnect">Reconnecter</string>
     <string name="mail_review_no_recipients">Aucun destinataire</string>
     <string name="mail_review_to_summary">À %1$s</string>
@@ -57,7 +56,6 @@
         <item quantity="many">%1$d sur %2$d envoyés</item>
         <item quantity="other">%1$d sur %2$d envoyés</item>
     </plurals>
-    <string name="mail_review_check_status">Vérifier l’état</string>
     <string name="mail_review_delete">Supprimer</string>
     <string name="mail_review_delete_title">Supprimer le brouillon d’e-mail ?</string>
     <string name="mail_review_delete_description">Le brouillon sera supprimé de votre compte de messagerie.</string>

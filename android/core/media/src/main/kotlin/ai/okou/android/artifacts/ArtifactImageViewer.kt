@@ -429,8 +429,7 @@ fun ImageViewerToolbar(
                     )
             }
             ViewerOverflowMenu(
-                if (imageActions) R.string.artifact_image_actions
-                else R.string.artifact_more_actions,
+                if (imageActions) R.string.artifact_image_actions else UiR.string.chat_more_actions,
                 modifier = Modifier.focusProperties { canFocus = true },
                 overflowActions = overflowActions,
                 focus = actionsFocus,

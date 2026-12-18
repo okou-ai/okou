@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.core.media.R as MediaR
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -200,8 +200,8 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             partStarted.countDown()
             pendingPart.await()
         }
-        val loadingLabel = compose.activity.getString(R.string.inline_image_loading)
-        val unavailableLabel = compose.activity.getString(R.string.inline_image_unavailable)
+        val loadingLabel = compose.activity.getString(MediaR.string.artifact_image_loading)
+        val unavailableLabel = compose.activity.getString(MediaR.string.artifact_image_unavailable)
         try {
             content(fixture)
             compose.waitUntilAtLeastOneExists(hasText(initialDraft.subject), 10_000)

@@ -36,7 +36,6 @@
     <string name="mail_review_changed">Draf ini telah berubah. Tinjau versi terbaru sebelum melanjutkan.</string>
     <string name="mail_review_send_unconfirmed">Tidak bisa memastikan apakah email ini sudah dikirim. Periksa status sebelum melanjutkan.</string>
     <string name="mail_review_delete_unconfirmed">Tidak bisa memastikan apakah draf ini sudah dihapus. Periksa status sebelum melanjutkan.</string>
-    <string name="mail_review_reconnect_required">Perlu disambungkan kembali</string>
     <string name="mail_review_reconnect">Sambungkan kembali</string>
     <string name="mail_review_no_recipients">Tidak ada penerima</string>
     <string name="mail_review_to_summary">Kepada %1$s</string>
@@ -49,7 +48,6 @@
     <plurals name="mail_review_progress">
         <item quantity="other">%1$d dari %2$d terkirim</item>
     </plurals>
-    <string name="mail_review_check_status">Periksa status</string>
     <string name="mail_review_delete">Hapus</string>
     <string name="mail_review_delete_title">Hapus draf email?</string>
     <string name="mail_review_delete_description">Draf akan dihapus dari akun email Anda.</string>

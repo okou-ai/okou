@@ -115,10 +115,10 @@ internal class WorkflowGmailRuleRootTest : WorkflowRootTestFixture() {
                 "Sender contains release@example.test",
                 "Recipient contains “team@example.test”",
                 "Recipient contains any of “release@example.test”, “ops@example.test”",
-                "Cc does not contain “archive@example.test”",
+                "Cc doesn’t contain “archive@example.test”",
                 "Subject contains “Release”",
-                "Subject does not contain “newsletter”",
-                "Body does not contain any of “draft, only”, “internal”",
+                "Subject doesn’t contain “newsletter”",
+                "Body doesn’t contain any of “draft, only”, “internal”",
                 "Connect Gmail to resume this rule.",
             )) {
             compose.onNode(hasText(label) and inRule).assertIsDisplayed()

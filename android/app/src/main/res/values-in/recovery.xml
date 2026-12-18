@@ -15,7 +15,6 @@
     <string name="recovery_submitted">Kelanjutan diterima. Menunggu riwayat percakapan.</string>
     <string name="recovery_reset_newer_message">Penggunaan direset. Pesan yang dikirim akan berlanjut seperti biasa.</string>
     <string name="recovery_failed">Pemulihan belum selesai. Periksa operasi semula sebelum mengulang.</string>
-    <string name="recovery_credits">Reset tersedia</string>
     <string name="recovery_account">Akun model</string>
     <string name="recovery_reset_time">Waktu reset penggunaan</string>
     <string name="recovery_reset_title">Reset penggunaan</string>

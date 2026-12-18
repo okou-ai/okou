@@ -15,7 +15,6 @@
     <string name="recovery_submitted">Continuazione accettata. In attesa della cronologia.</string>
     <string name="recovery_reset_newer_message">Utilizzo reimpostato. I messaggi inviati continueranno normalmente.</string>
     <string name="recovery_failed">Ripristino incompleto. Verifica l’operazione originale prima di riprovare.</string>
-    <string name="recovery_credits">Reimpostazioni disponibili</string>
     <string name="recovery_account">Account del modello</string>
     <string name="recovery_reset_time">Ripristino dell’utilizzo</string>
     <string name="recovery_reset_title">Reimposta l’utilizzo</string>

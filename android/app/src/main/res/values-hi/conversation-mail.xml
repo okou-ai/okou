@@ -39,7 +39,6 @@
     <string name="mail_review_changed">यह ड्राफ़्ट बदल गया है। आगे बढ़ने से पहले नया वर्शन देखें।</string>
     <string name="mail_review_send_unconfirmed">पुष्टि नहीं कर सके कि यह ईमेल भेजा गया या नहीं। आगे बढ़ने से पहले स्थिति जाँचें।</string>
     <string name="mail_review_delete_unconfirmed">पुष्टि नहीं कर सके कि यह ड्राफ़्ट मिटाया गया या नहीं। आगे बढ़ने से पहले स्थिति जाँचें।</string>
-    <string name="mail_review_reconnect_required">फिर से कनेक्ट करना ज़रूरी है</string>
     <string name="mail_review_reconnect">फिर से कनेक्ट करें</string>
     <string name="mail_review_no_recipients">कोई पाने वाला नहीं</string>
     <string name="mail_review_to_summary">%1$s को</string>
@@ -53,7 +52,6 @@
         <item quantity="one">%2$d में से %1$d भेजा गया</item>
         <item quantity="other">%2$d में से %1$d भेजे गए</item>
     </plurals>
-    <string name="mail_review_check_status">स्थिति जाँचें</string>
     <string name="mail_review_delete">मिटाएँ</string>
     <string name="mail_review_delete_title">ईमेल का ड्राफ़्ट मिटाएँ?</string>
     <string name="mail_review_delete_description">इससे आपके ईमेल खाते से ड्राफ़्ट हट जाएगा।</string>

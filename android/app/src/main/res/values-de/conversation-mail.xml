@@ -39,7 +39,6 @@
     <string name="mail_review_changed">Der Entwurf wurde geändert. Prüfe vor dem Fortfahren die neueste Version.</string>
     <string name="mail_review_send_unconfirmed">Wir konnten nicht bestätigen, ob diese E-Mail gesendet wurde. Prüfe zuerst den Status.</string>
     <string name="mail_review_delete_unconfirmed">Wir konnten nicht bestätigen, ob dieser Entwurf gelöscht wurde. Prüfe zuerst den Status.</string>
-    <string name="mail_review_reconnect_required">Erneute Verbindung erforderlich</string>
     <string name="mail_review_reconnect">Erneut verbinden</string>
     <string name="mail_review_no_recipients">Keine Empfänger</string>
     <string name="mail_review_to_summary">An %1$s</string>
@@ -53,7 +52,6 @@
         <item quantity="one">%1$d von %2$d gesendet</item>
         <item quantity="other">%1$d von %2$d gesendet</item>
     </plurals>
-    <string name="mail_review_check_status">Status prüfen</string>
     <string name="mail_review_delete">Löschen</string>
     <string name="mail_review_delete_title">E-Mail-Entwurf löschen?</string>
     <string name="mail_review_delete_description">Dadurch wird der Entwurf aus deinem E-Mail-Konto entfernt.</string>

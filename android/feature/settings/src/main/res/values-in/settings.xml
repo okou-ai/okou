@@ -208,11 +208,9 @@
     <string name="instructions_discard">Buang perubahan</string>
     <string name="instructions_draft_clear_failed">Tidak dapat menghapus draf lokal.</string>
     <string name="instructions_invalid">Teks berisi karakter yang tidak didukung.</string>
-    <string name="instructions_load_failed">Untuk sementara tidak dapat dimuat</string>
     <string name="instructions_loading">Memuat Instruksi…</string>
     <string name="instructions_placeholder">Apa yang ingin Anda minta Okou perhatikan?</string>
     <string name="instructions_refresh_failed">Petunjuk tidak dapat diperbarui. Petunjuk yang terakhir dimuat ditampilkan.</string>
-    <string name="instructions_save_rejected">Gagal menyimpan. Perubahan Anda masih ada.</string>
     <string name="instructions_title">Instruksi pribadi</string>
     <string name="instructions_unavailable">Instruksi pribadi tidak tersedia dalam konteks ini.</string>
     <string name="instructions_unsaved">Ada perubahan yang belum disimpan.</string>

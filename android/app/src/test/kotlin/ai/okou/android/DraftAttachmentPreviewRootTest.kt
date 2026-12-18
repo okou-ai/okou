@@ -99,7 +99,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             val openLabel = app.getString(R.string.chat_attachment_open)
             compose.onNodeWithText(openLabel).assertDoesNotExist()
             val moreControl =
-                hasContentDescription(app.getString(MediaR.string.artifact_more_actions)) and
+                hasContentDescription(app.getString(UiR.string.chat_more_actions)) and
                     hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
             compose.waitUntilExactlyOneExists(moreControl, 10_000)
             compose.onNode(moreControl).performClick()

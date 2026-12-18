@@ -8,7 +8,6 @@
     <string name="workflow_cancel">Batal</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Eksekusi chat selesai</string>
-    <string name="workflow_clear_search">Hapus pencarian</string>
     <string name="workflow_connect_provider">Hubungkan %1$s untuk mengaktifkan aturan ini.</string>
     <string name="workflow_create_uncertain">Pembuatan tidak dapat dikonfirmasi. Tutup editor dan periksa aturan sebelum mencoba lagi.</string>
     <string name="workflow_daily">Setiap hari</string>
@@ -116,7 +115,6 @@
     <string name="workflow_rule_id">ID aturan</string>
     <string name="workflow_weekday_schedule">Hari kerja pukul %1$s</string>
     <string name="workflow_weekdays">Hari kerja</string>
-    <string name="workflow_write_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>
     <plurals name="workflow_enabled_count">
         <item quantity="other">%d otomatisasi aktif</item>
     </plurals>

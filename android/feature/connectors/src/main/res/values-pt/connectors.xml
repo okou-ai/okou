@@ -3,7 +3,6 @@
     <string name="connector_title">Conectores</string>
     <string name="connector_discover">Descobrir</string>
     <string name="connector_connected">Conectados</string>
-    <string name="connector_clear">Limpar busca</string>
     <string name="connector_filter">Filtrar conectores</string>
     <string name="connector_connected_only">Somente conectados</string>
     <string name="connector_filter_state">%1$s · %2$s</string>

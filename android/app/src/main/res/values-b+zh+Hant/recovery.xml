@@ -15,7 +15,6 @@
     <string name="recovery_submitted">繼續請求已接受，等待對話歷程確認。</string>
     <string name="recovery_reset_newer_message">用量已重設。已傳送的訊息會照常繼續。</string>
     <string name="recovery_failed">復原未完成，請先確認原操作再重試。</string>
-    <string name="recovery_credits">可用重設次數</string>
     <string name="recovery_account">模型帳號</string>
     <string name="recovery_reset_time">用量恢復時間</string>
     <string name="recovery_reset_title">重設用量</string>

@@ -199,12 +199,12 @@ fun PersonalInstructionsSettings(
     val requestFeedback =
         when {
             state.localFailure && state.draft == null -> R.string.instructions_draft_clear_failed
-            saveFailed -> R.string.instructions_save_rejected
+            saveFailed -> UiR.string.chat_rename_save_failed
             state.read == InstructionsRead.Failed && editing != null ->
-                R.string.instructions_load_failed
+                UiR.string.chat_list_first_load_failed
             else -> null
         }?.let { stringResource(it) }
-    val saveRejectedLabel = stringResource(R.string.instructions_save_rejected)
+    val saveRejectedLabel = stringResource(UiR.string.chat_rename_save_failed)
     val supportLineHeight = okouFormSupportingLineHeight(saveRejectedLabel)
     val supportHeight = supportLineHeight + OkouFormLayout.SupportingTextGap
     val inputStyle = okouFormInputStyle()
@@ -389,7 +389,7 @@ fun PersonalInstructionsSettings(
                     (state.phase == InstructionsPhase.Failed || loading && startupReadFailed)
             ) {
                 ContentReadFailure(
-                    R.string.instructions_load_failed,
+                    UiR.string.chat_list_first_load_failed,
                     Modifier.fillMaxWidth().height(editorMinHeight + supportHeight),
                     failureLayout = ContentIllustrationLayout.Panel,
                 )

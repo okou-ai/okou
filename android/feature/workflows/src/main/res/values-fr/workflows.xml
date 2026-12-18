@@ -8,7 +8,6 @@
     <string name="workflow_cancel">Annuler</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Exécution du chat terminée</string>
-    <string name="workflow_clear_search">Effacer la recherche</string>
     <string name="workflow_connect_provider">Connectez %1$s pour activer cette règle.</string>
     <string name="workflow_create_uncertain">La création n’a pas pu être confirmée. Fermez l’éditeur et vérifiez les règles avant de réessayer.</string>
     <string name="workflow_daily">Tous les jours</string>
@@ -116,7 +115,6 @@
     <string name="workflow_rule_id">ID de la règle</string>
     <string name="workflow_weekday_schedule">En semaine à %1$s</string>
     <string name="workflow_weekdays">En semaine</string>
-    <string name="workflow_write_failed">Impossible d’enregistrer. Vos modifications sont conservées.</string>
     <plurals name="workflow_enabled_count">
         <item quantity="one">%d automatisation active</item>
         <item quantity="many">%d automatisations actives</item>
