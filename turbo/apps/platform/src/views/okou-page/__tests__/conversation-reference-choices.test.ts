@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   fill,
@@ -11,6 +11,8 @@ import {
   continuityThread,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { project, projectEditor } from "./project-editor-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 
 const context = testContext();
@@ -53,7 +55,7 @@ function activeChoice(panel: HTMLElement) {
       return button.textContent;
     });
 }
-async function inserted(editor: HTMLElement, title: string) {
+async function inserted(editor: HTMLElement, title: string | RegExp) {
   await waitFor(() => {
     expect(
       editor.querySelector("[data-chat-thread-mention]"),
@@ -198,4 +200,37 @@ test("Filtering an existing chat mention resets the active thread through IME an
   expect(editor.textContent).toBe("@zeta");
   await user.click(editor);
   expect(activeChoice(await menu())).toStrictEqual(["Zeta launch notes"]);
+});
+
+test("Same-named chats show their projects and insert only the chosen chat", async () => {
+  const quic = {
+    ...project("QUIC"),
+    connectionId: crypto.randomUUID(),
+    path: "/work/quic",
+  };
+  const coffee = project("☕ Coffee");
+  const target = chatListThread(42, "Manager", { projectId: coffee.id });
+  await projectEditor(context, [quic, coffee], {
+    computers: true,
+    path: "/?compose=1",
+    threads: [
+      chatListThread(43, "Manager", { projectId: quic.id }),
+      target,
+      chatListThread(41, "Manager"),
+    ],
+  });
+  const editor = await findComposerEditor();
+  await fill(editor, "@mana");
+  const choices = within(await menu());
+  const local = choices.getByRole("option", { name: "Manager QUIC" });
+  await expect(within(local).findByTitle(quic.path)).resolves.toBeVisible();
+  expect(choices.getByRole("option", { name: "Manager" })).toBeVisible();
+  const choice = choices.getByRole("option", { name: "Manager ☕ Coffee" });
+  const user = userEvent.setup({ delay: null });
+  await user.click(choice);
+  await inserted(editor, /^Manager$/);
+  expect(editor.querySelector("[data-chat-thread-mention]")).toHaveAttribute(
+    "data-chat-thread-mention",
+    target.id,
+  );
 });
