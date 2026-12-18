@@ -490,6 +490,54 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun leavingPreviewCancelsOpenWithBeforeThePreviewIsDisposed() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fixture.beforeDownload = {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        fixture.install()
+        stubChecklistAsFile(
+            fixture = fixture,
+            filename = "quarterly-report.docx",
+            contentType = "application/octet-stream",
+            body = "docx",
+            downloadAllowed = true,
+        )
+
+        openFile(fixture.checklist.title)
+        awaitText("No preview is available for this file")
+        val activity = compose.activity
+        val cache = File(activity.cacheDir, "artifact-shares")
+        val priorCopies = cache.list()?.toSet().orEmpty()
+        try {
+            compose.onNodeWithTag("artifact_open_with_button").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { started.count == 0L }
+            assertNotNull(cache.list()?.firstOrNull { it !in priorCopies })
+            // Trigger toolbar Back while the clock holds the preview in composition.
+            compose.mainClock.autoAdvance = false
+            compose
+                .onNodeWithContentDescription("Back to artifacts")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            release.countDown()
+            var launched: Intent? = null
+            compose.waitUntil(10_000) {
+                compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
+                launched = shadowOf(activity).nextStartedActivity
+                launched != null || cache.list()?.toSet().orEmpty() == priorCopies
+            }
+            assertNull(launched)
+        } finally {
+            release.countDown()
+            compose.mainClock.autoAdvance = true
+        }
+        awaitText(fixture.checklist.title)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
     fun previewOnlyAndBlockedApkHideOpenWithActions() {
         val fixture = ArtifactApiFixture(app.fixture, summaryDownloadAllowed = false)
         fixture.install()

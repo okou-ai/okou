@@ -224,6 +224,7 @@ class LocalPreviewExport(
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
     private val openAction: (key: String, performOpen: suspend () -> ArtifactOpenResult) -> Unit,
+    private val cancelOpenAction: () -> Unit = {},
     private val feedbackAction: (CopyFeedbackNotice) -> Unit,
 ) {
     fun saveResultFor(key: String): ArtifactSaveResult? =
@@ -241,6 +242,8 @@ class LocalPreviewExport(
 
     fun openWith(key: String, performOpen: suspend () -> ArtifactOpenResult) =
         openAction(key, performOpen)
+
+    fun cancelOpen() = cancelOpenAction()
 
     fun reportFeedback(notice: CopyFeedbackNotice) = feedbackAction(notice)
 }
@@ -267,14 +270,21 @@ fun rememberLocalPreviewExport(
     var openingKey by remember { mutableStateOf<String?>(null) }
     var openingJob by remember { mutableStateOf<Job?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
+    fun cancelOpening() {
+        val job = openingJob
+        if (job != null || openingKey != null) {
+            openingJob = null
+            openingKey = null
+            job?.cancel()
+        }
+    }
+
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
     }
     DisposableEffect(activeKey, interactive) {
         if (openingKey != null && (!interactive || openingKey != activeKey)) {
-            openingJob?.cancel()
-            openingJob = null
-            openingKey = null
+            cancelOpening()
         }
         onDispose {}
     }
@@ -401,6 +411,7 @@ fun rememberLocalPreviewExport(
                 launchedJob.start()
             }
         },
+        cancelOpenAction = ::cancelOpening,
         feedbackAction = { notice ->
             if (notice.isError) reportFailure(notice.message)
             else currentCopyResult.value = FeedbackReceipt(notice.message)

@@ -238,14 +238,20 @@ fun rememberArtifactExportControls(
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
+        fun cancelOpening() {
+            val job = openingJob
+            if (job != null || opening) {
+                openingJob = null
+                opening = false
+                job?.cancel()
+            }
+        }
         LaunchedEffect(saveResult) {
             if (saveResult?.second?.toSaveFailureMessageRes() != null) copyResult = null
         }
         DisposableEffect(interactive) {
             if (!interactive && opening) {
-                openingJob?.cancel()
-                openingJob = null
-                opening = false
+                cancelOpening()
             }
             onDispose {}
         }
@@ -353,9 +359,7 @@ fun rememberArtifactExportControls(
             onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
-                openingJob?.cancel()
-                openingJob = null
-                opening = false
+                cancelOpening()
                 scope.coroutineContext.cancelChildren()
                 actionFailures.clear()
                 copyResult = null

@@ -371,7 +371,10 @@ private fun ArtifactPreviewSequenceContent(
                     ) { links ->
                         ImageViewerToolbar(
                             backLabel,
-                            onBack,
+                            onBack = {
+                                export.leavePreview()
+                                onBack()
+                            },
                             wide,
                             expanded,
                             toggle,

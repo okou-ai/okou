@@ -199,6 +199,7 @@ internal fun ArtifactDocumentHost(
                         live.access?.previewOnly != true &&
                         live.access?.save != null
                 },
+                isCurrentOverlay = { model.previewStore.zipEntryStack.lastOrNull() === entry },
             )
             return@OkouNavDisplay
         }

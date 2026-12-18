@@ -19,6 +19,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -46,6 +48,7 @@ import java.util.zip.ZipOutputStream
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -585,6 +588,38 @@ class ArtifactZipPreviewUiTest {
             compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
             compose.onNodeWithText(shareLabel).assertIsDisplayed()
             compose.onNodeWithText(openWithLabel).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun zipOverlayRefusesOpenWithAfterOverlayPopBeforeRecomposition() {
+        val zipBytes =
+            buildZipBytes(
+                listOf("report.docx" to "PK\u0003\u0004zip-docx-payload".toByteArray()),
+            )
+        mountZipArtifact(zipBytes, title = "deliverables.zip", downloadAllowed = true) { model, _ ->
+            compose.waitUntilExactlyOneExists(hasText("report.docx"), 5_000)
+            compose.onNodeWithText("report.docx").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_open_with_button"), 5_000)
+
+            // Simulate system back popping the ZIP overlay before the next recomposition frame.
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnUiThread {
+                    val top = checkNotNull(model.previewStore.zipEntryStack.lastOrNull())
+                    model.previewStore.popZipOverlay(top)
+                }
+                compose
+                    .onNodeWithTag("artifact_open_with_button")
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.waitUntil(5_000) { model.previewStore.zipEntryStack.isEmpty() }
+            compose.waitForIdle()
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
         }
     }
 }

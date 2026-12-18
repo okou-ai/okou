@@ -102,6 +102,7 @@ internal fun ZipEntrySequenceScreen(
     returnFocus: ZipReturnFocus? = null,
     onConsumeReturnFocus: (ZipReturnFocus) -> Unit = {},
     canExportArchive: () -> Boolean = { true },
+    isCurrentOverlay: () -> Boolean = { true },
 ) {
     val entries = overlay.index.entries
     if (entries.isEmpty()) return
@@ -255,6 +256,7 @@ internal fun ZipEntrySequenceScreen(
 
     val currentPreviewOnly by rememberUpdatedState(previewOnly)
     val currentCanExportArchive by rememberUpdatedState(canExportArchive)
+    val currentIsCurrentOverlay by rememberUpdatedState(isCurrentOverlay)
     val currentSettledKey by rememberUpdatedState(settledEntry.key)
     val entriesByKey = remember(overlay.overlayId) { entries.associateBy { it.key } }
 
@@ -269,7 +271,7 @@ internal fun ZipEntrySequenceScreen(
             activeKey = settledEntry.key,
             pickerTarget = pickerTargetState,
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
-            canStartExport = ::canExportEntryKey,
+            canStartExport = { key -> currentIsCurrentOverlay() && canExportEntryKey(key) },
             acceptSaveDestination = { key -> key in entriesByKey },
             writeSave = { key, uri ->
                 val target = entriesByKey[key]
@@ -290,7 +292,9 @@ internal fun ZipEntrySequenceScreen(
                     ArtifactSaveResult.Failed -> key == currentSettledKey
                 }
             },
-            shouldReportShareFailure = { key -> key == currentSettledKey },
+            shouldReportShareFailure = { key ->
+                key == currentSettledKey && currentIsCurrentOverlay()
+            },
         )
 
     val canExportSettled = !previewOnly && !settledEntry.isEncrypted && canExportArchive()
@@ -322,12 +326,20 @@ internal fun ZipEntrySequenceScreen(
                 val openEntry = settledEntry
                 export.openWith(openKey) {
                     openOriginalFile(context, safeFilename, exportMediaType) { copy ->
-                        if (openKey != currentSettledKey || !canExportEntryKey(openKey)) {
+                        if (
+                            !currentIsCurrentOverlay() ||
+                                openKey != currentSettledKey ||
+                                !canExportEntryKey(openKey)
+                        ) {
                             ArtifactSaveResult.Denied
                         } else {
                             val written =
                                 streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
-                            if (openKey != currentSettledKey || !canExportEntryKey(openKey)) {
+                            if (
+                                !currentIsCurrentOverlay() ||
+                                    openKey != currentSettledKey ||
+                                    !canExportEntryKey(openKey)
+                            ) {
                                 ArtifactSaveResult.Denied
                             } else {
                                 written
@@ -360,7 +372,10 @@ internal fun ZipEntrySequenceScreen(
         toolbar = { fullWindow, toggle ->
             ImageViewerToolbar(
                 backLabel = R.string.artifact_zip_back,
-                onBack = onBack,
+                onBack = {
+                    export.cancelOpen()
+                    onBack()
+                },
                 wide = wide,
                 expanded = fullWindow,
                 onExpand = toggle,
@@ -498,6 +513,7 @@ internal fun ZipEntrySequenceScreen(
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
                         onOpenNestedZip = { file, nestedIndex, entryIdx ->
+                            export.cancelOpen()
                             onOpenNestedZip(
                                 entry.filename,
                                 file,

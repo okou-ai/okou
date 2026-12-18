@@ -329,7 +329,7 @@ internal fun LocalFileViewer(
             activeKey = selectedItem.accessKey,
             pickerTarget = pickerTargetState,
             feedbackKey = selectedItem.accessKey,
-            canStartExport = ::canExport,
+            canStartExport = { key -> zipStack.isEmpty() && canExport(key) },
             acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
             writeSave = { key, uri ->
                 val targetFile = targetFileFor(key)
@@ -350,7 +350,7 @@ internal fun LocalFileViewer(
                     ArtifactSaveResult.Failed -> key == currentSelectedKey
                 }
             },
-            shouldReportShareFailure = { key -> key == currentSelectedKey },
+            shouldReportShareFailure = { key -> key == currentSelectedKey && zipStack.isEmpty() },
             interactive = rootInteractive,
         )
 
@@ -389,6 +389,7 @@ internal fun LocalFileViewer(
             } catch (_: Exception) {
                 return
             }
+        export.cancelOpen()
         clearLocalZipStack()
         zipStack =
             listOf(
@@ -465,7 +466,14 @@ internal fun LocalFileViewer(
             clearLocalZipStack()
         }
     }
-    LiveDestinationBackHandler(enabled = handleSystemBack && zipStack.isEmpty(), onBack = onBack)
+    val handleBack: () -> Unit = {
+        export.cancelOpen()
+        onBack()
+    }
+    LiveDestinationBackHandler(
+        enabled = handleSystemBack && zipStack.isEmpty(),
+        onBack = handleBack,
+    )
     val openSelectedExternally: (() -> Unit)? =
         activeReadyFile
             ?.takeIf { canOpenOriginalExternally(selectedMediaType, selectedSafeFilename) }
@@ -509,7 +517,7 @@ internal fun LocalFileViewer(
             toolbar = { fullWindow, toggle ->
                 ImageViewerToolbar(
                     backLabel = UiR.string.back,
-                    onBack = onBack,
+                    onBack = handleBack,
                     wide = wide,
                     expanded = fullWindow,
                     onExpand = toggle,
@@ -748,6 +756,7 @@ internal fun LocalFileViewer(
                         if (zipReturnFocus == focus) zipReturnFocus = null
                     },
                     canExportArchive = { canExport(entry.openerArtifactId) },
+                    isCurrentOverlay = { zipStack.lastOrNull() === entry },
                 )
             } else {
                 rootViewer()

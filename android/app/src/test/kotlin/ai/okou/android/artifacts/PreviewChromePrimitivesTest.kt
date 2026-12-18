@@ -700,6 +700,72 @@ class PreviewChromePrimitivesTest {
         }
     }
 
+    @Test
+    fun localPreviewExportCancelOpenCancelsSynchronouslyBeforeRecomposition() {
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme(interactive = true) {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = "doc",
+                        pickerTarget = pickerTarget,
+                        feedbackKey = "doc",
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing("doc"),
+                                saveResult = export.saveResultFor("doc"),
+                                opening = export.isOpening("doc"),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("doc") {
+                started = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingLabel)
+        compose.waitUntil(5_000) { started }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                export.cancelOpen()
+                openGate.complete(ArtifactOpenResult.Denied)
+                compose.mainClock.scheduler.runCurrent()
+            }
+            assertTrue(cancelled)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("doc"))
+            assertTrue(export.enabled)
+        }
+    }
+
     @Composable
     private fun InteractiveTheme(
         interactive: Boolean = true,
