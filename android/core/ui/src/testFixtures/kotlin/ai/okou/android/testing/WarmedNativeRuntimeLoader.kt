@@ -1,7 +1,7 @@
 package ai.okou.android.testing
 
-import android.graphics.Bitmap
 import android.os.Build
+import androidx.core.graphics.createBitmap
 import java.nio.IntBuffer
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
@@ -37,7 +37,7 @@ class WarmedNativeRuntimeLoader : DefaultNativeRuntimeLoader() {
         if (mode != GraphicsMode.Mode.NATIVE) return
         warming = true
         try {
-            val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(1, 1)
             try {
                 bitmap.copyPixelsToBuffer(IntBuffer.allocate(1))
             } finally {

@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     debugImplementation(libs.compose.ui.test.manifest)
+    testFixturesImplementation(libs.core.ktx)
     testFixturesImplementation(libs.robolectric)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
