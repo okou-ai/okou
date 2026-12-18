@@ -287,15 +287,38 @@ function providerErrorReason(
   return undefined;
 }
 
+const NUMERIC_403_CONTENT_POLICY_MESSAGES: ReadonlySet<string> = new Set([
+  "Output data may contain inappropriate content.",
+  "SAFETY",
+  "Gemini blocked the request: SAFETY. The prompt is blocked due to safety",
+]);
+
 function isProviderContentPolicyRefusal(
   error: Record<string, unknown>,
 ): boolean {
+  if (
+    error.type === "invalid_request_error" &&
+    error.code === "invalid_request_error" &&
+    error.message === "Content Exists Risk"
+  ) {
+    return true;
+  }
+  const metadataErrorType = object(error.metadata)?.error_type;
+  if (typeof metadataErrorType === "string") {
+    return (
+      metadataErrorType === "content_policy_violation" ||
+      metadataErrorType === "refusal"
+    );
+  }
+  // OpenRouter types `error.metadata` as optional, and pre-rollout Pi runtimes
+  // stripped metadata before projecting stream errors. Keep the exact observed
+  // numeric-403 refusal messages only when `metadata.error_type` is absent;
+  // remove once production confirms `metadata.error_type` coverage and older
+  // Pi runtimes have drained.
   return (
-    (error.type === "invalid_request_error" &&
-      error.code === "invalid_request_error" &&
-      error.message === "Content Exists Risk") ||
-    (error.code === 403 &&
-      error.message === "Output data may contain inappropriate content.")
+    error.code === 403 &&
+    typeof error.message === "string" &&
+    NUMERIC_403_CONTENT_POLICY_MESSAGES.has(error.message)
   );
 }
 

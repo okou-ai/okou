@@ -293,11 +293,12 @@ pub(crate) fn provider_error_reason(value: &Value) -> Option<FailureReason> {
         None | Some(
             "overloaded_error" | "server_overloaded" | "server_error" | "internal_server_error"
         )
-    ) && error
-        .get("message")
-        .and_then(Value::as_str)
-        .and_then(text_failure_reason)
-        == Some(FailureReason::ProviderQueueTimeout)
+    ) && !(code.is_none() && is_provider_content_policy_refusal(error))
+        && error
+            .get("message")
+            .and_then(Value::as_str)
+            .and_then(text_failure_reason)
+            == Some(FailureReason::ProviderQueueTimeout)
     {
         return Some(FailureReason::ProviderQueueTimeout);
     }
@@ -329,12 +330,7 @@ pub(crate) fn provider_error_reason(value: &Value) -> Option<FailureReason> {
         {
             Some(FailureReason::SafetyPolicyRefusal)
         }
-        _ if error.get("code").and_then(Value::as_f64) == Some(403.0)
-            && error.get("message").and_then(Value::as_str)
-                == Some("Output data may contain inappropriate content.") =>
-        {
-            Some(FailureReason::SafetyPolicyRefusal)
-        }
+        _ if is_provider_content_policy_refusal(error) => Some(FailureReason::SafetyPolicyRefusal),
         _ => error
             .get("message")
             .and_then(Value::as_str)
@@ -347,6 +343,31 @@ pub(crate) fn provider_error_reason(value: &Value) -> Option<FailureReason> {
                     .and_then(http_failure_reason)
             }),
     }
+}
+
+fn is_provider_content_policy_refusal(error: &Value) -> bool {
+    if let Some(error_type) = error
+        .get("metadata")
+        .and_then(Value::as_object)
+        .and_then(|metadata| metadata.get("error_type"))
+        .and_then(Value::as_str)
+    {
+        return matches!(error_type, "content_policy_violation" | "refusal");
+    }
+    // OpenRouter types `error.metadata` as optional, and pre-rollout Pi runtimes
+    // stripped metadata before projecting stream errors. Keep the exact observed
+    // numeric-403 refusal messages only when `metadata.error_type` is absent;
+    // remove once production confirms `metadata.error_type` coverage and older
+    // Pi runtimes have drained.
+    error.get("code").and_then(Value::as_f64) == Some(403.0)
+        && matches!(
+            error.get("message").and_then(Value::as_str),
+            Some(
+                "Output data may contain inappropriate content."
+                    | "SAFETY"
+                    | "Gemini blocked the request: SAFETY. The prompt is blocked due to safety"
+            )
+        )
 }
 
 fn is_provider_model_restriction(error: &Value) -> bool {
