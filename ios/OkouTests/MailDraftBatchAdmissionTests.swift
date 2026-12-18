@@ -130,7 +130,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     let registry = batchRegistry(
       fixture: fixture, graph: graph, enabled: ["mailBatchSend", "mailBounceStatus"])
     XCTAssertTrue(try graph.get(registry.mailBounceEnabled))
-    let stored = try XCTUnwrap(try await fixture.http.client.mailDraftBatch(id: Fixture.batchID))
+    let fetched = try await fixture.http.client.mailDraftBatch(id: Fixture.batchID)
+    let stored = try XCTUnwrap(fetched)
     XCTAssertEqual(stored.drafts[0].bounced, true)
     XCTAssertEqual(stored.drafts[1].status, .queued)
 
