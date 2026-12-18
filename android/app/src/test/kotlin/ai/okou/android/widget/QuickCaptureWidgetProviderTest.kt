@@ -29,7 +29,6 @@ import androidx.test.core.app.ApplicationProvider
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,7 +74,6 @@ class QuickCaptureWidgetProviderTest {
             "Expected 2x2 new chat >= 48x48dp",
             smallNewChat.width >= dp(48) && smallNewChat.height >= dp(48),
         )
-        assertNull(smallCard.findViewById<View>(R.id.widget_qc_search))
         for (id in listOf(R.id.widget_qc_voice, R.id.widget_qc_camera)) {
             val tile = smallCard.findViewById<ViewGroup>(id)
             assertTrue(

@@ -375,7 +375,7 @@ class OkouDynamicShortcutPublisherTest {
         }
 
     @Test
-    fun homeScreenSyncClearAndAwaitWaitsForInFlightClearAndIgnoresStaleOwnerDetach() = runBlocking {
+    fun homeScreenSyncClearAndAwaitWaitsForInFlightClear() = runBlocking {
         val clearEntered = CountDownLatch(1)
         val allowClearFinish = CountDownLatch(1)
         val initial = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
@@ -416,7 +416,6 @@ class OkouDynamicShortcutPublisherTest {
                 widgetSnapshot = { null },
             )
         val owner1 = Any()
-        val owner2 = Any()
         val clearDone = CompletableDeferred<Unit>()
         try {
             sync.update(owner1, HomeScreenSource.Clear)
@@ -427,8 +426,7 @@ class OkouDynamicShortcutPublisherTest {
                     sync.clearAndAwait(owner1)
                     clearDone.complete(Unit)
                 }
-            // Detaching owner1 preserves the in-flight Clear; taking over with owner2 and
-            // detaching stale owner1 must not cancel or override owner2.
+            // Detaching owner1 preserves the in-flight Clear until completion.
             sync.detach(owner1)
             assertFalse(clearDone.isCompleted)
 
@@ -437,11 +435,6 @@ class OkouDynamicShortcutPublisherTest {
             assertTrue(clearDone.isCompleted)
             assertEquals(1, store.clearCount)
             assertTrue(store.persisted.isEmpty())
-
-            sync.update(owner2, HomeScreenSource.Active(identity))
-            sync.detach(owner1)
-            sync.clearAndAwait(owner2)
-            assertEquals(1, store.clearCount)
         } finally {
             allowClearFinish.countDown()
             sync.close()
@@ -451,7 +444,7 @@ class OkouDynamicShortcutPublisherTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun homeScreenSyncRunsPendingClearEvenWhenConflatedByHoldOrSameWorkspace() = runTest {
+    fun homeScreenSyncPreservesConflatedClearsAndIgnoresStaleOwnerDetach() = runTest {
         val store = RecordingDynamicShortcutStore()
         store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -465,10 +458,11 @@ class OkouDynamicShortcutPublisherTest {
                 widgetSnapshot = { null },
                 projectionDispatcher = dispatcher,
             )
-        val owner = Any()
+        val owner1 = Any()
+        val owner2 = Any()
         try {
-            sync.update(owner, HomeScreenSource.Clear)
-            sync.update(owner, HomeScreenSource.Hold)
+            sync.update(owner1, HomeScreenSource.Clear)
+            sync.update(owner1, HomeScreenSource.Hold)
             advanceUntilIdle()
             assertEquals(1, store.clearCount)
             assertTrue(store.persisted.isEmpty())
@@ -481,10 +475,23 @@ class OkouDynamicShortcutPublisherTest {
             publisher.publish(identity, confirmed)
             assertEquals(1, store.persisted.size)
 
-            sync.update(owner, HomeScreenSource.Clear)
-            sync.update(owner, HomeScreenSource.Active(identity))
+            sync.update(owner1, HomeScreenSource.Clear)
+            sync.update(owner1, HomeScreenSource.Active(identity))
             advanceUntilIdle()
             assertEquals(2, store.clearCount)
+            assertTrue(store.persisted.isEmpty())
+
+            // Re-publish org-a, hand ownership to owner2 on org-b, and detach stale owner1 before
+            // dispatch: owner2's Active(org-b) must survive and clear mismatched org-a shortcuts.
+            publisher.publish(identity, confirmed)
+            sync.update(owner1, HomeScreenSource.Active(identity))
+            advanceUntilIdle()
+            assertEquals(1, store.persisted.size)
+
+            sync.update(owner2, HomeScreenSource.Active(identity.copy(workspaceId = "org-b")))
+            sync.detach(owner1)
+            advanceUntilIdle()
+            assertEquals(3, store.clearCount)
             assertTrue(store.persisted.isEmpty())
         } finally {
             sync.close()
