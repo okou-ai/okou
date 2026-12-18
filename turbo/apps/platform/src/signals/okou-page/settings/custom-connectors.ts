@@ -158,7 +158,7 @@ const handleConnectorBadRequest$ = command(
       result.body.error.code !== "BAD_REQUEST" ||
       !result.body.error.message.startsWith("Invalid prefix URL: ")
     ) {
-      return await accept(Promise.resolve(result), [], signal);
+      return await accept(Promise.resolve(result), [200, 201], signal);
     }
     if (
       get(internalDialog$) === dialog &&

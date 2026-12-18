@@ -28,10 +28,7 @@ test("custom-connector-create-lifecycle-003 shows an invalid prefix inline and r
     return respond(200, { connectors: entries });
   });
   context.mocks.api(customConnectorsContract.create, ({ body, respond }) => {
-    if (
-      body.kind !== "mcp" &&
-      body.prefixTemplates.includes("api.example.com")
-    ) {
+    if (body.kind !== "mcp" && body.prefixTemplates[0] === "api.example.com") {
       return respond(400, {
         error: {
           code: "BAD_REQUEST",
