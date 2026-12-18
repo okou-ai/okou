@@ -12,18 +12,11 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, fchown};
 use std::path::{Component, Path, PathBuf};
 
-use guest_contracts::home_mount::{HOME_DEVICE, HOME_DIR};
+use guest_contracts::home_mount::{HOME_DEFAULTS, HOME_DEVICE, HOME_DIR};
 use nix::unistd::{Group, User};
 use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
 
 const MOUNTINFO_PATH: &str = "/proc/self/mountinfo";
-// Only these public defaults may be created. No used rootfs home, framework
-// tree, credentials, environment, instructions or history is copied into home.
-const HOME_DEFAULTS: [(&str, &[u8]); 3] = [
-    (".bashrc", b"# Public initial interactive shell defaults.\ncase $- in *i*) ;; *) return;; esac\nexport PATH=\"$PATH:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$HOME/bin\"\n"),
-    (".profile", b"# Public initial login shell defaults.\nif [ -n \"$BASH_VERSION\" ] && [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n"),
-    (".bash_logout", b"# Public initial logout defaults.\n"),
-];
 
 /// Mount `/dev/vdb` at `/home/user` and validate/initialize the unchanged cwd.
 ///

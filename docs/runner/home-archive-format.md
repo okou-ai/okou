@@ -110,10 +110,14 @@ or `archiveVersion` so older and newer readers never misinterpret each other's a
   - From an inactive ext4 snapshot: verifies canonical ancestor directories and
     single-link regular target via read-only `debugfs`, dumps only the selected
     Session file (plus optional Antigravity `-wal`/`-journal`), validates via
-    `SessionSource::copy_to`, and formats a clean sparse ext4 image via
+    `SessionSource::copy_to`, seeds the shared public initial shell defaults
+    (`guest_contracts::home_mount::HOME_DEFAULTS`: `.bashrc`, `.profile`,
+    `.bash_logout` at `0o644`) and empty `workspace/` (`0o755`) to match a cold
+    sandbox Home drive, and formats a clean sparse ext4 image via
     `mkfs.ext4 -F -q -d <copy.home> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`.
-  - From a quiescent directory: validates directly via `SessionSource::copy_to`
-    and formats the same clean sparse ext4 image via `mkfs.ext4 -d`.
+  - From a quiescent directory: validates directly via `SessionSource::copy_to`,
+    seeds the same initial defaults and `workspace/`, and formats the same clean
+    sparse ext4 image via `mkfs.ext4 -d`.
 
 ## 4. Unified atomic import and failure outcomes
 
