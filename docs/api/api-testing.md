@@ -105,9 +105,9 @@ Keep real timer scheduling. Do not use Vitest fake timers or `vi.setSystemTime`;
 API test files enforce this with `ccstate/no-test-delay`. Await the request or
 an externally observable result instead of sleeping or advancing timers.
 
-When a test exercises retry or polling exhaustion rather than wait duration or
+When a test exercises retry or polling behavior rather than wait duration or
 deadlines, it may override the shared `context.mocks.signalTimers.delay` hook
-for that case so production backoff sleeps settle immediately. Preserve
+for that case so production retry or polling waits settle immediately. Preserve
 cancellation by calling `options?.signal?.throwIfAborted()` in the override,
 and still synchronize on externally observable results. Keep real `delay()`
 scheduling whenever timeout, deadline, or wait timing is part of the contract
