@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.167.0](https://github.com/okou-ai/okou/compare/android-v0.166.0...android-v0.167.0) (2026-12-18)
+
+
+### Features
+
+* **android,app-worker:** enable credential asset links and clerk passkey reverification ([#57484](https://github.com/okou-ai/okou/issues/57484)) ([a866021](https://github.com/okou-ai/okou/commit/a866021f23800c1307513bcf9a6f0dd9f95b02f0))
+
+
+### Bug Fixes
+
+* **android:** stop rendering input.rejected error marker in user bubble ([#57531](https://github.com/okou-ai/okou/issues/57531)) ([17f0838](https://github.com/okou-ai/okou/commit/17f08389daecc5c7598027b60368de97de060722))
+* **connectors:** preserve manual secret spaces and expand web manual auth config ([#57488](https://github.com/okou-ai/okou/issues/57488)) ([2df8118](https://github.com/okou-ai/okou/commit/2df8118062f763ae48dfd3526f04768fc550243b))
+
 ## [0.166.0](https://github.com/okou-ai/okou/compare/android-v0.165.2...android-v0.166.0) (2026-12-18)
 
 
