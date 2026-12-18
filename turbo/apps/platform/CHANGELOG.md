@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1328.0](https://github.com/okou-ai/okou/compare/app-v0.1327.0...app-v0.1328.0) (2026-12-18)
+
+
+### Features
+
+* allow multiple projects to use the same local folder ([#57656](https://github.com/okou-ai/okou/issues/57656)) ([a3943b1](https://github.com/okou-ai/okou/commit/a3943b12d5158f24b6450be83156fb3c91753fdd))
+* **chat:** stream instant replies and let the agent accept them ([#57645](https://github.com/okou-ai/okou/issues/57645)) ([278a6d0](https://github.com/okou-ai/okou/commit/278a6d0ae9867fad1c1489c16a22b271f9a7c92e))
+* sync composer drafts across devices with yjs ([#57658](https://github.com/okou-ai/okou/issues/57658)) ([c14be49](https://github.com/okou-ai/okou/commit/c14be49ee985b8539127f232334aee7f42b52962))
+
+
+### Bug Fixes
+
+* **app:** reconnect thread agent activity on visible chat updates ([#57663](https://github.com/okou-ai/okou/issues/57663)) ([4cd291b](https://github.com/okou-ai/okou/commit/4cd291b5320f9d7805df80b58c1b68e4239da38c))
+* **app:** shorten the computer navigation label across locales ([#57654](https://github.com/okou-ai/okou/issues/57654)) ([3061f04](https://github.com/okou-ai/okou/commit/3061f04b9ea41979c8e3768ecfd78f6b11a65060))
+* **app:** simplify run activity section headings ([#57657](https://github.com/okou-ai/okou/issues/57657)) ([dc7e20a](https://github.com/okou-ai/okou/commit/dc7e20abc36f00ebd508c2522518fe523bd271d4))
+* **app:** use the same activity panel for current and previous runs ([#57655](https://github.com/okou-ai/okou/issues/57655)) ([42ebf81](https://github.com/okou-ai/okou/commit/42ebf8182e890822a68da6595a9d5cb0a442d6fe))
+* **node:** replace custom tunnel, ticket and file handling with standard libraries ([#57666](https://github.com/okou-ai/okou/issues/57666)) ([da650bf](https://github.com/okou-ai/okou/commit/da650bf2c0e4063b28573fcdf0794544a29ece7c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.76.0
+    * @okouai/core bumped to 8.1001.0
+    * @okouai/ui bumped to 1.32.16
+
 ## [0.1327.0](https://github.com/okou-ai/okou/compare/app-v0.1326.3...app-v0.1327.0) (2026-12-18)
 
 

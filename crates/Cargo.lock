@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4116,7 +4116,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.32.1"
+version = "1.32.2"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -5103,7 +5103,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.276.7"
+version = "0.276.8"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -5761,7 +5761,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.57.4"
+version = "0.57.5"
 dependencies = [
  "api-contracts",
  "async-trait",

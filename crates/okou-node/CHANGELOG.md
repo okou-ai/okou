@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.32.2](https://github.com/okou-ai/okou/compare/okou-node-v1.32.1...okou-node-v1.32.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **node:** close revoked v3 sessions by member and service ([#57662](https://github.com/okou-ai/okou/issues/57662)) ([316f6da](https://github.com/okou-ai/okou/commit/316f6da1b14313bd44a784540792c43fa250e65d))
+* **node:** keep desktop quic sessions open across relay list changes ([#57661](https://github.com/okou-ai/okou/issues/57661)) ([633d253](https://github.com/okou-ai/okou/commit/633d253c271b1abac8dd9c27c355a7d176f4774c))
+* **node:** replace custom tunnel, ticket and file handling with standard libraries ([#57666](https://github.com/okou-ai/okou/issues/57666)) ([da650bf](https://github.com/okou-ai/okou/commit/da650bf2c0e4063b28573fcdf0794544a29ece7c))
+
 ## [1.32.1](https://github.com/okou-ai/okou/compare/okou-node-v1.32.0...okou-node-v1.32.1) (2026-12-18)
 
 

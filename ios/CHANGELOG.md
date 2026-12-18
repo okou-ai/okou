@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.111.0](https://github.com/okou-ai/okou/compare/ios-v0.110.0...ios-v0.111.0) (2026-12-18)
+
+
+### Features
+
+* **chat:** stream instant replies and let the agent accept them ([#57645](https://github.com/okou-ai/okou/issues/57645)) ([278a6d0](https://github.com/okou-ai/okou/commit/278a6d0ae9867fad1c1489c16a22b271f9a7c92e))
+* sync composer drafts across devices with yjs ([#57658](https://github.com/okou-ai/okou/issues/57658)) ([c14be49](https://github.com/okou-ai/okou/commit/c14be49ee985b8539127f232334aee7f42b52962))
+
+
+### CI
+
+* **ios:** import simulator results when release resolution is skipped ([#57653](https://github.com/okou-ai/okou/issues/57653)) ([419b04e](https://github.com/okou-ai/okou/commit/419b04e1e72980cba1c076ad2c93b153637ff512))
+
+
+### Documentation
+
+* **ios:** clarify simulator job limits and where to verify routing ([#57648](https://github.com/okou-ai/okou/issues/57648)) ([21eed7b](https://github.com/okou-ai/okou/commit/21eed7bd05194a2d560d3301a2f76c97bad64b19))
+
 ## [0.110.0](https://github.com/okou-ai/okou/compare/ios-v0.109.2...ios-v0.110.0) (2026-12-18)
 
 

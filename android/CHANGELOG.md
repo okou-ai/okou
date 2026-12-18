@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.170.0](https://github.com/okou-ai/okou/compare/android-v0.169.0...android-v0.170.0) (2026-12-18)
+
+
+### Features
+
+* **android:** add playback speed and mute controls for video and audio previews ([#57616](https://github.com/okou-ai/okou/issues/57616)) ([67daf21](https://github.com/okou-ai/okou/commit/67daf21cda0b70160e23bcd1fe15caa57b5f2ea2))
+* **android:** allow opening apk packages with install confirmation ([#57652](https://github.com/okou-ai/okou/issues/57652)) ([858ad8b](https://github.com/okou-ai/okou/commit/858ad8b4c8180ccbd318ee3dc9c6ab0914ff3ecb))
+* **android:** display custom connectors in catalog, detail, reconnect, and accounts ([#57617](https://github.com/okou-ai/okou/issues/57617)) ([f73b508](https://github.com/okou-ai/okou/commit/f73b508851e8f659f6cb78a9a413f2fb0a488920))
+* **android:** support os-native media formats and unify animated badge to gif ([#57643](https://github.com/okou-ai/okou/issues/57643)) ([e9caa52](https://github.com/okou-ai/okou/commit/e9caa52d6e8192670cafb8b00e44aecd1dfdfe74))
+* **android:** support sharing and deleting custom connectors ([#57660](https://github.com/okou-ai/okou/issues/57660)) ([edec02c](https://github.com/okou-ai/okou/commit/edec02c36d809f3339abd02555de00ddf7cb2f34))
+* **android:** support standalone gzip, zip-container packages, and tar edge cases ([#57649](https://github.com/okou-ai/okou/issues/57649)) ([0cb89df](https://github.com/okou-ai/okou/commit/0cb89dfcf462de0b787ca1a975242bdd0c406985))
+* **chat:** stream instant replies and let the agent accept them ([#57645](https://github.com/okou-ai/okou/issues/57645)) ([278a6d0](https://github.com/okou-ai/okou/commit/278a6d0ae9867fad1c1489c16a22b271f9a7c92e))
+* sync composer drafts across devices with yjs ([#57658](https://github.com/okou-ai/okou/issues/57658)) ([c14be49](https://github.com/okou-ai/okou/commit/c14be49ee985b8539127f232334aee7f42b52962))
+
+
+### Refactoring
+
+* **android:** extract :core:api-workflows and isolate :feature:workflows ([#57651](https://github.com/okou-ai/okou/issues/57651)) ([544022d](https://github.com/okou-ai/okou/commit/544022dd634e3cf2415630b5c0b1d11ed0cdca7c))
+
 ## [0.169.0](https://github.com/okou-ai/okou/compare/android-v0.168.0...android-v0.169.0) (2026-12-18)
 
 
