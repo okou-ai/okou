@@ -14,6 +14,18 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1321.0](https://github.com/okou-ai/okou/compare/app-v0.1320.0...app-v0.1321.0) (2026-12-18)
+
+
+### Features
+
+* **app:** remember last visited chat page on rail tab ([#57454](https://github.com/okou-ai/okou/issues/57454)) ([1dff5f3](https://github.com/okou-ai/okou/commit/1dff5f3ed196e19210fc84f2c3d26856ebdddd59))
+
+
+### Bug Fixes
+
+* **app:** hide slash suggestion menu when no items match ([#57427](https://github.com/okou-ai/okou/issues/57427)) ([59fc34f](https://github.com/okou-ai/okou/commit/59fc34f25119c8e11a84d63a507231c253c88988))
+
 ## [0.1320.0](https://github.com/okou-ai/okou/compare/app-v0.1319.1...app-v0.1320.0) (2026-12-17)
 
 

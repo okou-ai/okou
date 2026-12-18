@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.35.0](https://github.com/okou-ai/okou/compare/desktop-v1.34.0...desktop-v1.35.0) (2026-12-18)
+
+
+### Features
+
+* **node,desktop:** enable tunnel v3 by default on hosts ([#57432](https://github.com/okou-ai/okou/issues/57432)) ([54cad6f](https://github.com/okou-ai/okou/commit/54cad6f0b06f606bd99a831c01a0adc34e4eeb0f))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.34.0](https://github.com/okou-ai/okou/compare/desktop-v1.33.1...desktop-v1.34.0) (2026-12-17)
 
 
