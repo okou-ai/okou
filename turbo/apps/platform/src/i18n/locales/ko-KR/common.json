@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "접속 중인 컴퓨터",
-      "connectors": "사용한 커넥터",
+      "computers": "기기",
+      "connectors": "커넥터",
+      "subagents": "하위 에이전트",
       "tasks": "작업",
       "title": "실행 현황"
     },

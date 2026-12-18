@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "アクセス中のコンピュータ",
-      "connectors": "使用したコネクタ",
+      "computers": "デバイス",
+      "connectors": "コネクター",
+      "subagents": "サブエージェント",
       "tasks": "タスク",
       "title": "実行状況"
     },

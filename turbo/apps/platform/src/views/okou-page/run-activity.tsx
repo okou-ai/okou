@@ -91,7 +91,14 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
           {tasks.length > 0 && (
             <ActivityTasks tasks={tasks} historical={run.historical} />
           )}
-          {agents.length > 0 && <Subagents agents={agents} />}
+          {agents.length > 0 && (
+            <Subagents
+              agents={agents}
+              title={t(($) => {
+                return $.agentContext.activity.subagents;
+              })}
+            />
+          )}
           {connectors.length > 0 && (
             <section>
               <h3 className={heading}>

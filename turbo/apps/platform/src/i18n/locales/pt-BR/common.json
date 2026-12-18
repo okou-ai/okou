@@ -33,9 +33,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Computadores ativos",
-      "connectors": "Conectores usados",
-      "tasks": "Tarefas",
+      "computers": "Dispositivo",
+      "connectors": "Conector",
+      "subagents": "Subagente",
+      "tasks": "Tarefa",
       "title": "Atividade atual"
     },
     "averageRate": "Velocidade média",

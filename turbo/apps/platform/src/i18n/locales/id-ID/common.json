@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Komputer aktif",
-      "connectors": "Konektor yang digunakan",
+      "computers": "Perangkat",
+      "connectors": "Konektor",
+      "subagents": "Subagen",
       "tasks": "Tugas",
       "title": "Aktivitas saat ini"
     },

@@ -33,8 +33,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Computer attivi",
-      "connectors": "Connettori utilizzati",
+      "computers": "Dispositivo",
+      "connectors": "Connettore",
+      "subagents": "Sottoagente",
       "tasks": "Attività",
       "title": "Attività in corso"
     },
