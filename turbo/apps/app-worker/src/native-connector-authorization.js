@@ -20,11 +20,14 @@ const ASSOCIATION = JSON.stringify({
   },
   webcredentials: { apps: [APP_ID] },
 });
-// Scope strictly to credential sharing (password/passkey autofill). Do not grant
-// handle_all_urls here because app.okou.ai owns browser OAuth callbacks and web-only flows.
+// Android restricts App Links strictly to /native/connector-authorization in
+// AndroidManifest.xml, keeping all other app.okou.ai routes in the browser.
 const ASSET_LINKS = JSON.stringify([
   {
-    relation: ["delegate_permission/common.get_login_creds"],
+    relation: [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds",
+    ],
     target: {
       namespace: "android_app",
       package_name: ANDROID_PACKAGE_NAME,
@@ -34,6 +37,7 @@ const ASSET_LINKS = JSON.stringify([
 ]);
 const ATTEMPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const NATIVE_PLATFORMS = new Set(["ios", "android"]);
 
 export function nativeConnectorAuthorizationResponse(request, url) {
   const association =
@@ -62,22 +66,33 @@ export function nativeConnectorAuthorizationResponse(request, url) {
     });
   }
 
-  const attemptId = url.searchParams.get("attemptId");
+  const attemptIds = url.searchParams.getAll("attemptId");
+  const platforms = url.searchParams.getAll("platform");
+  const attemptId = attemptIds.length === 1 ? attemptIds[0] : null;
+  const platform =
+    platforms.length === 0
+      ? "ios"
+      : platforms.length === 1
+        ? platforms[0]
+        : null;
+  const expectedParams = 1 + platforms.length;
   if (
     !attemptId ||
     !ATTEMPT_ID.test(attemptId) ||
-    [...url.searchParams].length !== 1
+    !platform ||
+    !NATIVE_PLATFORMS.has(platform) ||
+    [...url.searchParams].length !== expectedParams
   ) {
     return new globalThis.Response("Invalid authorization return", {
       status: 400,
     });
   }
   // The authentication session normally intercepts this HTTPS URL. A manual
-  // recovery link handles browsers that keep Universal Links on the website.
-  // Neither the URL nor this page establishes that the attempt succeeded.
+  // recovery link handles browsers that keep Universal Links / App Links on the
+  // website. Neither the URL nor this page establishes that the attempt succeeded.
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to Okou</title></head>
-<body><main><h1>Continue in Okou</h1><p>Return to the app to check your connection.</p><a href="ai.okou.ios://connector-authorization/${attemptId.toLowerCase()}">Return to Okou</a></main></body></html>`;
+<body><main><h1>Continue in Okou</h1><p>Return to the app to check your connection.</p><a href="ai.okou.${platform}://connector-authorization/${attemptId.toLowerCase()}">Return to Okou</a></main></body></html>`;
   return new globalThis.Response(request.method === "HEAD" ? null : html, {
     headers: {
       "Content-Type": "text/html; charset=UTF-8",

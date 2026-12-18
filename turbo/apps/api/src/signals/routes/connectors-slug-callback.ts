@@ -1,4 +1,8 @@
-import { connectorCallbackResultUrl } from "../services/connector-native-return";
+import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
+import {
+  connectorCallbackResultUrl,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
@@ -844,10 +848,10 @@ const callbackBuiltinConnectorInner$ = command(
     signal.throwIfAborted();
 
     if (query.responseMode !== "json") {
-      const resultUrl = connectorCallbackResultUrl(
-        connectorSlug,
-        callbackResultFromRedirect(response),
-      );
+      const callbackResult = callbackResultFromRedirect(response);
+      const resultUrl =
+        connectorNativeDirectCallbackUrl(callbackResult) ??
+        connectorCallbackResultUrl(connectorSlug, callbackResult);
       if (nativeConnectorReturn(response)) {
         const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
         nativeResponse.headers.set("Cache-Control", "no-store");
@@ -873,5 +877,6 @@ export const builtinConnectorsSlugCallbackRoutes: readonly RouteEntry[] = [
   {
     route: builtinConnectorsSlugCallbackContract.callback,
     handler: callbackBuiltinConnectorInner$,
+    responseTransforms: connectorSlugCallbackIosTransforms,
   },
 ];

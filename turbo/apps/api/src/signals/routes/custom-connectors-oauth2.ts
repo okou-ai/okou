@@ -3,7 +3,11 @@ import {
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
-import { connectorCallbackResultUrl } from "../services/connector-native-return";
+import {
+  connectorCallbackResultUrl,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
+import { connectorNativeCallbackSchema } from "@okouai/api-contracts/validators/connectors";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
@@ -164,6 +168,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     appOrigin(),
   ).toString();
   const okouClientMetadata = okouMcpOAuthClientMetadata(get(request$).raw);
+  const nativeCallbackHeader = connectorNativeCallbackSchema.safeParse(
+    get(request$).raw.headers.get("x-okou-native-connector-callback"),
+  );
   const result = await set(
     startCustomConnectorOAuth2$,
     {
@@ -177,11 +184,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
         dcrClientMetadata: okouMcpOAuthDynamicClientMetadata(get(request$).raw),
       },
       account: body.data.account,
-      nativeCallback:
-        get(request$).raw.headers.get("x-okou-native-connector-callback") ===
-        "ios-https"
-          ? "ios-https"
-          : undefined,
+      nativeCallback: nativeCallbackHeader.success
+        ? nativeCallbackHeader.data
+        : undefined,
     },
     signal,
   );
@@ -776,12 +781,11 @@ const callbackOAuth2$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (query.responseMode !== "json") {
     const nativeReturn = nativeConnectorReturn(response);
     if (nativeReturn) {
+      const callbackResult = callbackResultFromRedirect(response);
       response.headers.set(
         "Location",
-        connectorCallbackResultUrl(
-          "custom",
-          callbackResultFromRedirect(response),
-        ),
+        connectorNativeDirectCallbackUrl(callbackResult) ??
+          connectorCallbackResultUrl("custom", callbackResult),
       );
     }
     return response;

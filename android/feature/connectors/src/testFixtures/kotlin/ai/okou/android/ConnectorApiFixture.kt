@@ -814,6 +814,8 @@ class ConnectorApiFixture(
                 val intent = if (reconnect) "reconnect" else "add"
                 if (
                     requestBody["authMethod"]?.jsonPrimitive?.contentOrNull != "oauth" ||
+                        requestBody["nativeCallback"]?.jsonPrimitive?.contentOrNull !=
+                            "android-https" ||
                         account["intent"]?.jsonPrimitive?.contentOrNull != intent ||
                         reconnect &&
                             account["connectionId"]?.jsonPrimitive?.contentOrNull !=

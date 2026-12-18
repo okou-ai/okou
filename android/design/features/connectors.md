@@ -104,13 +104,13 @@ headed by action, service, and known account name. Single methods open
 directly; multiple methods show `>= 56dp` whole-row `RadioButton` choices;
 repairs use the account's original method.
 
-| Method                | Interaction                                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Browser authorization | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links); verify original attempt and account on return.    |
-| Device code           | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.          |
-| Returned code         | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                       |
-| Manual setup          | Required provider fields only (protected input for secrets, radio rows for configuration); enable submit when required fields are filled.        |
-| No sign-in            | Confirm and verify connection inside the same panel.                                                                                             |
+| Method                | Interaction                                                                                                                                                                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser authorization | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links) with Android native return (`https://app.okou.ai/native/connector-authorization` App Link or `ai.okou.android://connector-authorization/<attemptId>` recovery); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account. |
+| Device code           | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.                                                                                                       |
+| Returned code         | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                                                                                                                    |
+| Manual setup          | Required provider fields only (protected input for secrets, radio rows for configuration); enable submit when required fields are filled.                                                                                                     |
+| No sign-in            | Confirm and verify connection inside the same panel.                                                                                                                                                                                          |
 
 Guard duplicate verification, confirm only accounts tied to the attempt
 receipt, surface failures (including browser launch failures) inline in

@@ -9,6 +9,7 @@ import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
 import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
+import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
@@ -1170,5 +1171,19 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 "Meeting calendar",
                 renamed.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).displayName,
             )
+        }
+}
+
+internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixture() {
+    @Test
+    fun nativeAuthorizationReturnWakesImmediateReceiptCheckOnlyForMatchingAttempt() =
+        withModel("gmail") { fixture, model ->
+            model.startBrowserAuth(open = true, verifyUrl = true)
+            assertFalse(model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999"))
+            assertNull(model.uiState.value.action?.result)
+
+            fixture.oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT.uppercase()))
+            model.awaitAuthorized()
         }
 }

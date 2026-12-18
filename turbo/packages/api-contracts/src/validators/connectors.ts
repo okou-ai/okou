@@ -25,13 +25,28 @@ export const builtinConnectorAutomaticResponseSchema = discriminatedUnion(
   ],
 );
 
+export const connectorNativeCallbackSchema = zEnum([
+  "ios-https",
+  "android-https",
+]);
+
+export type ConnectorNativeCallback = zInfer<
+  typeof connectorNativeCallbackSchema
+>;
+
+export const connectorNativePlatformSchema = zEnum(["ios", "android"]);
+
+export type ConnectorNativePlatform = zInfer<
+  typeof connectorNativePlatformSchema
+>;
+
 export const connectorNativeHttpsReturnHostSchema = zEnum([
   "app.okou.ai",
   "staging-app.omby.ai",
 ]);
 
 export const connectorNativeAppReturnSchema = object({
-  platform: literal("ios"),
+  platform: connectorNativePlatformSchema,
   attemptId: uuid(),
   httpsHost: connectorNativeHttpsReturnHostSchema.optional(),
 });
@@ -50,7 +65,10 @@ export function connectorNativeAppReturnUrl(
       `https://${parsed.httpsHost}`,
     );
     url.searchParams.set("attemptId", parsed.attemptId);
+    if (parsed.platform !== "ios") {
+      url.searchParams.set("platform", parsed.platform);
+    }
     return url.toString();
   }
-  return `ai.okou.ios://connector-authorization/${parsed.attemptId}`;
+  return `ai.okou.${parsed.platform}://connector-authorization/${parsed.attemptId}`;
 }

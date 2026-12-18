@@ -752,6 +752,9 @@ class ConnectorModel(
 
     fun checkAuthorization() = authorization.checkAuthorization()
 
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean =
+        authorization.onNativeAuthorizationReturn(attemptId)
+
     fun dismissAction() = authorization.dismissAction()
 
     private fun invalidateConnectionReads() {

@@ -35,6 +35,7 @@ import {
   type customConnectorSlugSchema,
 } from "../validators/custom-connectors";
 import { initContract, authHeadersSchema } from "./base";
+import { connectorNativeCallbackSchema } from "../validators/connectors";
 import { connectorOauthCallbackResultSchema } from "./connectors-slug-callback";
 import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
@@ -552,7 +553,8 @@ export const customConnectorOAuth2Contract = c.router({
     method: "POST",
     path: "/api/custom-connectors/:id/oauth2/start",
     headers: authHeadersSchema.extend({
-      "x-okou-native-connector-callback": literal("ios-https").optional(),
+      "x-okou-native-connector-callback":
+        connectorNativeCallbackSchema.optional(),
     }),
     pathParams: object({ id: uuid() }),
     body: startCustomConnectorOAuth2BodySchema,

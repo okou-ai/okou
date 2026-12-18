@@ -52,7 +52,7 @@ function steamVerifies() {
 function startRequest(
   actor: ApiTestUser,
   account: ConnectorAccountMutationIntent,
-  nativeCallback?: "ios-https",
+  nativeCallback?: "ios-https" | "android-https",
 ) {
   return setupApp({ context, routes: builtinConnectorsRoutes })(
     builtinConnectorOpenIdStartContract,
@@ -70,7 +70,7 @@ function startRequest(
 async function start(
   actor: ApiTestUser,
   account: ConnectorAccountMutationIntent = { intent: "add" },
-  nativeCallback?: "ios-https",
+  nativeCallback?: "ios-https" | "android-https",
 ) {
   const response = await accept(
     startRequest(actor, account, nativeCallback),
@@ -168,6 +168,31 @@ describe("Steam OpenID connector", () => {
         httpsHost: "app.okou.ai",
       },
     });
+  });
+
+  it("redirects an Android Steam OpenID callback directly to the verified App Link URL", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    steamVerifies();
+    const member = bdd.user();
+
+    const started = await start(member, { intent: "add" }, "android-https");
+    expect(started.nativeCallbackUrl).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    );
+
+    const direct = await accept(
+      callbackClient().callback({
+        params: { connectorSlug: "steam" },
+        query: steamAssertion(started.authorizationUrl),
+        headers: {},
+      }),
+      [307],
+    );
+    expect(direct.headers.get("location")).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    );
+    expect(direct.headers.get("cache-control")).toBe("no-store");
+    expect(direct.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
   it("connectors-openid.bdd-003 stores the verified SteamID from the callback", async () => {

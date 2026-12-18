@@ -270,7 +270,7 @@
     {"literals":["reconnect"],"types":["string"]},
     {"additionalProperties":31,"properties":{"intent":65,"connectionId":4},"required":["intent","connectionId"],"types":["object"]},
     {"oneOf":[64,66]},
-    {"literals":["ios-https"],"types":["string"]},
+    {"literals":["ios-https","android-https"],"types":["string"]},
     {"properties":{"authMethod":61,"account":67,"nativeCallback":68},"required":["authMethod","account"],"types":["object"]},
     {"properties":{"connectorSlug":59,"sessionId":4},"required":["connectorSlug","sessionId"],"types":["object"]},
     {"maxLength":4096,"minLength":1,"trim":true,"types":["string"]},

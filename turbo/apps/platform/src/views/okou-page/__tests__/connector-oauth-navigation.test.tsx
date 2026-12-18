@@ -268,6 +268,68 @@ test.each([
   },
 );
 
+test("an Android callback returns via the Android scheme and persists nativeAppPlatform", async () => {
+  const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
+  const destination = `ai.okou.android://connector-authorization/${attempt}`;
+  const navigation = context.mocks.browser.locationAssign();
+  context.mocks.api(
+    builtinConnectorsSlugCallbackContract.callback,
+    ({ respond }) => {
+      return respond(200, {
+        status: "success",
+        username: "octocat",
+        nativeAppReturn: {
+          platform: "android",
+          attemptId: attempt,
+          httpsHost: "app.okou.ai",
+        },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/github/callback?code=android-grant&state=android-state",
+  });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    destination,
+  );
+  const saved = new URL(window.location.href);
+  expect(saved.pathname).toBe("/connectors/github/callback/success");
+  expect(saved.searchParams.get("nativeAppAttemptId")).toBe(attempt);
+  expect(saved.searchParams.get("nativeAppPlatform")).toBe("android");
+  expect(saved.searchParams.get("nativeAppHttpsHost")).toBe("app.okou.ai");
+  await waitFor(() => {
+    expect(navigation.calls).toStrictEqual([destination]);
+  });
+});
+
+test("a saved Android callback result reopens Android via nativeAppPlatform", async () => {
+  const attempt = "b9a238d5-0fb4-43ec-9cd2-d8d5547911a9";
+  const destination = `ai.okou.android://connector-authorization/${attempt}`;
+  const navigation = context.mocks.browser.locationAssign();
+  context.mocks.api(
+    builtinConnectorsSlugCallbackContract.callback,
+    ({ never }) => {
+      return never();
+    },
+  );
+  await setupPage({
+    context,
+    auth: null,
+    path: `/connectors/strava/callback/error?message=Access+denied&nativeAppPlatform=android&nativeAppAttemptId=${attempt}&nativeAppHttpsHost=app.okou.ai`,
+  });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    destination,
+  );
+  await waitFor(() => {
+    expect(navigation.calls).toStrictEqual([destination]);
+  });
+});
+
 test("connector-oauth-receipts-001 closing the pending Stripe authorization returns to a usable connection action", async () => {
   mockPublicConnectorStatus(context, [
     catalogConnector({

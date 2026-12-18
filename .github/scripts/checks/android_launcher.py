@@ -10,6 +10,10 @@ from xml.parsers import expat
 ANDROID = "http://schemas.android.com/apk/res/android"
 NAME = f"{{{ANDROID}}}name"
 EXPORTED = f"{{{ANDROID}}}exported"
+AUTO_VERIFY = f"{{{ANDROID}}}autoVerify"
+SCHEME = f"{{{ANDROID}}}scheme"
+HOST = f"{{{ANDROID}}}host"
+PATH = f"{{{ANDROID}}}path"
 MIME_TYPE = f"{{{ANDROID}}}mimeType"
 PERMISSION = f"{{{ANDROID}}}permission"
 RESOURCE = f"{{{ANDROID}}}resource"
@@ -20,6 +24,7 @@ RECEIVER_RULE = "java.android.security.exported_receiver.exported_receiver"
 RULE = ACTIVITY_RULE
 COMPONENTS = {"activity", "activity-alias", "service", "receiver", "provider"}
 LAUNCHER_ACTIVITY = ".MainActivity"
+CONNECTOR_CALLBACK_ACTIVITY = ".ConnectorAuthorizationCallbackActivity"
 SHARE_ACTIVITY = ".ShareEntryActivity"
 SHORTCUTS_METADATA = {
     NAME: "android.app.shortcuts",
@@ -192,6 +197,68 @@ def _audit_widget_remote_views_service(service, relative):
         )
 
 
+def _audit_connector_auth_callback(activity, relative):
+    if activity.get(EXPORTED) != "true" or len(activity) != 2:
+        raise ValueError(
+            f"{relative}: connector callback must be exported with exactly two VIEW intent filters"
+        )
+    https_found = False
+    scheme_found = False
+    for intent in activity:
+        if intent.tag != "intent-filter" or len(intent) != 4:
+            raise ValueError(f"{relative}: unexpected connector callback intent-filter shape")
+        if any(len(child) for child in intent):
+            raise ValueError(f"{relative}: unexpected nested elements in connector callback filter")
+        intent_actions = [child.attrib for child in intent.findall("action")]
+        intent_categories = {child.get(NAME) for child in intent.findall("category")}
+        intent_data = [child.attrib for child in intent.findall("data")]
+        if (
+            intent_actions != [{NAME: "android.intent.action.VIEW"}]
+            or intent_categories
+            != {
+                "android.intent.category.DEFAULT",
+                "android.intent.category.BROWSABLE",
+            }
+            or len(intent_data) != 1
+        ):
+            raise ValueError(
+                f"{relative}: connector callback only permits VIEW with DEFAULT/BROWSABLE and one data filter"
+            )
+        data = intent_data[0]
+        if (
+            intent.attrib == {AUTO_VERIFY: "true"}
+            and data
+            == {
+                SCHEME: "https",
+                HOST: "app.okou.ai",
+                PATH: "/native/connector-authorization",
+            }
+        ):
+            if https_found:
+                raise ValueError(f"{relative}: duplicate connector callback HTTPS filter")
+            https_found = True
+        elif (
+            not intent.attrib
+            and data
+            == {
+                SCHEME: "ai.okou.android",
+                HOST: "connector-authorization",
+            }
+        ):
+            if scheme_found:
+                raise ValueError(f"{relative}: duplicate connector callback scheme filter")
+            scheme_found = True
+        else:
+            raise ValueError(
+                f"{relative}: connector callback only permits https://app.okou.ai/native/connector-authorization "
+                "(autoVerify=true) and ai.okou.android://connector-authorization"
+            )
+    if not (https_found and scheme_found):
+        raise ValueError(
+            f"{relative}: connector callback must declare both HTTPS App Link and custom-scheme filters"
+        )
+
+
 def _audit_share_entry(activity, relative):
     if activity.get(EXPORTED) != "true" or len(activity) != 2:
         raise ValueError(
@@ -277,6 +344,7 @@ def reviewed_launcher(root):
             raise ValueError(f"{relative}: manifest DTDs are not supported")
         manifest = ET.fromstring(content)
         launchers = []
+        connector_callbacks = []
         share_entries = []
         qs_tile_services = []
         widget_providers = []
@@ -290,6 +358,12 @@ def reviewed_launcher(root):
                 and component.get(NAME) == LAUNCHER_ACTIVITY
             ):
                 launchers.append(component)
+            elif (
+                relative == MANIFEST
+                and component.tag == "activity"
+                and component.get(NAME) == CONNECTOR_CALLBACK_ACTIVITY
+            ):
+                connector_callbacks.append(component)
             elif (
                 relative == MANIFEST
                 and component.tag == "activity"
@@ -325,6 +399,11 @@ def reviewed_launcher(root):
         if len(launchers) != 1 or application is None or launchers[0] not in application:
             raise ValueError(f"{relative}: expected one direct MainActivity launcher")
         _audit_launcher(launchers[0], relative)
+        if len(connector_callbacks) != 1 or connector_callbacks[0] not in application:
+            raise ValueError(
+                f"{relative}: expected one direct ConnectorAuthorizationCallbackActivity entry"
+            )
+        _audit_connector_auth_callback(connector_callbacks[0], relative)
         if len(share_entries) != 1 or share_entries[0] not in application:
             raise ValueError(f"{relative}: expected one direct ShareEntryActivity entry")
         _audit_share_entry(share_entries[0], relative)
@@ -354,6 +433,7 @@ def reviewed_launcher(root):
             content,
             (
                 ("activity", LAUNCHER_ACTIVITY, ACTIVITY_RULE),
+                ("activity", CONNECTOR_CALLBACK_ACTIVITY, ACTIVITY_RULE),
                 ("activity", SHARE_ACTIVITY, ACTIVITY_RULE),
                 *(("service", name, SERVICE_RULE) for name in QS_TILE_SERVICES),
                 *(("receiver", name, RECEIVER_RULE) for name in WIDGET_PROVIDERS),
@@ -370,6 +450,7 @@ if __name__ == "__main__":
     except (ValueError, OSError, ET.ParseError, expat.ExpatError) as failure:
         sys.exit(f"Android launcher audit failed: {failure}")
     print(
-        "Android source manifests audited; only reviewed MainActivity, ShareEntryActivity, "
+        "Android source manifests audited; only reviewed MainActivity, "
+        "ConnectorAuthorizationCallbackActivity, ShareEntryActivity, "
         "Quick Settings tile services, and AppWidget providers may be public"
     )

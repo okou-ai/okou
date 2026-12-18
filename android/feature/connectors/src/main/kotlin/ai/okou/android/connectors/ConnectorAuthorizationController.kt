@@ -79,6 +79,20 @@ internal class ConnectorAuthorizationController(
         if (verificationNotBefore == null || !scheduleVerification()) checkAuthorization()
     }
 
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        val action = mutableState.value.action ?: return false
+        val step = action.authorization as? ConnectorAuthorization.Browser ?: return false
+        if (!action.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
+            return false
+        }
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationNotBefore = null
+        verificationFailures = 0
+        checkAuthorization()
+        return true
+    }
+
     fun change(
         target: ConnectorAccountTarget,
         result: ConnectorResult,

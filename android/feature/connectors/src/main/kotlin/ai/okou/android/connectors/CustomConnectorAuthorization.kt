@@ -150,6 +150,20 @@ class CustomConnectorAuthorization(
         verificationJob = null
     }
 
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        val current = mutable.value ?: return false
+        val step = current.step as? CustomConnectorAuthorizationStep.Browser ?: return false
+        if (!current.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
+            return false
+        }
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationNotBefore = null
+        verificationFailures = 0
+        checkAuthorization()
+        return true
+    }
+
     fun startOAuth() {
         val current = mutable.value ?: return
         if (

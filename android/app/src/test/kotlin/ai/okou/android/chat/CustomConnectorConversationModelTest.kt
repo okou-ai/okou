@@ -98,11 +98,17 @@ class CustomConnectorConversationModelTest {
             val browser =
                 customAuth.state.first { it?.step is CustomConnectorAuthorizationStep.Browser }
             assertTrue(browser?.step is CustomConnectorAuthorizationStep.Browser)
-            assertEquals(listOf<String?>(null), api.oauthStartNativeCallbackHeaders.toList())
+            assertEquals(
+                listOf<String?>("android-https"),
+                api.oauthStartNativeCallbackHeaders.toList(),
+            )
             assertEquals("add", accountIntent(parseJson(api.oauthStartBodies.single())))
 
             customAuth.openBrowser { true }
-            customAuth.checkAuthorization()
+            assertFalse(
+                customAuth.onNativeAuthorizationReturn("00000000-0000-4000-8000-000000000000"),
+            )
+            assertTrue(customAuth.onNativeAuthorizationReturn("attempt-123"))
             scope.runCurrent()
             scope.advanceTimeBy(750.milliseconds)
             scope.runCurrent()

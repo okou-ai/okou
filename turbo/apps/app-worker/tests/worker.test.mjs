@@ -2379,7 +2379,10 @@ for (const scenario of [
   assert.equal(assetLinks.headers.get("Cache-Control"), "public, max-age=3600");
   assert.deepEqual(await assetLinks.json(), [
     {
-      relation: ["delegate_permission/common.get_login_creds"],
+      relation: [
+        "delegate_permission/common.handle_all_urls",
+        "delegate_permission/common.get_login_creds",
+      ],
       target: {
         namespace: "android_app",
         package_name: "ai.okou.android",
@@ -2421,9 +2424,43 @@ for (const scenario of [
     html.includes(`href="ai.okou.ios://connector-authorization/${id}"`),
   );
   assert.doesNotMatch(html, /connected|access_token|refresh_token|<script/iu);
+  const iosExplicit = await worker.fetch(
+    new Request(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${id}&platform=ios`,
+    ),
+    {},
+  );
+  assert.equal(iosExplicit.status, 200);
+  assert.ok(
+    (await iosExplicit.text()).includes(
+      `href="ai.okou.ios://connector-authorization/${id}"`,
+    ),
+  );
+  const androidRecovery = await worker.fetch(
+    new Request(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${id}&platform=android`,
+    ),
+    {},
+  );
+  assert.equal(androidRecovery.status, 200);
+  assert.equal(androidRecovery.headers.get("Cache-Control"), "no-store");
+  assert.equal(androidRecovery.headers.get("Referrer-Policy"), "no-referrer");
+  const androidHtml = await androidRecovery.text();
+  assert.ok(
+    androidHtml.includes(
+      `href="ai.okou.android://connector-authorization/${id}"`,
+    ),
+  );
+  assert.doesNotMatch(
+    androidHtml,
+    /connected|access_token|refresh_token|<script/iu,
+  );
   for (const query of [
     "attemptId=bad",
     `attemptId=${id}&attemptId=${id}`,
+    `attemptId=${id}&platform=web`,
+    `attemptId=${id}&platform=android&platform=ios`,
+    `attemptId=${id}&platform=android&returnUrl=https://evil.invalid`,
     `attemptId=${id}&returnUrl=https://evil.invalid`,
   ]) {
     const invalid = await worker.fetch(
