@@ -55,20 +55,26 @@ private struct MailDraftValueView: View {
   let store: MailDraftCardStore
   let attempt: MailDraftCardStore.Attempt
   @LoadableValue private var draft: Loadable<ChatMailDraft?>
+  @LoadableStatus<ChatMailDraft?> private var draftStatus: LoadableState
 
   init(store: MailDraftCardStore, attempt: MailDraftCardStore.Attempt) {
     self.store = store
     self.attempt = attempt
+    _draftStatus = LoadableStatus(task: store.value)
     _draft = LoadableValue(task: store.value, keepLast: true)
   }
 
-  var body: some View { MailDraftCardContent(store: store, attempt: attempt, phase: draft) }
+  var body: some View {
+    MailDraftCardContent(
+      store: store, attempt: attempt, phase: draft, retrying: draftStatus == .loading)
+  }
 }
 
 private struct MailDraftCardContent: View {
   let store: MailDraftCardStore
   let attempt: MailDraftCardStore.Attempt
   let phase: Loadable<ChatMailDraft?>
+  var retrying = false
   @State private var showsDetails = false
   @State private var confirmsSend = false
   @State private var confirmsDiscard = false
@@ -76,21 +82,14 @@ private struct MailDraftCardContent: View {
   private var draft: ChatMailDraft? { phase.data.flatMap { $0 } }
   private var isLoading: Bool { phase.state == .loading }
 
-  @State private var retrying = false
-
   private var timedOut: Bool {
     guard let error = phase.error as? APIClientError else { return false }
-    return error.statusCode == 504 && error.serverCode == "GMAIL_DRAFT_READ_TIMEOUT"
+    return error.statusCode == 409 && error.serverCode == "GMAIL_DRAFT_READ_TIMEOUT"
   }
 
   private var retryButton: some View {
     Button {
-      guard !retrying else { return }
-      retrying = true
-      Task {
-        defer { retrying = false }
-        await store.refresh()
-      }
+      Task { await store.refresh() }
     } label: {
       Text("Try again")
         .opacity(retrying ? 0 : 1)
@@ -124,9 +123,11 @@ private struct MailDraftCardContent: View {
 
   var body: some View {
     Group {
-      if timedOut || retrying {
+      if timedOut {
         HStack(spacing: OkouSpace.md) {
-          Button { showsDetails = true } label: {
+          Button {
+            showsDetails = true
+          } label: {
             ChatCardHeader(title: String(localized: "Couldn’t load draft"), icon: "mail") {
               Text(timeoutMessage)
             }
@@ -241,7 +242,7 @@ private struct MailDraftCardContent: View {
             destination: link)
         }
       }
-    } else if timedOut || retrying {
+    } else if timedOut {
       Section {
         VStack(spacing: OkouSpace.md) {
           OkouIcon("clock", size: OkouIconSize.inline)

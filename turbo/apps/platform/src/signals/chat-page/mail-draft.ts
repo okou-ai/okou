@@ -115,7 +115,7 @@ export interface MailDraftMutationResult {
 export function isGmailDraftTimeout(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    error.status === 504 &&
+    error.status === 409 &&
     error.code === GMAIL_DRAFT_READ_TIMEOUT_CODE
   );
 }
@@ -638,7 +638,7 @@ export function createMailDraftSignals(
         [200, 404],
         undefined,
         {
-          expectedErrors: { 504: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
+          expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
           showExpectedErrorToast: false,
         },
       );

@@ -17,7 +17,7 @@ final class MailDraftCardTests: XCTestCase {
 
   func testDraftTimeoutWaitsForExplicitReadRetry() async throws {
     let fixture = MailDraftHTTPFixture()
-    fixture.state.withLock { $0.readStatus = 504 }
+    fixture.state.withLock { $0.readStatus = 409 }
     let (conversation, card) = setup(fixture)
     defer { conversation.close() }
     await card.load()
@@ -25,15 +25,15 @@ final class MailDraftCardTests: XCTestCase {
       _ = try await card.read()
       XCTFail("Expected a draft read timeout")
     } catch let error as APIClientError {
-      XCTAssertEqual(error.statusCode, 504)
+      XCTAssertEqual(error.statusCode, 409)
       XCTAssertEqual(error.serverCode, "GMAIL_DRAFT_READ_TIMEOUT")
     }
-    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, 1)
+    XCTAssertEqual(fixture.readCount, 1)
     fixture.state.withLock { $0.readStatus = 200 }
     await card.refresh()
     let recovered = try await card.read()
     XCTAssertEqual(recovered?.status, .draft)
-    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, 2)
+    XCTAssertEqual(fixture.readCount, 2)
     XCTAssertTrue(fixture.writes.isEmpty)
   }
 
@@ -164,6 +164,12 @@ final class MailDraftCardTests: XCTestCase {
 }
 
 private final class MailDraftHTTPFixture: Sendable {
+  var readCount: Int {
+    state.withLock { state in
+      state.requests.filter { $0.httpMethod == "GET" && $0.url?.path == Self.path }.count
+    }
+  }
+
   var writes: [String] {
     state.withLock { $0.requests.compactMap(\.httpMethod).filter { $0 != "GET" } }
   }
@@ -202,6 +208,13 @@ private final class MailDraftHTTPFixture: Sendable {
       handler: { request in
         let response = try state.withLock { value in
           if request.httpMethod == "GET", request.url?.path == Self.path {
+            if value.readStatus == 409 {
+              return ChatHTTPResponse(
+                status: 409,
+                body: """
+                  {"error":{"code":"GMAIL_DRAFT_READ_TIMEOUT","message":"Timeout"}}
+                  """)
+            }
             return value.readStatus == 200
               ? Self.draft(value) : Self.failure(value.readStatus)
           }
@@ -227,14 +240,7 @@ private final class MailDraftHTTPFixture: Sendable {
   }
 
   private static func failure(_ status: Int) -> ChatHTTPResponse {
-    if status == 504 {
-      return ChatHTTPResponse(
-        status: status,
-        body: """
-          {"error":{"code":"GMAIL_DRAFT_READ_TIMEOUT","message":"Timeout"},"retryable":true}
-          """)
-    }
-    return ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Mail request failed\"}}")
+    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Mail request failed\"}}")
   }
 
   private static func draft(_ state: State) -> ChatHTTPResponse {

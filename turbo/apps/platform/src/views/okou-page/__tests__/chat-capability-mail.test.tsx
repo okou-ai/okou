@@ -779,12 +779,11 @@ test("A Gmail connection timeout lets the user retry the read in place", async (
   context.mocks.api(mailContract.getDraft, ({ respond }) => {
     reads++;
     if (reads < 3) {
-      return respond(504, {
+      return respond(409, {
         error: {
           code: "GMAIL_DRAFT_READ_TIMEOUT",
           message: "Gmail took too long to respond.",
         },
-        retryable: true,
       });
     }
     return respond(200, {

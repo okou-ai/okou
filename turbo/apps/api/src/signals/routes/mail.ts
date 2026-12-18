@@ -266,13 +266,12 @@ const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   if (result.kind === "gmail_read_timeout") {
     return {
-      status: 504 as const,
+      status: 409 as const,
       body: {
         error: {
           code: GMAIL_DRAFT_READ_TIMEOUT_CODE,
           message: "Gmail took too long to respond.",
         },
-        retryable: true as const,
       },
     };
   }

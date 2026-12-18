@@ -36,7 +36,6 @@ export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
       403: true,
       404: true,
       409: true,
-      504: true,
     },
   },
   getAttachment: {

@@ -739,11 +739,10 @@ describe("POST /api/mail/drafts/link", () => {
     });
     const response = await accept(
       mail.getDraft({ headers: as(actor), params: { mailDraftId } }),
-      [504],
+      [409],
     );
     expect(response.body).toMatchObject({
       error: { code: "GMAIL_DRAFT_READ_TIMEOUT" },
-      retryable: true,
     });
     expect(reads).toBe(1);
     await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
