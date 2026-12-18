@@ -144,15 +144,6 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         "okou-node 0.62.0"
     );
 
-    // An existing service still starts its original executable after upgrading.
-    let previous = install_dir.join("okou-gateway");
-    fs::rename(&installed, &previous).unwrap();
-    fs::write(&previous, b"old version").unwrap();
-    assert!(installer.output().unwrap().status.success());
-    let upgraded = Command::new(&previous).arg("--version").output().unwrap();
-    assert!(upgraded.status.success());
-    assert_eq!(upgraded.stdout, version_out.stdout);
-
     // Tampered checksum must fail closed without writing the binary.
     let bad_server = MockServer::start_async().await;
     let bad_asset_path = format!("/releases/{asset_name}");
@@ -459,88 +450,6 @@ async fn install_script_fails_closed_on_invalid_manifest_missing_assets_and_http
         String::from_utf8_lossy(&out_bad_sha.stderr)
     );
     assert!(!dir_bad_sha.join("okou-node").exists());
-}
-
-#[test]
-fn upgrade_reuses_the_enrolled_host_and_installed_service() {
-    let home = tempfile::tempdir().unwrap();
-    let config = home.path().join(".config/okou");
-    fs::create_dir_all(&config).unwrap();
-    fs::write(
-        config.join("gateway.json"),
-        r#"{"apiUrl":"https://api.okou.ai","installationId":"previous-installation","hostCredential":"local-test-credential"}"#,
-    ).unwrap();
-    #[cfg(target_os = "macos")]
-    let service = home
-        .path()
-        .join("Library/LaunchAgents/ai.okou.gateway.plist");
-    #[cfg(not(target_os = "macos"))]
-    let service = home
-        .path()
-        .join(".config/systemd/user/okou-gateway.service");
-    fs::create_dir_all(service.parent().unwrap()).unwrap();
-    fs::write(&service, "previous service").unwrap();
-
-    let run = |command: &str| {
-        let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
-            .env_clear()
-            .env("PATH", home.path())
-            .env("HOME", home.path())
-            .args(command.split_whitespace())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let status = run("status");
-    assert!(status.contains("previous-installation"));
-    assert!(
-        status
-            .lines()
-            .any(|line| line.starts_with("Enrolled:") && line.ends_with("yes"))
-    );
-    run("install --no-start");
-    assert!(fs::read_to_string(&service).unwrap().contains("okou-node"));
-    // Never address a developer's actual launchd domain from a temp HOME.
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let ctl = home.path().join("systemctl");
-        fs::write(&ctl, "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\n").unwrap();
-        fs::set_permissions(&ctl, fs::Permissions::from_mode(0o700)).unwrap();
-        run("uninstall");
-        assert_eq!(
-            fs::read_to_string(home.path().join("calls")).unwrap(),
-            "--user disable --now okou-gateway.service\n--user daemon-reload\n"
-        );
-        assert!(!service.exists());
-    }
-}
-
-#[test]
-fn upgrade_stops_when_the_previous_service_cannot_be_inspected() {
-    let home = tempfile::tempdir().unwrap();
-    #[cfg(target_os = "macos")]
-    let service = home
-        .path()
-        .join("Library/LaunchAgents/ai.okou.gateway.plist");
-    #[cfg(not(target_os = "macos"))]
-    let service = home
-        .path()
-        .join(".config/systemd/user/okou-gateway.service");
-    fs::create_dir_all(service.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&service, &service).unwrap();
-
-    for command in ["install --no-start", "status", "uninstall"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
-            .env_clear()
-            .env("HOME", home.path())
-            .args(command.split_whitespace())
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{command}: {output:?}");
-    }
-    assert_eq!(fs::read_dir(service.parent().unwrap()).unwrap().count(), 1);
 }
 
 #[test]

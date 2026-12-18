@@ -352,7 +352,7 @@ pub async fn build_endpoint(
         Some(map) => RelayMode::Custom(map),
         None => {
             if config.relay_only {
-                return Err("--iroh-relay-only requires at least one --iroh-relay URL".to_string());
+                return Err("relay_only requires at least one relay URL".to_string());
             }
             RelayMode::Custom(RelayMap::empty())
         }

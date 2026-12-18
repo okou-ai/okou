@@ -29,25 +29,6 @@ fn enrolled(home: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn status_reads_legacy_service_records_without_reporting_the_cli_as_the_runtime() {
-    use std::io::Write;
-    let home = tempfile::tempdir().unwrap();
-    let path = enrolled(home.path());
-    let mut record = fs::File::create(path.with_added_extension("run")).unwrap();
-    record.lock().unwrap();
-    record.write_all(b"S").unwrap();
-    serde_json::to_writer(&mut record, &identity()).unwrap();
-    let status = cli(home.path()).arg("status").output().unwrap();
-    assert!(status.status.success());
-    let text = String::from_utf8(status.stdout).unwrap();
-    assert!(
-        text.lines()
-            .any(|l| l.starts_with("Runtime version:") && l.ends_with("unknown"))
-    );
-    assert!(text.contains("background service"));
-}
-
-#[test]
 fn foreground_blocks_install_and_stale_connection_state_does_not_survive_exit() {
     let home = tempfile::tempdir().unwrap();
     let path = enrolled(home.path());

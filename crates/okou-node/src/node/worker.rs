@@ -111,7 +111,6 @@ impl Worker {
             .stdin(Stdio::from(OwnedFd::from(child_socket)))
             .stdout(Stdio::null())
             .env_remove("OKOU_NODE_TOKEN")
-            .env_remove("OKOU_GATEWAY_TOKEN")
             .kill_on_drop(true)
             .spawn()?;
         let mux = timeout(OPEN_STREAM_TIMEOUT, async {
@@ -506,6 +505,7 @@ mod tests {
             "managed": null,
             "node_id": "node-1",
             "keys": { "k1": pk },
+            "keys_url": null,
         });
         let first = call_worker(
             &state,
@@ -542,6 +542,7 @@ mod tests {
             "managed": null,
             "node_id": "node-1",
             "keys": { "k1": pk },
+            "keys_url": null,
         });
         let third = call_worker(
             &state,

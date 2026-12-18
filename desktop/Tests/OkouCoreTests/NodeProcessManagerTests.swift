@@ -171,7 +171,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(configure.last, 0x0A)
     XCTAssertEqual(
       String(decoding: configure.dropLast(), as: UTF8.self),
-      #"{"hostId":"00000000-0000-0000-0000-000000000001","nativeScreen":false,"permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
+      #"{"hostId":"00000000-0000-0000-0000-000000000001","permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
     )
 
     XCTAssertEqual(
@@ -218,9 +218,14 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.updatePermissions(.object([
       "screenRecording": .bool(true), "accessibility": .bool(true),
     ]))
-    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
-    await manager.setHostId(UUID().uuidString)
-    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, true)
+    let beforeHost = await manager.nativeScreenEnabled
+    XCTAssertFalse(beforeHost)
+    XCTAssertEqual(node.messages.last?["hostId"], JSONValue.null)
+    let hostId = UUID().uuidString
+    await manager.setHostId(hostId)
+    let afterHost = await manager.nativeScreenEnabled
+    XCTAssertTrue(afterHost)
+    XCTAssertEqual(node.messages.last?["hostId"].string, hostId)
     let advertised = await executor.supportedCapabilities()
     XCTAssertTrue(advertised.contains("node.screen.v2"))
 
@@ -228,7 +233,8 @@ final class NodeProcessManagerTests: XCTestCase {
       await manager.updatePermissions(.object([
         "screenRecording": .bool(recording), "accessibility": .bool(!recording),
       ]))
-      XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+      let partial = await manager.nativeScreenEnabled
+      XCTAssertFalse(partial)
       let capabilities = await executor.supportedCapabilities()
       XCTAssertFalse(capabilities.contains("node.screen.v2"))
     }
@@ -317,6 +323,7 @@ final class NodeProcessManagerTests: XCTestCase {
       [
         NodeProcessManager.nodeTunnelCapability,
         "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",
