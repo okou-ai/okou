@@ -705,6 +705,9 @@ describe("run-lifecycle-chat-events.bdd", () => {
           expect(
             execution.appendSystemPrompt?.includes("okou chat form --help"),
           ).toBe(enabled);
+          expect(
+            execution.appendSystemPrompt?.includes("okou chat options --help"),
+          ).toBe(enabled);
           const headers = { authorization: `Bearer ${execution.sandboxToken}` };
           const features = setupAppWithRoutes({
             context,

@@ -1,7 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { appBootstrapContract } from "@okouai/api-contracts/contracts/app-bootstrap";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
@@ -24,7 +21,6 @@ const context = testContext();
 const app = setupApp({
   context,
   routes: [
-    ...featureSwitchesRoutes,
     ...appBootstrapRoutes,
     ...onboardingCompleteRoutes,
     ...orgReadRoutes,
@@ -132,17 +128,6 @@ test("bootstrap reflects the Team security settings saved by an admin", async ()
     [204],
   );
   await accept(
-    app(featureSwitchesContract).update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: false } },
-    }),
-    [200],
-  );
-  await accept(
-    org.setComputerAccessLimit({ headers, body: { limit: "always" } }),
-    [403],
-  );
-  await accept(
     org.setReverification({ headers, body: { enabled: true } }),
     [200],
   );
@@ -169,13 +154,6 @@ test("losing Team removes both security settings from bootstrap and rejects late
     { tier: "team", stripeTransport: "http" },
   );
   const org = app(orgContract);
-  await accept(
-    app(featureSwitchesContract).update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
-    }),
-    [200],
-  );
   const setLimit = () => {
     return org.setComputerAccessLimit({ headers, body: { limit: "1h" } });
   };

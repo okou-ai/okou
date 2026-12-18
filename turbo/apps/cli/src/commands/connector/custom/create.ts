@@ -96,7 +96,9 @@ Types and authentication:
     non-secret variable fields; MCP requires empty fields.
   manual: Declare credential fields and Header/Query injection templates.
   oauth: Use empty fields, OAuth token injection, and standard OAuth app config.
-    Creation requires the app client secret; members authorize their accounts later.
+    Confidential clients require clientSecret on create; public PKCE clients
+    use tokenEndpointAuthMethod: "none" with pkceMethod: "S256" and omit
+    clientSecret. Members authorize their accounts later.
   automatic: MCP-only discovery of no-auth or OAuth during connection/reconnect.
     Use empty fields and injections, without static OAuth configuration.
 
@@ -120,8 +122,10 @@ Connector setup
      references such as {{secrets.api_token}} or {{variables.account_id}} in
      Header and Query injection templates.
   3. For OAuth connectors, collect the same OAuth app configuration shown by
-     the Connectors page, including the client ID and client secret. Never ask
-     for an end-user access token or refresh token.
+     the Connectors page, including the client ID and, for confidential
+     clients, the client secret (omit clientSecret for public PKCE clients
+     using tokenEndpointAuthMethod: "none"). Never ask for an
+     end-user access token or refresh token.
   4. Write a temporary JSON definition, run this command, then remove the file.
   5. Return the emitted Connect link (connectUrl in JSON) verbatim, including
      all query parameters. In the current web chat it renders a connection

@@ -4,8 +4,6 @@ import {
   computerAccessDurationSchema,
   computerAccessHours,
 } from "@okouai/api-contracts/validators/computer-access";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import {
@@ -14,15 +12,6 @@ import {
 } from "../../lib/db-structured-result";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
-import { createUserFeatureSwitchContext } from "./feature-switches.service";
-
-const switches$ = createUserFeatureSwitchContext(organizationAuthContext$);
-export const computerAccessRollout$ = computed(async (get) => {
-  return isFeatureEnabled(
-    FeatureSwitchKey.ComputerAccessLimit,
-    await get(switches$),
-  );
-});
 
 // An outgoing billing writer can downgrade the plan without clearing the new flag.
 export const computerAccessLimitAllowed = and(
@@ -59,10 +48,8 @@ export const computerAccessPolicy$ = computed(async (get) => {
     )
     .where(eq(orgMetadata.orgId, orgId));
   const hours = row?.computerAccessHours ?? null;
-  const enabled =
-    resolveComputerAccessLimit(row) !== undefined &&
-    (await get(computerAccessRollout$));
-  // Saved security limits remain in force independently of Lab overrides.
+  const enabled = resolveComputerAccessLimit(row) !== undefined;
+  // Saved limits still cap grants after a workspace loses Team eligibility.
   const durations = computerAccessDurationSchema.options.filter((option) => {
     const duration = computerAccessHours[option];
     if (!enabled && (option === "14d" || option === "30d")) {

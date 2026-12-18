@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::{
-    NODE_OAUTH_SCOPE, NODE_VERSION, NodeConfig, config_path, home_dir, os_version_string,
-    raise_open_file_limit,
+    NODE_OAUTH_SCOPE, NODE_VERSION, NodeConfig, config_path, home_dir, migrate_config_path,
+    os_version_string, raise_open_file_limit,
 };
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
@@ -282,7 +282,7 @@ async fn run_login(
     client_id_override: Option<String>,
     name_override: Option<String>,
 ) -> Result<(), String> {
-    let path = config_path().map_err(|err| err.to_string())?;
+    let path = migrate_config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     if let Some(url) = api_url_override {
         cfg.api_url = url;
@@ -391,7 +391,7 @@ async fn run_foreground(
     name_override: Option<String>,
     service: bool,
 ) -> Result<(), String> {
-    let path = config_path().map_err(|err| err.to_string())?;
+    let path = migrate_config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     let credential = cfg.resolved_credential().ok_or_else(|| {
         "Not enrolled. Run `okou-node login` (or set OKOU_NODE_TOKEN).".to_string()
@@ -482,7 +482,7 @@ fn service_status(
 
 async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
-    let path = config_path().map_err(|e| e.to_string())?;
+    let path = migrate_config_path().map_err(|e| e.to_string())?;
     let _change = okou_node::update::lifecycle_lock(&path).map_err(|e| e.to_string())?;
     let expected = if no_start {
         None
@@ -649,7 +649,7 @@ fn run_status() -> Result<(), String> {
 }
 
 async fn run_logout() -> Result<(), String> {
-    let path = config_path().map_err(|err| err.to_string())?;
+    let path = migrate_config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
     if let (Some(host_id), Some(credential)) = (cfg.host_id.clone(), cfg.resolved_credential()) {
         let tokens =

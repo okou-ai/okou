@@ -32,11 +32,20 @@ function oauthDefinitionIsValid(
   if (definition.authMode !== "oauth") {
     return true;
   }
-  return (
-    definition.fields.length === 0 &&
-    definition.oauthConfig?.providerAdapter === "standard" &&
-    (!requireClientSecret || definition.oauthConfig.clientSecret !== undefined)
-  );
+  const oauthConfig = definition.oauthConfig;
+  if (
+    definition.fields.length !== 0 ||
+    oauthConfig?.providerAdapter !== "standard"
+  ) {
+    return false;
+  }
+  if (oauthConfig.tokenEndpointAuthMethod === "none") {
+    return (
+      oauthConfig.pkceMethod === "S256" &&
+      oauthConfig.clientSecret === undefined
+    );
+  }
+  return !requireClientSecret || oauthConfig.clientSecret !== undefined;
 }
 
 export const createCustomConnectorDefinitionFileSchema =
@@ -46,7 +55,7 @@ export const createCustomConnectorDefinitionFileSchema =
     },
     {
       message:
-        "OAuth definitions require empty fields and standard OAuth app configuration including clientSecret",
+        'OAuth definitions require empty fields and standard OAuth app configuration (clientSecret is required for confidential clients; tokenEndpointAuthMethod "none" requires pkceMethod "S256" and no clientSecret)',
     },
   );
 
@@ -57,6 +66,6 @@ export const updateCustomConnectorDefinitionFileSchema =
     },
     {
       message:
-        "OAuth definitions require empty fields and standard OAuth app configuration",
+        'OAuth definitions require empty fields and standard OAuth app configuration (tokenEndpointAuthMethod "none" requires pkceMethod "S256" and no clientSecret)',
     },
   );

@@ -1,4 +1,10 @@
 import {
+  createSocialImageChip,
+  socialImageFromNode,
+  type SocialImageChip,
+} from "./composer-social-image.ts";
+import { findSocialImage } from "@okouai/core/social-image-templates";
+import {
   createDeviceMentionNode,
   isComputerOnly,
   type DeviceChip,
@@ -249,6 +255,7 @@ export interface WorkflowComposerSignals {
   readonly focus$: Command<void, []>;
   readonly hasInput$: Computed<boolean>;
   readonly hasTemplateAttachment$: Computed<boolean>;
+  readonly socialChips$: Computed<readonly SocialImageChip[]>;
   readonly deviceChips$: Computed<readonly DeviceChip[]>;
   readonly templateRequests$: Computed<readonly GenerationTemplateRequest[]>;
   readonly activeSlashRange$: Computed<SlashWorkflowRange | null>;
@@ -1183,7 +1190,7 @@ function createInlineTemplateNodeView(node: ProseMirrorNode): NodeView {
   return {
     dom,
     update(nextNode) {
-      if (nextNode.type !== currentNode.type) {
+      if (nextNode.type !== currentNode.type || socialImageFromNode(nextNode)) {
         return false;
       }
       currentNode = nextNode;
@@ -1722,6 +1729,7 @@ function workflowHighlightStorage(editor: Editor): WorkflowHighlightStorage {
 }
 
 interface WorkflowComposerRuntime {
+  trackSocial(chip: SocialImageChip, mounted: boolean): void;
   trackDevice(chip: DeviceChip, mounted: boolean): void;
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
@@ -1777,7 +1785,10 @@ function createTemplateAttachmentNode(
   });
 }
 
-function createInlineTemplateNode(): Node<undefined, unknown> {
+function createInlineTemplateNode(
+  runtime: WorkflowComposerRuntime,
+): Node<undefined, unknown> {
+  let nextKey = 0;
   return Node.create({
     name: INLINE_TEMPLATE_NODE_NAME,
     group: "inline",
@@ -1807,7 +1818,29 @@ function createInlineTemplateNode(): Node<undefined, unknown> {
       return `Select ${attachment.title} ${attachment.type} template`;
     },
     addNodeView() {
-      return ({ node }) => {
+      return ({ node, editor, getPos }) => {
+        const selection = socialImageFromNode(node);
+        if (selection) {
+          const chip = createSocialImageChip(
+            nextKey++,
+            selection,
+            editor,
+            getPos,
+          );
+          runtime.trackSocial(chip, true);
+          return {
+            dom: chip.host,
+            destroy() {
+              runtime.trackSocial(chip, false);
+            },
+            stopEvent() {
+              return true;
+            },
+            ignoreMutation() {
+              return true;
+            },
+          };
+        }
         return createInlineTemplateNodeView(node);
       };
     },
@@ -1869,7 +1902,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
     extensions: [
       ...createWorkflowComposerBaseExtensions(),
       createTemplateAttachmentNode(runtime),
-      createInlineTemplateNode(),
+      createInlineTemplateNode(runtime),
       createFeedbackItemNode(runtime),
       createComposerArtifactMentionNode(),
       createComposerProjectMentionNode(),
@@ -2333,6 +2366,7 @@ function createSuggestionMenuRefs(
 }
 
 interface MountEditorOptions {
+  socialChips$: State<readonly SocialImageChip[]>;
   deviceChips$: State<readonly DeviceChip[]>;
   editor: Editor;
   draft: DraftSignals;
@@ -2454,9 +2488,19 @@ function createMountNodeViews({
   feedback,
   runtime,
   deviceChips$,
+  socialChips$,
 }: MountEditorOptions) {
   const removeFeedback$ = createRemoveFeedbackCommand(editor, draft, feedback);
   return command(({ set }) => {
+    runtime.trackSocial = (chip, mounted) => {
+      set(socialChips$, (list) => {
+        return mounted
+          ? [...list, chip]
+          : list.filter((item) => {
+              return item !== chip;
+            });
+      });
+    };
     runtime.trackDevice = (chip, mounted) => {
       set(deviceChips$, (list) => {
         return mounted
@@ -2993,6 +3037,29 @@ function createInsertTemplateCommand(editor: Editor) {
           previewImageUrl: attachment.previewImageUrl ?? null,
         },
       });
+      // A different social design replaces the existing choice without
+      // removing text, uploads or other kinds of inline references.
+      if (
+        request.type === "illustration" &&
+        findSocialImage(request.selection.illustrationStyleId)
+      ) {
+        let existing: number | undefined;
+        editor.state.doc.descendants((candidate, pos) => {
+          if (
+            candidate.type.name === INLINE_TEMPLATE_NODE_NAME &&
+            socialImageFromNode(candidate)
+          ) {
+            existing = pos;
+          }
+        });
+        if (existing !== undefined) {
+          editor.view.dispatch(
+            editor.state.tr.setNodeMarkup(existing, undefined, node.attrs),
+          );
+          editor.view.focus();
+          return;
+        }
+      }
       const { selection } = editor.state;
       if (
         selection instanceof NodeSelection &&
@@ -3083,6 +3150,7 @@ function createWorkflowComposerRuntime(
   ) => string,
 ): WorkflowComposerRuntime {
   return {
+    trackSocial() {},
     trackDevice() {},
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
@@ -3379,6 +3447,20 @@ function createHasInput(
   });
 }
 
+function referenceChips(
+  socialChips$: State<readonly SocialImageChip[]>,
+  deviceChips$: State<readonly DeviceChip[]>,
+) {
+  return {
+    socialChips$: computed((get) => {
+      return get(socialChips$);
+    }),
+    deviceChips$: computed((get) => {
+      return get(deviceChips$);
+    }),
+  };
+}
+
 export function createWorkflowComposerSignals(
   draft: DraftSignals,
   options: WorkflowComposerOptions = {},
@@ -3448,8 +3530,10 @@ export function createWorkflowComposerSignals(
   const focus$ = command(() => {
     editor.commands.focus("end");
   });
+  const socialChips$ = state<readonly SocialImageChip[]>([]);
   const deviceChips$ = state<readonly DeviceChip[]>([]);
   const setContainerRef$ = createMountEditorCommand({
+    socialChips$,
     deviceChips$,
     editor,
     draft,
@@ -3485,9 +3569,7 @@ export function createWorkflowComposerSignals(
     focus$,
     hasInput$: createHasInput(editor, draft, feedback, deviceChips$),
     hasTemplateAttachment$: templates.legacy.active$,
-    deviceChips$: computed((get) => {
-      return get(deviceChips$);
-    }),
+    ...referenceChips(socialChips$, deviceChips$),
     templateRequests$: templates.selection.requests$,
     activeSlashRange$,
     activeChatThreadSuggestionRange$,

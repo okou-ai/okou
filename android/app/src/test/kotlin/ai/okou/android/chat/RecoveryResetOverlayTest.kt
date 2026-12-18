@@ -467,7 +467,7 @@ class RecoveryResetOverlayTest {
                             listOf("Loading recovery options…"),
                         ),
                     )
-                val openCredits = compose.onNodeWithText("Open Credits")
+                val openCredits = compose.onNodeWithText("Open Credit balance")
                 openCredits.assertIsDisplayed().assertIsEnabled()
                 val loadingTop = openCredits.getUnclippedBoundsInRoot().top
 
@@ -494,7 +494,7 @@ class RecoveryResetOverlayTest {
                         LiveRegionMode.Polite,
                     ),
                 )
-            compose.onNodeWithText("Open Credits").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Open Credit balance").assertIsDisplayed().assertIsEnabled()
         }
     }
 

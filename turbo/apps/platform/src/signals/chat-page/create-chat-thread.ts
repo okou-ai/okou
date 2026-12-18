@@ -1,5 +1,9 @@
 import { createRunActivity, createRunActivitySync } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
+import {
+  parseChatOptionsSelectionMessage,
+  type ChatOptionsSelection,
+} from "@okouai/api-contracts/validators/chat-options";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -105,7 +109,10 @@ import { isServiceTierAvailableForSelection } from "../okou-page/model-default-s
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
 import { createBrowserPresenceSignals } from "./browser-presence.ts";
-import { trimUserMessageForSend } from "../okou-page/user-message-document-codec.ts";
+import {
+  messageDocumentToDisplayText,
+  trimUserMessageForSend,
+} from "../okou-page/user-message-document-codec.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
   createArtifactCardSignalsRegistry,
@@ -117,6 +124,10 @@ import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
+import {
+  createOptionsActionCardSignalsRegistry,
+  type OptionsSelectionReceipts,
+} from "./options-action-block.ts";
 import type { CardInputReceipts, CardReceipt } from "./action-callback.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
@@ -837,6 +848,9 @@ interface EventTreeRegistries {
   readonly elicitationActionCardSignals: ReturnType<
     typeof createElicitationActionCardSignalsRegistry
   >;
+  readonly optionsActionCardSignals: ReturnType<
+    typeof createOptionsActionCardSignalsRegistry
+  >;
   readonly browserAuthorizationCardSignals: ReturnType<
     typeof createBrowserAuthorizationCardSignalsRegistry
   >;
@@ -967,6 +981,12 @@ function createCardRefRegistrar(
               cards.elicitationActionCardSignals.register$,
               descriptor,
             ),
+          };
+        }
+        case "options-action": {
+          return {
+            kind,
+            signals: set(cards.optionsActionCardSignals.register$, descriptor),
           };
         }
       }
@@ -1391,16 +1411,52 @@ function createCardInputReceipts(
   });
 }
 
+function createOptionsSelectionReceipts(
+  chatEvents$: Computed<readonly ChatEvent[]>,
+): OptionsSelectionReceipts {
+  return computed((get) => {
+    const selections = new Map<string, ChatOptionsSelection>();
+    for (const event of get(chatEvents$)) {
+      if (event.seqId === undefined || event.eventType !== "input.prompt") {
+        continue;
+      }
+      const text =
+        event.content ??
+        messageDocumentToDisplayText(chatEventUserMessage(event)) ??
+        "";
+      if (!text.includes('"optionId"')) {
+        continue;
+      }
+      const selection = parseChatOptionsSelectionMessage(text, event.id);
+      if (selection) {
+        selections.set(event.id.toLowerCase(), selection);
+      }
+      if (event.revokesEventId !== undefined) {
+        const revokedSelection = parseChatOptionsSelectionMessage(
+          text,
+          event.revokesEventId,
+        );
+        if (revokedSelection) {
+          selections.set(event.revokesEventId.toLowerCase(), revokedSelection);
+        }
+      }
+    }
+    return selections;
+  });
+}
+
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
   onBrowserPageInput$,
   driveAccountRevision$,
+  prefillComposer$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
+  readonly prefillComposer$: Command<void, [string]>;
 }) {
   const { threadId } = chatActionContext;
   const artifactDetails = createMessageArtifactDetails(
@@ -1443,6 +1499,14 @@ function createPagedEventResources({
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
     createElicitationActionCardSignalsRegistry(receipts$);
+  const optionsSelections$ = createOptionsSelectionReceipts(
+    chatEvents.chatEvents$,
+  );
+  const optionsActionCardSignals = createOptionsActionCardSignalsRegistry({
+    receipts$,
+    selections$: optionsSelections$,
+    prefillComposer$,
+  });
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
@@ -1464,6 +1528,7 @@ function createPagedEventResources({
       walletCardSignals,
       browserUserActionCardSignals,
       elicitationActionCardSignals,
+      optionsActionCardSignals,
       browserAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,
@@ -1805,6 +1870,7 @@ interface ChatThreadMessagePipelineOptions {
   chatEvents: ChatEventSignals;
   driveAccountRevision$: Computed<string>;
   activity: ThreadActivitySummarySignals;
+  prefillComposer$: Command<void, [string]>;
 }
 
 function createRefreshArtifactPreviewsCommand(
@@ -1838,6 +1904,7 @@ function createChatThreadMessagePipeline({
   driveAccountRevision$,
   activity,
   onBrowserPageInput$,
+  prefillComposer$,
 }: ChatThreadMessagePipelineOptions) {
   const { threadId } = chatActionContext;
   // Position is created before scroll writers are wired to the render window.
@@ -1847,6 +1914,7 @@ function createChatThreadMessagePipeline({
     chatActionContext,
     chatEvents,
     onBrowserPageInput$,
+    prefillComposer$,
   });
   const usage = createChatRunUsageSignals(
     threadId,
@@ -3048,6 +3116,7 @@ export function createChatPanelSignals(
     driveAccountRevision$,
     activity,
     onBrowserPageInput$: onPageInput$,
+    prefillComposer$: composer.editor.replacePromptText$,
   });
   const browserPresence = createBrowserPresenceSignals({
     latestRunId$: messages.latestRunId$,

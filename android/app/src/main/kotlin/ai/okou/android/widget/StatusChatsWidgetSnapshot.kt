@@ -35,6 +35,7 @@ data class WidgetChatRow(
     val state: WidgetChatState,
     val hasDraft: Boolean,
     val sortAtMillis: Long,
+    val untitled: Boolean = false,
 )
 
 @Serializable

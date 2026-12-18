@@ -484,4 +484,71 @@ describe("Custom connector OAuth callbacks", () => {
       );
     },
   );
+
+  it("custom-connectors-oauth2-009 reports safe callback errors for static OAuth transport and unsafe-URL failures", async () => {
+    const owner = bdd.user();
+
+    const transportProvider = mockCustomConnectorOAuth2Provider(context, {
+      exchangeResponse: () => {
+        return HttpResponse.error();
+      },
+    });
+    const transportConnector = await createStaticOAuthConnector(
+      owner,
+      transportProvider,
+    );
+    const transportStarted = await startAuthorization(
+      owner,
+      transportConnector.id,
+    );
+    const transportCallback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(transportStarted.authorizationUrl),
+        code: `code-${randomUUID()}`,
+      });
+    expect(transportCallback.body).toStrictEqual({
+      status: "error",
+      customConnectorId: transportConnector.id,
+      message:
+        "Could not reach the OAuth provider token endpoint - please try again",
+    });
+
+    const unresolvableTokenUrl = `https://unresolvable-${randomUUID().slice(0, 8)}.example.invalid/token`;
+    const unsafeConnector = await connectors.createCustomConnector(owner, {
+      displayName: "Unresolvable Token Host",
+      prefixTemplates: [`https://static-${randomUUID()}.example.test/`],
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+      authMode: "oauth",
+      oauthConfig: {
+        providerAdapter: "standard",
+        clientId: "static-client-id",
+        clientSecret: "static-client-secret",
+        authorizationUrl: transportProvider.authorizationUrl,
+        tokenUrl: unresolvableTokenUrl,
+        tokenEndpointAuthMethod: "client_secret_post",
+        pkceMethod: "S256",
+        scopes: ["read"],
+        authorizationParams: {},
+      },
+    });
+    const unsafeStarted = await startAuthorization(owner, unsafeConnector.id);
+    const unsafeCallback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(unsafeStarted.authorizationUrl),
+        code: `code-${randomUUID()}`,
+      });
+    expect(unsafeCallback.body).toStrictEqual({
+      status: "error",
+      customConnectorId: unsafeConnector.id,
+      message:
+        "OAuth provider token URL is not allowed or could not be resolved - check the token URL",
+    });
+  });
 });

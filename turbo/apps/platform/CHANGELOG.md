@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1325.0](https://github.com/okou-ai/okou/compare/app-v0.1324.0...app-v0.1325.0) (2026-12-18)
+
+
+### Features
+
+* add inline chat options preview and selection card ([#57568](https://github.com/okou-ai/okou/issues/57568)) ([2a15166](https://github.com/okou-ai/okou/commit/2a15166c0436f3e05a41d98d9b9ccb8c4a3cc3a9))
+* **app:** align team paywall upsells, plan highlights, and audit button ([#57505](https://github.com/okou-ai/okou/issues/57505)) ([e9f00e5](https://github.com/okou-ai/okou/commit/e9f00e5b05ae2f0335030a6ec6a1b7912b57ff10))
+
+
+### Bug Fixes
+
+* **connectors:** fix custom connector manual oauth follow-up issues ([#57573](https://github.com/okou-ai/okou/issues/57573)) ([4b782c3](https://github.com/okou-ai/okou/commit/4b782c311e8b1d6f822c06b84e47706c48a2c95b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.71.0
+    * @okouai/core bumped to 8.997.1
+    * @okouai/ui bumped to 1.32.10
+
 ## [0.1324.0](https://github.com/okou-ai/okou/compare/app-v0.1323.0...app-v0.1324.0) (2026-12-18)
 
 

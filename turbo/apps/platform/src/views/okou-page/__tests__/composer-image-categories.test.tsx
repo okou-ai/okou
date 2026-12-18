@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
@@ -44,6 +45,9 @@ test("Image offers plain styles when image categories are off", async () => {
   ).not.toBeInTheDocument();
   expect(
     picker.queryByLabelText("Use template Precision Minimalism"),
+  ).not.toBeInTheDocument();
+  expect(
+    picker.queryByLabelText("Use template Solar Veil"),
   ).not.toBeInTheDocument();
   click(style);
   await expectInlineTemplate("Emboss & Deboss");
@@ -338,4 +342,80 @@ test("opening Image directly against an older catalog omits Product & Material",
   expect(
     within(picker).queryByText("Product & Material"),
   ).not.toBeInTheDocument();
+});
+
+test("Social media changes the layout on the inline template and sends the chosen size with the brief", async () => {
+  const chat = await setupImagePage();
+  const editor = await findComposerEditor();
+  const brief = "Introduce the new collection.";
+  await fill(editor, brief);
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  click(await findAction("tab", "Social media", panel));
+  const cards = within(
+    await picker.findByRole("tabpanel", { name: "Social media" }),
+  );
+  expect(cards.getAllByLabelText(/^Use template /u)).toHaveLength(16);
+  click(cards.getByLabelText("Use template In Motion"));
+  await expectInlineTemplate("In Motion");
+  click(cards.getByLabelText("Use template Solar Veil"));
+  const chip = await expectInlineTemplate("Solar Veil");
+  expect(editor).not.toHaveTextContent("In Motion");
+  click(within(chip).getByText("Solar Veil"));
+  const dialog = within(await screen.findByRole("dialog"));
+  click(dialog.getByLabelText("X"));
+  const header = dialog.getByLabelText("Header 1500 × 500");
+  expect(header.querySelector("img")?.src).toContain("solar-veil/header.webp");
+  click(header);
+  await findAction("button", "Solar Veil · X · Header 1500 × 500");
+  click(cards.getByLabelText("Use template In Motion"));
+  const inMotion = await findAction(
+    "button",
+    "In Motion · Instagram · Portrait post 1080 × 1350",
+  );
+  click(await findAction("button", "Remove template In Motion"));
+  await waitFor(() => {
+    expect(inMotion).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(editor).toHaveTextContent(brief);
+  click(cards.getByLabelText("Use template Solar Veil"));
+  await findAction("button", "Solar Veil · X · Header 1500 × 500");
+  expect(editor).toHaveTextContent(brief);
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.runPrompts[0]).toContain(brief);
+    expect(chat.selectedTemplates).toStrictEqual([
+      {
+        type: "illustration",
+        selection: { illustrationStyleId: "social-image:solar-veil:X:header" },
+      },
+    ]);
+  });
+});
+
+test("Escape returns focus to the social template without changing the selected size", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  click(await findAction("tab", "Social media", panel));
+  click(await within(panel).findByLabelText("Use template Solar Veil"));
+  const trigger = await findAction(
+    "button",
+    "Solar Veil · Instagram · Portrait post 1080 × 1350",
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(trigger);
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByLabelText("LinkedIn"));
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+  await user.keyboard("{Enter}");
+  const reopened = within(await screen.findByRole("dialog"));
+  expect(reopened.getByLabelText("Portrait post 1080 × 1350")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

@@ -1,23 +1,14 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { cn, surfaceVariants } from "@okouai/ui";
+import { surfaceVariants } from "@okouai/ui";
 import { noConnectorImg } from "./platform-assets.ts";
 
-function gridClass(singleColumn: boolean) {
-  return cn(
-    "grid grid-cols-1 gap-3",
-    !singleColumn && "sm:grid-cols-2 lg:grid-cols-3",
-  );
-}
+const gridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3";
 
 /** The card grid before the catalog answers. */
-export function ConnectorCardSkeletons({
-  singleColumn = false,
-}: {
-  readonly singleColumn?: boolean;
-}) {
+export function ConnectorCardSkeletons() {
   return (
-    <div className={gridClass(singleColumn)}>
+    <div className={gridClass}>
       {Array.from({ length: 6 }, (_, index) => {
         return (
           <div
@@ -66,15 +57,11 @@ export function ConnectorsConnectedPanel({
   empty,
   ready,
   accountsUnavailable = false,
-  singleColumn = false,
-  search,
 }: {
   readonly children: ReactNode;
   readonly empty: boolean;
   readonly ready: boolean;
   readonly accountsUnavailable?: boolean;
-  readonly singleColumn?: boolean;
-  readonly search?: string;
 }) {
   const { t } = useTranslation();
   if (accountsUnavailable) {
@@ -87,31 +74,19 @@ export function ConnectorsConnectedPanel({
     );
   }
   if (!ready) {
-    return <ConnectorCardSkeletons singleColumn={singleColumn} />;
+    return <ConnectorCardSkeletons />;
   }
   if (empty) {
     return (
       <ConnectorEmptyState
-        message={
-          search
-            ? t(
-                ($) => {
-                  return $.connectors.catalog.empty.search;
-                },
-                { search },
-              )
-            : t(($) => {
-                return $.connectors.catalog.empty.connected;
-              })
-        }
+        message={t(($) => {
+          return $.connectors.catalog.empty.connected;
+        })}
       />
     );
   }
   return (
-    <div
-      data-testid="connectors-connected-grid"
-      className={gridClass(singleColumn)}
-    >
+    <div data-testid="connectors-connected-grid" className={gridClass}>
       {children}
     </div>
   );

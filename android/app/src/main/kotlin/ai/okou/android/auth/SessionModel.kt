@@ -20,13 +20,13 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
-import ai.okou.android.chat.draftThreadIdsForList
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
-import ai.okou.android.entry.OkouDynamicShortcutPublisher
+import ai.okou.android.entry.HomeScreenSource
+import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.preferences.CachedMemberPreferences
@@ -42,7 +42,6 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.share.IncomingShareInbox
-import ai.okou.android.widget.StatusChatsWidgetPublisher
 import ai.okou.android.workflows.WorkflowModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -304,8 +303,7 @@ class SessionModel(
     private val notificationTaps: NotificationTapInbox? = null,
     private val notificationReconciler: AndroidNotificationReconciler? = null,
     private val appEntries: AppEntryInbox? = null,
-    private val dynamicShortcuts: OkouDynamicShortcutPublisher? = null,
-    private val widgetSnapshot: StatusChatsWidgetPublisher? = null,
+    private val homeScreenSync: HomeScreenSync? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
     @Volatile private var generation = 0L
@@ -335,10 +333,6 @@ class SessionModel(
     private var workspaceSwitchJob: Job? = null
     private val notificationSwitch = ExternalWorkspaceSwitchState()
     private val appEntrySwitch = ExternalWorkspaceSwitchState()
-    private var observedShortcutScope: Pair<String, String>? = null
-    private var shortcutSyncJob: Job? = null
-    private var shortcutSyncIdentity: WorkspaceIdentity? = null
-    private var widgetClearJob: Job? = null
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -369,6 +363,18 @@ class SessionModel(
             viewModelScope.launch {
                 combine(appEntries.pending, mutable) { pending, state -> pending to state }
                     .collect { (pending, state) -> handleAppEntry(pending, state) }
+            }
+        }
+        if (incomingShares != null && (notificationTaps != null || appEntries != null)) {
+            viewModelScope.launch {
+                incomingShares.pending.collect { pending ->
+                    if (pending != null) {
+                        cancelNotificationSwitch()
+                        cancelAppEntrySwitch()
+                        notificationTaps?.clear()
+                        appEntries?.clear()
+                    }
+                }
             }
         }
     }
@@ -609,92 +615,21 @@ class SessionModel(
     private fun setUiState(state: SessionUiState) {
         mutable.value = state
         syncPushForeground(state)
-        syncDynamicShortcuts(state)
+        homeScreenSync?.update(this, state.toHomeScreenSource(requiredUpdate))
     }
 
-    private fun enqueueWidgetMaintenance(action: suspend () -> Unit) {
-        val previous = widgetClearJob
-        widgetClearJob = viewModelScope.launch {
-            previous?.join()
-            action()
+    private fun SessionUiState.toHomeScreenSource(updateRequired: Boolean): HomeScreenSource =
+        when {
+            signingOut ||
+                updateRequired ||
+                stage == SessionStage.SignIn ||
+                stage == SessionStage.ChooseWorkspace ||
+                stage == SessionStage.AccessRemoved ||
+                stage == SessionStage.UpdateRequired -> HomeScreenSource.Clear
+            ready != null -> HomeScreenSource.Active(ready.identity, ready.chats, ready.composer)
+            opening?.identity != null -> HomeScreenSource.Active(opening.identity)
+            else -> HomeScreenSource.Hold
         }
-    }
-
-    private fun syncDynamicShortcuts(state: SessionUiState) {
-        val shortcutPublisher = dynamicShortcuts
-        val snapshotPublisher = widgetSnapshot
-        if (shortcutPublisher == null && snapshotPublisher == null) return
-        val activeIdentity = state.ready?.identity ?: state.opening?.identity
-        val shouldClear =
-            state.signingOut ||
-                requiredUpdate ||
-                state.stage == SessionStage.SignIn ||
-                state.stage == SessionStage.ChooseWorkspace ||
-                state.stage == SessionStage.AccessRemoved ||
-                state.stage == SessionStage.UpdateRequired
-        if (shouldClear) {
-            shortcutSyncJob?.cancel()
-            shortcutSyncJob = null
-            shortcutSyncIdentity = null
-            observedShortcutScope = null
-            shortcutPublisher?.clear()
-            if (snapshotPublisher != null) {
-                enqueueWidgetMaintenance { snapshotPublisher.clear() }
-            }
-            return
-        }
-        if (activeIdentity == null) {
-            shortcutSyncJob?.cancel()
-            shortcutSyncJob = null
-            return
-        }
-        val activeScope = activeIdentity.userId to activeIdentity.workspaceId
-        val previousScope = observedShortcutScope
-        if (previousScope == null) {
-            observedShortcutScope = activeScope
-            shortcutPublisher?.clearIfMismatch(activeIdentity)
-            if (snapshotPublisher != null) {
-                enqueueWidgetMaintenance { snapshotPublisher.clearIfMismatch(activeIdentity) }
-            }
-        } else if (previousScope != activeScope) {
-            shortcutSyncJob?.cancel()
-            shortcutSyncJob = null
-            shortcutSyncIdentity = null
-            observedShortcutScope = activeScope
-            shortcutPublisher?.clear()
-            if (snapshotPublisher != null) {
-                enqueueWidgetMaintenance { snapshotPublisher.clear() }
-            }
-        }
-        val ready = state.ready ?: return
-        if (shortcutSyncIdentity == ready.identity && shortcutSyncJob?.isActive == true) return
-        shortcutSyncJob?.cancel()
-        shortcutSyncIdentity = ready.identity
-        val targetIdentity = ready.identity
-        val chats = ready.chats
-        val composer = ready.composer
-        val pendingClear = widgetClearJob
-        shortcutSyncJob = viewModelScope.launch {
-            pendingClear?.join()
-            if (snapshotPublisher == null) {
-                chats.uiState.collect { chatState ->
-                    shortcutPublisher?.publish(targetIdentity, chatState)
-                }
-            } else {
-                combine(chats.uiState, composer.uiState) { chatState, composerState ->
-                        chatState to
-                            draftThreadIdsForList(
-                                chatState.draftThreadIds,
-                                composerState.journal?.drafts.orEmpty(),
-                            )
-                    }
-                    .collect { (chatState, draftIds) ->
-                        shortcutPublisher?.publish(targetIdentity, chatState)
-                        snapshotPublisher.publish(targetIdentity, chatState, draftIds)
-                    }
-            }
-        }
-    }
 
     private fun syncPushForeground(state: SessionUiState) {
         val tracker = pushForeground ?: return
@@ -2336,8 +2271,7 @@ class SessionModel(
                     cancelAppEntrySwitch()
                     notificationTaps?.clear()
                     appEntries?.clear()
-                    dynamicShortcuts?.clear()
-                    widgetSnapshot?.clear()
+                    homeScreenSync?.clearAndAwait(this@SessionModel)
                     if (activeSession != null) notificationReconciler?.clearSession(activeSession)
                     if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
                     currentCoroutineContext().ensureActive()
@@ -2390,13 +2324,9 @@ class SessionModel(
 
     override fun onCleared() {
         pushForeground?.clearOwner(this)
+        homeScreenSync?.detach(this)
         cancelNotificationSwitch()
         cancelAppEntrySwitch()
-        shortcutSyncJob?.cancel()
-        shortcutSyncJob = null
-        shortcutSyncIdentity = null
-        observedShortcutScope = null
-        widgetClearJob = null
         cancelSignOut()
         retire()
     }
