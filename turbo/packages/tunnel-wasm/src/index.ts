@@ -200,14 +200,8 @@ function ensureBundledWasm(wasmUrl?: string | URL): Promise<void> {
 function raceWithAbort<T>(
   promise: Promise<T>,
   signal: AbortSignal,
+  disposeLate?: (value: T) => void,
 ): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(
-      signal.reason instanceof Error
-        ? signal.reason
-        : new NodeTunnelError("cancelled", "Aborted"),
-    );
-  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => {
       reject(
@@ -217,9 +211,15 @@ function raceWithAbort<T>(
       );
     };
     signal.addEventListener("abort", onAbort, { once: true });
+    // The operation itself can synchronously abort before we subscribe.
+    if (signal.aborted) onAbort();
     promise.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
+        if (signal.aborted) {
+          disposeLate?.(value);
+          return;
+        }
         resolve(value);
       },
       (error: unknown) => {
@@ -227,6 +227,12 @@ function raceWithAbort<T>(
         reject(error);
       },
     );
+  });
+}
+
+function closeAborted(conn: WasmConnectionLike): void {
+  void conn.close("aborted").catch(() => {
+    // The transport may already have closed.
   });
 }
 
@@ -419,23 +425,12 @@ export function createIrohWasmDialer(
     params.signal.throwIfAborted();
 
     const conn = await raceWithAbort(
-      dial(params.target.endpointId, relayUrls, params.target.relayToken).then(
-        (opened) => {
-          // The pending dial outlives the abort race. Dispose its result even
-          // when the caller already left.
-          if (params.signal.aborted) {
-            void opened.close("aborted").catch(() => {});
-            params.signal.throwIfAborted();
-          }
-          return opened;
-        },
-      ),
+      dial(params.target.endpointId, relayUrls, params.target.relayToken),
       params.signal,
+      closeAborted,
     );
     if (params.signal.aborted) {
-      void conn.close("aborted").catch(() => {
-        // ignore cleanup error
-      });
+      closeAborted(conn);
       params.signal.throwIfAborted();
     }
     return wrapConnection(conn, params.target.endpointId);

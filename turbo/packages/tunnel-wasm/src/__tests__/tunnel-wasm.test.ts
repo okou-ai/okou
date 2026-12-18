@@ -100,6 +100,101 @@ describe("validateBrowserIrohRelayUrl", () => {
 });
 
 describe("createIrohWasmDialer", () => {
+  const controllerParams = (signal: AbortSignal) => {
+    return {
+      target: {
+        nodeId: "node-1",
+        endpointId: ENDPOINT_ID,
+        relayUrls: ["https://relay.okou.ai"],
+        directAddrs: [],
+      },
+      ticket: "ticket-1",
+      client: CLIENT,
+      signal,
+    };
+  };
+
+  function connection(stream: WasmBiStreamLike): WasmConnectionLike {
+    return {
+      networkStats: mockNetworkStats,
+      remoteEndpointId: () => {
+        return ENDPOINT_ID;
+      },
+      openBiStream: async () => {
+        return stream;
+      },
+      waitClosed: () => {
+        return new Promise<string>(() => {});
+      },
+      close: vi.fn(() => {
+        return Promise.resolve();
+      }),
+    };
+  }
+
+  it.each(["during dial", "after dial starts"])(
+    "closes a late success once when aborted %s",
+    async (timing) => {
+      const controller = new AbortController();
+      let start!: () => void;
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      let succeed!: (value: WasmConnectionLike) => void;
+      const pending = new Promise<WasmConnectionLike>((resolve) => {
+        succeed = resolve;
+      });
+      const conn = connection(makeMockBiStream([]).stream);
+      const dialer = createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
+        },
+        connectFn() {
+          start();
+          if (timing === "during dial") controller.abort();
+          return pending;
+        },
+      });
+      const result = dialer(controllerParams(controller.signal));
+      await started;
+      controller.abort();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      succeed(conn);
+      await pending;
+      expect(conn.close).toHaveBeenCalledExactlyOnceWith("aborted");
+    },
+  );
+
+  it("keeps reading after local FIN and releases a reset stream once", async () => {
+    const bi = makeMockBiStream([new Uint8Array([42])]);
+    const conn = connection(bi.stream);
+    const dialer = createIrohWasmDialer({
+      loadWasm: () => {
+        return Promise.resolve();
+      },
+      connectFn: () => {
+        return Promise.resolve(conn);
+      },
+    });
+    const { link } = await dialer(
+      controllerParams(new AbortController().signal),
+    );
+    const channel = await link.open();
+    await channel.pipelinedWritable?.().close();
+    expect(link.streamCount).toBe(1);
+    const reader = channel.body().readable.getReader();
+    expect((await reader.read()).value).toEqual(new Uint8Array([42]));
+    expect((await reader.read()).done).toBe(true);
+    expect(link.streamCount).toBe(0);
+
+    const second = await link.open();
+    expect(link.streamCount).toBe(1);
+    second.abort(new Error("cancelled"));
+    second.abort(new Error("cancelled"));
+    expect(bi.resetCodes).toEqual([0]);
+    expect(link.streamCount).toBe(0);
+  });
+
   it("fails closed when target has no relay URLs without loading WASM", async () => {
     const loadWasm = vi.fn(() => {
       return Promise.resolve();
