@@ -16,7 +16,7 @@ use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
 use crate::node::iroh::endpoint::{
     IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-    ordered_host_relay_urls, wait_home_relay_disconnected, wait_relay_online,
+    ordered_host_relay_urls, wait_relay_auth_failure, wait_relay_online,
 };
 use crate::node::iroh::identity::{IrohIdentity, IrohTransportRegistration};
 use crate::node::iroh::server::spawn_server;
@@ -141,6 +141,7 @@ pub async fn run_node_service(
     let mut capabilities = supported_capabilities();
     capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
     capabilities.push("node.rendezvous.v1".to_string());
+    capabilities.push("node.v3.presence.v1".into());
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -174,7 +175,7 @@ pub async fn run_node_service(
         }
     };
 
-    let registration = register_with_retry(
+    let registration = register_once(
         &api,
         || {
             let ep = iroh_runtime.current_endpoint();
@@ -238,6 +239,26 @@ pub async fn run_node_service(
         let _ = api.stop_host(&host_id, generation).await;
         return Err("Registration did not enable Node rendezvous".into());
     }
+    // The local status byte describes the node as a whole. Each protocol
+    // independently controls admission and reports its own readiness.
+    let (ready, mut readiness) = tokio::sync::watch::channel((false, false));
+    let _presence = registration.v3_channel.map(|channel| {
+        let ready = ready.clone();
+        let (client, mut requests, subscription) = crate::node::v3_presence::Client::start(channel);
+        node.set_v3(client);
+        let api = api.clone();
+        let host = host_id.clone();
+        let api_task = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            while let Some(request) = requests.recv().await {
+                match request.route {
+                    "v3Ready" => ready.send_modify(|(_, v3)| *v3 = true),
+                    "v3Offline" => ready.send_modify(|(_, v3)| *v3 = false),
+                    _ => api.v3_request(&host, generation, request).await,
+                }
+            }
+        }));
+        (subscription, api_task)
+    });
     if !registration.iroh_relays.is_empty() {
         let endpoint = iroh_runtime.current_endpoint();
         match apply_relay_urls(
@@ -336,12 +357,11 @@ pub async fn run_node_service(
         let iroh_shutdown = iroh_runtime.shutdown.clone();
 
         tokio::spawn(async move {
-            let mut backoff_secs = 2u64;
             loop {
                 let current_ep = endpoint_rx.borrow().clone();
                 let failure = tokio::select! {
                     _ = cancel.cancelled() => break,
-                    reason = wait_home_relay_disconnected(&current_ep, Duration::from_secs(2)) => reason,
+                    reason = wait_relay_auth_failure(&current_ep) => reason,
                 };
                 let Some(reason) = failure else {
                     if tokio::select! {
@@ -354,7 +374,7 @@ pub async fn run_node_service(
                 };
                 tracing::warn!(
                     reason = %reason,
-                    "Host iroh home relay disconnected and failed to reconnect; refreshing relay token from API"
+                    "Relay rejected authentication, requesting new credentials"
                 );
                 let current_relays = relay_urls.lock().await.clone();
                 let refresh_body = HostRuntimeBody {
@@ -382,29 +402,14 @@ pub async fn run_node_service(
                     Err(err) => {
                         tracing::warn!(
                             error = %err,
-                            backoff_secs,
-                            "Failed fetching fresh iroh relay token from API; retrying"
+                            "Failed fetching fresh iroh relay token from API"
                         );
-                        tokio::select! {
-                            _ = cancel.cancelled() => break,
-                            _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
-                        }
-                        backoff_secs = (backoff_secs * 2).min(30);
-                        continue;
+                        break;
                     }
                 };
-                let next_relays = if refreshed.iroh_relays.is_empty() {
-                    current_relays
-                } else {
-                    refreshed.iroh_relays
-                };
-                if next_relays.is_empty() {
-                    tokio::select! {
-                        _ = cancel.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
-                    }
-                    backoff_secs = (backoff_secs * 2).min(30);
-                    continue;
+                let next_relays = refreshed.iroh_relays;
+                if next_relays.is_empty() || refreshed.iroh_relay_token.is_none() {
+                    break;
                 }
                 // Upstream `iroh 1.7.0` keeps an inactive `ActiveRelayActor` (with the old
                 // token) alive for 60 s after `remove_relay`, so `insert_relay` reuses the
@@ -426,15 +431,9 @@ pub async fn run_node_service(
                     Err(err) => {
                         tracing::warn!(
                             error = %err,
-                            backoff_secs,
                             "Failed rebuilding iroh endpoint with refreshed relay token"
                         );
-                        tokio::select! {
-                            _ = cancel.cancelled() => break,
-                            _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
-                        }
-                        backoff_secs = (backoff_secs * 2).min(30);
-                        continue;
+                        break;
                     }
                 };
                 let new_server = spawn_server(new_ep.clone(), node.clone(), iroh_shutdown.clone());
@@ -447,7 +446,6 @@ pub async fn run_node_service(
                 let _ = tokio::time::timeout(Duration::from_secs(2), current_ep.close()).await;
 
                 if wait_relay_online(&new_ep, Duration::from_secs(5)).await {
-                    backoff_secs = 2;
                     tracing::info!("Host iroh endpoint reconnected to relay with fresh token");
                     let updated_body = HostRuntimeBody {
                         installation_id: installation_id.clone(),
@@ -471,15 +469,8 @@ pub async fn run_node_service(
                         );
                     }
                 } else {
-                    tracing::warn!(
-                        backoff_secs,
-                        "Rebound iroh endpoint did not come online within 5 s"
-                    );
-                    tokio::select! {
-                        _ = cancel.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
-                    }
-                    backoff_secs = (backoff_secs * 2).min(30);
+                    tracing::warn!("Rebound iroh endpoint did not come online within 5 s");
+                    break;
                 }
             }
         })
@@ -501,7 +492,7 @@ pub async fn run_node_service(
         let iroh_relay_urls = iroh_runtime.relay_urls.clone();
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
-            let mut published = (capabilities.clone(), permissions);
+            let mut observed = (capabilities.clone(), permissions);
             loop {
                 tokio::select! {
                     _ = cancel.cancelled() => break,
@@ -509,7 +500,7 @@ pub async fn run_node_service(
                 }
                 let mut caps = capabilities.clone();
                 let perms = refresh_screen(&node, &mut caps).await;
-                if published.0 == caps && published.1 == perms {
+                if observed.0 == caps && observed.1 == perms {
                     continue;
                 }
                 let ep = iroh_endpoint_rx.borrow().clone();
@@ -530,8 +521,10 @@ pub async fn run_node_service(
                     permissions: perms,
                     iroh_transport,
                 };
-                match api.publish_state(&host_id, &body).await {
-                    Ok(_) => published = (body.supported_capabilities, body.permissions),
+                let result = api.publish_state(&host_id, &body).await;
+                observed = (body.supported_capabilities, body.permissions);
+                match result {
+                    Ok(_) => {}
                     Err(err) if is_fatal_authority(&err) => {
                         *fatal.lock().await = Some(err.to_string());
                         cancel.cancel();
@@ -545,44 +538,47 @@ pub async fn run_node_service(
     #[cfg(not(target_os = "macos"))]
     let state_task: Option<tokio::task::JoinHandle<()>> = None;
 
-    // A generation uses one control transport for both wakes and revocation.
+    // Losing the legacy socket stops V2 only. V3 has its own subscription.
     let mut wakes = WakeDispatcher::new(node.clone(), true);
     {
         let serve = async {
-            let mut delay = 1;
-            loop {
-                match api.rendezvous(&host_id, generation).await {
-                    Ok(credentials) => {
-                        let mut connection =
-                            crate::node::rendezvous::Connection::start(credentials);
-                        loop {
-                            match connection.next(&node, &mut wakes, true).await {
-                                "ready" => {
-                                    delay = 1;
-                                    let _ = running.set_connected(true);
-                                }
-                                "updateRequested" => update_requested.notify_one(),
-                                "disconnected" => {
-                                    let _ = running.set_connected(false);
-                                    break;
-                                }
-                                _ => {}
+            match api.rendezvous(&host_id, generation).await {
+                Ok(credentials) => {
+                    let mut connection = crate::node::rendezvous::Connection::start(credentials);
+                    loop {
+                        match connection.next(&node, &mut wakes, true).await {
+                            "ready" => {
+                                ready.send_modify(|(v2, _)| *v2 = true);
                             }
+                            "updateRequested" => update_requested.notify_one(),
+                            "disconnected" => {
+                                ready.send_modify(|(v2, _)| *v2 = false);
+                                break;
+                            }
+                            _ => {}
                         }
                     }
-                    Err(err) if is_fatal_authority(&err) => {
-                        *fatal_tx.lock().await = Some(err.to_string());
-                        break;
-                    }
-                    Err(_) => {}
                 }
-                tokio::time::sleep(Duration::from_secs(delay)).await;
-                delay = (delay * 2).min(30);
+                Err(err) if is_fatal_authority(&err) => {
+                    *fatal_tx.lock().await = Some(err.to_string());
+                    return;
+                }
+                Err(err) => tracing::warn!(error=%err, "V2 rendezvous unavailable"),
+            }
+            if node.v3().is_some() {
+                runtime_cancel.cancelled().await;
             }
         };
-        tokio::select! {
-            () = runtime_cancel.cancelled() => {},
-            () = serve => {},
+        tokio::pin!(serve);
+        loop {
+            tokio::select! {
+                () = runtime_cancel.cancelled() => break,
+                () = &mut serve => break,
+                Ok(()) = readiness.changed() => {
+                    let (v2, v3) = *readiness.borrow_and_update();
+                    let _ = running.set_connected(v2 || v3);
+                }
+            }
         }
         let _ = running.set_connected(false);
     }
@@ -646,44 +642,32 @@ pub fn supported_capabilities() -> Vec<String> {
     ]
 }
 
-async fn register_with_retry(
+async fn register_once(
     api: &ApiClient,
-    mut build_body: impl FnMut() -> HostRegisterBody,
+    build_body: impl FnOnce() -> HostRegisterBody,
     shutdown: &CancellationToken,
     service: Option<&std::path::Path>,
 ) -> Result<Option<HostRegisterResponse>, String> {
-    let mut attempt: u32 = 0;
-    loop {
-        if shutdown.is_cancelled() {
-            return Ok(None);
-        }
-        let body = build_body();
-        match api.register_host(&body).await {
-            Ok(resp) => return Ok(Some(resp)),
-            Err(err) if is_fatal_authority(&err) => {
-                if let (
-                    Some(exe),
-                    ApiError::UpgradeRequired {
-                        minimum_supported_version,
-                    },
-                ) = (service, &err)
-                    && let Err(error) =
-                        crate::update::required(exe, minimum_supported_version).await
-                {
-                    tracing::warn!(%error, "Required node update failed");
-                }
-                return Err(err.to_string());
+    if shutdown.is_cancelled() {
+        return Ok(None);
+    }
+    let body = build_body();
+    match api.register_host(&body).await {
+        Ok(resp) => Ok(Some(resp)),
+        Err(err) if is_fatal_authority(&err) => {
+            if let (
+                Some(exe),
+                ApiError::UpgradeRequired {
+                    minimum_supported_version,
+                },
+            ) = (service, &err)
+                && let Err(error) = crate::update::required(exe, minimum_supported_version).await
+            {
+                tracing::warn!(%error, "Required node update failed");
             }
-            Err(err) => {
-                attempt = attempt.saturating_add(1);
-                let delay_secs = (2u64.saturating_pow(attempt.saturating_sub(1).min(5))).min(60);
-                tracing::warn!(attempt, delay_secs, error = %err, "Host registration failed; retrying");
-                tokio::select! {
-                    _ = shutdown.cancelled() => return Ok(None),
-                    _ = tokio::time::sleep(Duration::from_secs(delay_secs)) => {}
-                }
-            }
+            Err(err.to_string())
         }
+        Err(err) => Err(err.to_string()),
     }
 }
 

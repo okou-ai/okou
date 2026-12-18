@@ -38,6 +38,8 @@ export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 /** Capability a Desktop/Node host advertises when it runs Okou Tunnel v3 (native iroh + QUIC). */
 export const NODE_TUNNEL_V3_CAPABILITY = "node.tunnel.v3";
+/** Independent presence and authenticated API pairing for V3 sessions. */
+export const NODE_V3_PRESENCE = "node.v3.presence.v1";
 
 export const irohRelayUrlSchema = url();
 

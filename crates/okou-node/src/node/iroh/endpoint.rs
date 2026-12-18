@@ -265,68 +265,31 @@ pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]
     ordered
 }
 
-fn describe_home_relay_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<(String, bool)> {
-    if statuses.is_empty() || statuses.iter().any(|s| s.is_connected()) {
-        return None;
-    }
-    for status in statuses {
-        if let Some(reason) = status.auth_denied_reason() {
-            return Some((format!("auth denied ({reason})"), true));
+/// Only an explicit authentication rejection needs new credentials. Leave
+/// connectivity changes, timeouts and transport errors to iroh itself.
+pub async fn wait_relay_auth_failure(endpoint: &Endpoint) -> Option<String> {
+    let mut watcher = endpoint.home_relay_status().stream();
+    while let Some(statuses) = watcher.next().await {
+        if statuses.iter().any(|s| s.is_connected()) {
+            continue;
         }
-        if let Some(err) = status.last_error() {
-            let msg = format!("{err:#}");
-            let is_auth = msg.contains("401")
-                || msg.contains("Unauthorized")
-                || msg.contains("auth denied")
-                || msg.contains("denied our auth");
-            return Some((msg, is_auth));
+        for status in statuses.iter() {
+            if let Some(reason) = status.auth_denied_reason() {
+                return Some(format!("auth denied ({reason})"));
+            }
+            if let Some(error) = status.last_error() {
+                let message = format!("{error:#}");
+                if message.contains("status code 401")
+                    || message.contains("401 Unauthorized")
+                    || message.contains("denied our auth")
+                    || message.contains("auth denied")
+                {
+                    return Some(message);
+                }
+            }
         }
     }
     None
-}
-
-/// Watches `endpoint.home_relay_status()` and resolves ONLY when the home relay
-/// disconnects and fails to reconnect (for example, HTTP 401 after a 10-minute
-/// relay token expires). Never triggers on a timer while connected.
-///
-/// Auth rejections (HTTP 401 / `auth_denied_reason`) return immediately so the
-/// caller can fetch a fresh token and rebuild the endpoint; generic transport
-/// errors wait `debounce` first so transient blips with a still-valid token can
-/// recover in-place without rebuilding the endpoint.
-///
-/// Returns `None` if the endpoint closes before any relay failure occurs.
-pub async fn wait_home_relay_disconnected(
-    endpoint: &Endpoint,
-    debounce: Duration,
-) -> Option<String> {
-    let mut watcher = endpoint.home_relay_status().stream();
-    let mut pending_error: Option<String> = None;
-    let sleep = tokio::time::sleep(Duration::from_secs(3600));
-    tokio::pin!(sleep);
-
-    loop {
-        tokio::select! {
-            _ = &mut sleep, if pending_error.is_some() => {
-                return pending_error.take();
-            }
-            next = watcher.next() => {
-                let statuses = next?;
-                if statuses.iter().any(|s| s.is_connected()) {
-                    pending_error = None;
-                    continue;
-                }
-                if let Some((reason, immediate)) = describe_home_relay_failure(&statuses) {
-                    if immediate || debounce.is_zero() {
-                        return Some(reason);
-                    }
-                    if pending_error.is_none() {
-                        sleep.as_mut().reset(tokio::time::Instant::now() + debounce);
-                    }
-                    pending_error = Some(reason);
-                }
-            }
-        }
-    }
 }
 
 /// Waits until the endpoint's built-in `iroh` relay transport has established a home relay

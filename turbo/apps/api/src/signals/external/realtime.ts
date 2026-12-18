@@ -1,4 +1,7 @@
-import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  NODE_RENDEZVOUS_CAPABILITY,
+  NODE_V3_PRESENCE,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeRequest } from "../services/pipe-grant";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
@@ -187,6 +190,7 @@ export async function createComputerUseHostRealtimeToken(
     readonly connectionGeneration: number;
   },
   signal: AbortSignal,
+  presenceOnly = false,
 ): Promise<Ably.TokenRequest> {
   signal.throwIfAborted();
   const channelName = computerUseHostChannelName(
@@ -196,13 +200,15 @@ export async function createComputerUseHostRealtimeToken(
     target.connectionGeneration,
   );
   const token = await ablyClient().auth.createTokenRequest({
-    capability: {
-      [channelName]: ["subscribe", "presence"],
-      [`${rtcHostPrefix(target.hostId, target.connectionGeneration)}:*`]: [
-        "subscribe",
-        "history",
-      ],
-    },
+    capability: presenceOnly
+      ? { [channelName]: ["subscribe", "presence"] }
+      : {
+          [channelName]: ["subscribe", "presence"],
+          [`${rtcHostPrefix(target.hostId, target.connectionGeneration)}:*`]: [
+            "subscribe",
+            "history",
+          ],
+        },
     ttl: 60 * 60 * 1000,
     clientId: target.userId,
   });
@@ -382,6 +388,30 @@ function publishComputerUseHostEventSafely(
   warningMessage: string,
 ): void {
   if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    if (target.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
+      // The API serves the actual policy. A narrower revoke also emits accessChanged.
+      if (event !== computerUseAccessRevokedEvent || payload === null) {
+        publishChannelEventSafely(
+          computerUseHostChannelName(
+            target.userId,
+            target.orgId,
+            target.hostId,
+            target.connectionGeneration,
+          ),
+          event === computerUseAccessRevokedEvent
+            ? computerUseAccessChangedEvent
+            : event,
+          null,
+          warningMessage,
+        );
+      }
+      if (
+        event === computerUseAccessChangedEvent ||
+        event === computerUseWorkspacesChangedEvent
+      ) {
+        return;
+      }
+    }
     waitUntil(
       tapError(
         nodeRequest(target, undefined, { name: event, data: payload }),

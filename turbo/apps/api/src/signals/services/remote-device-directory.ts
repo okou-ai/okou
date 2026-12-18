@@ -396,7 +396,9 @@ export const readRemoteDeviceDirectory$ = command(
       // Each availability check revalidates host authority through the database.
       if (requested && host) {
         const result = await settle(
-          set(computerUseHostAvailability$, host, nowDate(), signal),
+          set(computerUseHostAvailability$, host, nowDate(), signal, {
+            v3: tunnelV3Enabled,
+          }),
           signal,
         );
         signal.throwIfAborted();

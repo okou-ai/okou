@@ -32,6 +32,7 @@ pub mod session;
 pub mod shell;
 mod terminal;
 pub mod ticket;
+pub(crate) mod v3_presence;
 pub(crate) mod wake;
 pub mod worker;
 
