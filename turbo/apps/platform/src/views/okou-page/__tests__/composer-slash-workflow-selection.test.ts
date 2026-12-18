@@ -141,3 +141,19 @@ test("chat-composer-slash-actions-015 Typing sch selects Schedule and Enter choo
   expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
   expect(editor).not.toHaveTextContent("/sch");
 });
+test("A slash query with no matching actions or workflows hides the menu until matches return", async () => {
+  const editor = await openMenu("Draft /axiom", true);
+  const menu = await screen.findByTestId("slash-workflow-menu");
+  await expect(
+    findFastControl("button", /\/axiom-red/, menu),
+  ).resolves.toBeInTheDocument();
+  await fill(editor, "Draft /axiom-nomatch");
+  await waitFor(() => {
+    expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
+  });
+  await fill(editor, "Draft /axiom");
+  const reopened = await screen.findByTestId("slash-workflow-menu");
+  await expect(
+    findFastControl("button", /\/axiom-red/, reopened),
+  ).resolves.toBeInTheDocument();
+});

@@ -832,13 +832,11 @@ function useComposerSuggestionMenu({
     slashRange?.query,
   );
   const workflowSuggestions = workflowResult.workflows;
-  const showWorkflows = slashRange !== null;
   // Search results and @ mentions follow priority from top to bottom.
   // Only the desktop slash overview keeps its anchored action order.
   const reversedSuggestions = isDesktop && workflowOverview;
   const mentions = useComposerMentionSuggestions(composer, slashRange);
   const { chatThreads, showMentions } = mentions;
-  const open = showWorkflows || showMentions;
   const slashActions = useSlashActionsMenu({
     composer,
     query: slashRange?.query,
@@ -847,6 +845,13 @@ function useComposerSuggestionMenu({
   });
   const actionsOverview = slashActions.overview;
   const searchActions = [...createActions, ...slashActions.searchActions];
+  const showWorkflows =
+    slashRange !== null &&
+    (actionsOverview !== null ||
+      workflowResult.loading ||
+      searchActions.length > 0 ||
+      workflowSuggestions.length > 0);
+  const open = showWorkflows || showMentions;
   const rows = buildSuggestionRows({
     showWorkflows,
     actions: searchActions,
