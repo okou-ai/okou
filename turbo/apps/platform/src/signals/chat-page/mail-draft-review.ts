@@ -125,10 +125,11 @@ export function createMailReviewReader(
       }
       return draft;
     },
-    async *items(): AsyncGenerator<MailReviewStreamItem> {
+    async *items(): AsyncGenerator<readonly MailReviewStreamItem[]> {
       while (true) {
-        while (queue.length > 0) {
-          yield queue.shift()!;
+        if (queue.length > 0) {
+          yield queue.splice(0);
+          continue;
         }
         if (finished || signal.aborted) {
           return;

@@ -348,7 +348,7 @@ function createBatchRowsRef() {
 function createBatchSummarySignals(batchId: string) {
   const batchReloadVersion$ = state(0);
   let lastPreview: MailDraftBatchCardPreview | null | undefined;
-  let knownMemberIds: ReadonlySet<string> | null = null;
+  let knownMembers: ReadonlyMap<string, MailDraftStatus | null> | null = null;
   let storedBatchSeq = 0;
   let previewSeq = 0;
 
@@ -368,16 +368,16 @@ function createBatchSummarySignals(batchId: string) {
       );
       if (response.status === 200) {
         if (seq === storedBatchSeq) {
-          knownMemberIds = new Set(
+          knownMembers = new Map(
             response.body.drafts.map((draft) => {
-              return draft.mailDraftId.toLowerCase();
+              return [draft.mailDraftId.toLowerCase(), draft.status] as const;
             }),
           );
         }
         return response.body;
       }
       if (seq === storedBatchSeq) {
-        knownMemberIds = new Set();
+        knownMembers = new Map();
       }
       return null;
     },
@@ -424,13 +424,16 @@ function createBatchSummarySignals(batchId: string) {
   });
 
   const reloadIfMember$ = command(({ set }, mailDraftId: string) => {
-    if (
-      knownMemberIds === null ||
-      knownMemberIds.has(mailDraftId.toLowerCase())
-    ) {
+    if (knownMembers === null || knownMembers.has(mailDraftId.toLowerCase())) {
       set(reloadBatch$);
     }
   });
+
+  const readStoredStatus = (
+    mailDraftId: string,
+  ): MailDraftStatus | null | undefined => {
+    return knownMembers?.get(mailDraftId.toLowerCase());
+  };
 
   return {
     storedBatch$,
@@ -439,6 +442,7 @@ function createBatchSummarySignals(batchId: string) {
     rememberPreview$,
     reloadBatch$,
     reloadIfMember$,
+    readStoredStatus,
   };
 }
 
@@ -461,6 +465,7 @@ function createBatchReviewSignals(
   registry: MailDraftCardSignalsRegistry,
   storedBatch$: Computed<Promise<StoredMailDraftBatch | null>>,
   reloadBatch$: Command<void, []>,
+  readStoredStatus: (mailDraftId: string) => MailDraftStatus | null | undefined,
 ) {
   const memberDrafts$ = state<readonly MailDraftSignals[]>([]);
   const resetReviewSignal$ = resetSignal();
@@ -495,12 +500,22 @@ function createBatchReviewSignals(
 
   const consumeReviewStream$ = command(
     async ({ set }, reader: MailReviewReader, signal: AbortSignal) => {
-      for await (const item of reader.items()) {
+      for await (const items of reader.items()) {
         signal.throwIfAborted();
         set(reviewStatusesState$, (current) => {
-          const next = new Map(current);
-          next.set(item.mailDraftId, item.draft?.status ?? null);
-          return next;
+          let next: Map<string, MailDraftStatus | null> | null = null;
+          for (const item of items) {
+            const status = item.draft?.status ?? null;
+            const previous = current.has(item.mailDraftId)
+              ? current.get(item.mailDraftId)
+              : readStoredStatus(item.mailDraftId);
+            if (status === previous) {
+              continue;
+            }
+            next ??= new Map(current);
+            next.set(item.mailDraftId, status);
+          }
+          return next ?? current;
         });
       }
     },
@@ -526,7 +541,9 @@ function createBatchReviewSignals(
       versions,
       reviewSignal,
     );
-    set(reviewStatusesState$, new Map());
+    if (get(reviewStatusesState$).size > 0) {
+      set(reviewStatusesState$, new Map());
+    }
     set(reviewReaderState$, reader);
     detach(
       set(consumeReviewStream$, reader, reviewSignal),
@@ -722,12 +739,13 @@ export function createMailDraftBatchSignals(
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
 
-  const summary = createBatchSummarySignals(batchId);
+  const { readStoredStatus, ...summary } = createBatchSummarySignals(batchId);
   const review = createBatchReviewSignals(
     batchId,
     registry,
     summary.storedBatch$,
     summary.reloadBatch$,
+    readStoredStatus,
   );
 
   const filter$ = state<ThreadMailFilter>("all");
