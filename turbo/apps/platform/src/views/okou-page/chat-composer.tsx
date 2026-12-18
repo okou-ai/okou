@@ -2057,9 +2057,7 @@ export function PresentationRail({
           return (
             <div
               key={`template-page-item-${String(index)}`}
-              // Each cover's corner control ranks above the cover inside its
-              // own frame, never against the page's sticky line.
-              className="isolate min-w-0"
+              className="min-w-0"
             >
               {card}
             </div>

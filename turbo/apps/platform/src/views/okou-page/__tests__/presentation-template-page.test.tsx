@@ -239,3 +239,28 @@ test("presentation-template-page-008 loading categorized templates keeps the gri
   expect(group).not.toHaveAttribute("aria-busy");
   expect(importInput).toHaveFocus();
 });
+
+test("presentation-template-page-009 ambient motion clips stay inactive until hover and deactivate on leave", async () => {
+  await openHome({ [FeatureSwitchKey.NewTemplate]: true });
+  click(await findAction("button", "Presentation"));
+  const page = await screen.findByRole("region", { name: "Presentation" });
+  const cover = await findAction("button", "Fluted Glass", page);
+  const clip = cover.querySelector("video");
+  expect(clip).not.toBeNull();
+  expect(clip).not.toHaveAttribute("src");
+  expect(clip).not.toHaveAttribute("data-active");
+
+  await userEvent.hover(cover);
+  await waitFor(() => {
+    expect(clip).toHaveAttribute(
+      "src",
+      expect.stringContaining("/cmf-v1/cmf-fluted-glass-hover-v2.mp4"),
+    );
+    expect(clip).toHaveAttribute("data-active", "");
+  });
+
+  await userEvent.unhover(cover);
+  await waitFor(() => {
+    expect(clip).not.toHaveAttribute("data-active");
+  });
+});
