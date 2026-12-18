@@ -35,8 +35,9 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    api(project(":core:api"))
+    api(project(":core:network"))
     api(project(":core:ui"))
+    implementation(project(":core:api-connectors"))
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
     implementation(libs.core.ktx)

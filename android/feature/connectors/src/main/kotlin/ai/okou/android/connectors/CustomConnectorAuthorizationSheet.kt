@@ -5,8 +5,6 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.SettingsSheet
-import ai.okou.android.api.generated.CustomConnectorAuthMode
-import ai.okou.android.api.generated.CustomConnectorFieldKind
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.okouFormFooterAllowance
@@ -68,10 +66,10 @@ fun CustomConnectorAuthorizationSheet(
             connector.displayName,
         )
     val isOAuth =
-        connector.authMode == CustomConnectorAuthMode.OAUTH ||
-            connector.authMode == CustomConnectorAuthMode.AUTOMATIC
+        connector.authMode == CustomConnectorAuthMode.OAuth ||
+            connector.authMode == CustomConnectorAuthMode.Automatic
     val hasSecretField =
-        !isOAuth && connector.fields.any { it.kind == CustomConnectorFieldKind.SECRET }
+        !isOAuth && connector.fields.any { it.kind == CustomConnectorFieldKind.Secret }
     val idle = !state.busy
     val canDismiss = state.canDismissConversationPanel
     val step = state.step
@@ -117,7 +115,7 @@ fun CustomConnectorAuthorizationSheet(
                 normalizedValues,
                 state.missingRequiredFields,
             )
-    val directSubmission = !isOAuth || connector.authMode == CustomConnectorAuthMode.AUTOMATIC
+    val directSubmission = !isOAuth || connector.authMode == CustomConnectorAuthMode.Automatic
     val checkingAuthorization =
         !idle &&
             (browserVerification ||
@@ -281,7 +279,7 @@ fun CustomConnectorAuthorizationSheet(
                                 label = fieldLabel,
                                 state = fieldStates.getValue(field.key),
                                 readOnly = !canContinue,
-                                secret = field.kind == CustomConnectorFieldKind.SECRET,
+                                secret = field.kind == CustomConnectorFieldKind.Secret,
                                 supportingText = support,
                             )
                         }

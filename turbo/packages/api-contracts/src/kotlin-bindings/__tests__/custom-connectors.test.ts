@@ -5,7 +5,11 @@ import {
 } from "../../validators/custom-connectors";
 import { androidRouteBindings } from "../../runtime-api-schema/android-routes";
 import { kotlinTypeBindings } from "../bindings";
-import { renderKotlinFiles } from "../generate";
+import {
+  generatedKotlinConnectorsRelativeDirectory,
+  generatedKotlinRelativeDirectory,
+  renderKotlinProductionFiles,
+} from "../generate";
 
 const VALID_ICON_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAACYklEQVR42u3UMQEAAAQAQems+geQgwIauOEK/PBR2QP8FCKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgACKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgACKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgAEKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYADAZQFSnyUYBkQwewAAAABJRU5ErkJggg==";
@@ -213,14 +217,21 @@ describe("custom connector Kotlin bindings", () => {
     expect(projectedValues.authMode).toBe("manual");
   });
 
-  it("omits the iOS-only callback header and registers all three routes in androidRoutes", () => {
-    const apiSource = renderKotlinFiles().get("CanonicalApi.kt")!;
+  it("omits the iOS-only callback header and registers all three routes in ConnectorsApi and androidRoutes", () => {
+    const production = renderKotlinProductionFiles();
+    const apiSource = production.get(
+      `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
+    )!;
+    const coreApiSource = production.get(
+      `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
+    )!;
     expect(apiSource).toContain('@GET("/api/custom-connectors")');
     expect(apiSource).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
     expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}/values")');
     expect(apiSource).not.toContain("x-okou-native-connector-callback");
+    expect(coreApiSource).not.toContain("/api/custom-connectors");
 
     const routeKeys = new Set(
       androidRouteBindings.map((entry) => {

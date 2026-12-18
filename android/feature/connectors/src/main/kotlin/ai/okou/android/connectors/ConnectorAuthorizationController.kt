@@ -1,7 +1,6 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import kotlin.time.Duration.Companion.milliseconds
@@ -126,9 +125,9 @@ internal class ConnectorAuthorizationController(
             return
         if (!canStart()) return
         val mayAuthorize =
-            method.grantKind == ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL ||
-                method.grantKind == ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE ||
-                method.grantKind == ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTOMATIC
+            method.grantKind == ConnectorAuthGrantKind.Manual ||
+                method.grantKind == ConnectorAuthGrantKind.None ||
+                method.grantKind == ConnectorAuthGrantKind.Automatic
         runAction(
             ConnectorAction(target, startsAuthorization = true),
             mayAuthorize = mayAuthorize,

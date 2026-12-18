@@ -603,6 +603,7 @@ assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
     'android/core/api-common/build/test-results/test '
+    'android/core/api-connectors/build/test-results/test '
     'android/core/api-push/build/test-results/test '
     'android/core/api-remote-devices/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
@@ -766,12 +767,12 @@ fi
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
     build_tasks = [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-common:test',
-        ':core:api-push:test', ':core:api-remote-devices:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
-        ':core:push:testDebugUnitTest', ':core:ui:testDebugUnitTest',
-        ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:remote-devices:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
-        ':feature:workflows:testDebugUnitTest',
+        ':core:api-connectors:test', ':core:api-push:test', ':core:api-remote-devices:test',
+        ':core:auth:testDebugUnitTest', ':core:markdown:testDebugUnitTest',
+        ':core:media:testDebugUnitTest', ':core:network:test', ':core:push:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':feature:artifacts:testDebugUnitTest',
+        ':feature:connectors:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
+        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',

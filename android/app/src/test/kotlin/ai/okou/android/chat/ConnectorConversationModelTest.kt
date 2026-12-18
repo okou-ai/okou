@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
@@ -766,7 +766,7 @@ class ConnectorConversationModelTest {
         service.setAccountPolicy(
             CONNECTOR_CALENDAR,
             account,
-            ConnectorAccountPolicyRequestPolicy.DENY,
+            ConnectorAccountPolicyChoice.Deny,
         )
 
     private fun permissionRequest(
@@ -915,14 +915,14 @@ class ConnectorConversationModelTest {
         MockWebServer().use { server ->
             configure(server)
             server.start()
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "fixture-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use { block(server, ConnectorService(api)) }
+            transport.use { block(server, ConnectorService(transport) {}) }
         }
     }
 

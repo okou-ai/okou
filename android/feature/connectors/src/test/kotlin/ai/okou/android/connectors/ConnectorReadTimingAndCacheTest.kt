@@ -4,7 +4,6 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -160,7 +159,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 policies.savePolicy(
                     CONNECTOR_CALENDAR,
                     CONNECTOR_CALENDAR_PRIMARY,
-                    ConnectorAccountPolicyRequestPolicy.DENY,
+                    ConnectorAccountPolicyChoice.Deny,
                 )
                 fixture.policyWriteReplyStarted.awaitAssert()
                 assertFalse(policies.state.value.pendingPolicies.isEmpty())
@@ -263,7 +262,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     policies.savePolicy(
                         CONNECTOR_CALENDAR,
                         CONNECTOR_CALENDAR_PRIMARY,
-                        ConnectorAccountPolicyRequestPolicy.DENY,
+                        ConnectorAccountPolicyChoice.Deny,
                     )
                     fixture.policyWriteReplyStarted.awaitAssert()
                     assertFalse(policies.state.value.pendingPolicies.isEmpty())

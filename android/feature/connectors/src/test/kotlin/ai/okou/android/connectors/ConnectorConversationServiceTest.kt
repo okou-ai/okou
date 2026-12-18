@@ -1,7 +1,7 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.requireRequest
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -34,15 +34,15 @@ class ConnectorConversationServiceTest {
                     """{"connectionId":"$id","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
                 ),
             )
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use {
-                val service = ConnectorService(api).conversation
+            transport.use {
+                val service = ConnectorService(transport) {}.conversation
                 val request = ConnectorMemberApprovalTarget(customId, custom = true, id)
 
                 assertEquals(
@@ -86,16 +86,16 @@ class ConnectorConversationServiceTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(json(account("55555555-5555-4555-8555-555555555555")))
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use {
+            transport.use {
                 val result = runCatching {
-                    ConnectorService(api)
+                    ConnectorService(transport) {}
                         .conversation
                         .memberApproval(ConnectorMemberApprovalTarget(customId, true, id))
                 }
@@ -114,20 +114,20 @@ class ConnectorConversationServiceTest {
                     """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
                 ),
             )
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use {
+            transport.use {
                 assertEquals(
                     mapOf(
                         "repo:write" to
                             ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
                     ),
-                    ConnectorService(api)
+                    ConnectorService(transport) {}
                         .conversation
                         .patch("github", listOf("repo:write"), false, PermissionDuration.Day),
                 )
@@ -152,15 +152,15 @@ class ConnectorConversationServiceTest {
                 """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
             server.enqueue(json(active))
             server.enqueue(json(active))
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use {
-                val service = ConnectorService(api).conversation
+            transport.use {
+                val service = ConnectorService(transport) {}.conversation
                 val observed = service.grants("github")
                 val saved =
                     service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)

@@ -4,7 +4,6 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import android.icu.text.MeasureFormat
@@ -30,7 +29,7 @@ fun ConnectorAccountPolicyRow(
     title: String,
     policy: ConnectorMemberPolicy,
     enabled: Boolean,
-    update: (ConnectorAccountPolicyRequestPolicy) -> Unit,
+    update: (ConnectorAccountPolicyChoice) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val remaining =
@@ -53,8 +52,8 @@ fun ConnectorAccountPolicyRow(
     // A timed grant's expiry contains no record of the original duration choice.
     val selected =
         if (policy.expiresAt != null) null
-        else if (policy.allowed) ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS
-        else ConnectorAccountPolicyRequestPolicy.DENY
+        else if (policy.allowed) ConnectorAccountPolicyChoice.AllowAlways
+        else ConnectorAccountPolicyChoice.Deny
     ConnectorPolicyMenuRow(
         enabled = enabled,
         modifier = modifier,
@@ -145,9 +144,9 @@ fun formatConnectorPolicyDuration(locale: Locale, remaining: Duration): String {
 
 private val policyChoices =
     listOf(
-        ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS to R.string.connector_access_allow_always,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_1H to R.string.connector_access_allow_hour,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_24H to R.string.connector_access_allow_day,
-        ConnectorAccountPolicyRequestPolicy.ALLOW_7D to R.string.connector_access_allow_week,
-        ConnectorAccountPolicyRequestPolicy.DENY to R.string.connector_access_deny,
+        ConnectorAccountPolicyChoice.AllowAlways to R.string.connector_access_allow_always,
+        ConnectorAccountPolicyChoice.AllowHour to R.string.connector_access_allow_hour,
+        ConnectorAccountPolicyChoice.AllowDay to R.string.connector_access_allow_day,
+        ConnectorAccountPolicyChoice.AllowWeek to R.string.connector_access_allow_week,
+        ConnectorAccountPolicyChoice.Deny to R.string.connector_access_deny,
     )
