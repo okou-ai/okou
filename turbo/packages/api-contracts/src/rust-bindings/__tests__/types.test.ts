@@ -31,7 +31,7 @@ import {
 } from "../../contracts/runners";
 import { fileEntryWithHashSchema } from "../../contracts/storages";
 import {
-  runCompletionMetadataSchema,
+  webhookCompleteContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
 } from "../../contracts/webhooks";
@@ -499,8 +499,9 @@ describe("Rust type bindings", () => {
       artifactMissingRootPolicySchema.optional(),
     );
     const completionPolicySchema = toJSONSchema(
-      runCompletionMetadataSchema.shape.storageOutputs.unwrap().element.shape
-        .missingRootPolicy,
+      webhookCompleteContract.complete.body.shape.completion
+        .unwrap()
+        .shape.storageOutputs.unwrap().element.shape.missingRootPolicy,
     );
     expect(completionPolicySchema).toEqual(runnerPolicySchema);
   });

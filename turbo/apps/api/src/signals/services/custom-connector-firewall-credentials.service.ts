@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 
 import { db$ } from "../external/db";
 import {
@@ -50,7 +49,6 @@ export const readCurrentCustomConnectorAuthRefs$ = command(
       readonly userId: string;
       readonly customConnectorId: string;
       readonly sourceId: string;
-      readonly networkIntent?: CustomConnectorNetworkIntent;
     },
   ): Promise<CurrentCustomConnectorAuthRefsResolution> => {
     const db = get(db$);
@@ -117,7 +115,6 @@ export const readCurrentCustomConnectorAuthRefs$ = command(
     return currentCustomConnectorAuthRefsFromRuntime(
       runtime,
       memberConnectorId,
-      args.networkIntent,
     );
   },
 );
@@ -141,11 +138,9 @@ function currentCustomConnectorAuthRefsFromRuntime(
   runtime:
     ReturnType<typeof customConnectorRuntimeDataFromRows>[number] | undefined,
   memberConnectorId: string,
-  networkIntent?: CustomConnectorNetworkIntent,
 ): CurrentCustomConnectorAuthRefsResolution {
   if (
     !runtime ||
-    (networkIntent && networkIntent.kind !== "direct") ||
     runtime.credentialAccess.kind === "incompatible" ||
     runtime.credentialAccess.kind === "absent" ||
     runtime.credentialAccess.memberConnectorId !== memberConnectorId

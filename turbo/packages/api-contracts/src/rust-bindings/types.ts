@@ -20,7 +20,6 @@ import {
 } from "../contracts/integrations-heartbeat";
 import { fileEntryWithHashSchema } from "../contracts/storages";
 import {
-  runCompletionMetadataSchema,
   webhookCompleteContract,
   webhookMemoryArchiveContract,
   webhookStoragesCommitContract,
@@ -674,10 +673,7 @@ export const rustTypeBindings = [
     ],
   },
   {
-    // Guests write only storage outputs. The API also accepts older identities.
-    schema: webhookCompleteContract.complete.body.extend({
-      completion: runCompletionMetadataSchema.optional(),
-    }),
+    schema: webhookCompleteContract.complete.body,
     rustModulePath: ["webhooks", "agent", "complete"],
     rustTypeName: "Request",
     direction: "request",
