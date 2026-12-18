@@ -16,6 +16,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
@@ -75,6 +78,7 @@ internal fun BrowserInputField(
     change: (BrowserFieldEdit) -> Unit,
     pickFiles: (List<Uri>) -> Unit,
     pickerUnavailable: () -> Unit,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val label =
@@ -84,8 +88,27 @@ internal fun BrowserInputField(
     val dropdown = field.fieldKind == FieldKind.SELECT && field.control.multiple != true
     val inlineSupport = text == null && !dropdown
     val inlineIssue = issue.takeIf { inlineSupport }
+    val focusModifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
+    val hasInnerFocusTarget =
+        when (field.fieldKind) {
+            FieldKind.SELECT -> {
+                val options = field.control.options.orEmpty()
+                if (field.control.multiple == true) options.any { !it.disabled }
+                else options.any { !it.disabled && (!field.isRequired || !it.empty) }
+            }
+            FieldKind.CHECKBOX -> true
+            FieldKind.RADIO -> field.control.radioOptions.orEmpty().any { !it.disabled }
+            FieldKind.FILE -> true
+            else -> text != null
+        }
+    val containerFocus =
+        if (!hasInnerFocusTarget && focusRequester != null) {
+            focusModifier.focusable()
+        } else {
+            Modifier
+        }
     Column(
-        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+        modifier.then(containerFocus).okouAnimateContentSize(enabled = inlineSupport).semantics {
             inlineIssue?.let { error(it) }
         },
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -98,6 +121,7 @@ internal fun BrowserInputField(
                     edit as? BrowserFieldEdit.Select,
                     enabled,
                     issue,
+                    if (hasInnerFocusTarget) focusModifier else Modifier,
                     change,
                 )
             FieldKind.CHECKBOX ->
@@ -105,17 +129,26 @@ internal fun BrowserInputField(
                     label,
                     (edit as? BrowserFieldEdit.Check)?.checked ?: field.control.checked == true,
                     enabled,
+                    modifier = focusModifier,
                 ) {
                     change(BrowserFieldEdit.Check(it))
                 }
             FieldKind.RADIO ->
-                BrowserRadio(field, label, edit as? BrowserFieldEdit.Radio, enabled, change)
+                BrowserRadio(
+                    field,
+                    label,
+                    edit as? BrowserFieldEdit.Radio,
+                    enabled,
+                    if (hasInnerFocusTarget) focusModifier else Modifier,
+                    change,
+                )
             FieldKind.FILE ->
                 BrowserFileField(
                     field,
                     label,
                     edit as? BrowserFieldEdit.File,
                     enabled,
+                    focusModifier,
                     change,
                     pickFiles,
                     pickerUnavailable,
@@ -123,7 +156,7 @@ internal fun BrowserInputField(
             else ->
                 if (text != null) {
                     val typedValue = text.text.toString()
-                    BrowserTextField(field, label, text, enabled, issue)
+                    BrowserTextField(field, label, text, enabled, issue, focusModifier)
                     when (field.fieldKind) {
                         FieldKind.DATE_TIME ->
                             BrowserDateTimeActions(field, text, enabled, secure) {
@@ -166,6 +199,7 @@ private fun BrowserTextField(
     state: TextFieldState,
     enabled: Boolean,
     issue: String?,
+    focusModifier: Modifier,
 ) {
     val length =
         when (field.fieldKind) {
@@ -180,6 +214,7 @@ private fun BrowserTextField(
         OkouOutlinedSecureTextField(
             state = state,
             label = label,
+            modifier = focusModifier,
             enabled = enabled,
             trailingIcon = {
                 IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
@@ -231,7 +266,10 @@ private fun BrowserTextField(
             state = state,
             label = label,
             modifier =
-                if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode } else Modifier,
+                focusModifier.then(
+                    if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode }
+                    else Modifier,
+                ),
             enabled = enabled,
             placeholder = format?.let { { Text(it) } },
             supportingText = issue,
@@ -247,6 +285,7 @@ private fun BrowserTextField(
             lineLimits =
                 if (input == InputType.TEXTAREA) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
                 else TextFieldLineLimits.SingleLine,
+            minInputHeight = if (input == InputType.TEXTAREA) 112.dp else 56.dp,
         )
     }
 }
@@ -258,6 +297,7 @@ private fun BrowserSelect(
     edit: BrowserFieldEdit.Select?,
     enabled: Boolean,
     issue: String?,
+    focusModifier: Modifier,
     change: (BrowserFieldEdit) -> Unit,
 ) {
     val options = field.control.options.orEmpty()
@@ -265,12 +305,14 @@ private fun BrowserSelect(
     if (field.control.multiple == true) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         val enabledIndexes = options.filterNot { it.disabled }.mapTo(hashSetOf()) { it.index }
+        val focusIndex = options.firstOrNull { !it.disabled }?.index
         for (option in options) {
             val checked = option.index in selected
             ConversationFieldCheckbox(
                 browserOptionLabel(option.label),
                 checked,
                 enabled && !option.disabled && (!field.isRequired || !option.empty || checked),
+                modifier = if (option.index == focusIndex) focusModifier else Modifier,
             ) {
                 val mutableSelected =
                     selected.filterTo(linkedSetOf()) { idx -> idx in enabledIndexes }
@@ -293,6 +335,7 @@ private fun BrowserSelect(
                     ?: stringResource(R.string.browser_input_choose_option),
             enabled = enabled && hasSelectableOption,
             issue = issue,
+            modifier = focusModifier,
         ) { close ->
             options.map { option ->
                 WorkspaceMenuItem(
@@ -329,10 +372,14 @@ private fun BrowserRadio(
     label: String,
     edit: BrowserFieldEdit.Radio?,
     enabled: Boolean,
+    focusModifier: Modifier,
     change: (BrowserFieldEdit) -> Unit,
 ) {
     val options = field.control.radioOptions.orEmpty()
     val current = edit?.index ?: field.selectedRadioIndex
+    val focusIndex =
+        options.firstOrNull { it.index == current && !it.disabled }?.index
+            ?: options.firstOrNull { !it.disabled }?.index
     Text(label, style = MaterialTheme.typography.titleSmall)
     Column(Modifier.selectableGroup()) {
         for (option in options) {
@@ -340,6 +387,7 @@ private fun BrowserRadio(
                 browserOptionLabel(option.label),
                 selected = current == option.index,
                 enabled = enabled && !option.disabled,
+                modifier = if (option.index == focusIndex) focusModifier else Modifier,
             ) {
                 change(BrowserFieldEdit.Radio(option.index))
             }
@@ -469,6 +517,7 @@ private fun BrowserFileField(
     label: String,
     edit: BrowserFieldEdit.File?,
     enabled: Boolean,
+    focusModifier: Modifier,
     change: (BrowserFieldEdit) -> Unit,
     pickFiles: (List<Uri>) -> Unit,
     pickerUnavailable: () -> Unit,
@@ -519,6 +568,7 @@ private fun BrowserFileField(
                     pickerUnavailable()
                 }
             },
+            modifier = focusModifier,
             enabled = enabled,
         ) {
             Text(

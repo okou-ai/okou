@@ -147,7 +147,7 @@
     <string name="connector_basic_auth_description">Enter credentials to encode them as Base64 for HTTP Basic authentication.</string>
     <string name="connector_basic_auth_username">Username</string>
     <string name="connector_basic_auth_password">Password</string>
-    <string name="connector_basic_auth_username_colon_error">Username cannot contain a colon (:).</string>
+    <string name="connector_basic_auth_username_colon_error">Username can’t contain a colon (:).</string>
     <string name="connector_custom_share">Share</string>
     <string name="connector_custom_delete">Delete</string>
     <string name="connector_custom_deleting">Deleting…</string>

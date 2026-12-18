@@ -107,6 +107,14 @@ internal fun ConnectorAuthorizationCard(
                     )
                 }
                 account?.label?.let { ConversationActionText(it) }
+                account?.identity?.let { ConversationActionText(it) }
+                if (!followup.isReceipt && phase != Phase.Applied && account?.connected == false) {
+                    ConversationActionNote(
+                        stringResource(ConnectorsR.string.connector_needs_auth),
+                        error = true,
+                        announced = true,
+                    )
+                }
             }
             is CustomAuthorization -> {
                 val connector = entry?.customConnector
@@ -133,13 +141,22 @@ internal fun ConnectorAuthorizationCard(
                     }
                 }
                 entry?.customAccount?.label?.let { ConversationActionText(it) }
+                entry?.customAccount?.identity?.let { ConversationActionText(it) }
+                if (
+                    !followup.isReceipt &&
+                        phase != Phase.Applied &&
+                        connector?.integrationManaged != true &&
+                        entry?.customAccount?.connected == false
+                ) {
+                    ConversationActionNote(
+                        stringResource(ConnectorsR.string.connector_needs_auth),
+                        error = true,
+                        announced = true,
+                    )
+                }
             }
         }
-        if (
-            reuseAccount &&
-                followup == FollowupState.Idle &&
-                (phase == Phase.Ready || phase == Phase.Reading)
-        ) {
+        if (reuseAccount && followup == FollowupState.Idle && phase == Phase.Ready) {
             ConversationActionNote(
                 stringResource(ConnectorsR.string.connector_connected),
                 announced = true,

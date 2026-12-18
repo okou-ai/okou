@@ -245,6 +245,70 @@ class ConnectorConversationCardTest {
     }
 
     @Test
+    fun unhealthyBuiltinAuthorizationShowsDistinctEmailAndReauthorizationRequired() {
+        ConnectorApiFixture().use { fixture ->
+            fixture.expiredExactAccountId = CONNECTOR_CALENDAR_PRIMARY
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/reconnect/$CONNECTOR_CALENDAR_PRIMARY?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(
+                            CONNECTOR_CALENDAR,
+                            CONNECTOR_CALENDAR_PRIMARY,
+                        ),
+                    ),
+                )
+            renderActionCard(fixture.service, block)
+            waitText("Reauthorization required")
+            compose.onNodeWithText("工作日历").assertIsDisplayed()
+            compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose
+                .onNodeWithText("Reauthorization required")
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+                .assertTextColor(colors.error)
+        }
+    }
+
+    @Test
+    fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() {
+        ConnectorApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
+                    ),
+                )
+            renderActionCard(fixture.service, block, invalidations = changes)
+            waitText("Connected")
+            val gate = java.util.concurrent.CountDownLatch(1)
+            fixture.accountsReplyGate = gate
+            try {
+                emitChange(changes, ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
+                waitText("Checking request…")
+                compose.onNodeWithText("Connected").assertDoesNotExist()
+                gate.countDown()
+                waitText("Connected")
+                compose.onNodeWithText("Checking request…").assertDoesNotExist()
+            } finally {
+                gate.countDown()
+            }
+        }
+    }
+
+    @Test
     fun customConnectAndReconnectShowTheirOwnHandoffTitles() {
         val connectorId = "44444444-4444-4444-8444-444444444444"
         val connectionId = "33333333-3333-4333-8333-333333333333"

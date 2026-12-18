@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -30,6 +31,10 @@ internal fun ElicitationActionSheet(
     val fieldPositions =
         remember(request.resourceKey, schema.fields) {
             schema.fields.keys.associateWith { BringIntoViewRequester() }
+        }
+    val fieldFocus =
+        remember(request.resourceKey, schema.fields) {
+            schema.fields.keys.associateWith { FocusRequester() }
         }
     val issues =
         if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()).issues
@@ -70,6 +75,7 @@ internal fun ElicitationActionSheet(
             val firstInvalid =
                 schema.fields.keys.firstOrNull { it in issues } ?: return@LaunchedEffect
             fieldPositions[firstInvalid]?.bringIntoView()
+            fieldFocus[firstInvalid]?.requestFocus()
         }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((name, field) in schema.fields) key(name) {
@@ -85,6 +91,7 @@ internal fun ElicitationActionSheet(
                     toggleOption = { option, checked ->
                         model.toggleOption(request, name, option, checked)
                     },
+                    focusRequester = fieldFocus[name],
                     modifier =
                         fieldPositions[name]?.let { Modifier.bringIntoViewRequester(it) }
                             ?: Modifier,

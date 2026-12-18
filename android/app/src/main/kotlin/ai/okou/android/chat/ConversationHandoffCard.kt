@@ -97,7 +97,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 stringResource(R.string.handoff_plan_current, stringResource(planLabel)),
             )
         }
-        if (entry.busy && entry.result == null) {
+        if (entry.busy && entry.result == null && !entry.failed) {
             ConversationActionSkeleton(request, "conversation_handoff_skeleton")
         } else if (notice != null) {
             ConversationActionNote(notice)

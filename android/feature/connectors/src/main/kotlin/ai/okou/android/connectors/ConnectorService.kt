@@ -357,6 +357,7 @@ data class ConnectorConnectionReview(
     val label: String?,
     val authMethod: String,
     val connected: Boolean,
+    val identity: String? = null,
 )
 
 data class CustomConnectorManagedStatus(
@@ -401,6 +402,7 @@ data class CustomConnectorAccountReview(
     val connected: Boolean,
     val missingRequiredFields: List<String>,
     val configuredFieldKeys: List<String>,
+    val identity: String? = null,
 )
 
 internal sealed interface CustomConnectorOAuthStartResult {
@@ -817,12 +819,19 @@ class ConnectorService(
             ) {
                 throw ApiFailure.IncompatibleResponse()
             }
+            val (label, identity) =
+                accountLabelAndIdentity(
+                    account.displayName,
+                    account.externalEmail,
+                    account.externalUsername,
+                )
             return ConnectorConnectionReview(
                 account.id,
-                account.displayName ?: account.externalEmail ?: account.externalUsername,
+                label,
                 account.authMethod,
                 account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED &&
                     account.scopeMismatch != true,
+                identity = identity,
             )
         }
         val account =
@@ -845,13 +854,20 @@ class ConnectorService(
         ) {
             throw ApiFailure.IncompatibleResponse()
         }
+        val (label, identity) =
+            accountLabelAndIdentity(
+                account.displayName,
+                account.externalEmail,
+                account.externalUsername,
+            )
         return ConnectorConnectionReview(
             account.id,
-            account.displayName ?: account.externalEmail ?: account.externalUsername,
+            label,
             account.authMethod,
             account.connectionStatus ==
                 ConnectorAccountsDefaultConnectionConnectionStatus.CONNECTED &&
                 account.scopeMismatch != true,
+            identity = identity,
         )
     }
 
@@ -1186,17 +1202,21 @@ class ConnectorService(
             ) {
                 throw ApiFailure.IncompatibleResponse()
             }
+            val (label, identity) =
+                accountLabelAndIdentity(
+                    account.displayName,
+                    account.externalEmail,
+                    account.externalUsername,
+                )
             return CustomConnectorAccountReview(
                 id = account.id,
-                label =
-                    account.displayName?.takeIf(String::isNotBlank)
-                        ?: account.externalEmail?.takeIf(String::isNotBlank)
-                        ?: account.externalUsername?.takeIf(String::isNotBlank),
+                label = label,
                 connected =
                     account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED &&
                         account.scopeMismatch != true,
                 missingRequiredFields = account.missingRequiredFields,
                 configuredFieldKeys = account.configuredFieldKeys,
+                identity = identity,
             )
         }
         val account =
@@ -1216,19 +1236,33 @@ class ConnectorService(
         if (target?.customConnectorId?.equals(customConnectorId, ignoreCase = true) != true) {
             throw ApiFailure.IncompatibleResponse()
         }
+        val (label, identity) =
+            accountLabelAndIdentity(
+                account.displayName,
+                account.externalEmail,
+                account.externalUsername,
+            )
         return CustomConnectorAccountReview(
             id = account.id,
-            label =
-                account.displayName?.takeIf(String::isNotBlank)
-                    ?: account.externalEmail?.takeIf(String::isNotBlank)
-                    ?: account.externalUsername?.takeIf(String::isNotBlank),
+            label = label,
             connected =
                 account.connectionStatus ==
                     ConnectorAccountsDefaultConnectionConnectionStatus.CONNECTED &&
                     account.scopeMismatch != true,
             missingRequiredFields = account.missingRequiredFields,
             configuredFieldKeys = account.configuredFieldKeys,
+            identity = identity,
         )
+    }
+
+    private fun accountLabelAndIdentity(
+        displayName: String?,
+        externalEmail: String?,
+        externalUsername: String?,
+    ): Pair<String?, String?> {
+        val identities = listOfNotNull(externalEmail, externalUsername).filter(String::isNotBlank)
+        val label = displayName?.takeIf(String::isNotBlank) ?: identities.firstOrNull()
+        return label to identities.firstOrNull { it != label }
     }
 
     internal suspend fun customAccountIsConnected(

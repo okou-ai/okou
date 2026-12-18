@@ -209,7 +209,7 @@ internal constructor(
             key = request,
             onStarted = {
                 preReadEntry[request] = entry
-                put(request, entry.copy(busy = true, failed = false))
+                put(request, entry.copy(busy = true))
             },
             onFinally = {
                 restoreInterruptedRead(request)
@@ -348,6 +348,9 @@ internal constructor(
         }
         val retain =
             entry.followup.isReceipt ||
+                entry.failed &&
+                    (request is ConversationHandoff.Consent ||
+                        request is ConversationHandoff.Spend) ||
                 request is ConversationHandoff.Plan && entry.result != null ||
                 request is ConversationHandoff.Consent && entry.result?.authorizationId != null ||
                 when (entry.result?.status) {

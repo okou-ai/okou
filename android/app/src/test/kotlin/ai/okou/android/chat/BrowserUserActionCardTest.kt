@@ -48,6 +48,8 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
@@ -181,6 +183,45 @@ class BrowserUserActionCardTest {
                 api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
             assertTrue(applied.contains(""""value":"Ada""""))
             assertTrue(applied.contains(""""checked":true"""))
+        }
+    }
+
+    @Test
+    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() {
+        withKeyboardMode {
+            withApi { api ->
+                api.response =
+                    browserInputResponse(
+                        fields =
+                            listOf(
+                                browserInputField(
+                                    "notes",
+                                    FieldKind.TEXT,
+                                    InputType.TEXTAREA,
+                                    label = "Notes",
+                                ),
+                                browserInputField(
+                                    "agree",
+                                    FieldKind.CHECKBOX,
+                                    InputType.CHECKBOX,
+                                    label = "Confirm notes",
+                                ) {
+                                    it.copy(checked = false)
+                                },
+                            ),
+                    )
+                renderCard(api)
+                openSheet("Notes (required)")
+                val notes = compose.onNode(hasSetTextAction())
+                assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
+
+                compose.onNodeWithText("Apply input").performClick()
+                notes.assertIsFocused()
+
+                notes.performTextInput("Ready")
+                compose.onNodeWithText("Apply input").performClick()
+                compose.onNodeWithText("Confirm notes (required)").assertIsFocused()
+            }
         }
     }
 

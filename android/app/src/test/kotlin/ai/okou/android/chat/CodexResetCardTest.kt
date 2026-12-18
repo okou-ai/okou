@@ -177,6 +177,15 @@ class CodexResetCardTest {
                 val account = compose.onNodeWithText(identity)
                 val reset = compose.onNode(hasText("Reset usage") and hasClickAction())
                 reset.assertIsEnabled()
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+                assertStatusColor("Weekly quota", colors.onSurface)
+                val weeklyLabelBounds =
+                    compose
+                        .onNodeWithText("Weekly quota", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                val weeklyValueBounds =
+                    compose.onNodeWithText("62%", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                assertTrue(weeklyValueBounds.left >= weeklyLabelBounds.right)
 
                 val scenario = compose.activityRule.scenario
                 scenario.moveToState(Lifecycle.State.STARTED)

@@ -1257,9 +1257,9 @@ private const val BOUNCE_REASON = "recipient@example.com · Mailbox full"
 private val mailCard: SemanticsMatcher = hasTestTag("mail-review-card")
 private val campaignCard: SemanticsMatcher = mailCard and hasText("Release campaign")
 private val batchRow: SemanticsMatcher = hasTestTag("mail-review-batch-row")
-private val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
+internal val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
 private val connectorSheet: SemanticsMatcher = hasTestTag("connector-sheet")
-private val inSheet: SemanticsMatcher = hasAnyAncestor(connectorSheet)
+internal val inSheet: SemanticsMatcher = hasAnyAncestor(connectorSheet)
 
 private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
 
@@ -1312,7 +1312,7 @@ private fun MailReviewPanelFixture.confirmDeleteDraft() =
         )
         .performClick()
 
-private fun reconnectDraft(
+internal fun reconnectDraft(
     status: MailDraftStatus = MailDraftStatus.DRAFT,
     detail: Boolean = true,
 ) =
@@ -1324,7 +1324,7 @@ private fun reconnectDraft(
             detailAvailable = detail,
         )
 
-private fun withConnectorAuthorization(
+internal fun withConnectorAuthorization(
     setup: (ConnectorApiFixture) -> Unit = {},
     block: (ConnectorApiFixture, ConnectorModel) -> Unit,
 ) =
@@ -1475,16 +1475,12 @@ abstract class MailReviewPanelFixture {
                                             fixture.externalLinks += visit.url
                                         }
                                     }
-                                } else if (
-                                    visit.review is MailReviewLink.Batch && enabled == null
-                                ) {
-                                    MailBatchCapabilityPanel(
-                                        fixture.model,
-                                        visit.review.id,
-                                        dismiss,
-                                    )
                                 } else {
-                                    if (visit.awaitBatchSwitch) {
+                                    if (
+                                        visit.awaitBatchSwitch &&
+                                            (visit.review !is MailReviewLink.Batch ||
+                                                enabled == true)
+                                    ) {
                                         LaunchedEffect(visit) {
                                             open = visit.copy(awaitBatchSwitch = false)
                                         }

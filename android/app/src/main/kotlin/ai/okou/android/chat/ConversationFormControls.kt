@@ -31,9 +31,17 @@ internal fun ConversationFieldCheckbox(
     checked: Boolean,
     enabled: Boolean,
     supportingText: String? = null,
+    modifier: Modifier = Modifier,
     onChange: (Boolean) -> Unit,
 ) {
-    ConversationFieldChoiceRow(label, checked, enabled, supportingText, onChange = onChange)
+    ConversationFieldChoiceRow(
+        label,
+        checked,
+        enabled,
+        supportingText,
+        modifier = modifier,
+        onChange = onChange,
+    )
 }
 
 @Composable
@@ -41,9 +49,17 @@ internal fun ConversationFieldRadio(
     label: String,
     selected: Boolean,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     select: () -> Unit,
 ) {
-    ConversationFieldChoiceRow(label, selected, enabled, onChange = null, select = select)
+    ConversationFieldChoiceRow(
+        label,
+        selected,
+        enabled,
+        modifier = modifier,
+        onChange = null,
+        select = select,
+    )
 }
 
 @Composable
@@ -52,6 +68,7 @@ private fun ConversationFieldChoiceRow(
     selected: Boolean,
     enabled: Boolean,
     supportingText: String? = null,
+    modifier: Modifier = Modifier,
     onChange: ((Boolean) -> Unit)?,
     select: () -> Unit = {},
 ) {
@@ -74,13 +91,13 @@ private fun ConversationFieldChoiceRow(
             selectedContentColor = colors.onSurface,
             selectedSupportingContentColor = colors.onSurfaceVariant,
         )
-    val modifier =
-        Modifier.fillMaxWidth().updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+    val rowModifier =
+        modifier.fillMaxWidth().updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
     if (onChange != null) {
         ListItem(
             checked = selected,
             onCheckedChange = onChange,
-            modifier = modifier,
+            modifier = rowModifier,
             enabled = enabled,
             shapes = shapes,
             colors = rowColors,
@@ -93,7 +110,7 @@ private fun ConversationFieldChoiceRow(
         ListItem(
             selected = selected,
             onClick = select,
-            modifier = modifier,
+            modifier = rowModifier,
             enabled = enabled,
             shapes = shapes,
             colors = rowColors,
@@ -110,6 +127,7 @@ internal fun ConversationFormSelect(
     value: String,
     enabled: Boolean,
     issue: String?,
+    modifier: Modifier = Modifier,
     items: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
 ) {
     Box {
@@ -127,7 +145,7 @@ internal fun ConversationFormSelect(
             OkouOutlinedSelectionField(
                 label = label,
                 value = value,
-                modifier = trigger.semantics { issue?.let { error(it) } },
+                modifier = trigger.then(modifier).semantics { issue?.let { error(it) } },
                 enabled = enabled,
                 isError = issue != null,
                 onClick = open,
