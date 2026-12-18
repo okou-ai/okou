@@ -1402,10 +1402,11 @@ fun artifactFileTypeForFilename(contentType: String, filename: String): String {
 fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
-    return supplementalMediaMimeTypeForExtension(extension)
-        ?: archiveExtensionTypes[extension]
-        ?: documentExtensionTypes[extension]
-        ?: platformMediaMimeTypeFromOs(extension)
+    val ext = extension.lowercase(Locale.ROOT)
+    return supplementalMediaMimeTypeForExtension(ext)
+        ?: archiveExtensionTypes[ext]
+        ?: documentExtensionTypes[ext]
+        ?: platformMediaMimeTypeFromOs(ext)
         ?: type
 }
 

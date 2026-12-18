@@ -144,9 +144,6 @@ private val SupplementalMimeExtensions =
         "text/markdown" to "md",
     )
 
-private val SupplementalExtensionMimes =
-    SupplementalMimeExtensions.entries.associate { (mime, ext) -> ext to mime }
-
 internal fun String?.isCursorMimeType(): Boolean {
     val normalized = this?.substringBefore(';')?.trim()?.lowercase(Locale.US) ?: return false
     return normalized.startsWith("vnd.android.cursor.item/") ||
@@ -181,7 +178,6 @@ internal fun mimeTypeFromFilename(filename: String?): String? {
     val ext = name.substring(dot + 1).lowercase(Locale.US)
     if (ext.isEmpty() || ext.any { !it.isLetterOrDigit() }) return null
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).toSpecificMimeType()
-        ?: SupplementalExtensionMimes[ext]
 }
 
 internal fun extensionForMimeType(mimeType: String): String? {
