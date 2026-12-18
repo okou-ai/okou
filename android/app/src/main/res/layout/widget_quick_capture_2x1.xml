@@ -41,7 +41,7 @@
             android:maxLines="1"
             android:text="@string/shortcut_new_chat_short"
             android:textColor="@color/okou_widget_on_primary_container"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
 

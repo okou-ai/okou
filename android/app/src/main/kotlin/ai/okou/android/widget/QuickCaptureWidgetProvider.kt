@@ -76,10 +76,6 @@ internal fun buildQuickCaptureLayout(context: Context, size: QuickCaptureWidgetS
                     R.id.widget_qc_camera,
                     widgetEntryPendingIntent(context, AppEntryAction.TakePhoto),
                 )
-                setOnClickPendingIntent(
-                    R.id.widget_qc_search,
-                    widgetEntryPendingIntent(context, AppEntryAction.Search),
-                )
             }
             QuickCaptureWidgetSize.Size4x2 -> {
                 setOnClickPendingIntent(

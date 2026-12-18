@@ -1,14 +1,20 @@
 package ai.okou.android.widget
 
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.projectUnreadChatIds
-import ai.okou.android.entry.selectPriorityChats
+import ai.okou.android.entry.PriorityChatProjection
+import ai.okou.android.entry.PriorityChatState
+import ai.okou.android.entry.projectPriorityChats
 import ai.okou.android.push.AndroidPushPayload
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal const val MAX_WIDGET_CHATS = 12
 
@@ -31,70 +37,59 @@ private fun StatusChatsWidgetSnapshot.contentKey(): SnapshotContentKey =
 
 internal fun projectStatusChatsWidgetSnapshot(
     identity: WorkspaceIdentity,
+    projection: PriorityChatProjection,
+    draftThreadIds: Set<String>,
+    untitledLabel: () -> String,
+    nowMillis: Long,
+): StatusChatsWidgetSnapshot {
+    val rows =
+        projection.chats.take(MAX_WIDGET_CHATS).map { entry ->
+            val trimmedTitle = entry.thread.title?.trim()?.takeIf { it.isNotEmpty() }
+            WidgetChatRow(
+                threadId = entry.thread.id,
+                title = trimmedTitle ?: untitledLabel(),
+                state =
+                    when (entry.state) {
+                        PriorityChatState.Unread -> WidgetChatState.Unread
+                        PriorityChatState.Working -> WidgetChatState.Working
+                        PriorityChatState.Idle -> WidgetChatState.Idle
+                    },
+                hasDraft = entry.thread.id in draftThreadIds,
+                sortAtMillis = entry.sortAtMillis ?: 0L,
+                untitled = trimmedTitle == null,
+            )
+        }
+    return StatusChatsWidgetSnapshot(
+        userId = identity.userId,
+        workspaceId = identity.workspaceId,
+        unreadCount = projection.unreadCount,
+        workingCount = projection.workingCount,
+        updatedAtMillis = nowMillis,
+        chats = rows,
+    )
+}
+
+internal fun projectStatusChatsWidgetSnapshot(
+    identity: WorkspaceIdentity,
     state: ChatListUiState,
     draftThreadIds: Set<String>,
     untitledLabel: () -> String,
     nowMillis: Long,
 ): StatusChatsWidgetSnapshot {
-    val archivedProjectIds =
-        state.projects.asSequence().filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
-    val indicators = state.indicators?.threads.orEmpty()
-    val unreadChatIds = state.projectUnreadChatIds()
-
-    var unreadCount = 0
-    var workingCount = 0
-    for (thread in state.threads) {
-        val eligible =
-            !thread.archived &&
-                thread.hidden != true &&
-                thread.muted != true &&
-                (thread.projectId == null || thread.projectId !in archivedProjectIds)
-        if (!eligible) continue
-        val isActive = indicators[thread.id] == IndicatorsThreadsValue.ACTIVE
-        when {
-            !isActive && thread.id in unreadChatIds -> unreadCount++
-            isActive -> workingCount++
-        }
-    }
-
-    val selected =
-        selectPriorityChats(
+    val projection =
+        projectPriorityChats(
             threads = state.threads,
             projects = state.projects,
-            indicators = indicators,
-            unreadChatIds = unreadChatIds,
+            indicators = state.indicators?.threads.orEmpty(),
+            unreadChatIds = state.projectUnreadChatIds(),
             limit = MAX_WIDGET_CHATS,
         )
-    val rows = selected.map { thread ->
-        val isActive = indicators[thread.id] == IndicatorsThreadsValue.ACTIVE
-        val chatState =
-            when {
-                !isActive && thread.id in unreadChatIds -> WidgetChatState.Unread
-                isActive -> WidgetChatState.Working
-                else -> WidgetChatState.Idle
-            }
-        val sortAtMillis =
-            try {
-                parseApiTimestampMillis(thread.sortAt)
-            } catch (_: IllegalArgumentException) {
-                0L
-            }
-        WidgetChatRow(
-            threadId = thread.id,
-            title = thread.title?.trim()?.takeIf { it.isNotEmpty() } ?: untitledLabel(),
-            state = chatState,
-            hasDraft = thread.id in draftThreadIds,
-            sortAtMillis = sortAtMillis,
-        )
-    }
-
-    return StatusChatsWidgetSnapshot(
-        userId = identity.userId,
-        workspaceId = identity.workspaceId,
-        unreadCount = unreadCount,
-        workingCount = workingCount,
-        updatedAtMillis = nowMillis,
-        chats = rows,
+    return projectStatusChatsWidgetSnapshot(
+        identity = identity,
+        projection = projection,
+        draftThreadIds = draftThreadIds,
+        untitledLabel = untitledLabel,
+        nowMillis = nowMillis,
     )
 }
 
@@ -106,16 +101,16 @@ internal fun applyPushReceiptToSnapshot(
 ): StatusChatsWidgetSnapshot? {
     if (current.userId != payload.userId || current.workspaceId != payload.workspaceId) return null
     val existing = current.chats.firstOrNull { it.threadId == payload.threadId }
+    val payloadTitle = payload.title.trim().takeIf { it.isNotEmpty() }
+    val existingTitle = existing?.takeUnless { it.untitled }?.title
     val updatedRow =
         WidgetChatRow(
             threadId = payload.threadId,
-            title =
-                existing?.title
-                    ?: payload.title.trim().takeIf { it.isNotEmpty() }
-                    ?: untitledLabel(),
+            title = existingTitle ?: payloadTitle ?: untitledLabel(),
             state = WidgetChatState.Unread,
             hasDraft = existing?.hasDraft ?: false,
             sortAtMillis = maxOf(nowMillis, existing?.sortAtMillis ?: 0L),
+            untitled = existingTitle == null && payloadTitle == null,
         )
     val remaining = current.chats.filterNot { it.threadId == payload.threadId }
     // Stable sort keeps existing unread/working/pinned-before-recent order while placing
@@ -151,6 +146,7 @@ class StatusChatsWidgetPublisher(
     private val untitledLabel: () -> String,
     private val onChanged: (StatusChatsWidgetSnapshot?) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val access = Mutex()
     private var lastPublishedKey: SnapshotContentKey? = null
@@ -162,60 +158,90 @@ class StatusChatsWidgetPublisher(
         draftThreadIds: Set<String> = emptySet(),
     ) {
         if (state.confirmedAt == null) return
-        val snapshot =
-            projectStatusChatsWidgetSnapshot(
-                identity = identity,
-                state = state,
-                draftThreadIds = draftThreadIds,
-                untitledLabel = untitledLabel,
-                nowMillis = clock(),
-            )
-        val key = snapshot.contentKey()
-        access.withLock {
-            if (!cleared && lastPublishedKey == key) return
-            lastPublishedKey = key
-            cleared = false
-            store.write(snapshot)
-            onChanged(snapshot)
+        val projection =
+            withContext(ioDispatcher) {
+                projectPriorityChats(
+                    threads = state.threads,
+                    projects = state.projects,
+                    indicators = state.indicators?.threads.orEmpty(),
+                    unreadChatIds = state.projectUnreadChatIds(),
+                    limit = MAX_WIDGET_CHATS,
+                )
+            }
+        publish(identity, projection, draftThreadIds)
+    }
+
+    internal suspend fun publish(
+        identity: WorkspaceIdentity,
+        projection: PriorityChatProjection,
+        draftThreadIds: Set<String> = emptySet(),
+    ) {
+        withContext(ioDispatcher) {
+            val snapshot =
+                projectStatusChatsWidgetSnapshot(
+                    identity = identity,
+                    projection = projection,
+                    draftThreadIds = draftThreadIds,
+                    untitledLabel = untitledLabel,
+                    nowMillis = clock(),
+                )
+            val key = snapshot.contentKey()
+            access.withLock {
+                currentCoroutineContext().ensureActive()
+                if (!cleared && lastPublishedKey == key) return@withLock
+                store.write(snapshot)
+                lastPublishedKey = key
+                cleared = false
+                onChanged(snapshot)
+            }
         }
     }
 
     suspend fun clear() {
-        access.withLock {
-            if (cleared && lastPublishedKey == null) return
-            lastPublishedKey = null
-            cleared = true
-            store.clear()
-            onChanged(null)
+        withContext(NonCancellable + ioDispatcher) {
+            access.withLock {
+                if (cleared && lastPublishedKey == null) return@withLock
+                store.clear()
+                lastPublishedKey = null
+                cleared = true
+                onChanged(null)
+            }
         }
     }
 
     suspend fun clearIfMismatch(identity: WorkspaceIdentity) {
-        access.withLock {
-            val current = store.read() ?: return
-            if (current.userId == identity.userId && current.workspaceId == identity.workspaceId) {
-                return
+        withContext(NonCancellable + ioDispatcher) {
+            access.withLock {
+                val current = store.read() ?: return@withLock
+                if (
+                    current.userId == identity.userId && current.workspaceId == identity.workspaceId
+                ) {
+                    return@withLock
+                }
+                store.clear()
+                lastPublishedKey = null
+                cleared = true
+                onChanged(null)
             }
-            lastPublishedKey = null
-            cleared = true
-            store.clear()
-            onChanged(null)
         }
     }
 
-    suspend fun onRunPushReceived(payload: AndroidPushPayload): Boolean = access.withLock {
-        val current = store.read() ?: return@withLock false
-        val updated =
-            applyPushReceiptToSnapshot(
-                current = current,
-                payload = payload,
-                untitledLabel = untitledLabel,
-                nowMillis = clock(),
-            ) ?: return@withLock false
-        lastPublishedKey = updated.contentKey()
-        cleared = false
-        store.write(updated)
-        onChanged(updated)
-        true
-    }
+    suspend fun onRunPushReceived(payload: AndroidPushPayload): Boolean =
+        withContext(ioDispatcher) {
+            access.withLock {
+                val current = store.read() ?: return@withLock false
+                val updated =
+                    applyPushReceiptToSnapshot(
+                        current = current,
+                        payload = payload,
+                        untitledLabel = untitledLabel,
+                        nowMillis = clock(),
+                    ) ?: return@withLock false
+                store.write(updated)
+                lastPublishedKey = updated.contentKey()
+                cleared = false
+                onChanged(updated)
+                true
+            }
+        }
 }

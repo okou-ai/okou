@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -471,6 +472,8 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
             try {
                 val snapshot = store.read()
                 updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: RuntimeException) {
                 // Best-effort launcher IPC must never crash the broadcast process.
             } finally {

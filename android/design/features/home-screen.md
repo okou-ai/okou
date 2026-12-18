@@ -107,7 +107,7 @@ screen (`widgetCategory="home_screen|keyguard"`).
 | `2×1` (`110×40dp`) | Compact pill: `New chat` primary button + `Voice input` button. |
 | `4×1` (`250×40dp`, default) | Full pill: Okou mark + `What can I help with?` (`NewChat`) + `Voice input` + `Take photo`. |
 | `5×1` (`320×40dp`) | Full pill + progressive `Photos` and `Files` buttons. |
-| `2×2` (`110×110dp`) | Card: `New chat` pill over 3 tonal buttons (`Voice`, `Camera`, `Search`). |
+| `2×2` (`110×110dp`) | Card: `New chat` pill over 2 tonal buttons (`Voice`, `Camera`). |
 | `4×2` (`250×110dp`) | Card: prompt pill (`NewChat`) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`). |
 
 ### Status and Chats widget
