@@ -10,7 +10,7 @@
  *   `ccstate-react` / `ccstate-react/experimental` (including aliases and
  *   namespace imports).
  * - Propagates tracked setters across same-file JSX prop forwarding (including
- *   multi-hop destructured, `props.x`, and spread forwarding).
+ *   multi-hop destructured, `...rest`, `props.x`, and spread forwarding).
  * - Checks nested callbacks/handlers inside components and hooks along control
  *   flow paths, allowing mutually exclusive `if`/`else`, early `return`/`throw`,
  *   `switch`, and ternary branches.
@@ -20,12 +20,10 @@ import { AST_NODE_TYPES, type TSESTree } from "@typescript-eslint/utils";
 import { createRule } from "../utils.ts";
 
 type MessageIds = "multipleCommandsInHandler" | "commandInLoop";
-
 type FunctionNode =
   | TSESTree.FunctionDeclaration
   | TSESTree.FunctionExpression
   | TSESTree.ArrowFunctionExpression;
-
 type VisitorKeys = Readonly<Record<string, readonly string[] | undefined>>;
 
 interface CallHit {
@@ -44,23 +42,18 @@ interface ExprResult {
   readonly call: CallHit | null;
 }
 
-type PathState = { readonly call: CallHit | null } | null;
-
-interface StmtResult {
-  readonly violation: Violation | null;
-  /** `null` when control flow never falls through (always returns/throws/breaks/continues). */
-  readonly fallthrough: PathState;
-  /** Non-null if any path inside exits the enclosing function via `return`/`throw`. */
-  readonly exit: PathState;
-  /** Non-null if any path exits the innermost switch/loop via unlabeled `break`. */
-  readonly breakOut: PathState;
-  /** Non-null if any path jumps to the next iteration via unlabeled `continue`. */
-  readonly continueLoop: PathState;
-  /** Paths targeting an enclosing labeled statement via `break <label>`. */
-  readonly labeledBreaks: ReadonlyMap<string, CallHit | null> | null;
-  /** Paths targeting an enclosing labeled loop via `continue <label>`. */
-  readonly labeledContinues: ReadonlyMap<string, CallHit | null> | null;
-}
+/**
+ * Maps reachable control-flow completion channels to the tracked call (if any)
+ * already executed on a path reaching that channel:
+ * - `"fallthrough"`: normal completion
+ * - `"exit"`: `return` / `throw`
+ * - `"break"` / `"continue"`: unlabeled jumps
+ * - `"break:<label>"` / `"continue:<label>"`: labeled jumps
+ */
+type Outcomes = ReadonlyMap<string, CallHit | null>;
+type StmtResult =
+  | { readonly violation: Violation; readonly outcomes: null }
+  | { readonly violation: null; readonly outcomes: Outcomes };
 
 type PropSource =
   | { readonly kind: "ident"; readonly name: string }
@@ -80,15 +73,11 @@ interface JsxSpreadEdge {
 interface ComponentInfo {
   readonly name: string | null;
   readonly node: FunctionNode;
-  readonly directSetters: Set<string>;
-  /** Top-level alias pairs inside render body: `const alias = source`. */
   readonly localAliases: Array<{
     readonly alias: string;
     readonly source: PropSource;
   }>;
-  /** Top-level destructured prop bindings: propName -> local identifier names. */
   readonly propToLocals: Map<string, Set<string>>;
-  /** Top-level props/rest object names -> prop names already destructured off them. */
   readonly propsObjects: Map<string, ReadonlySet<string>>;
   readonly propEdges: JsxPropEdge[];
   readonly spreadEdges: JsxSpreadEdge[];
@@ -113,10 +102,30 @@ interface HookBindings {
   readonly namespaces: ReadonlySet<string>;
 }
 
+interface DestructuredProps {
+  readonly propBindings: Array<{
+    readonly propName: string;
+    readonly localName: string;
+  }>;
+  readonly destructuredNames: Set<string>;
+  readonly restName: string | null;
+}
+
+const FALLTHROUGH = "fallthrough";
+const EXIT = "exit";
+const BREAK = "break";
+const CONTINUE = "continue";
+const breakKey = (label: string): string => `break:${label}`;
+const continueKey = (label: string): string => `continue:${label}`;
+
 const CCSTATE_REACT_MODULES = new Set([
   "ccstate-react",
   "ccstate-react/experimental",
 ]);
+
+const EMPTY_EXPR: ExprResult = { violation: null, call: null };
+const EMPTY_OUTCOMES: Outcomes = new Map([[FALLTHROUGH, null]]);
+const EMPTY_STMT: StmtResult = { violation: null, outcomes: EMPTY_OUTCOMES };
 
 function isFunctionNode(node: TSESTree.Node): node is FunctionNode {
   return (
@@ -158,32 +167,33 @@ function isTypeWrapper(node: TSESTree.Node): boolean {
 function unwrapExpression(expr: TSESTree.Expression): TSESTree.Expression {
   let current = expr;
   while (
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion ||
+    isTypeWrapper(current) ||
     current.type === AST_NODE_TYPES.ChainExpression
   ) {
-    current = current.expression;
+    current = (
+      current as
+        | TSESTree.TSAsExpression
+        | TSESTree.TSSatisfiesExpression
+        | TSESTree.TSNonNullExpression
+        | TSESTree.TSTypeAssertion
+        | TSESTree.ChainExpression
+    ).expression;
   }
   return current;
 }
 
-function unwrapPattern(
-  pattern: TSESTree.Parameter,
-): TSESTree.BindingName | null {
-  let current: TSESTree.Node = pattern;
-  if (current.type === AST_NODE_TYPES.AssignmentPattern) {
-    current = current.left;
-  }
+function getStaticMemberProp(
+  node: TSESTree.Expression,
+): { readonly objectName: string; readonly propName: string } | null {
   if (
-    current.type === AST_NODE_TYPES.Identifier ||
-    current.type === AST_NODE_TYPES.ObjectPattern ||
-    current.type === AST_NODE_TYPES.ArrayPattern
+    node.type !== AST_NODE_TYPES.MemberExpression ||
+    (node.computed && node.property.type !== AST_NODE_TYPES.Literal) ||
+    node.object.type !== AST_NODE_TYPES.Identifier
   ) {
-    return current;
+    return null;
   }
-  return null;
+  const propName = getPropertyKeyName(node.property);
+  return propName ? { objectName: node.object.name, propName } : null;
 }
 
 function isReactWrapperCall(
@@ -200,18 +210,12 @@ function isReactWrapperCall(
   if (callee.type === AST_NODE_TYPES.Identifier) {
     return callee.name === "memo" || callee.name === "forwardRef";
   }
-  if (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.computed &&
-    callee.object.type === AST_NODE_TYPES.Identifier &&
-    callee.object.name === "React" &&
-    callee.property.type === AST_NODE_TYPES.Identifier
-  ) {
-    return (
-      callee.property.name === "memo" || callee.property.name === "forwardRef"
-    );
-  }
-  return false;
+  const member = getStaticMemberProp(callee);
+  return (
+    member !== null &&
+    member.objectName === "React" &&
+    (member.propName === "memo" || member.propName === "forwardRef")
+  );
 }
 
 function isComponentOrHookName(name: string): boolean {
@@ -252,11 +256,9 @@ function resolveComponentOrHookName(
   ) {
     return { isTarget: true, name: current.id.name };
   }
-
   if (isTsxFile && current?.type === AST_NODE_TYPES.ExportDefaultDeclaration) {
     return { isTarget: true, name: null };
   }
-
   return { isTarget: false, name: null };
 }
 
@@ -274,10 +276,10 @@ function collectHookBindings(program: TSESTree.Program): HookBindings {
       continue;
     }
     for (const spec of stmt.specifiers) {
-      if (spec.type === AST_NODE_TYPES.ImportSpecifier) {
-        if (spec.importKind === "type") {
-          continue;
-        }
+      if (
+        spec.type === AST_NODE_TYPES.ImportSpecifier &&
+        spec.importKind !== "type"
+      ) {
         const imported = getPropertyKeyName(spec.imported);
         if (imported === "useSet") {
           useSetIds.add(spec.local.name);
@@ -315,20 +317,14 @@ function classifyHookCall(
     }
     return null;
   }
+  const member = getStaticMemberProp(callee);
   if (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.computed &&
-    callee.object.type === AST_NODE_TYPES.Identifier &&
-    !shadowedHooks.has(callee.object.name) &&
-    hooks.namespaces.has(callee.object.name) &&
-    callee.property.type === AST_NODE_TYPES.Identifier
+    member &&
+    !shadowedHooks.has(member.objectName) &&
+    hooks.namespaces.has(member.objectName) &&
+    (member.propName === "useSet" || member.propName === "useLoadableSet")
   ) {
-    if (callee.property.name === "useSet") {
-      return "useSet";
-    }
-    if (callee.property.name === "useLoadableSet") {
-      return "useLoadableSet";
-    }
+    return member.propName;
   }
   return null;
 }
@@ -352,11 +348,10 @@ function extractPatternIdentifiers(
     }
     case AST_NODE_TYPES.ObjectPattern: {
       for (const prop of pattern.properties) {
-        if (prop.type === AST_NODE_TYPES.RestElement) {
-          extractPatternIdentifiers(prop.argument, out);
-        } else {
-          extractPatternIdentifiers(prop.value, out);
-        }
+        extractPatternIdentifiers(
+          prop.type === AST_NODE_TYPES.RestElement ? prop.argument : prop.value,
+          out,
+        );
       }
       return;
     }
@@ -372,15 +367,6 @@ function extractPatternIdentifiers(
       return;
     }
   }
-}
-
-interface DestructuredProps {
-  readonly propBindings: Array<{
-    readonly propName: string;
-    readonly localName: string;
-  }>;
-  readonly destructuredNames: Set<string>;
-  readonly restName: string | null;
 }
 
 function parseObjectPatternProps(
@@ -412,10 +398,10 @@ function parseObjectPatternProps(
     if (parentExcluded.has(propName)) {
       continue;
     }
-    let valueNode: TSESTree.Node = prop.value;
-    if (valueNode.type === AST_NODE_TYPES.AssignmentPattern) {
-      valueNode = valueNode.left;
-    }
+    const valueNode =
+      prop.value.type === AST_NODE_TYPES.AssignmentPattern
+        ? prop.value.left
+        : prop.value;
     if (valueNode.type === AST_NODE_TYPES.Identifier) {
       propBindings.push({ propName, localName: valueNode.name });
     }
@@ -451,39 +437,6 @@ function visitChildren(
   }
 }
 
-function resolvePropSource(
-  expr: TSESTree.Expression,
-  scope: RenderScope,
-): PropSource | null {
-  const unwrapped = unwrapExpression(expr);
-  if (unwrapped.type === AST_NODE_TYPES.Identifier) {
-    const aliasSource = scope.aliases.get(unwrapped.name);
-    if (aliasSource) {
-      return aliasSource;
-    }
-    if (scope.shadowed.has(unwrapped.name)) {
-      return null;
-    }
-    return { kind: "ident", name: unwrapped.name };
-  }
-  if (
-    unwrapped.type === AST_NODE_TYPES.MemberExpression &&
-    (!unwrapped.computed ||
-      unwrapped.property.type === AST_NODE_TYPES.Literal) &&
-    unwrapped.object.type === AST_NODE_TYPES.Identifier
-  ) {
-    const excluded = scope.propsObjects.get(unwrapped.object.name);
-    if (!excluded) {
-      return null;
-    }
-    const propName = getPropertyKeyName(unwrapped.property);
-    if (propName && !excluded.has(propName)) {
-      return { kind: "prop", propName };
-    }
-  }
-  return null;
-}
-
 function collectFunctionScopeNames(
   fn: FunctionNode,
   visitorKeys: VisitorKeys,
@@ -495,7 +448,6 @@ function collectFunctionScopeNames(
   if (fn.type === AST_NODE_TYPES.FunctionExpression && fn.id) {
     names.add(fn.id.name);
   }
-
   function scanHoistedVars(node: TSESTree.Node): void {
     if (node !== fn.body && isFunctionNode(node)) {
       return;
@@ -510,19 +462,19 @@ function collectFunctionScopeNames(
     }
     visitChildren(node, visitorKeys, scanHoistedVars);
   }
-
   scanHoistedVars(fn.body);
   return names;
 }
 
 function collectBlockDeclaredNames(
   stmts: readonly TSESTree.Statement[],
+  includeVar = false,
 ): Set<string> {
   const names = new Set<string>();
   for (const stmt of stmts) {
     if (
       stmt.type === AST_NODE_TYPES.VariableDeclaration &&
-      stmt.kind !== "var"
+      (includeVar || stmt.kind !== "var")
     ) {
       for (const decl of stmt.declarations) {
         extractPatternIdentifiers(decl.id, names);
@@ -538,6 +490,112 @@ function collectBlockDeclaredNames(
   return names;
 }
 
+function collectNodeScopeShadowNames(node: TSESTree.Node): Set<string> | null {
+  if (node.type === AST_NODE_TYPES.CatchClause && node.param) {
+    const names = new Set<string>();
+    extractPatternIdentifiers(node.param, names);
+    return names;
+  }
+  const loopDecl =
+    node.type === AST_NODE_TYPES.ForStatement
+      ? node.init
+      : node.type === AST_NODE_TYPES.ForInStatement ||
+          node.type === AST_NODE_TYPES.ForOfStatement
+        ? node.left
+        : null;
+  if (
+    loopDecl?.type === AST_NODE_TYPES.VariableDeclaration &&
+    loopDecl.kind !== "var"
+  ) {
+    const names = new Set<string>();
+    for (const decl of loopDecl.declarations) {
+      extractPatternIdentifiers(decl.id, names);
+    }
+    return names;
+  }
+  return null;
+}
+
+function resolvePropSource(
+  expr: TSESTree.Expression,
+  scope: RenderScope,
+): PropSource | null {
+  const unwrapped = unwrapExpression(expr);
+  if (unwrapped.type === AST_NODE_TYPES.Identifier) {
+    const aliasSource = scope.aliases.get(unwrapped.name);
+    if (aliasSource) {
+      return aliasSource;
+    }
+    return scope.shadowed.has(unwrapped.name)
+      ? null
+      : { kind: "ident", name: unwrapped.name };
+  }
+  const member = getStaticMemberProp(unwrapped);
+  if (!member) {
+    return null;
+  }
+  const excluded = scope.propsObjects.get(member.objectName);
+  return excluded && !excluded.has(member.propName)
+    ? { kind: "prop", propName: member.propName }
+    : null;
+}
+
+function applyConstPropBindings(
+  stmts: readonly TSESTree.Statement[],
+  handlers: {
+    readonly getExcluded: (name: string) => ReadonlySet<string> | undefined;
+    readonly setPropsObject: (
+      name: string,
+      excluded: ReadonlySet<string>,
+    ) => void;
+    readonly onDestructuredProp: (propName: string, localName: string) => void;
+    readonly onIdentifierAlias: (
+      localName: string,
+      init: TSESTree.Expression,
+    ) => void;
+  },
+): void {
+  for (const stmt of stmts) {
+    if (
+      stmt.type !== AST_NODE_TYPES.VariableDeclaration ||
+      stmt.kind !== "const"
+    ) {
+      continue;
+    }
+    for (const decl of stmt.declarations) {
+      if (!decl.init) {
+        continue;
+      }
+      const init = unwrapExpression(decl.init);
+      if (
+        decl.id.type === AST_NODE_TYPES.ObjectPattern &&
+        init.type === AST_NODE_TYPES.Identifier
+      ) {
+        const excluded = handlers.getExcluded(init.name);
+        if (!excluded) {
+          continue;
+        }
+        const parsed = parseObjectPatternProps(decl.id, excluded);
+        for (const { propName, localName } of parsed.propBindings) {
+          handlers.onDestructuredProp(propName, localName);
+        }
+        if (parsed.restName) {
+          handlers.setPropsObject(parsed.restName, parsed.destructuredNames);
+        }
+      } else if (decl.id.type === AST_NODE_TYPES.Identifier) {
+        if (init.type === AST_NODE_TYPES.Identifier) {
+          const excluded = handlers.getExcluded(init.name);
+          if (excluded) {
+            handlers.setPropsObject(decl.id.name, excluded);
+            continue;
+          }
+        }
+        handlers.onIdentifierAlias(decl.id.name, init);
+      }
+    }
+  }
+}
+
 function shadowRenderScope(
   base: RenderScope,
   names: ReadonlySet<string>,
@@ -546,29 +604,24 @@ function shadowRenderScope(
     return base;
   }
   const shadowed = new Set(base.shadowed);
-  let aliases = base.aliases;
-  let propsObjects = base.propsObjects;
-  let aliasesCloned = false;
-  let propsCloned = false;
-
+  let aliases: Map<string, PropSource> | null = null;
+  let propsObjects: Map<string, ReadonlySet<string>> | null = null;
   for (const name of names) {
     shadowed.add(name);
-    if (aliases.has(name)) {
-      if (!aliasesCloned) {
-        aliases = new Map(aliases);
-        aliasesCloned = true;
-      }
-      (aliases as Map<string, PropSource>).delete(name);
+    if (base.aliases.has(name)) {
+      aliases ??= new Map(base.aliases);
+      aliases.delete(name);
     }
-    if (propsObjects.has(name)) {
-      if (!propsCloned) {
-        propsObjects = new Map(propsObjects);
-        propsCloned = true;
-      }
-      (propsObjects as Map<string, ReadonlySet<string>>).delete(name);
+    if (base.propsObjects.has(name)) {
+      propsObjects ??= new Map(base.propsObjects);
+      propsObjects.delete(name);
     }
   }
-  return { shadowed, aliases, propsObjects };
+  return {
+    shadowed,
+    aliases: aliases ?? base.aliases,
+    propsObjects: propsObjects ?? base.propsObjects,
+  };
 }
 
 function extendRenderScopeWithBlock(
@@ -582,57 +635,41 @@ function extendRenderScopeWithBlock(
   const shadowed = new Set(base.shadowed);
   const aliases = new Map(base.aliases);
   const propsObjects = new Map(base.propsObjects);
-
   for (const name of declared) {
     shadowed.add(name);
     aliases.delete(name);
     propsObjects.delete(name);
   }
+  const curScope: RenderScope = { shadowed, aliases, propsObjects };
+  applyConstPropBindings(stmts, {
+    getExcluded: (name) => propsObjects.get(name),
+    setPropsObject: (name, excluded) => {
+      propsObjects.set(name, excluded);
+    },
+    onDestructuredProp: (propName, localName) => {
+      aliases.set(localName, { kind: "prop", propName });
+    },
+    onIdentifierAlias: (localName, init) => {
+      const source = resolvePropSource(init, curScope);
+      if (source) {
+        aliases.set(localName, source);
+      }
+    },
+  });
+  return curScope;
+}
 
-  for (const stmt of stmts) {
-    if (
-      stmt.type !== AST_NODE_TYPES.VariableDeclaration ||
-      stmt.kind !== "const"
-    ) {
-      continue;
-    }
-    for (const decl of stmt.declarations) {
-      if (!decl.init) {
-        continue;
-      }
-      const curScope: RenderScope = { shadowed, aliases, propsObjects };
-      if (decl.id.type === AST_NODE_TYPES.ObjectPattern) {
-        const init = unwrapExpression(decl.init);
-        if (init.type === AST_NODE_TYPES.Identifier) {
-          const excluded = propsObjects.get(init.name);
-          if (excluded) {
-            const parsed = parseObjectPatternProps(decl.id, excluded);
-            for (const { propName, localName } of parsed.propBindings) {
-              aliases.set(localName, { kind: "prop", propName });
-            }
-            if (parsed.restName) {
-              propsObjects.set(parsed.restName, parsed.destructuredNames);
-            }
-          }
-        }
-      } else if (decl.id.type === AST_NODE_TYPES.Identifier) {
-        const init = unwrapExpression(decl.init);
-        if (
-          init.type === AST_NODE_TYPES.Identifier &&
-          propsObjects.has(init.name)
-        ) {
-          propsObjects.set(decl.id.name, propsObjects.get(init.name)!);
-          continue;
-        }
-        const source = resolvePropSource(decl.init, curScope);
-        if (source) {
-          aliases.set(decl.id.name, source);
-        }
-      }
-    }
+function addPropLocal(
+  propToLocals: Map<string, Set<string>>,
+  propName: string,
+  localName: string,
+): void {
+  let locals = propToLocals.get(propName);
+  if (!locals) {
+    locals = new Set();
+    propToLocals.set(propName, locals);
   }
-
-  return { shadowed, aliases, propsObjects };
+  locals.add(localName);
 }
 
 function buildComponentInfo(
@@ -650,28 +687,26 @@ function buildComponentInfo(
   const propToLocals = new Map<string, Set<string>>();
   const propsObjects = new Map<string, ReadonlySet<string>>();
 
-  const paramNames = new Set<string>();
+  const shadowedHooks = new Set<string>();
   for (const param of node.params) {
-    extractPatternIdentifiers(param, paramNames);
+    extractPatternIdentifiers(param, shadowedHooks);
   }
 
   const firstParam = node.params[0];
   if (firstParam) {
-    const binding = unwrapPattern(firstParam);
-    if (binding?.type === AST_NODE_TYPES.ObjectPattern) {
+    const binding =
+      firstParam.type === AST_NODE_TYPES.AssignmentPattern
+        ? firstParam.left
+        : firstParam;
+    if (binding.type === AST_NODE_TYPES.ObjectPattern) {
       const parsed = parseObjectPatternProps(binding, new Set());
       for (const { propName, localName } of parsed.propBindings) {
-        let locals = propToLocals.get(propName);
-        if (!locals) {
-          locals = new Set();
-          propToLocals.set(propName, locals);
-        }
-        locals.add(localName);
+        addPropLocal(propToLocals, propName, localName);
       }
       if (parsed.restName) {
         propsObjects.set(parsed.restName, parsed.destructuredNames);
       }
-    } else if (binding?.type === AST_NODE_TYPES.Identifier) {
+    } else if (binding.type === AST_NODE_TYPES.Identifier) {
       propsObjects.set(binding.name, new Set());
     }
   }
@@ -682,10 +717,10 @@ function buildComponentInfo(
     propsObjects,
   };
 
-  // Collect component-scope hook bindings, props destructuring, and aliases
-  // strictly from top-level statements of the component/hook body.
   if (node.body.type === AST_NODE_TYPES.BlockStatement) {
-    const topLevelShadowedHooks = new Set(paramNames);
+    for (const localName of collectBlockDeclaredNames(node.body.body, true)) {
+      shadowedHooks.add(localName);
+    }
     for (const stmt of node.body.body) {
       if (stmt.type !== AST_NODE_TYPES.VariableDeclaration) {
         continue;
@@ -694,11 +729,7 @@ function buildComponentInfo(
         if (!decl.init) {
           continue;
         }
-        const hookKind = classifyHookCall(
-          decl.init,
-          hooks,
-          topLevelShadowedHooks,
-        );
+        const hookKind = classifyHookCall(decl.init, hooks, shadowedHooks);
         if (
           hookKind === "useSet" &&
           decl.id.type === AST_NODE_TYPES.Identifier
@@ -708,67 +739,68 @@ function buildComponentInfo(
           hookKind === "useLoadableSet" &&
           decl.id.type === AST_NODE_TYPES.ArrayPattern
         ) {
-          const setterElem = decl.id.elements[1];
-          if (setterElem?.type === AST_NODE_TYPES.Identifier) {
-            directSetters.add(setterElem.name);
-          } else if (
-            setterElem?.type === AST_NODE_TYPES.AssignmentPattern &&
-            setterElem.left.type === AST_NODE_TYPES.Identifier
-          ) {
-            directSetters.add(setterElem.left.name);
-          }
-        } else if (decl.id.type === AST_NODE_TYPES.ObjectPattern) {
-          const init = unwrapExpression(decl.init);
-          if (init.type === AST_NODE_TYPES.Identifier) {
-            const excluded = propsObjects.get(init.name);
-            if (excluded) {
-              const parsed = parseObjectPatternProps(decl.id, excluded);
-              for (const { propName, localName } of parsed.propBindings) {
-                let locals = propToLocals.get(propName);
-                if (!locals) {
-                  locals = new Set();
-                  propToLocals.set(propName, locals);
-                }
-                locals.add(localName);
-              }
-              if (parsed.restName) {
-                propsObjects.set(parsed.restName, parsed.destructuredNames);
-              }
-            }
+          const elem = decl.id.elements[1];
+          const target =
+            elem?.type === AST_NODE_TYPES.AssignmentPattern ? elem.left : elem;
+          if (target?.type === AST_NODE_TYPES.Identifier) {
+            directSetters.add(target.name);
           }
         } else if (
-          stmt.kind === "const" &&
-          decl.id.type === AST_NODE_TYPES.Identifier
+          decl.id.type === AST_NODE_TYPES.ObjectPattern &&
+          stmt.kind !== "const"
         ) {
           const init = unwrapExpression(decl.init);
-          if (
-            init.type === AST_NODE_TYPES.Identifier &&
-            propsObjects.has(init.name)
-          ) {
-            propsObjects.set(decl.id.name, propsObjects.get(init.name)!);
-            continue;
-          }
-          const source = resolvePropSource(decl.init, rootRenderScope);
-          if (source) {
-            localAliases.push({ alias: decl.id.name, source });
+          const excluded =
+            init.type === AST_NODE_TYPES.Identifier
+              ? propsObjects.get(init.name)
+              : undefined;
+          if (excluded) {
+            const parsed = parseObjectPatternProps(decl.id, excluded);
+            for (const { propName, localName } of parsed.propBindings) {
+              addPropLocal(propToLocals, propName, localName);
+            }
+            if (parsed.restName) {
+              propsObjects.set(parsed.restName, parsed.destructuredNames);
+            }
           }
         }
       }
     }
+    applyConstPropBindings(node.body.body, {
+      getExcluded: (id) => propsObjects.get(id),
+      setPropsObject: (id, excluded) => {
+        propsObjects.set(id, excluded);
+      },
+      onDestructuredProp: (propName, localName) => {
+        addPropLocal(propToLocals, propName, localName);
+      },
+      onIdentifierAlias: (localName, init) => {
+        if (directSetters.has(localName)) {
+          return;
+        }
+        const source = resolvePropSource(init, rootRenderScope);
+        if (source) {
+          localAliases.push({ alias: localName, source });
+        }
+      },
+    });
   }
 
   const propEdges: JsxPropEdge[] = [];
   const spreadEdges: JsxSpreadEdge[] = [];
 
-  // Walk the render tree with lexical shadowing to collect same-file JSX prop
-  // and spread edges (including inside `.map(...)` callbacks and inner blocks).
   function scanJsxEdges(current: TSESTree.Node, scope: RenderScope): void {
     if (current !== node && isFunctionNode(current)) {
       if (resolveComponentOrHookName(current, isTsxFile).isTarget) {
         return;
       }
-      const fnNames = collectFunctionScopeNames(current, visitorKeys);
-      scanJsxEdges(current.body, shadowRenderScope(scope, fnNames));
+      scanJsxEdges(
+        current.body,
+        shadowRenderScope(
+          scope,
+          collectFunctionScopeNames(current, visitorKeys),
+        ),
+      );
       return;
     }
 
@@ -783,31 +815,11 @@ function buildComponentInfo(
         scope,
         current.cases.flatMap((c) => c.consequent),
       );
-    } else if (current.type === AST_NODE_TYPES.CatchClause && current.param) {
-      const names = new Set<string>();
-      extractPatternIdentifiers(current.param, names);
-      nextScope = shadowRenderScope(scope, names);
-    } else if (
-      current.type === AST_NODE_TYPES.ForStatement &&
-      current.init?.type === AST_NODE_TYPES.VariableDeclaration &&
-      current.init.kind !== "var"
-    ) {
-      const names = new Set<string>();
-      for (const d of current.init.declarations) {
-        extractPatternIdentifiers(d.id, names);
+    } else {
+      const shadowed = collectNodeScopeShadowNames(current);
+      if (shadowed) {
+        nextScope = shadowRenderScope(scope, shadowed);
       }
-      nextScope = shadowRenderScope(scope, names);
-    } else if (
-      (current.type === AST_NODE_TYPES.ForInStatement ||
-        current.type === AST_NODE_TYPES.ForOfStatement) &&
-      current.left.type === AST_NODE_TYPES.VariableDeclaration &&
-      current.left.kind !== "var"
-    ) {
-      const names = new Set<string>();
-      for (const d of current.left.declarations) {
-        extractPatternIdentifiers(d.id, names);
-      }
-      nextScope = shadowRenderScope(scope, names);
     }
 
     if (
@@ -825,19 +837,16 @@ function buildComponentInfo(
         ) {
           const source = resolvePropSource(attr.value.expression, nextScope);
           if (source) {
-            propEdges.push({
-              targetName,
-              targetProp: attr.name.name,
-              source,
-            });
+            propEdges.push({ targetName, targetProp: attr.name.name, source });
           }
         } else if (attr.type === AST_NODE_TYPES.JSXSpreadAttribute) {
           const arg = unwrapExpression(attr.argument);
-          if (arg.type === AST_NODE_TYPES.Identifier) {
-            const excludedProps = nextScope.propsObjects.get(arg.name);
-            if (excludedProps) {
-              spreadEdges.push({ targetName, excludedProps });
-            }
+          const excludedProps =
+            arg.type === AST_NODE_TYPES.Identifier
+              ? nextScope.propsObjects.get(arg.name)
+              : undefined;
+          if (excludedProps) {
+            spreadEdges.push({ targetName, excludedProps });
           }
         }
       }
@@ -853,7 +862,6 @@ function buildComponentInfo(
   return {
     name,
     node,
-    directSetters,
     localAliases,
     propToLocals,
     propsObjects,
@@ -930,10 +938,7 @@ function propagateSameFileProps(components: readonly ComponentInfo[]): void {
           edge.source.kind === "ident"
             ? comp.trackedIdents.has(edge.source.name)
             : comp.trackedProps.has(edge.source.propName);
-        if (!isTracked) {
-          continue;
-        }
-        const targets = byName.get(edge.targetName);
+        const targets = isTracked ? byName.get(edge.targetName) : undefined;
         if (!targets) {
           continue;
         }
@@ -944,10 +949,10 @@ function propagateSameFileProps(components: readonly ComponentInfo[]): void {
         }
       }
       for (const spread of comp.spreadEdges) {
-        if (comp.trackedProps.size === 0) {
-          continue;
-        }
-        const targets = byName.get(spread.targetName);
+        const targets =
+          comp.trackedProps.size > 0
+            ? byName.get(spread.targetName)
+            : undefined;
         if (!targets) {
           continue;
         }
@@ -975,7 +980,6 @@ function shadowTrackedScope(
   }
   let idents: Set<string> | null = null;
   let propsObjects: Map<string, ReadonlySet<string>> | null = null;
-
   for (const name of names) {
     if (scope.idents.has(name)) {
       idents ??= new Set(scope.idents);
@@ -986,43 +990,12 @@ function shadowTrackedScope(
       propsObjects.delete(name);
     }
   }
-
-  if (!idents && !propsObjects) {
-    return scope;
-  }
-  return {
-    idents: idents ?? scope.idents,
-    propsObjects: propsObjects ?? scope.propsObjects,
-  };
-}
-
-function shadowTrackedScopeWithPattern(
-  scope: TrackedScope,
-  pattern: TSESTree.Node | null | undefined,
-): TrackedScope {
-  if (!pattern) {
-    return scope;
-  }
-  const names = new Set<string>();
-  extractPatternIdentifiers(pattern, names);
-  return shadowTrackedScope(scope, names);
-}
-
-function shadowTrackedScopeWithLoopDecl(
-  scope: TrackedScope,
-  decl: TSESTree.Node | null | undefined,
-): TrackedScope {
-  if (
-    decl?.type === AST_NODE_TYPES.VariableDeclaration &&
-    decl.kind !== "var"
-  ) {
-    const names = new Set<string>();
-    for (const d of decl.declarations) {
-      extractPatternIdentifiers(d.id, names);
-    }
-    return shadowTrackedScope(scope, names);
-  }
-  return scope;
+  return idents || propsObjects
+    ? {
+        idents: idents ?? scope.idents,
+        propsObjects: propsObjects ?? scope.propsObjects,
+      }
+    : scope;
 }
 
 function extendTrackedScopeWithBlock(
@@ -1034,106 +1007,59 @@ function extendTrackedScopeWithBlock(
   if (declared.size === 0) {
     return scope;
   }
-
   const afterShadow = shadowTrackedScope(scope, declared);
   let idents: Set<string> | null = null;
   let propsObjects: Map<string, ReadonlySet<string>> | null = null;
-
-  const currentIdents = (): ReadonlySet<string> => idents ?? afterShadow.idents;
-  const currentProps = (): ReadonlyMap<string, ReadonlySet<string>> =>
+  const curIdents = (): ReadonlySet<string> => idents ?? afterShadow.idents;
+  const curProps = (): ReadonlyMap<string, ReadonlySet<string>> =>
     propsObjects ?? afterShadow.propsObjects;
 
-  for (const stmt of stmts) {
-    if (
-      stmt.type !== AST_NODE_TYPES.VariableDeclaration ||
-      stmt.kind !== "const"
-    ) {
-      continue;
-    }
-    for (const decl of stmt.declarations) {
-      if (!decl.init) {
-        continue;
+  applyConstPropBindings(stmts, {
+    getExcluded: (name) => curProps().get(name),
+    setPropsObject: (name, excluded) => {
+      propsObjects ??= new Map(afterShadow.propsObjects);
+      propsObjects.set(name, excluded);
+    },
+    onDestructuredProp: (propName, localName) => {
+      if (trackedProps.has(propName)) {
+        idents ??= new Set(afterShadow.idents);
+        idents.add(localName);
       }
-      const init = unwrapExpression(decl.init);
+    },
+    onIdentifierAlias: (localName, init) => {
+      if (init.type === AST_NODE_TYPES.Identifier) {
+        if (curIdents().has(init.name)) {
+          idents ??= new Set(afterShadow.idents);
+          idents.add(localName);
+        }
+        return;
+      }
+      const member = getStaticMemberProp(init);
+      if (!member) {
+        return;
+      }
+      const excluded = curProps().get(member.objectName);
       if (
-        decl.id.type === AST_NODE_TYPES.ObjectPattern &&
-        init.type === AST_NODE_TYPES.Identifier
+        excluded &&
+        !excluded.has(member.propName) &&
+        trackedProps.has(member.propName)
       ) {
-        const excluded = currentProps().get(init.name);
-        if (!excluded) {
-          continue;
-        }
-        const parsed = parseObjectPatternProps(decl.id, excluded);
-        for (const { propName, localName } of parsed.propBindings) {
-          if (trackedProps.has(propName)) {
-            idents ??= new Set(afterShadow.idents);
-            idents.add(localName);
-          }
-        }
-        if (parsed.restName) {
-          propsObjects ??= new Map(afterShadow.propsObjects);
-          propsObjects.set(parsed.restName, parsed.destructuredNames);
-        }
-      } else if (decl.id.type === AST_NODE_TYPES.Identifier) {
-        if (init.type === AST_NODE_TYPES.Identifier) {
-          if (currentIdents().has(init.name)) {
-            idents ??= new Set(afterShadow.idents);
-            idents.add(decl.id.name);
-          } else if (currentProps().has(init.name)) {
-            propsObjects ??= new Map(afterShadow.propsObjects);
-            propsObjects.set(decl.id.name, currentProps().get(init.name)!);
-          }
-        } else if (
-          init.type === AST_NODE_TYPES.MemberExpression &&
-          (!init.computed || init.property.type === AST_NODE_TYPES.Literal) &&
-          init.object.type === AST_NODE_TYPES.Identifier
-        ) {
-          const excluded = currentProps().get(init.object.name);
-          const propName = excluded ? getPropertyKeyName(init.property) : null;
-          if (
-            excluded &&
-            propName &&
-            !excluded.has(propName) &&
-            trackedProps.has(propName)
-          ) {
-            idents ??= new Set(afterShadow.idents);
-            idents.add(decl.id.name);
-          }
-        }
+        idents ??= new Set(afterShadow.idents);
+        idents.add(localName);
       }
-    }
-  }
+    },
+  });
 
-  if (!idents && !propsObjects) {
-    return afterShadow;
-  }
-  return {
-    idents: idents ?? afterShadow.idents,
-    propsObjects: propsObjects ?? afterShadow.propsObjects,
-  };
+  return idents || propsObjects
+    ? {
+        idents: idents ?? afterShadow.idents,
+        propsObjects: propsObjects ?? afterShadow.propsObjects,
+      }
+    : afterShadow;
 }
 
-const EMPTY_EXPR: ExprResult = { violation: null, call: null };
-const EMPTY_STMT: StmtResult = {
-  violation: null,
-  fallthrough: { call: null },
-  exit: null,
-  breakOut: null,
-  continueLoop: null,
-  labeledBreaks: null,
-  labeledContinues: null,
-};
-
 function violationResult(violation: Violation): StmtResult {
-  return {
-    violation,
-    fallthrough: null,
-    exit: null,
-    breakOut: null,
-    continueLoop: null,
-    labeledBreaks: null,
-    labeledContinues: null,
-  };
+  return { violation, outcomes: null };
 }
 
 function combineCalls(
@@ -1141,145 +1067,62 @@ function combineCalls(
   second: CallHit | null,
 ): { readonly violation: Violation | null; readonly call: CallHit | null } {
   if (first && second) {
-    return {
-      violation: { kind: "sequence", first, second },
-      call: first,
-    };
+    return { violation: { kind: "sequence", first, second }, call: first };
   }
   return { violation: null, call: first ?? second };
 }
 
-function mergeBranchPath(a: PathState, b: PathState): PathState {
-  if (a === null) {
-    return b;
-  }
-  if (b === null) {
-    return a;
-  }
-  return { call: a.call ?? b.call };
+function mergeOutcomeKey(
+  target: Map<string, CallHit | null>,
+  key: string,
+  call: CallHit | null,
+): void {
+  const existing = target.get(key) ?? null;
+  target.set(key, existing ?? call);
 }
 
-function mergeLabelMap(
-  a: ReadonlyMap<string, CallHit | null> | null,
-  b: ReadonlyMap<string, CallHit | null> | null,
-): ReadonlyMap<string, CallHit | null> | null {
-  if (!a || a.size === 0) {
+function mergeOutcomes(a: Outcomes, b: Outcomes): Outcomes {
+  if (a.size === 0) {
     return b;
   }
-  if (!b || b.size === 0) {
+  if (b.size === 0) {
     return a;
   }
   const merged = new Map(a);
-  for (const [label, call] of b) {
-    const existing = merged.get(label) ?? null;
-    merged.set(label, existing ?? call);
+  for (const [key, call] of b) {
+    mergeOutcomeKey(merged, key, call);
   }
   return merged;
 }
 
-function prependCallToLabelMap(
-  prefix: CallHit | null,
-  map: ReadonlyMap<string, CallHit | null> | null,
-): {
-  readonly violation: Violation | null;
-  readonly map: ReadonlyMap<string, CallHit | null> | null;
-} {
-  if (!prefix || !map || map.size === 0) {
-    return { violation: null, map };
+function prependCall(prefix: CallHit | null, stmt: StmtResult): StmtResult {
+  if (stmt.violation || !prefix || stmt.outcomes.size === 0) {
+    return stmt;
   }
   const next = new Map<string, CallHit | null>();
-  for (const [label, call] of map) {
+  for (const [key, call] of stmt.outcomes) {
     if (call) {
-      return {
-        violation: { kind: "sequence", first: prefix, second: call },
-        map: null,
-      };
+      return violationResult({ kind: "sequence", first: prefix, second: call });
     }
-    next.set(label, prefix);
+    next.set(key, prefix);
   }
-  return { violation: null, map: next };
+  return { violation: null, outcomes: next };
 }
 
-function withoutLabel(
-  map: ReadonlyMap<string, CallHit | null> | null,
-  label: string,
-): ReadonlyMap<string, CallHit | null> | null {
-  if (!map || !map.has(label)) {
-    return map;
-  }
-  if (map.size === 1) {
-    return null;
-  }
-  const next = new Map(map);
-  next.delete(label);
-  return next;
-}
-
-function firstAnyCall(res: StmtResult): CallHit | null {
-  const direct =
-    res.fallthrough?.call ??
-    res.exit?.call ??
-    res.breakOut?.call ??
-    res.continueLoop?.call ??
-    null;
-  if (direct) {
-    return direct;
-  }
-  if (res.labeledBreaks) {
-    for (const call of res.labeledBreaks.values()) {
-      if (call) {
-        return call;
-      }
-    }
-  }
-  if (res.labeledContinues) {
-    for (const call of res.labeledContinues.values()) {
-      if (call) {
-        return call;
-      }
+function firstAnyCall(outcomes: Outcomes): CallHit | null {
+  for (const call of outcomes.values()) {
+    if (call) {
+      return call;
     }
   }
   return null;
 }
 
-function prependCallToStmt(
-  prefix: CallHit | null,
-  stmt: StmtResult,
-): StmtResult {
-  if (stmt.violation || !prefix) {
-    return stmt;
+function singleOutcome(key: string, call: CallHit | null): StmtResult {
+  if (key === FALLTHROUGH && call === null) {
+    return EMPTY_STMT;
   }
-  for (const branch of [
-    stmt.exit,
-    stmt.breakOut,
-    stmt.continueLoop,
-    stmt.fallthrough,
-  ]) {
-    if (branch?.call) {
-      return violationResult({
-        kind: "sequence",
-        first: prefix,
-        second: branch.call,
-      });
-    }
-  }
-  const nextBreaks = prependCallToLabelMap(prefix, stmt.labeledBreaks);
-  if (nextBreaks.violation) {
-    return violationResult(nextBreaks.violation);
-  }
-  const nextContinues = prependCallToLabelMap(prefix, stmt.labeledContinues);
-  if (nextContinues.violation) {
-    return violationResult(nextContinues.violation);
-  }
-  return {
-    violation: null,
-    fallthrough: stmt.fallthrough ? { call: prefix } : null,
-    exit: stmt.exit ? { call: prefix } : null,
-    breakOut: stmt.breakOut ? { call: prefix } : null,
-    continueLoop: stmt.continueLoop ? { call: prefix } : null,
-    labeledBreaks: nextBreaks.map,
-    labeledContinues: nextContinues.map,
-  };
+  return { violation: null, outcomes: new Map([[key, call]]) };
 }
 
 function analyzeHandlerBody(
@@ -1294,24 +1137,19 @@ function analyzeHandlerBody(
   ): CallHit | null {
     const callee = unwrapExpression(node.callee);
     if (callee.type === AST_NODE_TYPES.Identifier) {
-      if (scope.idents.has(callee.name)) {
-        return { node, name: callee.name };
-      }
+      return scope.idents.has(callee.name) ? { node, name: callee.name } : null;
+    }
+    const member = getStaticMemberProp(callee);
+    if (!member) {
       return null;
     }
+    const excluded = scope.propsObjects.get(member.objectName);
     if (
-      callee.type === AST_NODE_TYPES.MemberExpression &&
-      (!callee.computed || callee.property.type === AST_NODE_TYPES.Literal) &&
-      callee.object.type === AST_NODE_TYPES.Identifier
+      excluded &&
+      !excluded.has(member.propName) &&
+      trackedProps.has(member.propName)
     ) {
-      const excluded = scope.propsObjects.get(callee.object.name);
-      if (!excluded) {
-        return null;
-      }
-      const propName = getPropertyKeyName(callee.property);
-      if (propName && !excluded.has(propName) && trackedProps.has(propName)) {
-        return { node, name: `${callee.object.name}.${propName}` };
-      }
+      return { node, name: `${member.objectName}.${member.propName}` };
     }
     return null;
   }
@@ -1323,81 +1161,72 @@ function analyzeHandlerBody(
     if (!node || isFunctionNode(node)) {
       return EMPTY_EXPR;
     }
-
-    switch (node.type) {
-      case AST_NODE_TYPES.ConditionalExpression: {
-        const test = analyzeExpr(node.test, scope);
-        if (test.violation) {
-          return test;
-        }
-        const cons = analyzeExpr(node.consequent, scope);
-        if (cons.violation) {
-          return cons;
-        }
-        const alt = analyzeExpr(node.alternate, scope);
-        if (alt.violation) {
-          return alt;
-        }
-        const leftPath = combineCalls(test.call, cons.call);
-        if (leftPath.violation) {
-          return leftPath;
-        }
-        const rightPath = combineCalls(test.call, alt.call);
-        if (rightPath.violation) {
-          return rightPath;
-        }
-        return { violation: null, call: leftPath.call ?? rightPath.call };
+    if (node.type === AST_NODE_TYPES.ConditionalExpression) {
+      const test = analyzeExpr(node.test, scope);
+      if (test.violation) {
+        return test;
       }
-
-      case AST_NODE_TYPES.CallExpression: {
-        let cur: CallHit | null = null;
-        const calleeRes = analyzeExpr(node.callee, scope);
-        if (calleeRes.violation) {
-          return calleeRes;
-        }
-        cur = calleeRes.call;
-
-        for (const arg of node.arguments) {
-          const argRes = analyzeExpr(arg, scope);
-          if (argRes.violation) {
-            return argRes;
-          }
-          const combined = combineCalls(cur, argRes.call);
-          if (combined.violation) {
-            return combined;
-          }
-          cur = combined.call;
-        }
-
-        const selfHit = matchTrackedCall(node, scope);
-        if (selfHit) {
-          return combineCalls(cur, selfHit);
-        }
-        return { violation: null, call: cur };
+      const cons = analyzeExpr(node.consequent, scope);
+      if (cons.violation) {
+        return cons;
       }
-
-      default: {
-        let cur: CallHit | null = null;
-        let foundViolation: Violation | null = null;
-        visitChildren(node, visitorKeys, (child) => {
-          if (foundViolation) {
-            return;
-          }
-          const childRes = analyzeExpr(child, scope);
-          if (childRes.violation) {
-            foundViolation = childRes.violation;
-            return;
-          }
-          const combined = combineCalls(cur, childRes.call);
-          if (combined.violation) {
-            foundViolation = combined.violation;
-            return;
-          }
-          cur = combined.call;
-        });
-        return { violation: foundViolation, call: cur };
+      const alt = analyzeExpr(node.alternate, scope);
+      if (alt.violation) {
+        return alt;
       }
+      const left = combineCalls(test.call, cons.call);
+      if (left.violation) {
+        return left;
+      }
+      const right = combineCalls(test.call, alt.call);
+      if (right.violation) {
+        return right;
+      }
+      return { violation: null, call: left.call ?? right.call };
     }
+
+    let cur: CallHit | null = null;
+    let foundViolation: Violation | null = null;
+    if (node.type === AST_NODE_TYPES.CallExpression) {
+      const calleeRes = analyzeExpr(node.callee, scope);
+      if (calleeRes.violation) {
+        return calleeRes;
+      }
+      cur = calleeRes.call;
+      for (const arg of node.arguments) {
+        const argRes = analyzeExpr(arg, scope);
+        if (argRes.violation) {
+          return argRes;
+        }
+        const comb = combineCalls(cur, argRes.call);
+        if (comb.violation) {
+          return comb;
+        }
+        cur = comb.call;
+      }
+      const selfHit = matchTrackedCall(node, scope);
+      return selfHit
+        ? combineCalls(cur, selfHit)
+        : { violation: null, call: cur };
+    }
+
+    visitChildren(node, visitorKeys, (child) => {
+      if (foundViolation) {
+        return;
+      }
+      const childRes = analyzeExpr(child, scope);
+      if (childRes.violation) {
+        foundViolation = childRes.violation;
+        return;
+      }
+      const comb = combineCalls(cur, childRes.call);
+      if (comb.violation) {
+        foundViolation = comb.violation;
+        return;
+      }
+      cur = comb.call;
+    });
+    return { violation: foundViolation, call: cur };
   }
 
   function analyzeStmtList(
@@ -1407,80 +1236,43 @@ function analyzeHandlerBody(
     const blockScope = extendTrackedScopeWithBlock(scope, stmts, trackedProps);
     let curCall: CallHit | null = null;
     let reachable = true;
-    let exit: PathState = null;
-    let breakOut: PathState = null;
-    let continueLoop: PathState = null;
-    let labeledBreaks: ReadonlyMap<string, CallHit | null> | null = null;
-    let labeledContinues: ReadonlyMap<string, CallHit | null> | null = null;
+    const abrupt = new Map<string, CallHit | null>();
 
     for (const stmt of stmts) {
       if (!reachable) {
         break;
       }
-      const res = analyzeStmt(stmt, blockScope);
+      const res = prependCall(curCall, analyzeStmt(stmt, blockScope));
       if (res.violation) {
         return res;
       }
-      if (res.exit) {
-        const comb = combineCalls(curCall, res.exit.call);
-        if (comb.violation) {
-          return violationResult(comb.violation);
+      for (const [key, call] of res.outcomes) {
+        if (key !== FALLTHROUGH) {
+          mergeOutcomeKey(abrupt, key, call);
         }
-        exit = mergeBranchPath(exit, { call: comb.call });
       }
-      if (res.breakOut) {
-        const comb = combineCalls(curCall, res.breakOut.call);
-        if (comb.violation) {
-          return violationResult(comb.violation);
-        }
-        breakOut = mergeBranchPath(breakOut, { call: comb.call });
-      }
-      if (res.continueLoop) {
-        const comb = combineCalls(curCall, res.continueLoop.call);
-        if (comb.violation) {
-          return violationResult(comb.violation);
-        }
-        continueLoop = mergeBranchPath(continueLoop, { call: comb.call });
-      }
-      if (res.labeledBreaks) {
-        const prep = prependCallToLabelMap(curCall, res.labeledBreaks);
-        if (prep.violation) {
-          return violationResult(prep.violation);
-        }
-        labeledBreaks = mergeLabelMap(labeledBreaks, prep.map);
-      }
-      if (res.labeledContinues) {
-        const prep = prependCallToLabelMap(curCall, res.labeledContinues);
-        if (prep.violation) {
-          return violationResult(prep.violation);
-        }
-        labeledContinues = mergeLabelMap(labeledContinues, prep.map);
-      }
-      if (res.fallthrough === null) {
-        reachable = false;
+      if (res.outcomes.has(FALLTHROUGH)) {
+        curCall = res.outcomes.get(FALLTHROUGH) ?? null;
       } else {
-        const comb = combineCalls(curCall, res.fallthrough.call);
-        if (comb.violation) {
-          return violationResult(comb.violation);
-        }
-        curCall = comb.call;
+        reachable = false;
       }
     }
 
-    return {
-      violation: null,
-      fallthrough: reachable ? { call: curCall } : null,
-      exit,
-      breakOut,
-      continueLoop,
-      labeledBreaks,
-      labeledContinues,
-    };
+    if (abrupt.size === 0) {
+      return reachable
+        ? singleOutcome(FALLTHROUGH, curCall)
+        : { violation: null, outcomes: abrupt };
+    }
+    if (reachable) {
+      abrupt.set(FALLTHROUGH, curCall);
+    }
+    return { violation: null, outcomes: abrupt };
   }
 
   function analyzeLoop(args: {
     readonly initExpr?: TSESTree.Node | null;
     readonly testExpr?: TSESTree.Expression | null;
+    readonly iterPrefixExpr?: TSESTree.Node | null;
     readonly updateExpr?: TSESTree.Expression | null;
     readonly postTest?: boolean;
     readonly body: TSESTree.Statement;
@@ -1503,7 +1295,11 @@ function analyzeHandlerBody(
       return violationResult(entryRes.violation);
     }
 
-    const bodyRes = analyzeStmt(args.body, scope);
+    const prefixRes = analyzeExpr(args.iterPrefixExpr, scope);
+    if (prefixRes.violation) {
+      return violationResult(prefixRes.violation);
+    }
+    const bodyRes = prependCall(prefixRes.call, analyzeStmt(args.body, scope));
     if (bodyRes.violation) {
       return bodyRes;
     }
@@ -1513,95 +1309,76 @@ function analyzeHandlerBody(
       return violationResult(updateRes.violation);
     }
 
-    let matchedBreakOut = bodyRes.breakOut;
-    let matchedContinueLoop = bodyRes.continueLoop;
-    let remainingBreaks = bodyRes.labeledBreaks;
-    let remainingContinues = bodyRes.labeledContinues;
-
+    const breakKeys = new Set([BREAK]);
+    const continueKeys = new Set([CONTINUE]);
     if (labels) {
       for (const label of labels) {
-        if (remainingBreaks?.has(label)) {
-          matchedBreakOut = mergeBranchPath(matchedBreakOut, {
-            call: remainingBreaks.get(label) ?? null,
-          });
-          remainingBreaks = withoutLabel(remainingBreaks, label);
-        }
-        if (remainingContinues?.has(label)) {
-          matchedContinueLoop = mergeBranchPath(matchedContinueLoop, {
-            call: remainingContinues.get(label) ?? null,
-          });
-          remainingContinues = withoutLabel(remainingContinues, label);
-        }
+        breakKeys.add(breakKey(label));
+        continueKeys.add(continueKey(label));
       }
     }
 
-    // Any path that loops back (fallthrough or continue) evaluates test/body/update
-    // across multiple iterations; any tracked call on that cycle fires repeatedly.
-    const nextIterPath = mergeBranchPath(
-      bodyRes.fallthrough,
-      matchedContinueLoop,
-    );
-    if (nextIterPath) {
+    let canContinue = bodyRes.outcomes.has(FALLTHROUGH);
+    let iterCall = bodyRes.outcomes.get(FALLTHROUGH) ?? null;
+    let canBreak = false;
+    let breakCall: CallHit | null = null;
+    const outerAbrupt = new Map<string, CallHit | null>();
+
+    for (const [key, call] of bodyRes.outcomes) {
+      if (key === FALLTHROUGH) {
+        continue;
+      }
+      if (continueKeys.has(key)) {
+        canContinue = true;
+        iterCall ??= call;
+      } else if (breakKeys.has(key)) {
+        canBreak = true;
+        breakCall ??= call;
+      } else {
+        outerAbrupt.set(key, call);
+      }
+    }
+
+    if (canContinue) {
       const testAndBody = args.postTest
-        ? combineCalls(nextIterPath.call, testRes.call)
-        : combineCalls(testRes.call, nextIterPath.call);
+        ? combineCalls(iterCall, testRes.call)
+        : combineCalls(testRes.call, iterCall);
       if (testAndBody.violation) {
         return violationResult(testAndBody.violation);
       }
-      const iterCombined = combineCalls(testAndBody.call, updateRes.call);
-      if (iterCombined.violation) {
-        return violationResult(iterCombined.violation);
+      const cycle = combineCalls(testAndBody.call, updateRes.call);
+      if (cycle.violation) {
+        return violationResult(cycle.violation);
       }
-      if (iterCombined.call) {
+      if (cycle.call) {
         return violationResult({
           kind: "loop",
-          first: iterCombined.call,
-          second: iterCombined.call,
+          first: cycle.call,
+          second: cycle.call,
         });
       }
     }
 
-    // First-iteration exits combine with entry calls.
     const entryCall = entryRes.call;
-    if (matchedBreakOut) {
-      const comb = combineCalls(entryCall, matchedBreakOut.call);
+    const postOutcomes = new Map<string, CallHit | null>();
+    if (!args.postTest || canContinue) {
+      postOutcomes.set(FALLTHROUGH, entryCall);
+    }
+    if (canBreak) {
+      const comb = combineCalls(entryCall, breakCall);
       if (comb.violation) {
         return violationResult(comb.violation);
       }
+      mergeOutcomeKey(postOutcomes, FALLTHROUGH, comb.call);
     }
-    if (bodyRes.exit) {
-      const comb = combineCalls(entryCall, bodyRes.exit.call);
+    for (const [key, call] of outerAbrupt) {
+      const comb = combineCalls(entryCall, call);
       if (comb.violation) {
         return violationResult(comb.violation);
       }
+      postOutcomes.set(key, comb.call);
     }
-    const outerBreaks = prependCallToLabelMap(entryCall, remainingBreaks);
-    if (outerBreaks.violation) {
-      return violationResult(outerBreaks.violation);
-    }
-    const outerContinues = prependCallToLabelMap(entryCall, remainingContinues);
-    if (outerContinues.violation) {
-      return violationResult(outerContinues.violation);
-    }
-
-    // For do..while whose body always exits via break/return/jump, normal post-test
-    // termination is unreachable; otherwise normal termination carries entryCall.
-    const normalTermination: PathState =
-      args.postTest && nextIterPath === null ? null : { call: entryCall };
-    const postLoopFallthrough = mergeBranchPath(
-      normalTermination,
-      matchedBreakOut ? { call: entryCall ?? matchedBreakOut.call } : null,
-    );
-
-    return {
-      violation: null,
-      fallthrough: postLoopFallthrough,
-      exit: bodyRes.exit ? { call: entryCall ?? bodyRes.exit.call } : null,
-      breakOut: null,
-      continueLoop: null,
-      labeledBreaks: outerBreaks.map,
-      labeledContinues: outerContinues.map,
-    };
+    return { violation: null, outcomes: postOutcomes };
   }
 
   function analyzeLoopStmt(
@@ -1609,9 +1386,10 @@ function analyzeHandlerBody(
     scope: TrackedScope,
     labels?: ReadonlySet<string>,
   ): StmtResult {
+    const shadowed = collectNodeScopeShadowNames(stmt);
+    const loopScope = shadowed ? shadowTrackedScope(scope, shadowed) : scope;
     switch (stmt.type) {
       case AST_NODE_TYPES.ForStatement: {
-        const loopScope = shadowTrackedScopeWithLoopDecl(scope, stmt.init);
         return analyzeLoop({
           initExpr: stmt.init,
           testExpr: stmt.test,
@@ -1623,9 +1401,9 @@ function analyzeHandlerBody(
       }
       case AST_NODE_TYPES.ForInStatement:
       case AST_NODE_TYPES.ForOfStatement: {
-        const loopScope = shadowTrackedScopeWithLoopDecl(scope, stmt.left);
         return analyzeLoop({
           initExpr: stmt.right,
+          iterPrefixExpr: stmt.left,
           body: stmt.body,
           scope: loopScope,
           labels,
@@ -1635,7 +1413,7 @@ function analyzeHandlerBody(
         return analyzeLoop({
           testExpr: stmt.test,
           body: stmt.body,
-          scope,
+          scope: loopScope,
           labels,
         });
       }
@@ -1644,7 +1422,7 @@ function analyzeHandlerBody(
           testExpr: stmt.test,
           postTest: true,
           body: stmt.body,
-          scope,
+          scope: loopScope,
           labels,
         });
       }
@@ -1662,22 +1440,12 @@ function analyzeHandlerBody(
       case AST_NODE_TYPES.BlockStatement: {
         return analyzeStmtList(stmt.body, scope);
       }
-
-      case AST_NODE_TYPES.EmptyStatement:
-      case AST_NODE_TYPES.FunctionDeclaration:
-      case AST_NODE_TYPES.TSTypeAliasDeclaration:
-      case AST_NODE_TYPES.TSInterfaceDeclaration: {
-        return EMPTY_STMT;
-      }
-
       case AST_NODE_TYPES.ExpressionStatement: {
         const res = analyzeExpr(stmt.expression, scope);
-        if (res.violation) {
-          return violationResult(res.violation);
-        }
-        return { ...EMPTY_STMT, fallthrough: { call: res.call } };
+        return res.violation
+          ? violationResult(res.violation)
+          : singleOutcome(FALLTHROUGH, res.call);
       }
-
       case AST_NODE_TYPES.VariableDeclaration: {
         let cur: CallHit | null = null;
         for (const decl of stmt.declarations) {
@@ -1693,96 +1461,69 @@ function analyzeHandlerBody(
             cur = comb.call;
           }
         }
-        return { ...EMPTY_STMT, fallthrough: { call: cur } };
+        return singleOutcome(FALLTHROUGH, cur);
       }
-
       case AST_NODE_TYPES.ReturnStatement:
       case AST_NODE_TYPES.ThrowStatement: {
         const res = analyzeExpr(stmt.argument, scope);
-        if (res.violation) {
-          return violationResult(res.violation);
-        }
-        return {
-          ...EMPTY_STMT,
-          fallthrough: null,
-          exit: { call: res.call },
-        };
+        return res.violation
+          ? violationResult(res.violation)
+          : singleOutcome(EXIT, res.call);
       }
-
       case AST_NODE_TYPES.BreakStatement: {
-        return {
-          ...EMPTY_STMT,
-          fallthrough: null,
-          breakOut: stmt.label ? null : { call: null },
-          labeledBreaks: stmt.label ? new Map([[stmt.label.name, null]]) : null,
-        };
+        return singleOutcome(
+          stmt.label ? breakKey(stmt.label.name) : BREAK,
+          null,
+        );
       }
-
       case AST_NODE_TYPES.ContinueStatement: {
-        return {
-          ...EMPTY_STMT,
-          fallthrough: null,
-          continueLoop: stmt.label ? null : { call: null },
-          labeledContinues: stmt.label
-            ? new Map([[stmt.label.name, null]])
-            : null,
-        };
+        return singleOutcome(
+          stmt.label ? continueKey(stmt.label.name) : CONTINUE,
+          null,
+        );
       }
-
       case AST_NODE_TYPES.IfStatement: {
         const test = analyzeExpr(stmt.test, scope);
         if (test.violation) {
           return violationResult(test.violation);
         }
-        const cons = prependCallToStmt(
+        const cons = prependCall(
           test.call,
           analyzeStmt(stmt.consequent, scope),
         );
         if (cons.violation) {
           return cons;
         }
-        const altRaw = stmt.alternate
-          ? analyzeStmt(stmt.alternate, scope)
-          : EMPTY_STMT;
-        const alt = prependCallToStmt(test.call, altRaw);
+        const alt = prependCall(
+          test.call,
+          stmt.alternate ? analyzeStmt(stmt.alternate, scope) : EMPTY_STMT,
+        );
         if (alt.violation) {
           return alt;
         }
         return {
           violation: null,
-          fallthrough: mergeBranchPath(cons.fallthrough, alt.fallthrough),
-          exit: mergeBranchPath(cons.exit, alt.exit),
-          breakOut: mergeBranchPath(cons.breakOut, alt.breakOut),
-          continueLoop: mergeBranchPath(cons.continueLoop, alt.continueLoop),
-          labeledBreaks: mergeLabelMap(cons.labeledBreaks, alt.labeledBreaks),
-          labeledContinues: mergeLabelMap(
-            cons.labeledContinues,
-            alt.labeledContinues,
-          ),
+          outcomes: mergeOutcomes(cons.outcomes, alt.outcomes),
         };
       }
-
       case AST_NODE_TYPES.SwitchStatement: {
         const disc = analyzeExpr(stmt.discriminant, scope);
         if (disc.violation) {
           return violationResult(disc.violation);
         }
-
         const switchScope = extendTrackedScopeWithBlock(
           scope,
           stmt.cases.flatMap((c) => c.consequent),
           trackedProps,
         );
 
-        // JS evaluates discriminant followed by non-default case tests in source
-        // order until one matches; default / no-match runs only after all tests.
-        const caseEntryCalls: Array<CallHit | null> = [];
+        const caseTestCalls: Array<CallHit | null> = [];
         let hasDefault = false;
         let runningTestCall = disc.call;
         for (const switchCase of stmt.cases) {
           if (switchCase.test === null) {
             hasDefault = true;
-            caseEntryCalls.push(null);
+            caseTestCalls.push(null);
             continue;
           }
           const testRes = analyzeExpr(switchCase.test, switchScope);
@@ -1794,58 +1535,44 @@ function analyzeHandlerBody(
             return violationResult(comb.violation);
           }
           runningTestCall = comb.call;
-          caseEntryCalls.push(runningTestCall);
+          caseTestCalls.push(runningTestCall);
         }
         const allTestsCall = runningTestCall;
 
-        let carryFallthrough: PathState = null;
-        let postSwitch: PathState = null;
-        let exit: PathState = null;
-        let continueLoop: PathState = null;
-        let labeledBreaks: ReadonlyMap<string, CallHit | null> | null = null;
-        let labeledContinues: ReadonlyMap<string, CallHit | null> | null = null;
-
+        let carryFallthrough: { readonly call: CallHit | null } | null = null;
+        const out = new Map<string, CallHit | null>();
         for (let i = 0; i < stmt.cases.length; i += 1) {
           const switchCase = stmt.cases[i]!;
-          const freshEntryCall =
-            switchCase.test === null ? allTestsCall : caseEntryCalls[i]!;
+          const freshEntry =
+            switchCase.test === null ? allTestsCall : caseTestCalls[i]!;
           const entryCall = carryFallthrough
-            ? (carryFallthrough.call ?? freshEntryCall)
-            : freshEntryCall;
-          const caseRes = prependCallToStmt(
+            ? (carryFallthrough.call ?? freshEntry)
+            : freshEntry;
+          const caseRes = prependCall(
             entryCall,
             analyzeStmtList(switchCase.consequent, switchScope),
           );
           if (caseRes.violation) {
             return caseRes;
           }
-          exit = mergeBranchPath(exit, caseRes.exit);
-          continueLoop = mergeBranchPath(continueLoop, caseRes.continueLoop);
-          labeledBreaks = mergeLabelMap(labeledBreaks, caseRes.labeledBreaks);
-          labeledContinues = mergeLabelMap(
-            labeledContinues,
-            caseRes.labeledContinues,
-          );
-          postSwitch = mergeBranchPath(postSwitch, caseRes.breakOut);
-          carryFallthrough = caseRes.fallthrough;
+          for (const [key, call] of caseRes.outcomes) {
+            if (key === FALLTHROUGH) {
+              continue;
+            }
+            mergeOutcomeKey(out, key === BREAK ? FALLTHROUGH : key, call);
+          }
+          carryFallthrough = caseRes.outcomes.has(FALLTHROUGH)
+            ? { call: caseRes.outcomes.get(FALLTHROUGH) ?? null }
+            : null;
         }
-
-        postSwitch = mergeBranchPath(postSwitch, carryFallthrough);
+        if (carryFallthrough) {
+          mergeOutcomeKey(out, FALLTHROUGH, carryFallthrough.call);
+        }
         if (!hasDefault) {
-          postSwitch = mergeBranchPath(postSwitch, { call: allTestsCall });
+          mergeOutcomeKey(out, FALLTHROUGH, allTestsCall);
         }
-
-        return {
-          violation: null,
-          fallthrough: postSwitch,
-          exit,
-          breakOut: null,
-          continueLoop,
-          labeledBreaks,
-          labeledContinues,
-        };
+        return { violation: null, outcomes: out };
       }
-
       case AST_NODE_TYPES.ForStatement:
       case AST_NODE_TYPES.ForInStatement:
       case AST_NODE_TYPES.ForOfStatement:
@@ -1853,101 +1580,51 @@ function analyzeHandlerBody(
       case AST_NODE_TYPES.DoWhileStatement: {
         return analyzeLoopStmt(stmt, scope);
       }
-
       case AST_NODE_TYPES.TryStatement: {
         const tryRes = analyzeStmt(stmt.block, scope);
         if (tryRes.violation) {
           return tryRes;
         }
-        let combined = tryRes;
+        let combined = tryRes.outcomes;
         if (stmt.handler) {
-          const catchScope = shadowTrackedScopeWithPattern(
-            scope,
-            stmt.handler.param,
+          const catchShadow = collectNodeScopeShadowNames(stmt.handler);
+          const catchScope = catchShadow
+            ? shadowTrackedScope(scope, catchShadow)
+            : scope;
+          const catchRes = prependCall(
+            firstAnyCall(tryRes.outcomes),
+            analyzeStmt(stmt.handler.body, catchScope),
           );
-          const catchRes = analyzeStmt(stmt.handler.body, catchScope);
           if (catchRes.violation) {
             return catchRes;
           }
-          const worstCatch = prependCallToStmt(firstAnyCall(tryRes), catchRes);
-          if (worstCatch.violation) {
-            return worstCatch;
-          }
-          combined = {
-            violation: null,
-            fallthrough: mergeBranchPath(
-              tryRes.fallthrough,
-              worstCatch.fallthrough,
-            ),
-            exit: mergeBranchPath(tryRes.exit, worstCatch.exit),
-            breakOut: mergeBranchPath(tryRes.breakOut, worstCatch.breakOut),
-            continueLoop: mergeBranchPath(
-              tryRes.continueLoop,
-              worstCatch.continueLoop,
-            ),
-            labeledBreaks: mergeLabelMap(
-              tryRes.labeledBreaks,
-              worstCatch.labeledBreaks,
-            ),
-            labeledContinues: mergeLabelMap(
-              tryRes.labeledContinues,
-              worstCatch.labeledContinues,
-            ),
-          };
+          combined = mergeOutcomes(combined, catchRes.outcomes);
         }
         if (stmt.finalizer) {
           const finRes = analyzeStmt(stmt.finalizer, scope);
           if (finRes.violation) {
             return finRes;
           }
-          const checkedFin = prependCallToStmt(firstAnyCall(combined), finRes);
+          const checkedFin = prependCall(firstAnyCall(combined), finRes);
           if (checkedFin.violation) {
             return checkedFin;
           }
-          const finFall = finRes.fallthrough;
-          const carryThrough = (path: PathState): PathState => {
-            return path && finFall ? { call: path.call ?? finFall.call } : null;
-          };
-          const carryLabelMap = (
-            map: ReadonlyMap<string, CallHit | null> | null,
-          ): ReadonlyMap<string, CallHit | null> | null => {
-            if (!map || !finFall) {
-              return null;
+          const out = new Map<string, CallHit | null>();
+          if (finRes.outcomes.has(FALLTHROUGH)) {
+            const finCall = finRes.outcomes.get(FALLTHROUGH) ?? null;
+            for (const [key, call] of combined) {
+              out.set(key, call ?? finCall);
             }
-            if (!finFall.call) {
-              return map;
+          }
+          for (const [key, call] of checkedFin.outcomes) {
+            if (key !== FALLTHROUGH) {
+              mergeOutcomeKey(out, key, call);
             }
-            const next = new Map<string, CallHit | null>();
-            for (const [label, call] of map) {
-              next.set(label, call ?? finFall.call);
-            }
-            return next;
-          };
-          return {
-            violation: null,
-            fallthrough: carryThrough(combined.fallthrough),
-            exit: mergeBranchPath(carryThrough(combined.exit), checkedFin.exit),
-            breakOut: mergeBranchPath(
-              carryThrough(combined.breakOut),
-              checkedFin.breakOut,
-            ),
-            continueLoop: mergeBranchPath(
-              carryThrough(combined.continueLoop),
-              checkedFin.continueLoop,
-            ),
-            labeledBreaks: mergeLabelMap(
-              carryLabelMap(combined.labeledBreaks),
-              checkedFin.labeledBreaks,
-            ),
-            labeledContinues: mergeLabelMap(
-              carryLabelMap(combined.labeledContinues),
-              checkedFin.labeledContinues,
-            ),
-          };
+          }
+          return { violation: null, outcomes: out };
         }
-        return combined;
+        return { violation: null, outcomes: combined };
       }
-
       case AST_NODE_TYPES.LabeledStatement: {
         const labels = new Set<string>();
         let inner: TSESTree.Statement = stmt;
@@ -1962,29 +1639,25 @@ function analyzeHandlerBody(
         if (res.violation) {
           return res;
         }
-        let fallthrough = res.fallthrough;
-        let labeledBreaks = res.labeledBreaks;
+        const out = new Map(res.outcomes);
         for (const label of labels) {
-          if (labeledBreaks?.has(label)) {
-            fallthrough = mergeBranchPath(fallthrough, {
-              call: labeledBreaks.get(label) ?? null,
-            });
-            labeledBreaks = withoutLabel(labeledBreaks, label);
+          const key = breakKey(label);
+          if (out.has(key)) {
+            mergeOutcomeKey(out, FALLTHROUGH, out.get(key) ?? null);
+            out.delete(key);
           }
         }
-        return { ...res, fallthrough, labeledBreaks };
+        return { violation: null, outcomes: out };
       }
-
       default: {
         return EMPTY_STMT;
       }
     }
   }
 
-  if (fn.body.type === AST_NODE_TYPES.BlockStatement) {
-    return analyzeStmtList(fn.body.body, initialScope).violation;
-  }
-  return analyzeExpr(fn.body, initialScope).violation;
+  return fn.body.type === AST_NODE_TYPES.BlockStatement
+    ? analyzeStmtList(fn.body.body, initialScope).violation
+    : analyzeExpr(fn.body, initialScope).violation;
 }
 
 export default createRule<[], MessageIds>({
@@ -2024,8 +1697,6 @@ export default createRule<[], MessageIds>({
 
         const visitorKeys = context.sourceCode.visitorKeys;
         const isTsxFile = context.filename.endsWith(".tsx");
-
-        // 1. Collect all component and hook functions in this file.
         const components: ComponentInfo[] = [];
         const componentNodes = new Set<FunctionNode>();
 
@@ -2046,15 +1717,12 @@ export default createRule<[], MessageIds>({
         }
 
         discoverComponents(program);
-
         if (components.length === 0) {
           return;
         }
 
-        // 2. Propagate tracked setters across same-file JSX prop forwarding.
         propagateSameFileProps(components);
 
-        // 3. Analyze every nested callback/handler inside each component/hook.
         for (const comp of components) {
           if (comp.trackedIdents.size === 0 && comp.trackedProps.size === 0) {
             continue;
@@ -2071,12 +1739,12 @@ export default createRule<[], MessageIds>({
           ): void {
             if (node !== comp.node && isFunctionNode(node)) {
               if (componentNodes.has(node)) {
-                // Separate component; analyzed in its own iteration.
                 return;
               }
-              const fnNames = collectFunctionScopeNames(node, visitorKeys);
-              const fnScope = shadowTrackedScope(scope, fnNames);
-
+              const fnScope = shadowTrackedScope(
+                scope,
+                collectFunctionScopeNames(node, visitorKeys),
+              );
               const violation = analyzeHandlerBody(
                 node,
                 comp.trackedProps,
@@ -2084,25 +1752,23 @@ export default createRule<[], MessageIds>({
                 visitorKeys,
               );
               if (violation) {
-                if (violation.kind === "loop") {
-                  context.report({
-                    node: violation.second.node,
-                    messageId: "commandInLoop",
-                    data: { name: violation.second.name },
-                  });
-                } else {
-                  context.report({
-                    node: violation.second.node,
-                    messageId: "multipleCommandsInHandler",
-                    data: {
-                      first: violation.first.name,
-                      second: violation.second.name,
-                    },
-                  });
-                }
+                context.report(
+                  violation.kind === "loop"
+                    ? {
+                        node: violation.second.node,
+                        messageId: "commandInLoop",
+                        data: { name: violation.second.name },
+                      }
+                    : {
+                        node: violation.second.node,
+                        messageId: "multipleCommandsInHandler",
+                        data: {
+                          first: violation.first.name,
+                          second: violation.second.name,
+                        },
+                      },
+                );
               }
-
-              // Continue scanning deeper nested callbacks with exact lexical scope.
               scanHandlers(node.body, fnScope);
               return;
             }
@@ -2123,15 +1789,11 @@ export default createRule<[], MessageIds>({
                 node.cases.flatMap((c) => c.consequent),
                 comp.trackedProps,
               );
-            } else if (node.type === AST_NODE_TYPES.CatchClause) {
-              nextScope = shadowTrackedScopeWithPattern(scope, node.param);
-            } else if (node.type === AST_NODE_TYPES.ForStatement) {
-              nextScope = shadowTrackedScopeWithLoopDecl(scope, node.init);
-            } else if (
-              node.type === AST_NODE_TYPES.ForInStatement ||
-              node.type === AST_NODE_TYPES.ForOfStatement
-            ) {
-              nextScope = shadowTrackedScopeWithLoopDecl(scope, node.left);
+            } else {
+              const shadowed = collectNodeScopeShadowNames(node);
+              if (shadowed) {
+                nextScope = shadowTrackedScope(scope, shadowed);
+              }
             }
 
             visitChildren(node, visitorKeys, (child) => {

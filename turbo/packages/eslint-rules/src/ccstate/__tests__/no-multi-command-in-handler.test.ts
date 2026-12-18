@@ -432,6 +432,28 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         }
       `,
     },
+    // Component-local const useSet shadows imported ccstate-react useSet
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function OtherView() {
+          const real = useSet(real$);
+          return <button onClick={() => { real(); }}>Real</button>;
+        }
+        function LocalShadowView() {
+          const useSet = () => (_k: string) => {};
+          const setField = useSet();
+          return (
+            <button onClick={() => {
+              setField("a");
+              setField("b");
+            }}>
+              Local
+            </button>
+          );
+        }
+      `,
+    },
   ],
   invalid: [
     // Two sequential useSet commands in an inline handler
@@ -1188,6 +1210,30 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         {
           messageId: "multipleCommandsInHandler",
           data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Destructuring default value call in for..of target executes on each iteration
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ rows }: { rows: Array<[string | undefined]> }) {
+          const select = useSet(select$);
+          return (
+            <button onClick={() => {
+              for (const [x = select()] of rows) {
+                void x;
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "commandInLoop",
+          data: { name: "select" },
         },
       ],
     },
