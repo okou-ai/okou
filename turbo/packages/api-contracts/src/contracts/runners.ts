@@ -757,6 +757,9 @@ const executionContextObjectSchema = object({
   }),
   runId: uuid(),
   reuseKey: string().nullable().optional(),
+  // The exact Home generation for a cold lookup, independent of Session resume
+  // and the short-lived preferredHomeCheckout hint.
+  predecessorRunId: uuid().optional(),
   prompt: string(),
   voice: voiceInputSchema.optional(),
   appendSystemPrompt: string().nullable(),

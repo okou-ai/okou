@@ -269,7 +269,6 @@ async function completedHome(entitled: EntitledChatActor) {
     ...producer,
     parts: [partDescriptor(bytes)],
   };
-  const ownerIds = { userId: actor.userId, orgId };
   async function upload(
     kind: "session" | "full" = "full",
     source = producer,
@@ -316,20 +315,30 @@ async function completedHome(entitled: EntitledChatActor) {
       },
       heartbeat: { snapshotSequence: 2, ingressServiceActive: false },
     });
-    const reader = await runs.registerDirectRunner(runnerGroup);
+    await runs.registerDirectRunner(runnerGroup);
     const next = await chat.sendChatRun(actor, {
       threadId,
       prompt: "Continue the workspace",
     });
     const execution = await owner.executionInput(next.runId);
+    const dispatch = runs.dispatchedRun(next.runId);
+    // A cold Runner only has its own dispatch, without the producer's local state.
+    const { predecessorRunId, reuseKey, subscriptionUsageIdentity } = execution;
+    if (!predecessorRunId || !reuseKey?.startsWith("thread:")) {
+      throw new Error(
+        "Missing predecessor or Thread key in successor dispatch",
+      );
+    }
     return {
       action: "read",
-      threadId,
-      profile: source.profile,
-      reuseKey: source.reuseKey,
-      sourceRunId: source.sourceRunId,
-      ...ownerIds,
-      ...reader,
+      threadId: reuseKey.slice("thread:".length),
+      profile: dispatch.profile,
+      reuseKey,
+      sourceRunId: predecessorRunId,
+      userId: subscriptionUsageIdentity.userId,
+      orgId: subscriptionUsageIdentity.orgId,
+      runnerId: dispatch.runnerId,
+      heartbeatGeneration: dispatch.heartbeatGeneration,
       runId: execution.runId,
     } as const;
   }

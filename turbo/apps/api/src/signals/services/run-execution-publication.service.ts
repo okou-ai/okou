@@ -84,6 +84,7 @@ export const prepareExecutionNetworkPolicy$ = command(
 export function buildExecutionContext(args: {
   readonly run: ExecutionPublicationRun;
   readonly reuseKey: string;
+  readonly predecessorRunId: string | null;
   readonly preparedContext: PreparedExecutionContext;
   readonly networkPolicyInputs: PreparedNetworkPolicyRefreshInputs | null;
   readonly contentBundles: ExecutionContext["startupInputs"]["contentBundles"];
@@ -122,6 +123,7 @@ export function buildExecutionContext(args: {
     },
     runId: args.run.id,
     reuseKey: args.reuseKey,
+    predecessorRunId: args.predecessorRunId ?? undefined,
     prompt: args.run.prompt,
     ...(args.run.voice && { voice: args.run.voice }),
     appendSystemPrompt: args.run.appendSystemPrompt,

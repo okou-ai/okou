@@ -142,6 +142,7 @@ export function completeDirectRunPreparation(
   const executionContext = buildExecutionContext({
     run,
     reuseKey: input.reuseKey,
+    predecessorRunId: input.predecessorRunId,
     preparedContext: context,
     networkPolicyInputs: prepared.networkPolicyInputs,
     contentBundles: publication.signed.contentBundles,
