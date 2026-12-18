@@ -3019,7 +3019,7 @@ function MigrationReviewStep({
 }: {
   readonly memberUsagePacks: readonly MemberUsagePack[] | undefined;
   readonly previewState: UsagePackMigrationPreviewState;
-  readonly totals: MemberUsageTotals;
+  readonly totals: MemberUsageTotals | null;
 }) {
   const pageSignal = useGet(pageSignal$);
   const plans = useUsagePackPlans();
@@ -3029,11 +3029,8 @@ function MigrationReviewStep({
   const confirming = confirmLoadable.state === "loading";
   const { preview } = previewState;
   const plan = usagePackPlan(plans, preview.targetTier);
-  if (
-    !isResolvedUsagePackPlan(plan) ||
-    (previewState.kind === "revision" && !memberUsagePacks)
-  ) {
-    return null;
+  if (!isResolvedUsagePackPlan(plan) || !memberUsagePacks || !totals) {
+    return <MemberLedgerSkeleton />;
   }
 
   return (
@@ -3081,7 +3078,7 @@ function MigrationReviewStep({
         }
         onAction={() => {
           const args =
-            previewState.kind === "revision" && memberUsagePacks
+            previewState.kind === "revision"
               ? ({
                   kind: "revision",
                   migrationId: preview.migrationId,
@@ -3260,23 +3257,33 @@ function UsagePackMigrationPage({
   const resolvedPlans = resolveUsagePackPlans(plans);
   const totals = catalog
     ? memberUsageTotals(members ?? [], selections, catalog, defaultUsage)
-    : { bonusCredits: 0, totalCredits: 0, totalUsd: 0 };
-  const requested = members
-    ? checkoutMemberUsagePacks(members, selections, defaultUsage)
-    : [];
+    : null;
   const expectedPreviewKind =
     configuration !== null && migrationId !== null ? "revision" : "initial";
   if (migrationPreview?.kind === expectedPreviewKind) {
+    if (catalogLoadable.state === "hasError") {
+      return (
+        <p role="status" className="text-sm text-muted-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.loadError;
+          })}
+        </p>
+      );
+    }
     return (
       <MigrationReviewStep
-        memberUsagePacks={members ? requested : undefined}
+        memberUsagePacks={
+          members
+            ? checkoutMemberUsagePacks(members, selections, defaultUsage)
+            : undefined
+        }
         previewState={migrationPreview}
         totals={totals}
       />
     );
   }
   const ready =
-    catalog && resolvedPlans
+    catalog && resolvedPlans && totals
       ? (() => {
           const plan = usagePackPlan(resolvedPlans, targetTier);
           const viewState = migrationConfigurationViewState({
@@ -3296,6 +3303,7 @@ function UsagePackMigrationPage({
           return {
             catalog,
             plan,
+            totals,
             viewState,
             canReview: hasPaidMemberUsagePack(viewState.requested),
           };
@@ -3319,7 +3327,7 @@ function UsagePackMigrationPage({
             management={null}
             members={members}
             plan={ready.plan}
-            totals={totals}
+            totals={ready.totals}
           />
           <div className="mt-auto">
             {members && !ready.canReview && (

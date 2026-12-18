@@ -926,8 +926,9 @@ test("org-billing-tab-024 An ending Team plan can switch to Pro directly from pl
 const september = "2026-09-01T12:00:00.000Z";
 function conversion(
   status: "eligible" | "previewed" | "scheduled" = "eligible",
+  catalogReady?: () => Promise<void>,
 ) {
-  packages(context);
+  packages(context, catalogReady);
   setBilling(context, () => {
     return billing("team", { currentPeriodEnd: september });
   });
@@ -1045,6 +1046,38 @@ function conversion(
     },
   );
 }
+test.each(["Team", "Pro"] as const)(
+  "A %s conversion waits for refreshed package prices before confirmation",
+  async (tier) => {
+    const refreshed = createDeferredPromise<void>(context.signal);
+    let refreshing = false;
+    conversion("eligible", () => {
+      return refreshing ? refreshed.promise : Promise.resolve();
+    });
+    const config = await chooseCard(tier, "Convert plan");
+    await pick("Beck", /^\$50 ·/);
+    click(await action("Review conversion", config));
+    const review = await screen.findByRole("dialog", {
+      name: "Review plan conversion",
+    });
+    await expect(action("Confirm", review)).resolves.toBeEnabled();
+    expect(review).toHaveTextContent("Member packages$70");
+
+    refreshing = true;
+    context.mocks.ably.trigger("billing:changed", {});
+    await expect(
+      within(review).findByRole("status", { busy: true }),
+    ).resolves.toBeInTheDocument();
+    expect(findAction("Confirm", review)).toBeUndefined();
+
+    refreshed.resolve();
+    await expect(action("Confirm", review)).resolves.toBeEnabled();
+    expect(review).toHaveTextContent("Member packages$70");
+    expect(review).toHaveTextContent(
+      tier === "Team" ? "$229.50/month" : "$70/month",
+    );
+  },
+);
 test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new Team bill keeps Legacy active until September", async () => {
   conversion();
   const config = await chooseCard("Team", "Convert plan");

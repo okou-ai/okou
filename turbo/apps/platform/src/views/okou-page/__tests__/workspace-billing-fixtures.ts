@@ -82,7 +82,7 @@ export function action(name: string, scope?: ParentNode) {
 }
 export function packages(
   context: TestContext,
-  catalogReady: Promise<void> = Promise.resolve(),
+  catalogReady: Promise<void> | (() => Promise<void>) = Promise.resolve(),
   teamBasePriceUsd = 160,
 ) {
   const option = (usagePackUsd: UsagePackUsd, bonusCredits: number) => {
@@ -97,7 +97,9 @@ export function packages(
   context.mocks.api(
     billingUsagePackCatalogContract.get,
     async ({ respond }) => {
-      await catalogReady;
+      await (typeof catalogReady === "function"
+        ? catalogReady()
+        : catalogReady);
       return respond(200, {
         teamBasePriceUsd,
         supportsFreeMembers: true,
