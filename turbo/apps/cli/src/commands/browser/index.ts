@@ -45,6 +45,8 @@ import {
   DEFAULT_AGENT_BROWSER_SESSION,
 } from "./browser-tab";
 const BROWSER_INPUT_TARGET_MAX_LENGTH = 2048;
+const BROWSER_INPUT_GUIDANCE =
+  "When the user needs to provide a username, password, one-time code or other private value, read `okou browser input-request --help` first. Use the native Okou form to fill the matching fields. Keep secrets out of chat and commands. Ask the user to take over only if native input is unsupported or unavailable.";
 const BROWSER_ACTION_NEXT_STEP = formatLinkInstruction({
   target: "the exact action URL",
   callback: true,
@@ -392,6 +394,7 @@ async function attachBrowser(
       JSON.stringify({
         browser,
         agentBrowserSession: sessionName,
+        inputGuidance: BROWSER_INPUT_GUIDANCE,
         ...(loginGuidance ? { loginGuidance } : {}),
       }),
     );
@@ -400,6 +403,7 @@ async function attachBrowser(
   console.log(chalk.green("✓ Managed browser ready"));
   console.log(chalk.dim(`  agent-browser session: ${sessionName}`));
   console.log(chalk.dim(`  ${reclaimNotice(browser)}`));
+  console.log(BROWSER_INPUT_GUIDANCE);
   console.log(`[Open live browser](${browser.viewerUrl})`);
   if (loginGuidance) console.log(loginGuidance);
 }
