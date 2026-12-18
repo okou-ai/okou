@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.165.2](https://github.com/okou-ai/okou/compare/android-v0.165.1...android-v0.165.2) (2026-12-18)
+
+
+### Refactoring
+
+* **android:** extract shared filter chip, contract copy, and deduplicate strings ([#57461](https://github.com/okou-ai/okou/issues/57461)) ([8a2415f](https://github.com/okou-ai/okou/commit/8a2415f0ad90c41a2698b7c9b6964b0ed0bdd26e))
+
 ## [0.165.1](https://github.com/okou-ai/okou/compare/android-v0.165.0...android-v0.165.1) (2026-12-18)
 
 

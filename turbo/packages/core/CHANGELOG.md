@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.993.0](https://github.com/okou-ai/okou/compare/core-v8.992.0...core-v8.993.0) (2026-12-18)
+
+
+### Features
+
+* enable mail batch send and bounce status by default for all workspaces ([#57381](https://github.com/okou-ai/okou/issues/57381)) ([5b9da70](https://github.com/okou-ai/okou/commit/5b9da7045b01caf60b1ce80e98c03c10b5dc756c))
+
 ## [8.992.0](https://github.com/okou-ai/okou/compare/core-v8.991.1...core-v8.992.0) (2026-12-17)
 
 
