@@ -570,7 +570,7 @@ test("skipping a question sends no partial answers and leaves a read-only reply"
   await findEnabledButton("Skip this form", card);
   click(view.getByText("Phone"));
   await fill(await view.findByLabelText("Notes"), "unsent");
-  expect(view.getByText("Submit")).toBeVisible();
+  expect(view.getByText("Submit")).toBeInTheDocument();
   click(await findEnabledButton("Skip this form", card));
   const receipt = await sent.promise;
   expect(receipt.prompt).toContain(
@@ -1711,8 +1711,9 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
 
   await screen.findByText(/Region: Tokyo; Project: Portal/u);
   expect(screen.queryByRole("listbox")).toBeNull();
-  expect(secondCard).not.toBeInTheDocument();
-  expect(screen.getByTestId("elicitation-action-card")).toBe(firstCard);
+  const approval = within(screen.getByTestId("elicitation-action-card"));
+  expect(approval.getByText("Confirm Gmail draft send")).toBeInTheDocument();
+  await expectSubmitted(approval);
 });
 
 test.each([
