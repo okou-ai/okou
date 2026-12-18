@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.43.1](https://github.com/okou-ai/okou/compare/cli-v11.43.0...cli-v11.43.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mail:** bind gmail mcp draft reviews to the original connection ([#57583](https://github.com/okou-ai/okou/issues/57583)) ([5fd885b](https://github.com/okou-ai/okou/commit/5fd885bda1f5554063280aff45c7421d90503a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.72.1
+    * @okouai/core bumped to 8.998.1
+    * @okouai/pi-agent-runtime bumped to 1.58.12
+
 ## [11.43.0](https://github.com/okou-ai/okou/compare/cli-v11.42.0...cli-v11.43.0) (2026-12-18)
 
 
