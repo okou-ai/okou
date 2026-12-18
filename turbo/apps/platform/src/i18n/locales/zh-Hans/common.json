@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "正在访问的电脑",
-      "connectors": "已用连接器",
+      "computers": "设备",
+      "connectors": "连接器",
+      "subagents": "子 Agent",
       "tasks": "任务",
       "title": "任务动态"
     },

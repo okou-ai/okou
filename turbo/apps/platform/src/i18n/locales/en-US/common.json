@@ -32,9 +32,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Active computers",
-      "connectors": "Connectors used",
-      "tasks": "Tasks",
+      "computers": "Device",
+      "connectors": "Connector",
+      "subagents": "Subagent",
+      "tasks": "Task",
       "title": "Run activity"
     },
     "averageRate": "Average speed",

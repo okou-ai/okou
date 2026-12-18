@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "正在存取的電腦",
-      "connectors": "已用連接器",
+      "computers": "裝置",
+      "connectors": "連接器",
+      "subagents": "子 Agent",
       "tasks": "任務",
       "title": "任務動態"
     },

@@ -33,9 +33,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Ordinateurs actifs",
-      "connectors": "Connecteurs utilisés",
-      "tasks": "Tâches",
+      "computers": "Appareil",
+      "connectors": "Connecteur",
+      "subagents": "Sous-agent",
+      "tasks": "Tâche",
       "title": "Activité en cours"
     },
     "averageRate": "Vitesse moyenne",

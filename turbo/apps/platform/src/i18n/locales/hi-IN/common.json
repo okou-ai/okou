@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "सक्रिय कंप्यूटर",
-      "connectors": "इस्तेमाल किए गए कनेक्टर",
+      "computers": "डिवाइस",
+      "connectors": "कनेक्टर",
+      "subagents": "उप-एजेंट",
       "tasks": "कार्य",
       "title": "मौजूदा गतिविधि"
     },
