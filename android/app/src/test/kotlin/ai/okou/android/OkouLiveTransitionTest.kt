@@ -24,6 +24,7 @@ import ai.okou.android.artifacts.ArtifactPreviewSequence
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.ArtifactSourceChat
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -431,18 +432,7 @@ internal class OkouLiveTransitionTest {
     fun inactiveArtifactReturnFocusDefersUntilLayerBecomesInteractive() {
         var toolbarRestored = 0
         var previewRestored = 0
-        val date = "2026-11-13T00:00:00Z"
-        val source =
-            ConfirmedChat(
-                id = "source-chat",
-                title = "Source chat",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val source = ArtifactSourceChat(id = "source-chat", title = "Source chat")
         val preview =
             ArtifactPreviewState(
                 id = "art-1",

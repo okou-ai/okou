@@ -602,6 +602,7 @@ core_count_step, = (step for step in build_steps if step.get('name') == 'Check c
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
+    'android/core/api-artifacts/build/test-results/test '
     'android/core/api-common/build/test-results/test '
     'android/core/api-connectors/build/test-results/test '
     'android/core/api-push/build/test-results/test '
@@ -766,13 +767,14 @@ fi
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
     build_tasks = [
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-common:test',
-        ':core:api-connectors:test', ':core:api-push:test', ':core:api-remote-devices:test',
-        ':core:auth:testDebugUnitTest', ':core:markdown:testDebugUnitTest',
-        ':core:media:testDebugUnitTest', ':core:network:test', ':core:push:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':feature:artifacts:testDebugUnitTest',
-        ':feature:connectors:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
+        'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-artifacts:test',
+        ':core:api-common:test', ':core:api-connectors:test', ':core:api-push:test',
+        ':core:api-remote-devices:test', ':core:auth:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
+        ':core:push:testDebugUnitTest', ':core:ui:testDebugUnitTest',
+        ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
+        ':feature:remote-devices:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
+        ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',

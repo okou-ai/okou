@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItem
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
@@ -181,16 +180,18 @@ fun ArtifactReadingPreviewFrame(
     }
 }
 
+data class ArtifactSourceChat(val id: String, val title: String?)
+
 /** Preview body shared by sequence pages and one-off artifact links. */
 @Composable
 fun ArtifactPreview(
     source: ViewerMediaSource,
     position: ScrollState,
     wide: Boolean,
-    sourceChat: ChatArchiveChatThreadsItem?,
+    sourceChat: ArtifactSourceChat?,
     restoreSourceFocus: Boolean,
     onSourceFocusRestored: () -> Unit,
-    onSource: (ChatArchiveChatThreadsItem) -> Unit,
+    onSource: () -> Unit,
     chrome: ViewerPageChrome,
     onBrowserLaunchFailure: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -297,7 +298,7 @@ fun ArtifactPreview(
             sourceChat?.let { chat ->
                 {
                     ArtifactSourceAction(chat, Modifier.focusRequester(sourceFocus), active) {
-                        onSource(chat)
+                        onSource()
                     }
                 }
             },
@@ -353,7 +354,7 @@ fun ArtifactPreview(
 
 @Composable
 private fun ArtifactSourceAction(
-    source: ChatArchiveChatThreadsItem,
+    source: ArtifactSourceChat,
     modifier: Modifier,
     active: Boolean,
     onClick: () -> Unit,

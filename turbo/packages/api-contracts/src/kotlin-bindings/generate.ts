@@ -60,6 +60,8 @@ import { kotlinHistorySemanticsFixtureJson } from "./history-semantics-fixtures"
 import { kotlinCommandFixtureJson } from "./command-fixtures";
 import { kotlinFixtureJson } from "./fixtures";
 
+export const generatedKotlinArtifactsRelativeDirectory =
+  "android/core/api-artifacts/src/main/kotlin/ai/okou/android/api/generated/artifacts";
 export const generatedKotlinCommonRelativeDirectory =
   "android/core/api-common/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinRelativeDirectory =
@@ -88,6 +90,14 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "ApiModels.kt",
     apiFile: "CanonicalApi.kt",
     interfaceName: "CanonicalApi",
+  },
+  {
+    domain: "artifacts",
+    directory: generatedKotlinArtifactsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.artifacts`,
+    modelsFile: "ArtifactsModels.kt",
+    apiFile: "ArtifactsApi.kt",
+    interfaceName: "ArtifactsApi",
   },
   {
     domain: "connectors",

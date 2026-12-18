@@ -140,7 +140,7 @@ import {
 import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
 
 export type KotlinApiDomain =
-  "common" | "core" | "connectors" | "push" | "remote-devices";
+  "common" | "core" | "artifacts" | "connectors" | "push" | "remote-devices";
 
 export interface KotlinRouteBinding {
   readonly authenticated?: boolean;
@@ -510,36 +510,43 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   ...connectorBindings,
   {
+    domain: "artifacts",
     name: "artifactCatalog",
     response: "ArtifactCatalog",
     route: artifactCatalogContract.list,
   },
   {
+    domain: "artifacts",
     name: "artifactDetail",
     response: "ArtifactDetail",
     route: artifactCatalogContract.get,
   },
   {
+    domain: "artifacts",
     name: "resolveArtifactReference",
     response: "ArtifactReference",
     route: artifactReferencesContract.resolve,
   },
   {
+    domain: "artifacts",
     name: "artifactDownload",
     response: "ArtifactDownload",
     route: artifactDownloadsContract.download,
   },
   {
+    domain: "artifacts",
     name: "artifactSitePreview",
     response: "ArtifactSitePreview",
     route: hostContract.sitePreview,
   },
   {
+    domain: "artifacts",
     name: "artifactVisibility",
     response: "ArtifactVisibility",
     route: artifactAccessContract.getVisibility,
   },
   {
+    domain: "artifacts",
     name: "updateArtifactVisibility",
     response: "ArtifactVisibility",
     request: "ArtifactVisibilityUpdate",
@@ -563,6 +570,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: sharedThreadVisibilityContract.update,
   },
   {
+    domain: "artifacts",
     name: "artifactSiteUrl",
     response: "ArtifactSiteUrl",
     route: hostContract.siteUrl,
@@ -1451,36 +1459,43 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     }),
   ).values(),
   {
+    domain: "artifacts",
     name: "ArtifactCatalog",
     schema: artifactCatalogContract.list.responses[200],
     direction: "output",
   },
   {
+    domain: "artifacts",
     name: "ArtifactDetail",
     schema: artifactCatalogContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "artifacts",
     name: "ArtifactReference",
     schema: artifactReferencesContract.resolve.responses[200],
     direction: "output",
   },
   {
+    domain: "artifacts",
     name: "ArtifactDownload",
     schema: artifactDownloadsContract.download.responses[200],
     direction: "output",
   },
   {
+    domain: "artifacts",
     name: "ArtifactSitePreview",
     schema: hostContract.sitePreview.responses[200],
     direction: "output",
   },
   {
+    domain: "artifacts",
     name: "ArtifactVisibility",
     schema: artifactAccessContract.getVisibility.responses[200],
     direction: "output",
   },
   {
+    domain: "artifacts",
     name: "ArtifactVisibilityUpdate",
     schema: artifactAccessContract.updateVisibility.body,
     direction: "input",
@@ -1506,6 +1521,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "artifacts",
     name: "ArtifactSiteUrl",
     schema: hostContract.siteUrl.responses[200],
     direction: "output",

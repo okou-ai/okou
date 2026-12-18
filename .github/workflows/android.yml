@@ -226,6 +226,7 @@ jobs:
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
           android/core/api/build/test-results/test
+          android/core/api-artifacts/build/test-results/test
           android/core/api-common/build/test-results/test
           android/core/api-connectors/build/test-results/test
           android/core/api-push/build/test-results/test

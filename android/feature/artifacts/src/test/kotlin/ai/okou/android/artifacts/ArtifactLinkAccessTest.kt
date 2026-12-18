@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -69,7 +68,7 @@ class ArtifactLinkAccessTest {
             val updated = editor.state.first { !it.refreshing }
             assertEquals(ArtifactLinkPhase.Ready, updated.phase)
             assertEquals(ArtifactAudience.PUBLIC, updated.usable?.audience)
-            assertEquals(ArtifactVisibilityAudienceRole.VIEWER, updated.usable?.audienceRole)
+            assertEquals(ArtifactAudienceRole.VIEWER, updated.usable?.audienceRole)
         }
     }
 
@@ -263,9 +262,9 @@ class ArtifactLinkAccessTest {
             editor.refresh()
             testScheduler.runCurrent()
             assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
-            editor.selectRole(ArtifactVisibilityAudienceRole.EDITOR)
+            editor.selectRole(ArtifactAudienceRole.EDITOR)
             val editorDraft =
-                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactVisibilityAudienceRole.EDITOR)
+                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.EDITOR)
             assertEquals(editorDraft, editor.state.value.draft)
             releaseRefresh.countDown()
             assertEquals(editorDraft, editor.state.first { !it.refreshing }.draft)
@@ -275,7 +274,7 @@ class ArtifactLinkAccessTest {
             val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
             assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
             assertEquals(
-                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactVisibilityAudienceRole.VIEWER),
+                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER),
                 changedServer.draft,
             )
         }
@@ -314,7 +313,7 @@ class ArtifactLinkAccessTest {
             assertEquals(ArtifactAudience.ORGANIZATION, link.audience)
             assertEquals("Launch team", link.organization)
             assertEquals(ArtifactLinkVersion.CurrentSite, link.version)
-            assertEquals(ArtifactVisibilityAudienceRole.VIEWER, link.audienceRole)
+            assertEquals(ArtifactAudienceRole.VIEWER, link.audienceRole)
         }
     }
 
