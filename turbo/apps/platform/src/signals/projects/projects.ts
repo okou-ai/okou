@@ -385,13 +385,11 @@ export const createProject$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const projects = get(projects$);
-    signal.throwIfAborted();
     const { fromThreadId } = dialog;
     const owner = get(projectState$);
     const eventId = operation();
     const createdAt = nowDate().toISOString();
-    const sortOrder = lastProjectSortOrder(projects);
+    const sortOrder = lastProjectSortOrder(get(projects$));
     const confirmation = accept(
       get(apiClient$)(projectsContract).create({
         body: {
@@ -408,9 +406,6 @@ export const createProject$ = command(
       [201],
       signal,
     );
-    // Keep the selection editable until the server confirms the folder binding.
-    const binding = folder ? await confirmation : null;
-    signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {
       return [
         ...events,
@@ -426,20 +421,11 @@ export const createProject$ = command(
             updatedAt: createdAt,
           },
           confirmation,
-          confirmed: binding !== null,
+          confirmed: false,
         },
       ];
     });
     set(expandProject$, eventId);
-    if (folder?.homePath) {
-      await set(
-        rememberProjectHome$,
-        folder.connectionId,
-        folder.homePath,
-        signal,
-      );
-      signal.throwIfAborted();
-    }
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === fromThreadId;
     });
@@ -458,17 +444,21 @@ export const createProject$ = command(
         pathParams: { projectId: eventId },
       });
     }
-    if (binding) {
-      return binding.body;
-    }
-    const result = await confirmation;
+    await confirmation;
     signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {
       return events.map((event) => {
         return event.id === eventId ? { ...event, confirmed: true } : event;
       });
     });
-    return result.body;
+    if (folder?.homePath) {
+      await set(
+        rememberProjectHome$,
+        folder.connectionId,
+        folder.homePath,
+        signal,
+      );
+    }
   },
 );
 export const reorderProject$ = command(
