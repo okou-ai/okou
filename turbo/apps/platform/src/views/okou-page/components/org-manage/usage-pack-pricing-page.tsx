@@ -1080,7 +1080,6 @@ function PlanHighlights({
   readonly plan: UsagePackPlanDisplay;
   readonly security: boolean;
 }) {
-  const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
   const { tier } = plan;
@@ -1096,19 +1095,12 @@ function PlanHighlights({
       : []),
   ];
   if (security && tier === "team") {
-    if (
-      switches.state === "hasData" &&
-      switches.data[FeatureSwitchKey.ComputerAccessLimit]
-    ) {
-      highlights.unshift(
-        i18n.t(($) => {
-          return $.settings.workspace.security.computerLimit;
-        }),
-      );
-    }
     highlights.unshift(
       i18n.t(($) => {
         return $.settings.workspace.security.title;
+      }),
+      i18n.t(($) => {
+        return $.settings.workspace.security.computerLimit;
       }),
     );
   }

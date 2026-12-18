@@ -1,8 +1,5 @@
 import { computerAccessHours } from "@okouai/api-contracts/validators/computer-access";
-import {
-  computerAccessLimitAllowed,
-  computerAccessRollout$,
-} from "../services/computer-access-limit";
+import { computerAccessLimitAllowed } from "../services/computer-access-limit";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { remoteDeviceStatementTime } from "../services/remote-device-access";
 import { and, eq, sql } from "drizzle-orm";
@@ -251,7 +248,7 @@ const setReverification$ = command(
 const setComputerAccessLimit$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin" || !(await get(computerAccessRollout$))) {
+    if (auth.orgRole !== "admin") {
       return {
         status: 403 as const,
         body: {

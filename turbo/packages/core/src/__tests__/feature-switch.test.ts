@@ -280,9 +280,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.PiDelegation].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.NodeTunnelV3].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.ComputerAccessLimit].rolloutStage).toBe(
-      "released",
-    );
   });
 });
 
