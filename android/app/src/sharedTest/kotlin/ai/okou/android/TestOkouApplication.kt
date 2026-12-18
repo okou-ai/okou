@@ -121,6 +121,7 @@ open class TestOkouApplication : OkouApplication() {
         incomingShares.clear()
         notificationTaps.clear()
         appEntries.clear()
+        shutdownHomeScreenSyncIfInitialized()
         dynamicShortcutsOverride = null
         widgetSnapshotStoreOverride = null
         widgetSnapshotPublisherOverride = null

@@ -726,7 +726,7 @@ class MainActivityAppEntryTest {
                     widgetStore.latest?.workspaceId == "org-a"
             }
 
-            // Switching workspace starts SessionModel #1's clear on HomeScreenMaintenance.
+            // Switching workspace starts SessionModel #1's clear on HomeScreenSync.
             auth.state.value =
                 testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-b")
                     .copy(membershipAccess = membershipAccess)
