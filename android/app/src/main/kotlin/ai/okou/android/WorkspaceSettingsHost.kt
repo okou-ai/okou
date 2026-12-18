@@ -236,9 +236,9 @@ internal fun WorkspaceTwoPaneHost(
                             !session.conversationMissing &&
                             !frame.lostInMemoryArtifactPreview,
                     onBack = backNavigation.detailBackAction,
-                ) { page ->
+                ) { route ->
                     val interactive = LocalDestinationInteractive.current
-                    when (page) {
+                    when (val page = route.page) {
                         is WorkspaceDetailPage.Hub ->
                             WorkspaceHubDetailHost(
                                 kind = page.kind,
@@ -260,7 +260,12 @@ internal fun WorkspaceTwoPaneHost(
                                 fullCodeReader = fullCodeReader,
                             )
                         is WorkspaceDetailPage.Main ->
-                            WorkspaceMainDetailHost(page = page, state = state, frame = frame)
+                            WorkspaceMainDetailHost(
+                                route = route,
+                                page = page,
+                                state = state,
+                                frame = frame,
+                            )
                     }
                 },
         )

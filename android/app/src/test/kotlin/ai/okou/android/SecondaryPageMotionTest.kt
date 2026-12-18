@@ -78,7 +78,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             target = conversation,
             exitingTag = "conversation_find",
             settledStart = paneStart,
-            push = false,
+            push = true,
             imeHeight = 0.dp,
             list = chatList,
             listBounds = listBounds,
@@ -91,7 +91,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             target = find,
             exitingTag = "conversation",
             settledStart = paneStart,
-            push = true,
+            push = false,
             list = chatList,
             listBounds = listBounds,
             onMidMotion = {
@@ -149,6 +149,100 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
         compose.onNode(hasText("Personal chat") and detailTitle).assertIsDisplayed()
         awaitText("Project update", partial = true)
+        assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun cyclicConversationLinkPushesPopsAndClearsOntoSameChatWithoutCrash() {
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    thread = CHAT_PERSONAL,
+                    payload = """{"content":"[Open project chat](/chats/$CHAT_IN_PROJECT)"}""",
+                ),
+            ),
+        )
+        app.fixture.setHistoryEvents(
+            CHAT_IN_PROJECT,
+            listOf(
+                historyEventWire(
+                    thread = CHAT_IN_PROJECT,
+                    payload = """{"content":"[Return to personal](/chats/$CHAT_PERSONAL)"}""",
+                ),
+            ),
+        )
+        openPersonalChat("Open project chat", partial = true)
+        val chatList = tag("chat_list")
+        val listBounds = chatList.getUnclippedBoundsInRoot()
+        val conversation = tag("conversation")
+        val paneStart = conversation.getUnclippedBoundsInRoot().left
+
+        fun checkConversationSlide(push: Boolean, navigate: () -> Unit) {
+            withPausedClock {
+                navigate()
+                compose.mainClock.advanceTimeBy(48)
+                val activeLeft = conversation.getUnclippedBoundsInRoot().left
+                val allLefts =
+                    compose
+                        .onAllNodesWithTag("conversation", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .map { with(compose.density) { it.positionInRoot.x.toDp() } }
+                assertEquals(
+                    "Expected entering and exiting conversation nodes, saw $allLefts",
+                    2,
+                    allLefts.size,
+                )
+                val exitingLeft = allLefts.first { it != activeLeft }
+                if (push) {
+                    assertTrue(
+                        "Expected pushed chat to enter right of $paneStart, saw $activeLeft",
+                        activeLeft > paneStart,
+                    )
+                    assertTrue(
+                        "Expected departing chat underlay to parallax left of $paneStart, saw $exitingLeft",
+                        exitingLeft < paneStart,
+                    )
+                } else {
+                    assertTrue(
+                        "Expected returning chat underlay to parallax from left of $paneStart, saw $activeLeft",
+                        activeLeft < paneStart,
+                    )
+                    assertTrue(
+                        "Expected exiting chat to slide right of $paneStart, saw $exitingLeft",
+                        exitingLeft > paneStart,
+                    )
+                }
+                assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+                compose.mainClock.advanceTimeBy(300)
+            }
+            conversation.assertIsDisplayed()
+            assertEquals(paneStart.value, conversation.getUnclippedBoundsInRoot().left.value, 1f)
+        }
+
+        checkConversationSlide(push = true) {
+            text("Open project chat", substring = true).performFirstLinkClick()
+        }
+        awaitText("Return to personal", partial = true)
+
+        checkConversationSlide(push = true) {
+            text("Return to personal", substring = true).performFirstLinkClick()
+        }
+        awaitText("Open project chat", partial = true)
+
+        // Popping from cyclic Chat A -> Chat B must run a strict prefix Pop back to Chat B.
+        checkConversationSlide(push = false) { desc("Back").performClick() }
+        awaitText("Return to personal", partial = true)
+
+        // Enter cyclic Chat A again, then click Chat A directly in the sidebar so the link stack
+        // clears onto the same thread without colliding in SaveableStateHolder.
+        text("Return to personal", substring = true).performFirstLinkClick()
+        awaitText("Open project chat", partial = true)
+        compose
+            .onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
+            .performClick()
+        awaitText("Open project chat", partial = true)
+        desc("Back").assertDoesNotExist()
         assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
     }
 
@@ -376,14 +470,28 @@ internal class SecondaryPageDirectionTest {
     @Test
     fun contextualLinksPushAndPopAfterTheReturnHistoryReachesItsLimit() {
         val origin = main(original, linkDepth = 16)
-        assertPushPop(origin, main(peer, linkDepth = 17))
+        assertPushPop(origin, main(peer, linkDepth = 17), stackDriven = false)
         assertInPlace(origin, main(peer, linkGeneration = 1))
+        assertNull(
+            workspaceDetailTransition(
+                origin,
+                main(peer, linkGeneration = 1),
+                WorkspacePageDirection.Pop,
+            ),
+        )
     }
 
     @Test
     fun peerSelectionAnchorAndComposerHandoffUpdateInPlace() {
         val origin = main(original)
         assertInPlace(origin, main(peer), main(original, linkDepth = 1))
+        assertNull(
+            workspaceDetailTransition(
+                origin,
+                main(original, linkDepth = 1),
+                WorkspacePageDirection.Push,
+            ),
+        )
         val draft = main(WorkspaceTarget.NewChat(null), composerKey = "draft")
         val confirmed = main(original, composerKey = "draft")
         assertEquals(draft.key, confirmed.key)
@@ -415,6 +523,11 @@ internal class SecondaryPageDirectionTest {
                     ),
             )
         assertPushPop(conversation, find)
+        val findMatch = main(original, findMatch = true)
+        assertPushPop(find, findMatch)
+        assertNull(
+            workspaceDetailTransition(findMatch, conversation, WorkspacePageDirection.Pop),
+        )
         assertInPlace(find, main(peer))
         assertPushPop(
             conversation,
@@ -467,14 +580,23 @@ internal class SecondaryPageDirectionTest {
         to: WorkspaceDetailRoute,
         motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
         returnTo: WorkspaceDetailRoute = from,
+        stackDriven: Boolean = true,
     ) {
         assertEquals(
             WorkspacePageTransition(WorkspacePageDirection.Push, motion),
-            workspaceDetailTransition(from, to),
+            workspaceDetailTransition(
+                from,
+                to,
+                if (stackDriven) WorkspacePageDirection.Push else null,
+            ),
         )
         assertEquals(
             WorkspacePageTransition(WorkspacePageDirection.Pop, motion),
-            workspaceDetailTransition(to, returnTo),
+            workspaceDetailTransition(
+                to,
+                returnTo,
+                if (stackDriven) WorkspacePageDirection.Pop else null,
+            ),
         )
     }
 
@@ -485,7 +607,7 @@ internal class SecondaryPageDirectionTest {
         destinations.forEach { destination ->
             assertNull(
                 "Expected in-place transition from $from to $destination",
-                workspaceDetailTransition(from, destination),
+                workspaceDetailTransition(from, destination, null),
             )
         }
     }
@@ -510,9 +632,10 @@ internal class SecondaryPageDirectionTest {
         linkDepth: Int = 0,
         linkGeneration: Int = 0,
         composerKey: String? = target.toString(),
+        findMatch: Boolean = false,
     ) =
         WorkspaceDetailRoute(
-            WorkspaceDetailPage.Main(target, composerKey),
+            WorkspaceDetailPage.Main(target, composerKey, findMatch = findMatch),
             linkDepth,
             linkGeneration,
         )

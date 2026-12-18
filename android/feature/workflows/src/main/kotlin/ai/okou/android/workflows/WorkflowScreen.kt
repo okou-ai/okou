@@ -20,8 +20,6 @@ import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
@@ -338,16 +336,6 @@ fun WorkflowDetailHost(
         backStack = backStack,
         modifier = modifier.fillMaxSize(),
         onBack = if (cleanEditorBack) ::exitEditor else null,
-        transition = { from, to ->
-            when {
-                from.workflowId != to.workflowId -> null
-                from.editorPageKey == null && to.editorPageKey != null ->
-                    WorkspacePageTransition(WorkspacePageDirection.Push)
-                from.editorPageKey != null && to.editorPageKey == null ->
-                    WorkspacePageTransition(WorkspacePageDirection.Pop)
-                else -> null
-            }
-        },
     ) { page ->
         val editor =
             if (page.editorPageKey != null) {

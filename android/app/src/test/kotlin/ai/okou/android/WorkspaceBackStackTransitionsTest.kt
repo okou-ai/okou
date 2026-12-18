@@ -326,9 +326,10 @@ internal class WorkspaceBackStackTransitionsTest {
     }
 
     @Test
-    fun resolveContextualBackPageAndBuildDetailBackStack() {
+    fun resolveContextualBackPagesAndBuildDetailBackStack() {
         val origin = WorkspaceNavigation(WorkspaceTarget.Chat("chat-origin"))
-        assertNull(
+        assertEquals(
+            emptyList<WorkspaceDetailPage>(),
             contextualBack(
                 linked = true,
                 recovery = origin,
@@ -338,7 +339,7 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertEquals(
-            mainPage(WorkspaceTarget.Chat("chat-origin")),
+            listOf(mainPage(WorkspaceTarget.Chat("chat-origin"))),
             contextualBack(
                 linked = false,
                 recovery = origin,
@@ -348,7 +349,20 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertEquals(
-            WorkspaceDetailPage.Hub(HubDetailKind.Artifact),
+            listOf(
+                mainPage(WorkspaceTarget.ForYou),
+                mainPage(WorkspaceTarget.Chat("chat-origin")),
+            ),
+            contextualBack(
+                linked = false,
+                recovery = origin.copy(forYouReturnThread = "chat-origin"),
+                target = WorkspaceTarget.NewChat(null),
+                forYou = true,
+                artifact = "chat-a",
+            ),
+        )
+        assertEquals(
+            listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact)),
             contextualBack(target = WorkspaceTarget.Chat("chat-a"), artifact = "chat-a"),
         )
 
@@ -635,7 +649,7 @@ internal class WorkspaceBackStackTransitionsTest {
         target: WorkspaceTarget,
         forYou: Boolean = false,
         artifact: String?,
-    ) = resolveContextualBackPage(linked, recovery, target, forYou, artifact, mainPage)
+    ) = resolveContextualBackPages(linked, recovery, target, forYou, artifact, mainPage)
 
     private fun linkReturn(
         threadId: String = "chat-a",

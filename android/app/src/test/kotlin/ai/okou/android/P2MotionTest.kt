@@ -71,7 +71,7 @@ internal class P2MotionTest {
                     OkouNavDisplay(
                         backStack = if (preview.value) listOf(false, true) else listOf(false),
                         modifier = Modifier.size(240.dp).testTag("viewport"),
-                        transition = { _, opening ->
+                        transition = { _, opening, _ ->
                             artifactPreviewTransition(
                                 if (opening) WorkspacePageDirection.Push
                                 else WorkspacePageDirection.Pop,

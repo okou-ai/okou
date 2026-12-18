@@ -1159,7 +1159,13 @@ internal fun rememberWorkspaceBackNavigation(
                 conversations::composerKey,
             ),
         )
-    val mainDetailPage = mainPage(target, session.newTarget)
+    val baseMainDetailPage = mainPage(target, session.newTarget)
+    val activeFindMatchVisit = findVisit?.takeIf {
+        !hub.hubShowingDirectoryDetail && it.target != null
+    }
+    val mainDetailPage =
+        if (activeFindMatchVisit != null) baseMainDetailPage.copy(findMatch = true)
+        else baseMainDetailPage
     val detailPage =
         resolveWorkspaceDetailPage(
             activeHubDetailKind = hub.activeHubDetailKind,
@@ -1175,7 +1181,7 @@ internal fun rememberWorkspaceBackNavigation(
             activeFindVisit = findVisit.takeIf { state.showingFind },
             mainDetailPage = mainDetailPage,
         )
-    val detailRoute =
+    val rawDetailRoute =
         WorkspaceDetailRoute(
             detailPage,
             linkDepth,
@@ -1198,13 +1204,18 @@ internal fun rememberWorkspaceBackNavigation(
         } else {
             emptySet()
         }
-    val mainRoute = detailRoute.copy(page = mainDetailPage)
+    val baseMainRoute = rawDetailRoute.copy(page = baseMainDetailPage)
+    val activeFindRoute = activeFindMatchVisit?.let { visit ->
+        rawDetailRoute.copy(page = WorkspaceDetailPage.Find(visit))
+    }
+    val findMatchMainRoute =
+        if (activeFindMatchVisit != null) rawDetailRoute.copy(page = mainDetailPage) else null
     val linkAncestorRoutes =
         buildLinkAncestorRoutes(
             linkReturns = linkReturns,
             linkDepth = linkDepth,
             linkGeneration = linkGeneration,
-            currentMainKey = mainRoute.key,
+            currentMainKey = baseMainRoute.key,
             resolvePage = { entry ->
                 resolveLinkReturnPage(
                     entry = entry,
@@ -1228,26 +1239,27 @@ internal fun rememberWorkspaceBackNavigation(
         if (linkReturns.isNotEmpty()) {
             linkAncestorRoutes
         } else {
-            listOfNotNull(
-                resolveContextualBackPage(
-                        hasLinkedFrom = linkedFrom != null,
-                        recoveryNewChatOrigin = recoveryNewChatOrigin,
-                        target = target,
-                        returnsToForYou = session.returnsToForYou,
-                        artifactSource = hub.artifactSource,
-                        mainPage = { mainPage(it) },
-                    )
-                    ?.takeUnless { it.key == mainRoute.key }
-                    ?.let { WorkspaceDetailRoute(it, linkDepth, linkGeneration) },
-            )
+            resolveContextualBackPages(
+                    hasLinkedFrom = linkedFrom != null,
+                    recoveryNewChatOrigin = recoveryNewChatOrigin,
+                    target = target,
+                    returnsToForYou = session.returnsToForYou,
+                    artifactSource = hub.artifactSource,
+                    mainPage = { mainPage(it) },
+                )
+                .filterNot { it.key == baseMainRoute.key }
+                .map { WorkspaceDetailRoute(it, linkDepth, linkGeneration) }
         }
     val detailBackStack =
         buildDetailBackStack(
             detailPage = detailPage,
-            detailRoute = detailRoute,
-            mainRoute = mainRoute,
+            detailRoute = rawDetailRoute,
+            mainRoute = baseMainRoute,
             baseDetailAncestors = baseDetailAncestors,
+            findRoute = activeFindRoute,
+            findMatchMainRoute = findMatchMainRoute,
         )
+    val detailRoute = detailBackStack.last()
     val detailBackSuppressed = settings != null || directTool || activeShare != null || expandedCode
     val backStep =
         resolveWorkspaceBackStep(
@@ -1280,9 +1292,7 @@ internal fun rememberWorkspaceBackNavigation(
                         actions.closeResources(returnToActions = true)
                     })
                 is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) backAction else null
-                is WorkspaceDetailPage.Main ->
-                    // Pages above a Find match can still preview the conversation.
-                    if (!searchOwnsFallbackBack && findVisit?.target == null) backAction else null
+                is WorkspaceDetailPage.Main -> if (!searchOwnsFallbackBack) backAction else null
                 is WorkspaceDetailPage.Hub -> null
             }
         }

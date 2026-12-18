@@ -277,7 +277,7 @@ internal class OkouLiveTransitionEffectsTest {
                     backStack = listOf(parent, page),
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
-                    transition = { from, to ->
+                    transition = { from, to, _ ->
                         WorkspacePageTransition(
                             if (to > from) WorkspacePageDirection.Push
                             else WorkspacePageDirection.Pop,
@@ -367,7 +367,7 @@ internal class OkouLiveTransitionEffectsTest {
                     if (showingConversation) {
                         { showingConversation = false }
                     } else null,
-                transition = { _, to ->
+                transition = { _, to, _ ->
                     WorkspacePageTransition(
                         if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
                     )
@@ -1018,7 +1018,7 @@ internal class OkouLiveTransitionEffectsTest {
                         if (showingDetail) {
                             { showingDetail = false }
                         } else null,
-                    transition = { _, to ->
+                    transition = { _, to, _ ->
                         WorkspacePageTransition(
                             if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
                         )

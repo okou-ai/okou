@@ -172,10 +172,38 @@ internal fun workspaceScreenDirection(
         else -> null
     }
 
+internal data class BackStackSlotKey(val baseKey: Any, val occurrence: Int)
+
+/**
+ * Assign unique Nav3 entry keys to a detail back stack while keeping repeated pages at deeper
+ * levels (such as `Chat A -> Resources(A) -> Chat A` or `Chat A -> Chat B -> Chat A`) intact so
+ * returning remains a strict prefix Pop without truncating older ancestors.
+ */
+internal fun assignDetailRouteSlotKeys(
+    routes: List<WorkspaceDetailRoute>,
+): List<WorkspaceDetailRoute> {
+    if (routes.size <= 1) return routes
+    val counts = HashMap<Any, Int>(routes.size)
+    return routes.map { route ->
+        val base = route.page.key
+        val occurrence = counts[base] ?: 0
+        counts[base] = occurrence + 1
+        if (occurrence == 0) {
+            if (route.stackOccurrence == 0) route else route.copy(stackOccurrence = 0)
+        } else {
+            route.copy(stackOccurrence = occurrence)
+        }
+    }
+}
+
 internal sealed interface WorkspaceDetailPage {
     data class Hub(val kind: HubDetailKind) : WorkspaceDetailPage
 
-    data class Main(val target: WorkspaceTarget, val composerKey: String?) : WorkspaceDetailPage
+    data class Main(
+        val target: WorkspaceTarget,
+        val composerKey: String?,
+        val findMatch: Boolean = false,
+    ) : WorkspaceDetailPage
 
     data class Find(val visit: ConversationFindVisit) : WorkspaceDetailPage
 
@@ -215,16 +243,20 @@ internal data class WorkspaceDetailRoute(
     val linkDepth: Int,
     val linkGeneration: Int,
     val origin: WorkspaceDetailOrigin? = null,
+    val stackOccurrence: Int = 0,
 ) {
     val key: Any
-        get() = page.key
+        get() = if (stackOccurrence == 0) page.key else BackStackSlotKey(page.key, stackOccurrence)
 }
 
 internal val WorkspaceDetailPage.key: Any
     get() =
         when (this) {
             is WorkspaceDetailPage.Hub -> "hub:${kind.name}"
-            is WorkspaceDetailPage.Main -> composerKey ?: this
+            is WorkspaceDetailPage.Main -> {
+                val baseKey = composerKey ?: this
+                if (findMatch) "find-match:$baseKey" else baseKey
+            }
             is WorkspaceDetailPage.Resources -> resourcesPageKey(threadId)
             is WorkspaceDetailPage.InlineArtifact -> stateKey
             else -> this
@@ -233,31 +265,33 @@ internal val WorkspaceDetailPage.key: Any
 internal fun workspaceDetailTransition(
     from: WorkspaceDetailRoute,
     to: WorkspaceDetailRoute,
+    stackDirection: WorkspacePageDirection?,
 ): WorkspacePageTransition? {
     if (from.key == to.key) return null
+    if (from.linkGeneration != to.linkGeneration) return null
     val source = from.page
     val destination = to.page
+    // Cross-layer jumps back onto the same conversation (e.g. closing Find directly from a match
+    // or clearing a cyclic link chain onto the same chat) snap directly instead of sliding a chat
+    // onto itself.
+    if (
+        source is WorkspaceDetailPage.Main &&
+            destination is WorkspaceDetailPage.Main &&
+            source.target == destination.target
+    ) {
+        return null
+    }
     val direction =
-        when {
-            to.linkGeneration == from.linkGeneration && to.linkDepth > from.linkDepth ->
-                WorkspacePageDirection.Push
-            to.linkGeneration == from.linkGeneration && to.linkDepth < from.linkDepth ->
-                WorkspacePageDirection.Pop
-            isConversationSubpage(source, destination) ->
-                return artifactPreviewTransition(
-                    WorkspacePageDirection.Push,
-                    destination.opensImageViewer(),
-                )
-            isConversationSubpage(destination, source) ->
-                return artifactPreviewTransition(
-                    WorkspacePageDirection.Pop,
-                    source.opensImageViewer(),
-                )
-            isContextualDestination(source, destination, to.origin) -> WorkspacePageDirection.Push
-            isContextualDestination(destination, source, from.origin) -> WorkspacePageDirection.Pop
-            else -> return null
-        }
-    return WorkspacePageTransition(direction)
+        stackDirection
+            ?: when {
+                to.linkDepth > from.linkDepth -> WorkspacePageDirection.Push
+                to.linkDepth < from.linkDepth -> WorkspacePageDirection.Pop
+                else -> return null
+            }
+    val image =
+        if (direction == WorkspacePageDirection.Push) destination.opensImageViewer()
+        else source.opensImageViewer()
+    return artifactPreviewTransition(direction, image)
 }
 
 private fun WorkspaceDetailPage.opensImageViewer(): Boolean =
@@ -265,45 +299,6 @@ private fun WorkspaceDetailPage.opensImageViewer(): Boolean =
         is WorkspaceDetailPage.InlineArtifact -> opensImage
         is WorkspaceDetailPage.DraftPreview -> visit.target is ChatDraftPreviewTarget.Images
         else -> false
-    }
-
-private fun isConversationSubpage(
-    source: WorkspaceDetailPage,
-    destination: WorkspaceDetailPage,
-): Boolean {
-    val main = source as? WorkspaceDetailPage.Main ?: return false
-    val threadId = (main.target as? WorkspaceTarget.Chat)?.id
-    return when (destination) {
-        is WorkspaceDetailPage.Find -> threadId == destination.visit.threadId
-        is WorkspaceDetailPage.Resources -> threadId == destination.threadId
-        is WorkspaceDetailPage.FullCode -> threadId == destination.visit.threadId
-        is WorkspaceDetailPage.InlineArtifact -> main.key == destination.ownerKey
-        is WorkspaceDetailPage.DraftPreview -> main.key == destination.ownerKey
-        else -> false
-    }
-}
-
-private fun isContextualDestination(
-    source: WorkspaceDetailPage,
-    destination: WorkspaceDetailPage,
-    origin: WorkspaceDetailOrigin?,
-): Boolean =
-    when (origin) {
-        WorkspaceDetailOrigin.ForYou ->
-            source is WorkspaceDetailPage.Main &&
-                source.target == WorkspaceTarget.ForYou &&
-                destination is WorkspaceDetailPage.Main &&
-                destination.target is WorkspaceTarget.Chat
-        WorkspaceDetailOrigin.HubArtifact ->
-            source == WorkspaceDetailPage.Hub(HubDetailKind.Artifact) &&
-                destination is WorkspaceDetailPage.Main &&
-                destination.target is WorkspaceTarget.Chat
-        is WorkspaceDetailOrigin.Recovery ->
-            source is WorkspaceDetailPage.Main &&
-                source.target == origin.target &&
-                destination is WorkspaceDetailPage.Main &&
-                destination.target is WorkspaceTarget.NewChat
-        null -> false
     }
 
 /**
