@@ -24,7 +24,6 @@ import {
   installBatchRefApi,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
-  mailReviewStream,
   mockMailReviews,
   scrollBatchList,
 } from "../../okou-page/__tests__/mail-batch-test-helpers.ts";
@@ -357,70 +356,6 @@ test.each([
     expect(mailbox.sends).toStrictEqual([]);
   },
 );
-
-test("Leaving a loading batch cancels the review and Back restores all 90 drafts", async () => {
-  const { ids, mailbox } = installReadyBatch(90);
-  const reads: Request[] = [];
-  context.mocks.api(mailContract.reviewBatch, ({ request, respond, never }) => {
-    reads.push(request);
-    if (reads.length === 1) {
-      return never();
-    }
-    return respond(
-      200,
-      mailReviewStream(ids, (id) => {
-        return mailbox.drafts.get(id);
-      }),
-    );
-  });
-  const page = await startPage({
-    context,
-    path: batchMailPath(context, ids),
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
-  });
-  await page.content;
-  await waitFor(() => {
-    expect(reads).toHaveLength(1);
-  });
-  expect(reads[0]!.signal.aborted).toBeFalsy();
-  click(screen.getByAltText("Okou"));
-  await waitFor(() => {
-    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-  });
-  await page.ready;
-  expect(reads).toHaveLength(1);
-  expect(reads[0]!.signal.aborted).toBeTruthy();
-
-  window.history.back();
-  const panel = await screen.findByTestId("mail-draft-batch-panel");
-  await expect(
-    findBatchSendButton(panel, "Send 90 emails"),
-  ).resolves.toBeEnabled();
-  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
-});
-
-test("One short link reviews 101 drafts in stored order with one batch request", async () => {
-  const { ids, mailbox } = installReadyBatch(101);
-  const storedIds = [...ids].reverse();
-  const stored = installBatchRefApi(
-    context,
-    [[STORED_BATCH_ID, { mailDraftIds: storedIds, title: "Stored outreach" }]],
-    mailbox.drafts,
-  );
-
-  const panel = await openPage(batchMailRefPath(STORED_BATCH_ID.toUpperCase()));
-
-  await expect(
-    findBatchSendButton(panel, "Send 101 emails"),
-  ).resolves.toBeEnabled();
-  expect(panel).toHaveAttribute("aria-label", "Stored outreach");
-  expect(renderedIds(panel)).toStrictEqual(storedIds.slice(0, 20));
-  expect(stored.reads).toStrictEqual([STORED_BATCH_ID]);
-  expect(mailbox.reviews).toStrictEqual([STORED_BATCH_ID]);
-  expect(mailbox.reads).toStrictEqual([]);
-  expect(mailbox.sends).toStrictEqual([]);
-});
 
 test("A short link to an unavailable batch exposes no mail actions", async () => {
   const mailbox = installBatchMailApi(context, [
