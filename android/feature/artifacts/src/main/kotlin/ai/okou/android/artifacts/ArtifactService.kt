@@ -194,6 +194,8 @@ sealed interface ArtifactContent {
 
     data object ZipTooManyEntries : ArtifactContent
 
+    data object ZipUnsafe : ArtifactContent
+
     data object ZipInvalid : ArtifactContent
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
@@ -258,8 +260,11 @@ data class ArtifactAccess(
     val isPdf: Boolean
         get() = url != null && artifactFileTypeForFilename(type, name) == "application/pdf"
 
+    val archiveFormat: ArchiveFormat?
+        get() = if (url != null) detectArchiveFormat(type, name) else null
+
     val isZip: Boolean
-        get() = url != null && isZipFile(type, name)
+        get() = archiveFormat != null
 }
 
 data class ChatUploadGrant(
@@ -755,10 +760,11 @@ class ArtifactService(
             resolvedType?.startsWith("video/") == true ||
                 resolvedType?.startsWith("audio/") == true ||
                 resolvedType == "application/pdf" ||
-                (resolvedType != null && isZipMimeType(resolvedType)) ||
+                (resolvedType != null &&
+                    detectArchiveFormat(resolvedType, reference.filename) != null) ||
                 externalVideoMimeType(url) != null ||
                 url.pathSegments.lastOrNull()?.fileExtension() == "pdf" ||
-                url.pathSegments.lastOrNull()?.fileExtension() == "zip"
+                url.pathSegments.lastOrNull()?.let(::archiveFormatForFilename) != null
         ) {
             return ArtifactThumbnailRead(version)
         }
@@ -1381,16 +1387,9 @@ private val mediaExtensionTypes =
         "opus" to "audio/opus",
         "pdf" to "application/pdf",
         "zip" to "application/zip",
+        "tar" to "application/x-tar",
+        "tgz" to "application/gzip",
     )
-
-private val zipMimeTypes =
-    setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
-
-fun isZipMimeType(type: String): Boolean =
-    type.substringBefore(';').trim().lowercase(Locale.ROOT) in zipMimeTypes
-
-fun isZipFile(contentType: String, filename: String): Boolean =
-    isZipMimeType(artifactFileTypeForFilename(contentType, filename))
 
 fun externalVideoMimeType(url: HttpUrl): String? {
     val ext = url.pathSegments.lastOrNull()?.fileExtension().orEmpty()
@@ -1410,6 +1409,13 @@ private fun HttpUrl.filenameWithExtension(): String? =
     pathSegments.lastOrNull()?.takeIf(String::hasFileExtension)
 
 fun artifactFileTypeForFilename(contentType: String, filename: String): String {
+    val normalizedType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    if (
+        (normalizedType == "application/octet-stream" || normalizedType.isEmpty()) &&
+            archiveFormatForFilename(filename) == ArchiveFormat.TarGz
+    ) {
+        return "application/gzip"
+    }
     val extension = filename.fileExtension()
     val resolved = artifactFileType(contentType, extension)
     if (
@@ -1443,7 +1449,7 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
         type.startsWith("video/") -> ArtifactKind.Video
         type.startsWith("audio/") -> ArtifactKind.Audio
         type == "application/pdf" -> ArtifactKind.Pdf
-        isZipMimeType(type) -> ArtifactKind.Zip
+        detectArchiveFormat(type, filename) != null -> ArtifactKind.Zip
         extension == "pptx" -> ArtifactKind.PresentationFile
         else -> ArtifactKind.File
     }

@@ -74,7 +74,7 @@
     <string name="artifact_pdf_link_title">¿Abrir enlace?</string>
     <string name="artifact_pdf_link_open">Abrir</string>
     <string name="artifact_pdf_link_unsupported">No se pudo abrir este enlace.</string>
-    <string name="artifact_zip">Archivo ZIP</string>
+    <string name="artifact_zip">Archivo comprimido</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="one">%d archivo</item>
         <item quantity="many">%d archivos</item>
@@ -86,10 +86,10 @@
         <item quantity="other">%d cifrados</item>
     </plurals>
     <string name="artifact_zip_encrypted_label">Cifrado</string>
-    <string name="artifact_zip_all_encrypted_notice">Todos los archivos de este archivo ZIP están cifrados y no se pueden previsualizar.</string>
-    <string name="artifact_zip_empty">Este archivo ZIP está vacío</string>
+    <string name="artifact_zip_all_encrypted_notice">Todos los archivos de este archivo comprimido están cifrados y no se pueden previsualizar.</string>
+    <string name="artifact_zip_empty">Este archivo comprimido está vacío</string>
     <string name="artifact_zip_too_large">Los archivos de más de 32 MB no se pueden previsualizar</string>
-    <string name="artifact_zip_invalid">No se pudo abrir este archivo ZIP</string>
+    <string name="artifact_zip_invalid">No se pudo abrir este archivo comprimido</string>
     <string name="artifact_zip_too_many_entries">Este archivo tiene demasiados elementos para previsualizarlo</string>
     <string name="artifact_text_truncated_of_total_exportable">Se muestran los primeros %1$s de %2$s. Guarda o abre el archivo para ver el contenido completo.</string>
     <string name="artifact_text_truncated_of_total">Se muestran los primeros %1$s de %2$s.</string>

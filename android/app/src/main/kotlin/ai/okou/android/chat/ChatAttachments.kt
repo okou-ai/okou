@@ -2,10 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.ArtifactDocumentFormat
+import ai.okou.android.artifacts.archiveFormatForFilename
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
+import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
-import ai.okou.android.artifacts.isZipMimeType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -86,8 +87,8 @@ internal val String.isAttachmentAudio: Boolean
 internal val String.isAttachmentPdf: Boolean
     get() = substringBefore(';').trim().equals("application/pdf", ignoreCase = true)
 
-internal val String.isAttachmentZip: Boolean
-    get() = isZipMimeType(this)
+internal fun isAttachmentArchive(contentType: String, filename: String): Boolean =
+    detectArchiveFormat(contentType, filename) != null
 
 private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
 
@@ -189,6 +190,10 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         resolvedDocumentFormat != ArtifactDocumentFormat.PlainText &&
             resolvedDocumentFormat == artifactDocumentFormat(FallbackAttachmentMimeType, base)
     ) {
+        return base
+    }
+    val resolvedArchiveFormat = detectArchiveFormat(resolvedMime, base)
+    if (resolvedArchiveFormat != null && resolvedArchiveFormat == archiveFormatForFilename(base)) {
         return base
     }
     val dot = base.lastIndexOf('.')

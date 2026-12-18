@@ -74,7 +74,7 @@
     <string name="artifact_pdf_link_title">打开链接？</string>
     <string name="artifact_pdf_link_open">打开</string>
     <string name="artifact_pdf_link_unsupported">无法打开此链接。</string>
-    <string name="artifact_zip">ZIP 压缩包</string>
+    <string name="artifact_zip">压缩包</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">%d 个文件</item>
     </plurals>
@@ -85,7 +85,7 @@
     <string name="artifact_zip_all_encrypted_notice">此压缩包中的所有文件均已加密，无法预览。</string>
     <string name="artifact_zip_empty">此压缩包为空</string>
     <string name="artifact_zip_too_large">超过 32 MB 的压缩包无法预览</string>
-    <string name="artifact_zip_invalid">无法打开此 ZIP 压缩包</string>
+    <string name="artifact_zip_invalid">无法打开此压缩包</string>
     <string name="artifact_zip_too_many_entries">此压缩包内文件过多，无法预览</string>
     <string name="artifact_text_truncated_of_total_exportable">当前仅显示前 %1$s（共 %2$s）。保存或打开文件可查看完整内容。</string>
     <string name="artifact_text_truncated_of_total">当前仅显示前 %1$s（共 %2$s）。</string>
