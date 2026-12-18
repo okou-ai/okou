@@ -1060,6 +1060,113 @@ describe("node tunnel routes", () => {
     return { publicKeyBase64Url, seedBase64Url };
   };
 
+  it("uses independent presence and a generation-bound single-use pairing on a dual host", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const installationId = randomUUID();
+    const { connection, v3Channel } = await hosts.startComputerUseHost(owner, {
+      rendezvous: true,
+      installationId,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        NODE_TUNNEL_V3_CAPABILITY,
+        "node.service.v1",
+        "node.resources.v1",
+        "node.terminal.v1",
+        "node.v3.presence.v1",
+      ],
+      irohTransport: makeIrohTransport(installationId).transport,
+    });
+    const connectionId = connection.hostId;
+    const prefix = `/v1/nodes/${connectionId}/${connection.connectionGeneration}/`;
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: 409 });
+      }),
+      http.post("*" + prefix + "event", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const sessionId = randomUUID();
+    const pair = () => {
+      return nodeTunnelApi.pairStream({
+        headers,
+        body: { connectionId, sessionId, operation: "terminal" },
+      });
+    };
+    await accept(pair(), [409]);
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: { connectionId, services: ["svc:meta", "svc:fs"] },
+      }),
+      [200],
+    );
+    const issued = await accept(pair(), [200]);
+    const ticket = `${owner.orgId}:${owner.userId}:owner/${sessionId}/svc:terminal/${issued.body.pairId}`;
+    expect(
+      (
+        await hosts.v3Pair(
+          connection,
+          ticket.replace("svc:terminal", "svc:screen"),
+        )
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await hosts.v3Pair(
+          {
+            ...connection,
+            connectionGeneration: connection.connectionGeneration + 1,
+          },
+          ticket,
+        )
+      ).status,
+    ).toBe(409);
+    expect((await hosts.v3Pair(connection, ticket)).body).toStrictEqual({
+      pairingKey: issued.body.pairingKey,
+    });
+    expect((await hosts.v3Pair(connection, ticket)).status).toBe(409);
+    const initial = await hosts.v3Access(connection);
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const params = { deviceId: connectionId };
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    expect((await hosts.v3Access(connection)).body).toStrictEqual({
+      control: initial.body.control + 1,
+      network: initial.body.network,
+    });
+    expect(
+      publishedChannelMessages(context.mocks, "accessChanged"),
+    ).toContainEqual({ channel: v3Channel, payload: null });
+  });
+
   it("registers verified iroh v3 hosts and mints eid-bound tickets + relay.okou.site relays + 24-hour relay tokens", async () => {
     const { publicKeyBase64Url } = setupOkouRelayEnv();
     const v2Owner = member();

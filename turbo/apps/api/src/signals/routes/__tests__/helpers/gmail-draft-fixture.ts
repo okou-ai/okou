@@ -134,6 +134,7 @@ export function createGmailDraftFixture(context: TestContext) {
   async function connectGmail(
     actor: ApiTestUser,
     options: {
+      readonly connectorSlug?: "gmail" | "google-gmail-mcp";
       readonly subject?: string;
       readonly email?: string;
       readonly grantedScope?: string;
@@ -186,17 +187,21 @@ export function createGmailDraftFixture(context: TestContext) {
         ),
       );
     }
-    const started = await connectors.startOauth(actor, "gmail", "oauth");
-    const callback = await connectors.completeOauthCallbackResult("gmail", {
-      code: "authorized",
-      state: oauthState(started.authorizationUrl),
-    });
+    const connectorSlug = options.connectorSlug ?? "gmail";
+    const started = await connectors.startOauth(actor, connectorSlug, "oauth");
+    const callback = await connectors.completeOauthCallbackResult(
+      connectorSlug,
+      {
+        code: "authorized",
+        state: oauthState(started.authorizationUrl),
+      },
+    );
     expect(callback.body.status).toBe("success");
     const completed = await accept(
       accounts.oauthCompletion({
         headers: as(actor),
         params: { attemptId: started.oauthAttemptId },
-        query: { kind: "builtin", connectorSlug: "gmail" },
+        query: { kind: "builtin", connectorSlug },
       }),
       [200],
     );
@@ -279,5 +284,32 @@ export function createGmailDraftFixture(context: TestContext) {
     draftOf,
     listThread,
     send,
+  };
+}
+
+export function gmailSendApproval() {
+  return {
+    resultType: "input_required",
+    requestState: "google-private-state",
+    inputRequests: {
+      approval_choice: {
+        method: "elicitation/create",
+        params: {
+          mode: "form",
+          message: "Review this email",
+          requestedSchema: {
+            type: "object",
+            required: ["approval_choice"],
+            properties: {
+              approval_choice: {
+                type: "string",
+                enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                enumNames: ["Allow once", "Deny"],
+              },
+            },
+          },
+        },
+      },
+    },
   };
 }

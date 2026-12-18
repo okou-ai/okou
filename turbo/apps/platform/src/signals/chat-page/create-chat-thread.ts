@@ -123,7 +123,11 @@ import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
-import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
+import { readQuestionAnswer } from "./chat-question-answer.ts";
+import {
+  createElicitationActionCardSignalsRegistry,
+  type ElicitationActionDescriptor,
+} from "./elicitation-action-block.ts";
 import {
   createOptionsActionCardSignalsRegistry,
   type OptionsSelectionReceipts,
@@ -608,6 +612,7 @@ const registerUserMessageRenderDocument$ = command(
     document: UserMessageDocument,
     registries: UserMessagePartRegistries,
     contextType: ChatEvent["contextType"],
+    question: ElicitationActionDescriptor | undefined,
   ): UserMessageRenderDocument => {
     const readableDocument = userMessageDocumentSchema.parse(document);
     const visualizationPreferences = readableDocument.parts
@@ -622,10 +627,20 @@ const registerUserMessageRenderDocument$ = command(
     const clips = readableDocument.parts.flatMap((part) => {
       return part.type === "voice" ? part.clips : [];
     });
-    const parts: UserMessageRenderPart[] = readableDocument.parts.flatMap(
+    const parts = readableDocument.parts.flatMap<UserMessageRenderPart>(
       (part, index) => {
         if (part.type === "additional_info" || part.type === "voice") {
           return [];
+        }
+        if (part.type === "text") {
+          const answer = readQuestionAnswer(
+            readableDocument.parts[index - 1],
+            part.text,
+            question,
+          );
+          if (answer) {
+            return [answer];
+          }
         }
         let rendered: UserMessageRenderPart;
         if (isChatRunReference(part)) {
@@ -999,6 +1014,7 @@ interface EventBodyIdentity {
   readonly workflowRecap?: "chat";
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
+  readonly chatFormsEnabled: boolean;
   readonly gmailAttachmentEnabled: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
@@ -1025,6 +1041,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry?.content === body.content &&
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
+    entry.chatFormsEnabled === body.chatFormsEnabled &&
     entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
     entry.footnotesEnabled === body.footnotesEnabled &&
@@ -1065,6 +1082,21 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
+      if (plan.body.chatFormsEnabled) {
+        // Split trusted slots once, before folded history can carry them forward.
+        tree.children = tree.children.filter((node) => {
+          const card = node.type === "element" ? node.data?.card : undefined;
+          if (
+            card?.kind !== "elicitation-action" ||
+            !card.signals.questionDescriptor
+          ) {
+            return true;
+          }
+          tree.data ??= {};
+          tree.data.question = card.signals;
+          return false;
+        });
+      }
       const previews = plan.body.htmlPreview
         ? embedMarkdownHtmlPreviews(tree, location.href, (block, index) => {
             const prior = previous?.[index];
@@ -1117,6 +1149,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
+      hasChatFormLink(event, content) ||
       content.includes("#gmail-attachment") ||
       content.includes("/mail/drafts/batch") ||
       content.includes("[^") ||
@@ -1143,6 +1176,12 @@ function pendingEventTree(
     };
   }
   return { ...body, tree: plainTree ?? undefined };
+}
+
+function hasChatFormLink(event: ChatEvent, content: string) {
+  return (
+    event.eventType === "output.message" && content.includes("/elicitation/")
+  );
 }
 
 function allowsGmailAttachment(
@@ -1179,6 +1218,9 @@ function planEventTreeUpdates(
           ? "chat"
           : undefined,
       streaming,
+      chatFormsEnabled:
+        features?.[FeatureSwitchKey.ChatForms] === true &&
+        hasChatFormLink(event, content),
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
@@ -1348,6 +1390,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
 
 function createUserMessageRenderDocumentSignals(
   artifactCardSignals: ArtifactCardSignalsRegistry,
+  eventTrees$: Computed<ReadonlyMap<string, Root>>,
 ) {
   const internalUserMessageDocuments$ = state<
     ReadonlyMap<string, UserMessageRenderDocument>
@@ -1358,8 +1401,20 @@ function createUserMessageRenderDocumentSignals(
     ({ get, set }, events: readonly ChatEvent[]): void => {
       const current = get(internalUserMessageDocuments$);
       let next: Map<string, UserMessageRenderDocument> | undefined;
+      const trees = get(eventTrees$);
+      let pendingQuestion: ElicitationActionDescriptor | undefined;
       for (const event of events) {
+        if (event.eventType === "output.message") {
+          pendingQuestion =
+            trees.get(event.id)?.data?.question?.questionDescriptor ??
+            pendingQuestion;
+          continue;
+        }
         const document = chatEventUserMessage(event);
+        const question = pendingQuestion;
+        if (document) {
+          pendingQuestion = undefined;
+        }
         if (!document || current.get(event.id)?.document === document) {
           continue;
         }
@@ -1371,6 +1426,11 @@ function createUserMessageRenderDocumentSignals(
             document,
             { artifactCardSignals },
             event.contextType,
+            question &&
+              (question.requestId === event.id ||
+                question.requestId === event.revokesEventId)
+              ? question
+              : undefined,
           ),
         );
       }
@@ -1539,7 +1599,7 @@ function createPagedEventResources({
     });
 
   const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
-    createUserMessageRenderDocumentSignals(artifactCardSignals);
+    createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
       trees: get(eventTrees$),
@@ -2345,9 +2405,9 @@ function createEnsureVisibleEventTrees({
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
-      set(ensureUserMessageDocuments$, visibleEvents);
       await set(ensureEventTrees$, visibleEvents, signal);
       signal.throwIfAborted();
+      set(ensureUserMessageDocuments$, visibleEvents);
       // Rows reflect the window once its bodies are parsed; diagram layout
       // below does not change them.
       const aligned = set(publishRows$, signal);

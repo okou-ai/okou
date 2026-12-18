@@ -1,6 +1,7 @@
 import type { Computed } from "ccstate";
 import { useGet } from "ccstate-react";
 import type { GmailReview } from "../../signals/chat-page/gmail-reviewed-send.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { GoogleApprovalButtons, workspaceChoices } from "./google-approval.tsx";
 
 export function GmailSendReview({
@@ -37,7 +38,13 @@ export function GmailSendReview({
         {choices.description && <p>{choices.description}</p>}
       </div>
       <div className="flex min-h-8 flex-wrap items-center gap-2">
-        <GoogleApprovalButtons choices={choices} choose={choose} busy={false} />
+        <GoogleApprovalButtons
+          choices={choices}
+          choose={(choice) => {
+            detach(choose(choice), Reason.DomCallback);
+          }}
+          busy={false}
+        />
       </div>
     </div>
   );

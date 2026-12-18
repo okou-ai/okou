@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   webhookCompleteContract,
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -16,7 +14,6 @@ import { env } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
@@ -39,10 +36,6 @@ describe("Runner runtime operations", () => {
     context,
     routes: chatEventsRoutes,
   })(chatEventsContract);
-  const featureSwitchesApi = setupAppWithRoutes({
-    context,
-    routes: featureSwitchesRoutes,
-  })(featureSwitchesContract);
   const runsCancelApi = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -196,33 +189,6 @@ describe("Runner runtime operations", () => {
         bdd.acceptStorageWrites();
         runs.acceptStorageDownloads();
 
-        await accept(
-          featureSwitchesApi.update({
-            headers: sessionHeadersFor(actor),
-            body: { switches: { [FeatureSwitchKey.OkouDebug]: true } },
-          }),
-          [200],
-        );
-        const capturedRunContextSnapshots: Record<string, unknown>[] = [];
-        context.mocks.axiom.ingest.mockImplementation(
-          (dataset: unknown, events: unknown) => {
-            if (
-              typeof dataset === "string" &&
-              dataset.includes("run-context") &&
-              Array.isArray(events)
-            ) {
-              for (const event of events) {
-                if (typeof event === "object" && event !== null) {
-                  capturedRunContextSnapshots.push(
-                    event as Record<string, unknown>,
-                  );
-                }
-              }
-            }
-            return true;
-          },
-        );
-
         const [runnerGroup] = await Promise.all([
           runs.configureRunnerGroup(),
           runs.grantProEntitlement(actor),
@@ -270,18 +236,6 @@ describe("Runner runtime operations", () => {
             return key.startsWith("OKOU_");
           }),
         ).toStrictEqual([]);
-
-        const snapshot = capturedRunContextSnapshots.find((entry) => {
-          return entry.runId === execution.runId;
-        });
-        expect(snapshot).toBeDefined();
-        expect(JSON.stringify(snapshot)).not.toContain(issuedToken);
-        expect(snapshot?.environmentEntries).toStrictEqual(
-          expect.arrayContaining([
-            { name: "OKOU_TOKEN", value: "***" },
-            { name: "OKOU_CHAT_THREAD_ID", value: sent.body.threadId },
-          ]),
-        );
 
         const cancelled = await accept(
           runsCancelApi.cancel({

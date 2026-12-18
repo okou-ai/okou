@@ -32,7 +32,7 @@ interface Send extends Owner {
   readonly accessToken: string;
   readonly review: ReviewedSend;
 }
-export const reviewedGmailEnabled$ = command(
+export const gmailReviewPolicy$ = command(
   async ({ set }, owner: Owner, signal: AbortSignal) => {
     const features = await set(
       loadUserFeatureSwitchContext$,
@@ -40,7 +40,16 @@ export const reviewedGmailEnabled$ = command(
       owner.userId,
       signal,
     );
-    return isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, features);
+    const reviewed = isFeatureEnabled(
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      features,
+    );
+    return {
+      reviewed,
+      linkMcpAccount:
+        reviewed &&
+        isFeatureEnabled(FeatureSwitchKey.GmailMcpConnector, features),
+    };
   },
 );
 

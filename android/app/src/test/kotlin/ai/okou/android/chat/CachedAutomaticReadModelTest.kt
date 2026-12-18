@@ -1,32 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.chatEventWire
-import ai.okou.android.historyEventWire
+import ai.okou.android.api.generated.*
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,55 +21,45 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
     private val newer = "2026-11-13T00:00:01.000Z"
     private val nextTerminalId = "88888888-8888-4888-8888-888888888889"
 
-    private fun unread(at: String) =
-        Indicators(
-            mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD),
-            mapOf(CHAT_IN_PROJECT to at),
-        )
-
-    private fun cachedCheckpoint(
-        threadId: String = CHAT_IN_PROJECT,
-        createdAt: String = CHAT_DATE,
-    ): HistoryCheckpoint {
+    private fun cachedCheckpoint(): HistoryCheckpoint {
         val event =
             HistoryEvent.decode(
-                json
-                    .parseToJsonElement(
-                        historyEventWire(
-                            id = HISTORY_LAST_EVENT,
-                            seq = 37,
-                            thread = threadId,
-                            type = "run.completed",
-                            createdAt = createdAt,
-                        ),
-                    )
-                    .jsonObject,
+                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed"),
             )
-        return HistoryCheckpoint(threadId, listOf(event), HistoryCursor(event.id, event.seqId))
+        return HistoryCheckpoint(
+            CHAT_IN_PROJECT,
+            listOf(event),
+            HistoryCursor(event.id, event.seqId),
+        )
     }
 
     private inner class HistoryService : Service() {
         val readBoundaries = mutableListOf<String?>()
+        val syncGate = CompletableDeferred<Unit>()
         var mark: suspend () -> ReadState = { ReadState(CHAT_DATE) }
         var markExplicitlyUnread: suspend () -> ReadState = { ReadState(null) }
         var followingTerminal: String? = null
-        var beforeHistoryRows: suspend () -> Unit = {}
+        var beforeHistoryRows: suspend () -> Unit = { syncGate.await() }
 
         init {
-            listRead = {
-                page(
-                    listOf(
-                        chatEventWire(),
-                        chatEventWire(
-                            id = "77777777-7777-4777-8777-777777777777",
-                            seq = 23,
-                            thread = CHAT_IN_PROJECT,
-                            extra = ",\"projectId\":\"$CHAT_PROJECT\"",
-                        ),
-                    ),
+            val proj =
+                chatEventWire(
+                    "77777777-7777-4777-8777-777777777777",
+                    23,
+                    CHAT_IN_PROJECT,
+                    extra = ""","projectId":"$CHAT_PROJECT"""",
                 )
+            listRead = { page(listOf(chatEventWire(), proj)) }
+            statusRead = { unreadIndicators(CHAT_IN_PROJECT, CHAT_DATE) }
+        }
+
+        fun submissions() = readBoundaries.size
+
+        fun succeedRead(at: String = CHAT_DATE) {
+            mark = {
+                statusRead = { read }
+                ReadState(at)
             }
-            statusRead = { unread(CHAT_DATE) }
         }
 
         override suspend fun historySnapshot(threadId: String): Nothing =
@@ -96,27 +67,18 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             beforeHistoryRows()
-            val first =
+            val first = historyEventWire(HISTORY_LAST_EVENT, 37, threadId, "run.completed")
+            val following = followingTerminal?.let {
                 historyEventWire(
-                    id = HISTORY_LAST_EVENT,
-                    seq = 37,
-                    thread = threadId,
-                    type = "run.completed",
-                )
-            val following = followingTerminal?.let { at ->
-                historyEventWire(
-                    id = nextTerminalId,
-                    seq = 38,
-                    thread = threadId,
-                    type = "run.completed",
+                    nextTerminalId,
+                    38,
+                    threadId,
+                    "run.completed",
                     run = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                    createdAt = at,
+                    createdAt = it,
                 )
             }
-            val events =
-                listOfNotNull(first, following).map {
-                    HistoryEvent.decode(json.parseToJsonElement(it).jsonObject)
-                }
+            val events = listOfNotNull(first, following).map { HistoryEvent.decode(it) }
             val last = events.last()
             return HistoryPage(
                 events.filter { it.seqId > cursor.seqId },
@@ -135,238 +97,180 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
         override suspend fun markUnread(threadId: String) = markExplicitlyUnread()
     }
 
-    private data class CachedVisit(
+    private inner class VisitEnv(
+        val scope: TestScope,
+        val service: HistoryService,
+        val model: ChatListModel,
         val visit: ConversationReadSession,
-        val state: ConversationUiState,
-        val confirmation: HistoryConfirmation,
-    )
+        val cachedState: ConversationUiState,
+        val cached: HistoryConfirmation,
+    ) {
+        fun unread() = model.uiState.value.isUnread(CHAT_IN_PROJECT)
 
-    private suspend fun TestScope.openCachedProjectVisit(
-        model: ChatListModel,
-        createdAt: String = CHAT_DATE,
-        beforeOpen: () -> Unit = {},
-    ): CachedVisit {
-        model.refresh()
-        advanceUntilIdle()
-        model.cache.saveHistory(cachedCheckpoint(createdAt = createdAt), 100L)
-        beforeOpen()
-        val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-        model.history.open(chat)
-        val visit =
-            checkNotNull(model.history.beginVisit(chat.id, model.history.uiState.value.generation))
-        val cachedState = model.history.uiState.first { it.cachedConfirmation != null }
-        return CachedVisit(visit, cachedState, checkNotNull(cachedState.cachedConfirmation))
+        fun assertReadState(submissions: Int, unread: Boolean) {
+            assertEquals("submissions", submissions, service.submissions())
+            assertEquals("unread", unread, unread())
+        }
+
+        fun canConfirmCached() =
+            model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, cached.readBoundary)
+
+        suspend fun awaitSynced() = model.history.uiState.first { it.confirmation != null }
+
+        fun confirm(c: HistoryConfirmation = cached, settle: Boolean = false) {
+            visit.confirmDisplayed(c)
+            if (settle) scope.advanceUntilIdle() else scope.runCurrent()
+        }
+
+        suspend fun syncAndConfirm(checkCacheCleared: Boolean = false) {
+            service.syncGate.complete(Unit)
+            val synced = awaitSynced()
+            if (checkCacheCleared) assertNull(synced.cachedConfirmation)
+            confirm(checkNotNull(synced.confirmation), settle = true)
+        }
+
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
+        }
+    }
+
+    private fun cachedVisitTest(
+        setup: HistoryService.() -> Unit,
+        beforeOpen: TestScope.(ChatListModel) -> Unit = {},
+        block: suspend VisitEnv.() -> Unit,
+    ) = runTest {
+        val service = HistoryService().apply(setup)
+        withRefreshedModel(service, settle = true) { model ->
+            model.cache.saveHistory(cachedCheckpoint(), 100L)
+            beforeOpen(model)
+            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
+            model.history.open(chat)
+            val visit =
+                checkNotNull(
+                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
+                )
+            val cachedState = model.history.uiState.first { it.cachedConfirmation != null }
+            VisitEnv(
+                    this,
+                    service,
+                    model,
+                    visit,
+                    cachedState,
+                    checkNotNull(cachedState.cachedConfirmation),
+                )
+                .block()
+        }
     }
 
     @Test
-    fun upToDateCachedTranscriptMarksUnreadImmediatelyAndDeduplicatesNetworkSync() = runTest {
-        val syncGate = CompletableDeferred<Unit>()
-        var submissions = 0
-        val service =
-            HistoryService().apply {
-                beforeHistoryRows = { syncGate.await() }
-                mark = {
-                    submissions++
-                    statusRead = { read }
-                    ReadState(CHAT_DATE)
-                }
-            }
-        withCatchUpModel(service) { model ->
-            val (visit, cachedState, cachedConfirmation) =
-                openCachedProjectVisit(model) {
-                    assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-                }
+    fun upToDateCachedTranscriptMarksUnreadImmediatelyAndDeduplicatesNetworkSync() =
+        cachedVisitTest(
+            setup = { succeedRead() },
+            beforeOpen = { assertTrue(it.uiState.value.isUnread(CHAT_IN_PROJECT)) },
+        ) {
             assertEquals(ChatListSource.Cache, cachedState.source)
             assertNull(cachedState.confirmation)
-            assertTrue(
-                model.uiState.value.canConfirmCachedRead(
-                    CHAT_IN_PROJECT,
-                    cachedConfirmation.readBoundary,
-                ),
-            )
-            visit.confirmDisplayed(cachedConfirmation)
-            runCurrent()
-
-            assertEquals(1, submissions)
+            assertTrue(canConfirmCached())
+            confirm()
+            assertReadState(1, unread = false)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.unreadChatIds())
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
             assertNull(model.history.uiState.value.confirmation)
 
-            syncGate.complete(Unit)
-            val synced = model.history.uiState.first { it.confirmation != null }
-            assertNull(synced.cachedConfirmation)
-            visit.confirmDisplayed(checkNotNull(synced.confirmation))
-            advanceUntilIdle()
-
-            assertEquals(1, submissions)
+            syncAndConfirm(checkCacheCleared = true)
+            assertReadState(1, unread = false)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
         }
-    }
 
     @Test
     fun leavingAfterCachedDisplayKeepsProjectionThroughRetriesAndRollsBackOnTerminalFailure() =
-        runTest {
-            val syncGate = CompletableDeferred<Unit>()
-            var submissions = 0
-            val service =
-                HistoryService().apply {
-                    beforeHistoryRows = { syncGate.await() }
-                    mark = {
-                        submissions++
-                        throw ApiFailure.Network(ConnectException("Offline"))
-                    }
-                }
-            withCatchUpModel(service) { model ->
-                val (visit, _, cached) = openCachedProjectVisit(model)
-                visit.confirmDisplayed(cached)
-                runCurrent()
-                assertEquals(1, submissions)
-                assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-                model.history.endVisit(visit)
-                advanceTimeBy(3_000)
-                runCurrent()
-                assertEquals(2, submissions)
-                assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-                advanceTimeBy(3_000)
-                runCurrent()
-                assertEquals(3, submissions)
-                assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
-                assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-                assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-                syncGate.complete(Unit)
-            }
+        cachedVisitTest(
+            setup = { mark = { throw ApiFailure.Network(ConnectException("Offline")) } },
+        ) {
+            confirm()
+            assertReadState(1, unread = false)
+            model.history.endVisit(visit)
+            advance(3_000)
+            assertReadState(2, unread = false)
+            advance(3_000)
+            assertReadState(3, unread = true)
+            assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+            service.syncGate.complete(Unit)
         }
 
     @Test
-    fun staleCacheLocallyReadChatAndPendingManualUnreadRejectCachedAdmission() = runTest {
-        val syncGate = CompletableDeferred<Unit>()
-        var submissions = 0
-        val service =
-            HistoryService().apply {
-                statusRead = { unread(newer) }
+    fun staleCacheLocallyReadChatAndPendingManualUnreadRejectCachedAdmission() {
+        cachedVisitTest(
+            setup = {
+                statusRead = { unreadIndicators(CHAT_IN_PROJECT, newer) }
                 followingTerminal = newer
-                beforeHistoryRows = { syncGate.await() }
-                mark = {
-                    submissions++
-                    statusRead = { read }
-                    ReadState(newer)
-                }
-            }
-        withCatchUpModel(service) { model ->
-            val (visit, _, staleCached) = openCachedProjectVisit(model, createdAt = CHAT_DATE)
-            assertFalse(
-                model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, staleCached.readBoundary),
-            )
-            visit.confirmDisplayed(staleCached)
-            runCurrent()
-            assertEquals(0, submissions)
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-            syncGate.complete(Unit)
-            val synced = model.history.uiState.first { it.confirmation != null }
-            visit.confirmDisplayed(checkNotNull(synced.confirmation))
-            advanceUntilIdle()
-            assertEquals(1, submissions)
+                succeedRead(newer)
+            },
+        ) {
+            assertFalse(canConfirmCached())
+            confirm()
+            assertReadState(0, unread = true)
+            syncAndConfirm()
+            assertReadState(1, unread = false)
             assertEquals(listOf(nextTerminalId), service.readBoundaries)
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
         }
 
-        val readSyncGate = CompletableDeferred<Unit>()
-        var readSubmissions = 0
-        val readService =
-            HistoryService().apply {
-                statusRead = { read }
-                beforeHistoryRows = { readSyncGate.await() }
-                mark = {
-                    readSubmissions++
-                    ReadState(CHAT_DATE)
-                }
-            }
-        withCatchUpModel(readService) { model ->
-            val (visit, _, cached) = openCachedProjectVisit(model)
-            assertFalse(
-                model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, cached.readBoundary),
-            )
-            visit.confirmDisplayed(cached)
-            runCurrent()
-            assertEquals(0, readSubmissions)
-
-            readSyncGate.complete(Unit)
-            val synced = model.history.uiState.first { it.confirmation != null }
-            visit.confirmDisplayed(checkNotNull(synced.confirmation))
-            advanceUntilIdle()
-            assertEquals(1, readSubmissions)
+        cachedVisitTest(setup = { statusRead = { read } }) {
+            assertFalse(canConfirmCached())
+            confirm()
+            assertEquals(0, service.submissions())
+            syncAndConfirm()
+            assertEquals(1, service.submissions())
         }
 
         val manualUnreadGate = CompletableDeferred<ReadState>()
-        val manualSyncGate = CompletableDeferred<Unit>()
-        var manualSubmissions = 0
-        val manualService =
-            HistoryService().apply {
+        cachedVisitTest(
+            setup = {
                 statusRead = { read }
-                beforeHistoryRows = { manualSyncGate.await() }
                 markExplicitlyUnread = { manualUnreadGate.await() }
-                mark = {
-                    manualSubmissions++
-                    ReadState(CHAT_DATE)
-                }
-            }
-        withCatchUpModel(manualService) { model ->
-            val (visit, _, cached) =
-                openCachedProjectVisit(model) {
-                    assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkUnread))
-                    runCurrent()
-                }
-            assertFalse(
-                model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, cached.readBoundary),
-            )
-            visit.confirmDisplayed(cached)
-            runCurrent()
-            assertEquals(0, manualSubmissions)
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            },
+            beforeOpen = { model ->
+                assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkUnread))
+                runCurrent()
+            },
+        ) {
+            assertFalse(canConfirmCached())
+            confirm()
+            assertReadState(0, unread = true)
             manualUnreadGate.complete(ReadState(null))
-            manualSyncGate.complete(Unit)
+            service.syncGate.complete(Unit)
         }
     }
 
     @Test
-    fun failedCachedReadDoesNotLoopOnRecompositionOrSameOpenSyncAndRetriesOnRefresh() = runTest {
-        val syncGate = CompletableDeferred<Unit>()
-        var submissions = 0
-        val service =
-            HistoryService().apply {
-                beforeHistoryRows = { syncGate.await() }
+    fun failedCachedReadDoesNotLoopOnRecompositionOrSameOpenSyncAndRetriesOnRefresh() =
+        cachedVisitTest(
+            setup = {
                 mark = {
-                    if (++submissions == 1) throw ApiFailure.Http(503, null, null, null)
+                    if (submissions() == 1) throw ApiFailure.Http(503, null, null, null)
                     statusRead = { read }
                     ReadState(CHAT_DATE)
                 }
-            }
-        withCatchUpModel(service) { model ->
-            val (visit, _, cached) = openCachedProjectVisit(model)
+            },
+        ) {
             visit.confirmDisplayed(cached)
-            visit.readState.first { it == HistoryReadState.Failed }
-            runCurrent()
-            assertEquals(1, submissions)
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            val _ = visit.readState.first { it == HistoryReadState.Failed }
+            scope.runCurrent()
+            assertReadState(1, unread = true)
 
             // Simulate recomposition seeing unread again with the same cached confirmation.
-            visit.confirmDisplayed(cached)
-            runCurrent()
-            assertEquals(1, submissions)
+            confirm()
+            assertEquals(1, service.submissions())
 
             // Unchanged sync completion in the same open round must not hammer a failing 503 again.
-            syncGate.complete(Unit)
-            val synced = model.history.uiState.first { it.confirmation != null }
+            service.syncGate.complete(Unit)
+            val synced = awaitSynced()
             assertEquals(cached, synced.confirmation)
-            visit.confirmDisplayed(checkNotNull(synced.confirmation))
-            runCurrent()
-            assertEquals(1, submissions)
+            confirm(checkNotNull(synced.confirmation))
+            assertEquals(1, service.submissions())
             assertEquals(HistoryReadState.Failed, visit.readState.value)
 
             // A subsequent refresh starts a new round and retries cleanly once.
@@ -376,39 +280,31 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                     it.confirmation != null && it.confirmation != synced.confirmation
                 }
             visit.confirmDisplayed(checkNotNull(refreshed.confirmation))
-            visit.readState.first { it == HistoryReadState.Confirmed }
-            advanceUntilIdle()
-            assertEquals(2, submissions)
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            val _ = visit.readState.first { it == HistoryReadState.Confirmed }
+            scope.advanceUntilIdle()
+            assertReadState(2, unread = false)
         }
-    }
 
     @Test
-    fun sameMillisecondNewerTerminalOrMissingAccessWithdrawsPendingCachedProjection() = runTest {
-        val syncGate = CompletableDeferred<Unit>()
+    fun sameMillisecondNewerTerminalOrMissingAccessWithdrawsPendingCachedProjection() {
         val firstReceipt = CompletableDeferred<ReadState>()
-        val service =
-            HistoryService().apply {
+        cachedVisitTest(
+            setup = {
                 followingTerminal = CHAT_DATE
-                beforeHistoryRows = { syncGate.await() }
                 mark = {
-                    if (readBoundaries.size == 1) firstReceipt.await()
+                    if (submissions() == 1) firstReceipt.await()
                     else {
                         statusRead = { read }
                         ReadState(CHAT_DATE)
                     }
                 }
-            }
-        withCatchUpModel(service) { model ->
-            val (visit, _, cached) = openCachedProjectVisit(model)
-            visit.confirmDisplayed(cached)
-            runCurrent()
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-            syncGate.complete(Unit)
-            val synced = model.history.uiState.first { it.confirmation != null }
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
+            },
+        ) {
+            confirm()
+            assertFalse(unread())
+            service.syncGate.complete(Unit)
+            val synced = awaitSynced()
+            assertTrue(unread())
             firstReceipt.completeExceptionally(
                 ApiFailure.Http(
                     400,
@@ -417,35 +313,30 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                     null,
                 ),
             )
-            runCurrent()
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-            visit.confirmDisplayed(checkNotNull(synced.confirmation))
-            advanceUntilIdle()
+            scope.runCurrent()
+            assertTrue(unread())
+            confirm(checkNotNull(synced.confirmation), settle = true)
             assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertFalse(unread())
         }
 
-        val missingSyncGate = CompletableDeferred<Unit>()
         val missingReceipt = CompletableDeferred<ReadState>()
-        val missingService =
-            HistoryService().apply {
+        cachedVisitTest(
+            setup = {
                 beforeHistoryRows = {
-                    missingSyncGate.await()
+                    syncGate.await()
                     throw ApiFailure.Http(403, null, null, null)
                 }
                 mark = { missingReceipt.await() }
-            }
-        withCatchUpModel(missingService) { model ->
-            val (visit, _, cached) = openCachedProjectVisit(model)
-            visit.confirmDisplayed(cached)
-            runCurrent()
-            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-            missingSyncGate.complete(Unit)
-            val missingState = model.history.uiState.first { it.phase == HistoryPhase.Missing }
-            assertNull(missingState.cachedConfirmation)
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            },
+        ) {
+            confirm()
+            assertFalse(unread())
+            service.syncGate.complete(Unit)
+            assertNull(
+                model.history.uiState.first { it.phase == HistoryPhase.Missing }.cachedConfirmation,
+            )
+            assertTrue(unread())
             missingReceipt.completeExceptionally(ApiFailure.Http(403, null, null, null))
         }
     }
@@ -454,50 +345,45 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
     fun inMemoryRecentCacheAdmitsImmediateReadWhenUnreadWhileKeepingNetworkConfirmationNull() =
         runTest {
             var holdSync: CompletableDeferred<Unit>? = null
-            var submissions = 0
             val service =
                 HistoryService().apply {
-                    beforeHistoryRows = { holdSync?.await() }
-                    mark = {
-                        submissions++
-                        statusRead = { read }
-                        ReadState(CHAT_DATE)
+                    beforeHistoryRows = {
+                        val gate = holdSync
+                        if (gate != null) gate.await()
                     }
+                    succeedRead()
                 }
-            withCatchUpModel(service) { model ->
-                model.refresh()
-                advanceUntilIdle()
+            withRefreshedModel(service, settle = true) { model ->
                 val projectChat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
                 val personalChat = model.uiState.value.threads.single { it.id == CHAT_PERSONAL }
+                for (chat in listOf(projectChat, personalChat)) {
+                    model.history.open(chat)
+                    val _ = model.history.uiState.first { it.phase == HistoryPhase.Ready }
+                }
 
+                holdSync = service.syncGate
                 model.history.open(projectChat)
-                model.history.uiState.first { it.phase == HistoryPhase.Ready }
-                model.history.open(personalChat)
-                model.history.uiState.first { it.phase == HistoryPhase.Ready }
-
-                val syncGate = CompletableDeferred<Unit>()
-                holdSync = syncGate
-                model.history.open(projectChat)
-                val restoredState = model.history.uiState.value
-                assertEquals(ChatListSource.Cache, restoredState.source)
-                assertNull(restoredState.confirmation)
-                assertNotNull(restoredState.cachedConfirmation)
+                val restored = model.history.uiState.value
+                assertEquals(ChatListSource.Cache, restored.source)
+                assertNull(restored.confirmation)
+                assertNotNull(restored.cachedConfirmation)
 
                 val visit =
-                    checkNotNull(model.history.beginVisit(projectChat.id, restoredState.generation))
-                visit.confirmDisplayed(checkNotNull(restoredState.cachedConfirmation))
-                runCurrent()
-
-                assertEquals(1, submissions)
-                assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+                    checkNotNull(model.history.beginVisit(projectChat.id, restored.generation))
+                val env =
+                    VisitEnv(
+                        this,
+                        service,
+                        model,
+                        visit,
+                        restored,
+                        checkNotNull(restored.cachedConfirmation),
+                    )
+                env.confirm()
+                env.assertReadState(1, unread = false)
                 assertNull(model.history.uiState.value.confirmation)
-
-                syncGate.complete(Unit)
-                val synced = model.history.uiState.first { it.confirmation != null }
-                assertNull(synced.cachedConfirmation)
-                visit.confirmDisplayed(checkNotNull(synced.confirmation))
-                advanceUntilIdle()
-                assertEquals(1, submissions)
+                env.syncAndConfirm(checkCacheCleared = true)
+                assertEquals(1, service.submissions())
             }
         }
 }

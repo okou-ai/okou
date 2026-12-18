@@ -1,6 +1,8 @@
+import { redeemStreamPairing$ } from "../services/node-stream-pairing";
 import { nodeCredentials } from "../services/pipe-grant";
 import {
   NODE_RENDEZVOUS_CAPABILITY,
+  NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { trace } from "@opentelemetry/api";
@@ -430,6 +432,16 @@ const register$ = command(
           : {}),
         connectionGeneration: result.connectionGeneration,
         ...(rendezvous ? { rendezvous: true } : {}),
+        ...(rendezvous && supportedCapabilities.includes(NODE_V3_PRESENCE)
+          ? {
+              v3Channel: computerUseHostChannelName(
+                auth.identity.userId,
+                auth.identity.orgId,
+                result.hostId,
+                result.connectionGeneration,
+              ),
+            }
+          : {}),
         ...(relaySession
           ? {
               irohRelays: [...relaySession.relayUrls],
@@ -529,6 +541,53 @@ const rendezvous$ = hostBodyHandler(
     return { status: 200 as const, body: nodeCredentials(authority) };
   },
 );
+const v3Access$ = hostBodyHandler(
+  pathParamsOf(contract.v3Access),
+  bodyResultOf(contract.v3Access),
+  async ({ set }, { auth, params, body }, signal) => {
+    const host = await set(
+      resolveComputerUseHost$,
+      { ...auth.identity, ...params, ...body },
+      signal,
+    );
+    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
+      return invalidConnection;
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    return {
+      status: 200 as const,
+      body: {
+        control: host.controlRevocation,
+        network: host.networkRevocation,
+      },
+    };
+  },
+);
+const v3Pair$ = hostBodyHandler(
+  pathParamsOf(contract.v3Pair),
+  bodyResultOf(contract.v3Pair),
+  async ({ set }, { auth, params, body }, signal) => {
+    const authority = {
+      ...auth.identity,
+      ...params,
+      connectionGeneration: body.connectionGeneration,
+    };
+    const host = await set(resolveComputerUseHost$, authority, signal);
+    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
+      return invalidConnection;
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const pairingKey = await set(
+      redeemStreamPairing$,
+      authority,
+      body.ticketId,
+      signal,
+    );
+    return pairingKey
+      ? { status: 200 as const, body: { pairingKey } }
+      : invalidConnection;
+  },
+);
 const realtimeToken$ = hostBodyHandler(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
@@ -537,11 +596,16 @@ const realtimeToken$ = hostBodyHandler(
     const host = await set(resolveComputerUseHost$, authority, signal);
     if (
       !host ||
-      host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)
+      (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
+        !host.supportedCapabilities.includes(NODE_V3_PRESENCE))
     ) {
       return invalidConnection;
     }
-    const token = await createComputerUseHostRealtimeToken(authority, signal);
+    const token = await createComputerUseHostRealtimeToken(
+      authority,
+      signal,
+      host.supportedCapabilities.includes(NODE_V3_PRESENCE),
+    );
     return { status: 200 as const, body: token };
   },
 );
@@ -751,6 +815,8 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
   { route: contract.rendezvous, handler: hostRoute(rendezvous$) },
+  { route: contract.v3Access, handler: hostRoute(v3Access$) },
+  { route: contract.v3Pair, handler: hostRoute(v3Pair$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
   { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
   { route: contract.stop, handler: hostRoute(stop$) },

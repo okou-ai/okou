@@ -4,12 +4,6 @@ import { pageLayout$ } from "../react-router.ts";
 import { detachedNavigateTo$, pathParams$, searchParams$ } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 import { SIDEBAR_PARAM } from "../chat-page/chat-thread-pane-navigation.ts";
-import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
-import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
-import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
-import { writeToClipboard } from "./clipboard.ts";
-import { isStandaloneMode } from "./settings/connectors.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
@@ -52,52 +46,6 @@ export const toggleSidebarOff$ = command(({ get, set }) => {
 export function shouldHandleShortcutPress(event: KeyboardEvent): boolean {
   return !event.repeat && !event.isComposing && event.keyCode !== 229;
 }
-
-export const setupGlobalKeyboardShortcuts$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    return setupGlobalShortcut(
-      {
-        [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
-          allowInEditableTarget: true,
-          shouldHandle: () => {
-            return get(desktopChatList$);
-          },
-          run: () => {
-            set(toggleSidebarOff$);
-          },
-        },
-        "mod+l": {
-          allowInEditableTarget: true,
-          shouldHandle: () => {
-            return isStandaloneMode();
-          },
-          run: async () => {
-            await writeToClipboard(window.location.href);
-          },
-        },
-        [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
-          allowInEditableTarget: true,
-          run: async () => {
-            await set(navigateToNewChat$, signal);
-          },
-        },
-        [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
-          allowInEditableTarget: true,
-          shouldHandle: shouldHandleShortcutPress,
-          run: () => {
-            set(openThreeColumnSearchDialog$);
-          },
-        },
-        [GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding]: {
-          run: () => {
-            set(setChatShortcutHelpOpen$, true);
-          },
-        },
-      },
-      signal,
-    );
-  },
-);
 
 export const showChatSidebar$ = command(({ set }) => {
   set(setStoredChatListHidden$, false);
@@ -171,11 +119,12 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   }
 });
 
-export const chatRailDestination$ = computed((get): ChatRailDestination => {
-  if (isChatRoute(get(activeRoute$))) {
-    return { pathname: ROUTES.home };
-  }
-  return get(internalLastVisitedChatPage$);
+export const chatRailNavigation$ = computed((get) => {
+  const active = isChatRoute(get(activeRoute$));
+  const destination: ChatRailDestination = active
+    ? { pathname: ROUTES.home }
+    : get(internalLastVisitedChatPage$);
+  return { active, destination };
 });
 
 export type AccountAction = "lab" | "signout";

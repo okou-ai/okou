@@ -6,17 +6,15 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.auth.WorkspaceIdentity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,6 +30,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Planning")
+    private val serverTarget = ServerDraftTarget(CHAT_PERSONAL)
+    private val quoteSel =
+        ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
     private val thread =
         ConfirmedChat(
             id = CHAT_PERSONAL,
@@ -52,21 +53,51 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             sourceSeqId = 3,
         )
 
+    private fun TestScope.openIdle(
+        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
+        target: ComposerTarget = existing,
+        replace: Boolean = false,
+    ) =
+        create(replace, identity).also {
+            it.open(target)
+            advanceUntilIdle()
+        }
+
+    private fun sel(quote: String, source: ComposerFeedbackSource? = null) =
+        ComposerFeedbackSelection(quote, source = source)
+
+    private fun ChatComposerModel.draft(target: ComposerTarget = existing) =
+        checkNotNull(uiState.value.draft(target))
+
+    private fun ChatComposerModel.addFeedbackId(selection: ComposerFeedbackSelection): String {
+        assertTrue(addFeedback(existing, selection))
+        return draft(existing).feedbackBlocks.single().id
+    }
+
+    private fun expectedFeedbackMessage(noteText: String = "") =
+        wireMessage(
+            listOf(
+                ComposerFeedbackBlock(
+                        "unused",
+                        quoteSel.quote,
+                        noteText,
+                        eventId = quoteSel.eventId,
+                        range = quoteSel.range,
+                    )
+                    .toDraftPart(trimForSend = true),
+            ),
+        )
+
+    private fun draftDoc(parts: String) =
+        Json.parseToJsonElement(
+                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+            )
+            .jsonObject
+
     @Test
     fun addEditAndSyncMultiQuoteDraftWithoutChurningLocalBlockIds() = check { service, _, create ->
-        val model = create(false, identity)
-        model.open(existing)
-        advanceUntilIdle()
-
-        val firstSelection =
-            ComposerFeedbackSelection(
-                quote = "Original assistant",
-                eventId = CHAT_EVENT,
-                range = ComposerFeedbackRange(0, 18),
-            )
-        assertTrue(model.addFeedback(existing, firstSelection))
-        val firstId =
-            checkNotNull(model.uiState.value.draft(existing)?.feedbackBlocks?.single()?.id)
+        val model = openIdle(create)
+        val firstId = model.addFeedbackId(quoteSel)
         assertEquals(firstId, model.blockFocusRequest?.blockId)
 
         val noteText = "Check ${chat.displayToken()}"
@@ -74,17 +105,11 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         model.editBlock(existing, firstId, noteText, listOf(mention))
 
         val mailSource = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.DRAFT)
-        assertTrue(
-            model.addFeedback(
-                existing,
-                ComposerFeedbackSelection("Email excerpt", source = mailSource),
-            ),
-        )
+        assertTrue(model.addFeedback(existing, sel("Email excerpt", mailSource)))
         advanceUntilIdle()
 
-        val localIdsBefore = model.uiState.value.draft(existing)!!.feedbackBlocks.map { it.id }
-        val synced =
-            checkNotNull(service.drafts[ServerDraftTarget(CHAT_PERSONAL)]?.editableContent())
+        val localIdsBefore = model.draft().feedbackBlocks.map { it.id }
+        val synced = checkNotNull(service.drafts[serverTarget]?.editableContent())
         assertEquals(2, synced.feedbackBlocks.size)
         assertEquals(noteText, synced.feedbackBlocks[0].noteText)
         assertEquals(listOf(mention), synced.feedbackBlocks[0].noteMentions)
@@ -93,85 +118,45 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         // Refreshing the identical server draft preserves local UI block IDs.
         model.open(existing)
         advanceUntilIdle()
-        val localIdsAfter = model.uiState.value.draft(existing)!!.feedbackBlocks.map { it.id }
-        assertEquals(localIdsBefore, localIdsAfter)
+        assertEquals(localIdsBefore, model.draft().feedbackBlocks.map { it.id })
     }
 
     @Test
     fun quoteOnlyDraftSendsCanonicalFeedbackPartWithHasTextContentTrueAndClearsDraft() =
         check { service, _, create ->
-            val model = create(false, identity)
-            model.open(existing)
-            advanceUntilIdle()
-
-            assertTrue(
-                model.addFeedback(
-                    existing,
-                    ComposerFeedbackSelection(
-                        quote = "Original assistant",
-                        eventId = CHAT_EVENT,
-                        range = ComposerFeedbackRange(0, 18),
-                    ),
-                ),
-            )
-            assertTrue(model.uiState.value.canSend(existing))
+            val model = openIdle(create)
+            assertTrue(model.addFeedback(existing, quoteSel))
+            assertTrue(model.canSend())
             model.send(existing)
             advanceUntilIdle()
 
             val sent = service.requests.single()
             assertEquals(true, sent.hasTextContent)
             assertEquals("Original assistant", sent.prompt)
-            assertEquals(
-                wireMessage(
-                    listOf(
-                        ComposerFeedbackBlock(
-                                id = "unused",
-                                quote = "Original assistant",
-                                eventId = CHAT_EVENT,
-                                range = ComposerFeedbackRange(0, 18),
-                            )
-                            .toDraftPart(trimForSend = true),
-                    ),
-                ),
-                sent.userMessage,
-            )
+            assertEquals(expectedFeedbackMessage(), sent.userMessage)
             assertFalse(model.uiState.value.hasFeedback(existing))
-            assertFalse(model.uiState.value.canSend(existing))
+            assertFalse(model.canSend())
         }
 
     @Test
     fun quotedDraftPersistsAcrossFormat5JournalReopen() = check { _, store, create ->
-        val first = create(false, identity)
-        first.open(existing)
-        advanceUntilIdle()
-
-        val mailSource =
+        val first = openIdle(create)
+        val mail =
             ComposerFeedbackSource.Mail("mail-42", ComposerFeedbackMailStatus.SENT, "sent-42")
-        assertTrue(
-            first.addFeedback(
-                existing,
-                ComposerFeedbackSelection("Email line", source = mailSource),
-            ),
-        )
-        val blockId =
-            checkNotNull(first.uiState.value.draft(existing)?.feedbackBlocks?.single()?.id)
-        val leadGapId = first.uiState.value.draft(existing)!!.textGaps.first().id
-        first.editBlock(existing, leadGapId, "Intro")
+        val blockId = first.addFeedbackId(sel("Email line", mail))
+        first.editBlock(existing, first.draft().textGaps.first().id, "Intro")
         first.editBlock(existing, blockId, "Please revise")
         advanceUntilIdle()
 
-        val persisted = checkNotNull(store.load(identity).journal.drafts[existing.key])
+        val persisted = checkNotNull(store.journal().drafts[existing.key])
         assertEquals(1, persisted.feedbackBlocks.size)
-        assertEquals(mailSource, persisted.feedbackBlocks.single().source)
+        assertEquals(mail, persisted.feedbackBlocks.single().source)
 
-        val second = create(true, identity)
-        second.open(existing)
-        advanceUntilIdle()
-        val restored = checkNotNull(second.uiState.value.draft(existing))
+        val restored = openIdle(create, replace = true).draft()
         assertEquals("Intro", restored.textGaps.first().text)
         assertEquals("Email line", restored.feedbackBlocks.single().quote)
         assertEquals("Please revise", restored.feedbackBlocks.single().noteText)
-        assertEquals(mailSource, restored.feedbackBlocks.single().source)
+        assertEquals(mail, restored.feedbackBlocks.single().source)
     }
 
     @Test
@@ -187,22 +172,15 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             val savedDrafts = service.drafts.toMap()
 
-            val selection =
-                ComposerFeedbackSelection(
-                    quote = "Original assistant",
-                    eventId = CHAT_EVENT,
-                    range = ComposerFeedbackRange(0, 18),
-                )
-            assertTrue(model.startFork(thread.copy(projectId = CHAT_PROJECT), reply, selection))
-            val forkTarget = checkNotNull(model.replyFork)
-            val forkBlockId =
-                checkNotNull(model.uiState.value.draft(forkTarget)?.feedbackBlocks?.single()?.id)
-            assertEquals(forkTarget.key, model.blockFocusRequest?.targetKey)
-            assertEquals(forkBlockId, model.blockFocusRequest?.blockId)
+            assertTrue(model.startFork(thread.copy(projectId = CHAT_PROJECT), reply, quoteSel))
+            val fork = checkNotNull(model.replyFork)
+            val blockId = model.draft(fork).feedbackBlocks.single().id
+            assertEquals(fork.key, model.blockFocusRequest?.targetKey)
+            assertEquals(blockId, model.blockFocusRequest?.blockId)
 
-            model.editBlock(forkTarget, forkBlockId, "Explore alternative")
-            assertTrue(model.uiState.value.canSend(forkTarget))
-            model.send(forkTarget)
+            model.editBlock(fork, blockId, "Explore alternative")
+            assertTrue(model.canSend(fork))
+            model.send(fork)
             advanceUntilIdle()
 
             val request = service.firstInputs.single()
@@ -214,23 +192,12 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             )
             assertEquals("Original assistant\nExplore alternative", request.prompt)
             assertEquals(
-                wireMessage(
-                    listOf(
-                        ComposerFeedbackBlock(
-                                id = "unused",
-                                quote = "Original assistant",
-                                noteText = "Explore alternative",
-                                eventId = CHAT_EVENT,
-                                range = ComposerFeedbackRange(0, 18),
-                            )
-                            .toDraftPart(trimForSend = true),
-                    ),
-                ),
+                expectedFeedbackMessage("Explore alternative"),
                 request.userMessage,
             )
-            model.closeFork(forkTarget)
-            assertEquals("Source draft", model.uiState.value.entry(existing).text)
-            assertEquals("New chat draft", model.uiState.value.entry(ordinary).text)
+            model.closeFork(fork)
+            assertEquals("Source draft", model.entry(existing).text)
+            assertEquals("New chat draft", model.entry(ordinary).text)
             assertEquals(savedDrafts, service.drafts)
         }
 
@@ -238,24 +205,21 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     fun rejectedSelectionForkRetainsPrefilledQuoteAndAllowsRetry() = check { service, _, create ->
         val model = create(false, identity)
         runCurrent()
-        val selection = ComposerFeedbackSelection("Original assistant")
-        assertTrue(model.startFork(thread, reply, selection))
-        val forkTarget = checkNotNull(model.replyFork)
-        val blockId =
-            checkNotNull(model.uiState.value.draft(forkTarget)?.feedbackBlocks?.single()?.id)
-        model.editBlock(forkTarget, blockId, "Branch note")
+        assertTrue(model.startFork(thread, reply, sel("Original assistant")))
+        val fork = checkNotNull(model.replyFork)
+        model.editBlock(fork, model.draft(fork).feedbackBlocks.single().id, "Branch note")
 
-        service.firstWrite = { throw ApiFailure.Http(422, null, null, null) }
-        model.send(forkTarget)
+        service.firstWrite = { throw httpError(422) }
+        model.send(fork)
         runCurrent()
 
-        assertTrue(model.uiState.value.entry(forkTarget).forkRejected)
-        val retained = checkNotNull(model.uiState.value.draft(forkTarget))
-        assertEquals("Original assistant", retained.feedbackBlocks.single().quote)
-        assertEquals("Branch note", retained.feedbackBlocks.single().noteText)
+        assertTrue(model.entry(fork).forkRejected)
+        val retained = model.draft(fork).feedbackBlocks.single()
+        assertEquals("Original assistant", retained.quote)
+        assertEquals("Branch note", retained.noteText)
 
         service.firstWrite = { AcceptedInput(it.clientThreadId) }
-        model.send(forkTarget)
+        model.send(fork)
         advanceUntilIdle()
         assertEquals("Original assistant\nBranch note", service.firstInputs.last().prompt)
     }
@@ -263,88 +227,46 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     @Test
     fun unsupportedRemoteFeedbackNoteBlocksAddFeedbackWithoutOverwritingServer() =
         check { service, _, create ->
-            val remoteTarget = ServerDraftTarget(CHAT_PERSONAL)
-            val unsupportedDoc = buildJsonObject {
-                put(
-                    "draftUserMessage",
-                    buildJsonObject {
-                        put("version", JsonPrimitive(1))
-                        put(
-                            "parts",
-                            JsonArray(
-                                listOf(
-                                    buildJsonObject {
-                                        put("type", "feedback")
-                                        put("quote", "Web quote")
-                                        put(
-                                            "note",
-                                            JsonArray(
-                                                listOf(
-                                                    buildJsonObject {
-                                                        put("type", "artifact")
-                                                        put("artifactId", "art-1")
-                                                        put("titleSnapshot", "Design Doc")
-                                                    },
-                                                ),
-                                            ),
-                                        )
-                                    },
-                                ),
-                            ),
-                        )
-                    },
+            val unsupported =
+                draftDoc(
+                    """{"type":"feedback","quote":"Web quote","note":[{"type":"artifact","artifactId":"art-1","titleSnapshot":"Design Doc"}]}""",
                 )
-                put("draftAttachments", JsonNull)
-            }
-            service.drafts[remoteTarget] = unsupportedDoc
+            service.drafts[serverTarget] = unsupported
 
-            val model = create(false, identity)
-            model.open(existing)
-            advanceUntilIdle()
-
-            assertEquals(
-                ComposerSync.Unsupported,
-                model.uiState.value.synchronization[existing.key],
-            )
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
             assertFalse(model.uiState.value.canAddFeedback(existing))
-            assertFalse(model.addFeedback(existing, ComposerFeedbackSelection("Another quote")))
+            assertFalse(model.addFeedback(existing, sel("Another quote")))
             advanceUntilIdle()
-            assertEquals(unsupportedDoc, service.drafts[remoteTarget])
+            assertEquals(unsupported, service.drafts[serverTarget])
         }
 
     @Test
     fun removingLastQuoteReturnsToPlainDraftAndRequestsPlainFocus() = check { service, _, create ->
-        val model = create(false, identity)
-        model.open(existing)
-        advanceUntilIdle()
+        val model = openIdle(create)
         model.edit(existing, "Before")
-        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Temporary quote")))
-        val blockId =
-            checkNotNull(model.uiState.value.draft(existing)?.feedbackBlocks?.single()?.id)
+        val blockId = model.addFeedbackId(sel("Temporary quote"))
         model.removeFeedback(existing, blockId, focusedBlockId = blockId)
         advanceUntilIdle()
 
         assertFalse(model.uiState.value.hasFeedback(existing))
-        assertEquals("Before", model.uiState.value.entry(existing).text)
+        assertEquals("Before", model.entry().text)
         assertEquals(existing.key, model.blockFocusRequest?.targetKey)
         assertNull(model.blockFocusRequest?.blockId)
-        assertEquals("Before", service.drafts[ServerDraftTarget(CHAT_PERSONAL)]?.plainText())
+        assertEquals("Before", service.drafts[serverTarget]?.plainText())
     }
 
     @Test
     fun receiveShareAndPrefillNewPreserveExistingNewChatQuotes() = check { _, _, create ->
-        val model = create(false, identity)
         val newChat = ComposerTarget()
-        model.open(newChat)
-        advanceUntilIdle()
-
-        assertTrue(model.addFeedback(newChat, ComposerFeedbackSelection("Quoted snippet")))
+        val model = openIdle(create, newChat)
+        assertTrue(model.addFeedback(newChat, sel("Quoted snippet")))
         model.receiveShare("Shared details", emptyList())
         advanceUntilIdle()
         assertEquals(ComposerPrefillResult.Ready, model.prefillNew("/summarize "))
         advanceUntilIdle()
 
-        val draft = checkNotNull(model.uiState.value.draft(newChat))
+        val draft = model.draft(newChat)
         assertEquals(1, draft.feedbackBlocks.size)
         assertEquals("Quoted snippet", draft.feedbackBlocks.single().quote)
         assertEquals("/summarize ", draft.textGaps.first().text)
@@ -353,23 +275,21 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
     @Test
     fun rejectedFirstInputWithQuoteMergesWithNewerEdits() = check { service, _, create ->
-        val model = create(false, identity)
         val newChat = ComposerTarget()
         val release = service.gate()
         service.firstWrite = {
             release.await()
-            throw ApiFailure.Http(404, "NOT_FOUND", null, null)
+            throw httpError(404, "NOT_FOUND")
         }
-        model.open(newChat)
-        advanceUntilIdle()
-        assertTrue(model.addFeedback(newChat, ComposerFeedbackSelection("Quoted first input")))
+        val model = openIdle(create, newChat)
+        assertTrue(model.addFeedback(newChat, sel("Quoted first input")))
         model.send(newChat)
         runCurrent()
         model.edit(newChat, "Typed while sending")
         release.complete(Unit)
         advanceUntilIdle()
 
-        val restored = checkNotNull(model.uiState.value.draft(newChat))
+        val restored = model.draft(newChat)
         assertEquals(1, restored.feedbackBlocks.size)
         assertEquals("Quoted first input", restored.feedbackBlocks.single().quote)
         assertEquals("Typed while sending", restored.textGaps.last().text)
@@ -377,33 +297,24 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
     @Test
     fun optimisticPendingPreviewProjectsFeedbackBlock() = check { service, _, create ->
-        val model = create(false, identity)
         val release = service.gate()
-        service.write = { request ->
+        service.write = { req ->
             release.await()
-            AcceptedInput(checkNotNull(request.threadId))
+            AcceptedInput(checkNotNull(req.threadId))
         }
-        model.open(existing)
-        advanceUntilIdle()
-        val mailSource = ComposerFeedbackSource.Mail("m-7", ComposerFeedbackMailStatus.DRAFT)
-        assertTrue(
-            model.addFeedback(
-                existing,
-                ComposerFeedbackSelection("Draft mail line", source = mailSource),
-            ),
-        )
-        val blockId =
-            checkNotNull(model.uiState.value.draft(existing)?.feedbackBlocks?.single()?.id)
+        val model = openIdle(create)
+        val mail = ComposerFeedbackSource.Mail("m-7", ComposerFeedbackMailStatus.DRAFT)
+        val blockId = model.addFeedbackId(sel("Draft mail line", mail))
         model.editBlock(existing, blockId, "Change tone")
         model.send(existing)
         runCurrent()
 
-        val pending = checkNotNull(model.uiState.value.entry(existing).pending)
-        val feedbackBlock =
+        val pending = checkNotNull(model.entry().pending)
+        val block =
             checkNotNull(pending.preview(sending = true).blocks).single {
                 it.kind == HistoryBlockKind.Feedback
             }
-        val payload = checkNotNull(feedbackBlock.feedback)
+        val payload = checkNotNull(block.feedback)
         assertEquals("Draft mail line", payload.quote)
         assertNotNull(payload.source)
         release.complete(Unit)
@@ -413,82 +324,53 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     @Test
     fun addFeedbackBeforeJournalRestoresQueuesAndReplaysCleanly() = check { service, _, create ->
         val model = create(false, identity)
-        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Cold start quote")))
+        assertTrue(model.addFeedback(existing, sel("Cold start quote")))
         val requestedId = checkNotNull(model.blockFocusRequest?.blockId)
         advanceUntilIdle()
 
-        val restored = checkNotNull(model.uiState.value.draft(existing))
+        val restored = model.draft()
         assertEquals(1, restored.feedbackBlocks.size)
         assertEquals(requestedId, restored.feedbackBlocks.single().id)
         assertEquals("Cold start quote", restored.feedbackBlocks.single().quote)
-        val synced =
-            checkNotNull(service.drafts[ServerDraftTarget(CHAT_PERSONAL)]?.editableContent())
+        val synced = checkNotNull(service.drafts[serverTarget]?.editableContent())
         assertEquals("Cold start quote", synced.feedbackBlocks.single().quote)
     }
 
     @Test
     fun plainEditOnQuotedDraftIsIgnoredAndCloseForkClearsPendingFocus() = check { _, _, create ->
-        val model = create(false, identity)
-        model.open(existing)
-        advanceUntilIdle()
-
-        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Protected quote")))
+        val model = openIdle(create)
+        assertTrue(model.addFeedback(existing, sel("Protected quote")))
         model.edit(existing, "Stale plain edit")
-        val draft = checkNotNull(model.uiState.value.draft(existing))
+        val draft = model.draft()
         assertEquals("", draft.text)
         assertTrue(draft.mentions.isEmpty())
         assertEquals("Protected quote", draft.feedbackBlocks.single().quote)
 
-        assertTrue(model.startFork(thread, reply, ComposerFeedbackSelection("Fork quote")))
-        val forkTarget = checkNotNull(model.replyFork)
-        assertEquals(forkTarget.key, model.blockFocusRequest?.targetKey)
-        model.closeFork(forkTarget)
+        assertTrue(model.startFork(thread, reply, sel("Fork quote")))
+        val fork = checkNotNull(model.replyFork)
+        assertEquals(fork.key, model.blockFocusRequest?.targetKey)
+        model.closeFork(fork)
         assertNull(model.blockFocusRequest)
     }
 
     @Test
     fun prependSuggestionOntoQuotedDraftWithTrailingGapDoesNotInsertLeadingBlankLines() =
         check { _, _, create ->
-            val model = create(false, identity)
-            model.open(existing)
+            val model = openIdle(create)
+            assertTrue(model.addFeedback(existing, sel("Quoted point")))
+            model.editBlock(existing, model.draft().textGaps.last().id, "After quote")
             advanceUntilIdle()
 
-            assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quoted point")))
-            val trailingGapId =
-                checkNotNull(model.uiState.value.draft(existing)?.textGaps?.last()?.id)
-            model.editBlock(existing, trailingGapId, "After quote")
-            advanceUntilIdle()
-
-            val suggestion = buildJsonObject {
-                put(
-                    "draftUserMessage",
-                    buildJsonObject {
-                        put("version", JsonPrimitive(1))
-                        put(
-                            "parts",
-                            JsonArray(
-                                listOf(
-                                    buildJsonObject {
-                                        put("type", "text")
-                                        put("text", "Suggested lead")
-                                    },
-                                ),
-                            ),
-                        )
-                    },
-                )
-                put("draftAttachments", JsonNull)
-            }
             model.prependSuggestion(
-                cardId = "card-1",
-                option = "custom",
-                threadId = CHAT_PERSONAL,
-                draft = suggestion,
+                "card-1",
+                "custom",
+                CHAT_PERSONAL,
+                draftDoc("""{"type":"text","text":"Suggested lead"}"""),
                 syncDraft = false,
             )
             advanceUntilIdle()
 
-            val merged = checkNotNull(model.uiState.value.draft(existing))
+            val merged = model.draft()
             assertEquals(1, merged.feedbackBlocks.size)
             assertEquals("Quoted point", merged.feedbackBlocks.single().quote)
             assertEquals("Suggested lead", merged.textGaps[0].text)
@@ -498,40 +380,31 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     @Test
     fun sameOriginFeedbackFollowUpMovesToConfirmedThreadWhileCrossOriginStaysInNewChat() =
         check { service, _, create ->
-            val firstReceipt = service.holdFirstInput()
             val home = ComposerTarget()
             val project = ComposerTarget(projectId = CHAT_PROJECT)
-            val model = create(false, identity)
-            model.open(home)
-            advanceUntilIdle()
-            model.edit(home, "First")
-            model.send(home)
-            runCurrent()
+            val firstReceipt = service.holdFirstInput()
+            val model = openIdle(create, home)
+            editAndSend(model, home, "First")
             val firstThread = ComposerTarget(service.firstInputs.single().clientThreadId)
-            assertTrue(model.addFeedback(home, ComposerFeedbackSelection("Same origin quote")))
+            assertTrue(model.addFeedback(home, sel("Same origin quote")))
             firstReceipt.complete(Unit)
             advanceUntilIdle()
             assertEquals(
                 "Same origin quote",
-                model.uiState.value.draft(firstThread)?.feedbackBlocks?.single()?.quote,
+                model.draft(firstThread).feedbackBlocks.single().quote,
             )
             assertFalse(model.uiState.value.hasFeedback(project))
 
             val secondReceipt = service.holdFirstInput()
             model.beginNew(null)
-            model.edit(home, "Second")
-            model.send(home)
-            runCurrent()
+            editAndSend(model, home, "Second")
             val secondThread = ComposerTarget(service.firstInputs.last().clientThreadId)
             model.open(project)
             runCurrent()
-            assertTrue(model.addFeedback(project, ComposerFeedbackSelection("Project quote")))
+            assertTrue(model.addFeedback(project, sel("Project quote")))
             secondReceipt.complete(Unit)
             advanceUntilIdle()
-            assertEquals(
-                "Project quote",
-                model.uiState.value.draft(project)?.feedbackBlocks?.single()?.quote,
-            )
+            assertEquals("Project quote", model.draft(project).feedbackBlocks.single().quote)
             assertFalse(model.uiState.value.hasFeedback(secondThread))
         }
 }

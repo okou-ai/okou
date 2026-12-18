@@ -178,7 +178,10 @@ export function PwaBottomNavigation() {
             pathname={pathname}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium transition-colors",
+              "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg font-medium transition-colors",
+              pathname === ROUTES.computers
+                ? "text-[clamp(10px,3vw,12px)] tracking-tight"
+                : "px-1 text-xs",
               active
                 ? "text-brand-text hover:text-brand-text-hover"
                 : "text-muted-foreground hover:text-foreground",

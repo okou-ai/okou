@@ -20,6 +20,7 @@ const BATCH_URL = `${APP}/mail/drafts/batch?batch=${BATCH_ID}`;
 
 function resetOptions(): void {
   batchSendCommand.setOptionValue("provider", undefined);
+  batchSendCommand.setOptionValue("connectionId", undefined);
   batchSendCommand.setOptionValue("title", "Batch email");
   batchSendCommand.setOptionValue("json", undefined);
 }
@@ -244,6 +245,41 @@ describe("okou mail batch-send", () => {
       `POST ${LINK_URL}`,
       `POST ${BATCHES_URL}`,
     ]);
+  });
+
+  it("uses the same explicit Gmail account for every raw draft in a batch", async () => {
+    const ids = [GMAIL_DRAFT_ID, THIRD_DRAFT_ID];
+    const connectionId = "550e8400-e29b-41d4-a716-446655440086";
+    const bodies = stubLinkedDrafts(ids);
+    const batches = stubBatch();
+    const drafts = ["r-first", "r-second"];
+    await run([
+      ...drafts,
+      "--provider",
+      "gmail",
+      "--connection-id",
+      connectionId,
+      "--json",
+    ]);
+    expect(bodies).toEqual(
+      drafts.map((draftId) => {
+        return {
+          threadId: THREAD_ID,
+          provider: "gmail",
+          draftId,
+          connectionId,
+        };
+      }),
+    );
+    expectJsonBatch(batches, ids);
+  });
+
+  it("refuses an explicit account for another provider before linking any draft", async () => {
+    await expectFailure(
+      ["raw", "--provider", "outlook", "--connection-id", GMAIL_DRAFT_ID],
+      "Gmail connection UUID",
+    );
+    expect(requests).toEqual([]);
   });
 
   it("links opaque Outlook IDs through the existing link POST and prints only the batch URL", async () => {

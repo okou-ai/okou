@@ -1,5 +1,42 @@
 # Changelog
 
+## [11.43.1](https://github.com/okou-ai/okou/compare/cli-v11.43.0...cli-v11.43.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mail:** bind gmail mcp draft reviews to the original connection ([#57583](https://github.com/okou-ai/okou/issues/57583)) ([5fd885b](https://github.com/okou-ai/okou/commit/5fd885bda1f5554063280aff45c7421d90503a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.72.1
+    * @okouai/core bumped to 8.998.1
+    * @okouai/pi-agent-runtime bumped to 1.58.12
+
+## [11.43.0](https://github.com/okou-ai/okou/compare/cli-v11.42.0...cli-v11.43.0) (2026-12-18)
+
+
+### Features
+
+* **chat:** retain the latest run activity per thread ([#57577](https://github.com/okou-ai/okou/issues/57577)) ([35745e9](https://github.com/okou-ai/okou/commit/35745e976b6170cf4837aabd0cccff9f22392109))
+
+
+### Bug Fixes
+
+* **cli:** guide agents to native input before browser takeover ([#57591](https://github.com/okou-ai/okou/issues/57591)) ([9557feb](https://github.com/okou-ai/okou/commit/9557feb6796ab5c499235fd3b11d26e2312d553b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.72.0
+    * @okouai/core bumped to 8.998.0
+    * @okouai/pi-agent-runtime bumped to 1.58.11
+
 ## [11.42.0](https://github.com/okou-ai/okou/compare/cli-v11.41.0...cli-v11.42.0) (2026-12-18)
 
 

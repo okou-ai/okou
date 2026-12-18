@@ -1,3 +1,4 @@
+import { issueStreamPairing$ } from "../services/node-stream-pairing";
 import { checkReverification$ } from "../auth/reverification";
 import { sql } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
@@ -114,6 +115,7 @@ type NodeAccess =
       readonly rendezvous: boolean;
       readonly trickle: boolean;
       readonly v3: boolean;
+      readonly v3Presence: boolean;
       readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
@@ -144,10 +146,15 @@ const resolveNodeAccess$ = command(
     { get, set },
     connectionId: string,
     signal: AbortSignal,
-    services: readonly RemoteService[] = [],
-    purpose?: "terminal" | "delegate" | "control" | "network",
+    services: readonly RemoteService[],
+    options: {
+      purpose?: "terminal" | "delegate" | "control" | "network" | undefined;
+      v3Presence?: boolean;
+    } = {},
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
+    const { purpose } = options;
+    const v3Presence = options.v3Presence === true;
     const terminal = purpose === "terminal";
     const service = selectedService(purpose);
     const requiredCapability =
@@ -178,6 +185,7 @@ const resolveNodeAccess$ = command(
             terminal,
             requiredCapability: NODE_TUNNEL_CAPABILITY,
             services: effectiveServices,
+            v3Presence,
           },
           signal,
         )
@@ -190,6 +198,7 @@ const resolveNodeAccess$ = command(
             service,
             terminal,
             services: effectiveServices,
+            v3Presence,
             targetHostId: connectionId.toLowerCase(),
             requiredCapability,
           },
@@ -222,6 +231,7 @@ const resolveNodeAccess$ = command(
       rendezvous: access.rendezvous,
       trickle: access.trickle,
       v3: access.v3,
+      v3Presence: access.v3Presence,
       irohTransport: access.irohTransport,
       maxTtlSeconds:
         "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
@@ -342,7 +352,7 @@ const createTicketInner$ = command(
       body.data.connectionId,
       signal,
       mapNodeTunnelServices(body.data.services),
-      service,
+      { purpose: service },
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
@@ -456,6 +466,16 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const auth = get(organizationAuthContext$);
+  const featureFlags = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!isTunnelV3Enabled(featureFlags)) {
+    return v3HostUnsupported();
+  }
   const { service } = get(queryOf(nodeTunnelContract.connectV3));
   if (!matchesService(body.data.services, service)) {
     return deviceAccessRequired;
@@ -469,7 +489,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     body.data.connectionId,
     signal,
     mapNodeTunnelServices(body.data.services),
-    service,
+    { purpose: service, v3Presence: true },
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -478,14 +498,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (service && !access.serviceSessions) {
     return hostUnsupported;
   }
-  const featureFlags = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!isTunnelV3Enabled(featureFlags) || !access.v3) {
+  if (!access.v3) {
     return v3HostUnsupported();
   }
   if (!access.irohTransport?.endpointId) {
@@ -581,7 +594,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     body.data.connectionId,
     signal,
     mapNodeTunnelServices(body.data.services),
-    service,
+    { purpose: service },
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -606,6 +619,7 @@ const authorizeInteractive$ = command(
     connectionId: string,
     terminal: boolean,
     signal: AbortSignal,
+    v3Presence?: boolean,
   ) => {
     const auth = get(organizationAuthContext$);
     // The API observes pairing issuance, not subsequent RTC or relay activity.
@@ -652,7 +666,10 @@ const authorizeInteractive$ = command(
       connectionId,
       signal,
       [terminal ? "exec" : "desktop"],
-      terminal ? "terminal" : undefined,
+      {
+        purpose: terminal ? "terminal" : undefined,
+        v3Presence: v3Presence === true,
+      },
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
@@ -673,11 +690,22 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const terminal = body.data.operation === "terminal";
+  const caller = get(organizationAuthContext$);
+  const v3 = isTunnelV3Enabled(
+    await set(
+      loadUserFeatureSwitchContext$,
+      caller.orgId,
+      caller.userId,
+      signal,
+    ),
+  );
+  signal.throwIfAborted();
   const result = await set(
     authorizeInteractive$,
     body.data.connectionId,
     terminal,
     signal,
+    v3,
   );
   signal.throwIfAborted();
   if (result.error) {
@@ -688,8 +716,15 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return hostUnsupported;
   }
   const pairId = randomUUID();
-  const pairingKey = randomBytes(32).toString("base64url");
   const target = terminal ? "svc:terminal" : "svc:screen";
+  const ticketId = `${auth.orgId}:${auth.userId}:owner/${body.data.sessionId}/${target}/${pairId}`;
+  if (v3 && access.v3Presence) {
+    const pairingKey = await set(issueStreamPairing$, access, ticketId, signal);
+    await recordAccess(200);
+    signal.throwIfAborted();
+    return { status: 200 as const, body: { pairId, pairingKey } };
+  }
+  const pairingKey = randomBytes(32).toString("base64url");
   // Only the authenticated host receives the secret. Bind each one-shot
   // pairing to the user, live session, operation and request.
   const published = await nodeRequest(
@@ -701,7 +736,7 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       name: "pairStream",
       data: {
-        ticketId: `${auth.orgId}:${auth.userId}:owner/${body.data.sessionId}/${target}/${pairId}`,
+        ticketId,
         pairingKey,
       },
     },
@@ -805,7 +840,7 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     connectionId,
     signal,
     mapNodeTunnelServices(services),
-    "delegate",
+    { purpose: "delegate" },
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -954,7 +989,13 @@ const wakePipe$ = command(
         access.hostId,
         signal,
         access.services,
-        access.terminal ? "terminal" : delegated ? "delegate" : access.service,
+        {
+          purpose: access.terminal
+            ? "terminal"
+            : delegated
+              ? "delegate"
+              : access.service,
+        },
       );
       signal.throwIfAborted();
       if (invalidGrant(access, fresh, grant.exp)) {

@@ -11,6 +11,52 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.78.1](https://github.com/okou-ai/okou/compare/api-v3.78.0...api-v3.78.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mail:** bind gmail mcp draft reviews to the original connection ([#57583](https://github.com/okou-ai/okou/issues/57583)) ([5fd885b](https://github.com/okou-ai/okou/commit/5fd885bda1f5554063280aff45c7421d90503a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.72.1
+    * @okouai/core bumped to 8.998.1
+    * @okouai/db bumped to 3.39.1
+    * @okouai/pi-agent-runtime bumped to 1.58.12
+
+## [3.78.0](https://github.com/okou-ai/okou/compare/api-v3.77.0...api-v3.78.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add social image templates and a size picker to the composer ([#57567](https://github.com/okou-ai/okou/issues/57567)) ([192f9cf](https://github.com/okou-ai/okou/commit/192f9cf5da19bc845cdec6f18805a24ec3abde5a))
+* **chat:** retain the latest run activity per thread ([#57577](https://github.com/okou-ai/okou/issues/57577)) ([35745e9](https://github.com/okou-ai/okou/commit/35745e976b6170cf4837aabd0cccff9f22392109))
+
+
+### Bug Fixes
+
+* preserve hosted site favorites after shared edits ([#57589](https://github.com/okou-ai/okou/issues/57589)) ([0318d84](https://github.com/okou-ai/okou/commit/0318d843299b36efebe9877d7b4baf83217e1c5b))
+
+
+### Refactoring
+
+* **api:** generate for you reflections during nightly learning ([#57596](https://github.com/okou-ai/okou/issues/57596)) ([4ccdc9e](https://github.com/okou-ai/okou/commit/4ccdc9e77efa496a83688f0d3269c570ef334882))
+* retire computer access limit and remote computer update feature switches ([#57579](https://github.com/okou-ai/okou/issues/57579)) ([35443ed](https://github.com/okou-ai/okou/commit/35443edb4a1b57e874ba653f22c1962652939646))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.72.0
+    * @okouai/core bumped to 8.998.0
+    * @okouai/db bumped to 3.39.0
+    * @okouai/pi-agent-runtime bumped to 1.58.11
+
 ## [3.77.0](https://github.com/okou-ai/okou/compare/api-v3.76.1...api-v3.77.0) (2026-12-18)
 
 

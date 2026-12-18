@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.167.3](https://github.com/okou-ai/okou/compare/android-v0.167.2...android-v0.167.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **android:** align chat list filter heading sizing with project rows ([#57588](https://github.com/okou-ai/okou/issues/57588)) ([b8844d9](https://github.com/okou-ai/okou/commit/b8844d9fbd7f404561c8eca55cac98328e209543))
+* **android:** reorganize android/design and align credit balance and chat settings copy ([#57548](https://github.com/okou-ai/okou/issues/57548)) ([ecbb501](https://github.com/okou-ai/okou/commit/ecbb50115b69c35abc5286a76004366f1b8492bf))
+
+
+### Refactoring
+
+* **android:** extract :core:api-artifacts and isolate :feature:artifacts ([#57572](https://github.com/okou-ai/okou/issues/57572)) ([dda32cf](https://github.com/okou-ai/okou/commit/dda32cf5d5a638efb1813cf1b60298915478ad60))
+
 ## [0.167.2](https://github.com/okou-ai/okou/compare/android-v0.167.1...android-v0.167.2) (2026-12-18)
 
 

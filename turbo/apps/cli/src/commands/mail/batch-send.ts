@@ -19,10 +19,17 @@ import {
 } from "../../lib/api/domains/mail";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { printLinkInstruction } from "../shared/action-link-instruction";
-import { currentChatThreadId, parseMailProvider } from "./shared";
+import {
+  currentChatThreadId,
+  GMAIL_CONNECTION_HELP,
+  gmailLinkConnectionId,
+  mailLinkInput,
+  parseMailProvider,
+} from "./shared";
 
 interface BatchSendOptions {
   readonly provider?: string;
+  readonly connectionId?: string;
   readonly title: string;
   readonly json?: boolean;
 }
@@ -43,6 +50,7 @@ export const batchSendCommand = new Command()
     "--provider <provider>",
     "Link raw provider draft IDs: gmail or outlook",
   )
+  .option("--connection-id <uuid>", GMAIL_CONNECTION_HELP)
   .option(
     "--title <title>",
     "Batch review title (up to 120 characters)",
@@ -65,6 +73,7 @@ Notes:
   - Duplicate draft IDs are removed in their original order.
   - Without --provider, every argument must be an existing Okou draft UUID.
   - With --provider, existing provider drafts are linked using the current Chat account.
+  - With multiple Gmail connections, use --connection-id for drafts from the same account. See okou mail link --help for account lookup. For different accounts, link each draft separately and pass the Okou draft UUIDs.
   - Returns one review URL, not one link per email. Return it on its own line and end the turn.
   - This command does not create, update, delete or send provider emails.
   - The user reviews live draft state, selects emails and confirms sending in the review UI.
@@ -84,6 +93,7 @@ Notes:
         opts.provider === undefined
           ? undefined
           : parseMailProvider(opts.provider);
+      const connectionId = gmailLinkConnectionId(provider, opts.connectionId);
       if (
         provider === undefined &&
         !array(uuid()).safeParse(input.data).success
@@ -113,12 +123,9 @@ Notes:
           resolvedIds.push(draftId);
           continue;
         }
-        const result = await linkMailDraft({
-          threadId,
-          ...(provider === "outlook"
-            ? { provider, outlookMessageId: draftId }
-            : { gmailDraftId: draftId }),
-        });
+        const result = await linkMailDraft(
+          mailLinkInput(threadId, provider, draftId, connectionId),
+        );
         resolvedIds.push(result.mailDraftId);
       }
       const batch = mailDraftBatchSchema.parse({

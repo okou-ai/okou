@@ -193,7 +193,7 @@ impl WakeDispatcher {
             pipe_id: request.pipe_id.clone(),
         };
         let ctx = self.ctx.clone();
-        let cancel = ctx.session_token();
+        let cancel = ctx.v2_session();
         let fut = runner(request, ctx, cancel);
         self.tasks.spawn(async move {
             let _guard = guard;

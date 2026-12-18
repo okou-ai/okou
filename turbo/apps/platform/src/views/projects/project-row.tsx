@@ -1,11 +1,8 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
+import { ProjectIcon } from "./project-icon.tsx";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { projectDevice } from "./composer-project.tsx";
-import {
-  ProjectComputer,
-  deviceLink,
-} from "../okou-page/remote-device-directory.tsx";
+import { deviceLink } from "../okou-page/remote-device-directory.tsx";
 import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   projectIndicatorStates$,
@@ -450,8 +447,6 @@ function ProjectTrigger({
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
   const titleReveal = useTitleReveal();
-  const sidebar = useLastResolved(computersEnabled$);
-  const FolderIcon = expanded ? FolderOpen : Folder;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;
   const shortcut = expanded
@@ -491,14 +486,7 @@ function ProjectTrigger({
         )}
       >
         <span className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden">
-          {sidebar && project.connectionId && project.path ? (
-            <ProjectComputer
-              connectionId={project.connectionId}
-              title={project.path}
-            />
-          ) : (
-            <FolderIcon size={16} className="opacity-70" />
-          )}
+          <ProjectIcon project={project} expanded={expanded} />
         </span>
         <Chevron
           size={16}

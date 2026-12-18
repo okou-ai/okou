@@ -143,7 +143,22 @@ The Pipe Worker routes by host ID to one `NodeRendezvous` Durable Object.
 A replacement socket fences the previous socket and its clients. A lower
 generation cannot replace a newer one. Presence requires the active socket
 and a recent heartbeat, in addition to API session and permission checks.
-A disconnected node ends its sessions and requests fresh credentials.
+Losing that socket ends its V2 sessions. The host makes one socket request per
+registration. A new registration obtains fresh credentials.
+
+Hosts supporting `node.v3.presence.v1` also join the Ably channel returned in
+`v3Channel`. The caller's Tunnel V3 switch selects the presence source for
+compatible targets. An unavailable source never selects the other protocol.
+Ably owns reconnects. A disconnect closes V3 sessions and blocks admission
+until attach and a successful generation-bound access read. Notifications
+carry no grants, credentials or operation payloads. The host reads revocation
+versions on attach and on access changes. Each version advances in the same
+statement as the corresponding revocation, including across a rapid regrant.
+
+The V3 browser sends its `pairId` in the iroh stream header. The node constructs
+the ticket ID from the signed subject, live session, requested service and
+pair ID. The authenticated host API atomically consumes the matching grant
+within 45 seconds and returns the key. V2 retains encrypted push pairing.
 
 The Worker checks HMAC-SHA256 over `node-v1:{path}:{exp}:{body}` for each
 admission. The path identifies the host, generation and action (host,

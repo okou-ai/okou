@@ -414,7 +414,7 @@ async function openComputersSidebar(mobile = false) {
   });
   const editor = await findComposer();
   await fill(editor, "Keep this draft");
-  const name = "Computers";
+  const name = "Remote devices";
   if (mobile) {
     click(await findFastControl("button", "More actions"));
     const menu = await screen.findByRole("menu");
@@ -449,7 +449,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
       "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     ),
   ).toBeInTheDocument();
-  click(await findFastControl("button", "Close computers", panel));
+  click(await findFastControl("button", "Close remote devices", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
@@ -480,8 +480,8 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
 test("Computers in the chat sidebar keeps the draft and separates owned and shared devices", async () => {
   const { editor, panel } = await openComputersSidebar(true);
   const sidebar = within(panel);
-  await sidebar.findByText("My Computers");
-  await sidebar.findByText("Team Computers");
+  await sidebar.findByText("My devices");
+  await sidebar.findByText("Devices shared with me");
   expect(sidebar.queryByText("Okou Computers")).toBeNull();
   expect(sidebar.queryByText(/active in workspace/)).toBeNull();
   await sidebar.findByText("Office Mac");

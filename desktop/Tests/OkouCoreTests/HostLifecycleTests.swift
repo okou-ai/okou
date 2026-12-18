@@ -1158,6 +1158,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         "node.service.v1",
         "node.terminal.v1",
         "node.rendezvous.v1",
+        "node.v3.presence.v1",
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.
     let configuration = first.messages.last { $0["type"].string == "configure" }
@@ -1194,104 +1195,20 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     return (recorder, proofSeq)
   }
 
-  func testInvalidIrohTransportRetriesWithFreshProofAndStaysOnline() async throws {
-    let online = expectation(description: "Host recovers on fresh proof retry and goes online")
-    let transitions = StateTransitions()
-    let (recorder, proofSeq) = makeV3ProofRecorder()
-    let registerAttempts = RequestCount()
-    let recordedProofs = LockedBodies()
-    let session = hostTestSession()
-    addTeardownBlock { session.invalidateAndCancel() }
-    URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        let attempt = registerAttempts.next()
-        recordedProofs.append(connection.body)
-        if attempt == 1 {
-          connection.reply(
-            .object([
-              "error": .object([
-                "code": .string("INVALID_IROH_TRANSPORT"),
-                "message": .string("Proof expired"),
-              ])
-            ]), status: 403)
-        } else {
-          connection.reply(registeredHostResponse())
-        }
-      } else if path.hasSuffix("/state") {
-        connection.reply(stateResponse())
-      } else if path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
-      } else {
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = nodeTestRuntime(
-      session: session, recorder: recorder,
-      onChange: { state in
-        XCTAssertNil(state.authorityFailure)
-        if state.status == "online" {
-          transitions.notify("online", expectation: online)
-        }
-      })
-    addTeardownBlock { await runtime.stop() }
-
-    await runtime.start()
-    await fulfillment(of: [online], timeout: 3)
-
-    let bodies = recordedProofs.values
-    XCTAssertEqual(bodies.count, 2)
-    XCTAssertEqual(bodies[0]["irohTransport"]["endpointProof"].string, "proof-1")
-    XCTAssertEqual(bodies[1]["irohTransport"]["endpointProof"].string, "proof-2")
-    XCTAssertGreaterThanOrEqual(proofSeq.value, 2)
-    await runtime.stop()
-  }
-
-  func testPersistentInvalidIrohTransportDegradesWithoutStoppingHost() async throws {
-    let online = expectation(
-      description: "Host degrades without irohTransport and remains online on register")
-    let stateDegraded = expectation(
-      description: "Host degrades without irohTransport on /state sync too")
-    let transitions = StateTransitions()
+  func testInvalidIrohTransportReportsRegistrationFailure() async throws {
+    let rejected = expectation(description: "Registration reports invalid proof")
     let (recorder, _) = makeV3ProofRecorder()
-    let registerBodies = LockedBodies()
-    let stateBodies = LockedBodies()
-    let latestState = LockedRuntimeState()
     let session = hostTestSession()
     addTeardownBlock { session.invalidateAndCancel() }
     URLProtocolFixture.boundary.set { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        let body = connection.body
-        registerBodies.append(body)
-        if body["irohTransport"] != .null {
-          connection.reply(
-            .object([
-              "error": .object([
-                "code": .string("INVALID_IROH_TRANSPORT"),
-                "message": .string("Clock skew exceeds 300s"),
-              ])
-            ]), status: 403)
-        } else {
-          connection.reply(registeredHostResponse())
-        }
-      } else if path.hasSuffix("/state") {
-        let body = connection.body
-        stateBodies.append(body)
-        if body["irohTransport"] != .null {
-          connection.reply(
-            .object([
-              "error": .object([
-                "code": .string("INVALID_IROH_TRANSPORT"),
-                "message": .string("Clock skew exceeds 300s"),
-              ])
-            ]), status: 403)
-        } else {
-          transitions.notify("stateDegraded", expectation: stateDegraded)
-          connection.reply(stateResponse())
-        }
-      } else if path.hasSuffix("/stop") {
-        connection.reply(.object([:]))
+      if connection.request.url!.path.hasSuffix("/register") {
+        connection.reply(
+          .object([
+            "error": .object([
+              "code": .string("INVALID_IROH_TRANSPORT"),
+              "message": .string("Proof expired"),
+            ])
+          ]), status: 403)
       } else {
         connection.reply(.object([:]))
       }
@@ -1299,35 +1216,13 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = nodeTestRuntime(
       session: session, recorder: recorder,
       onChange: { state in
-        latestState.set(state)
-        if state.status == "online" {
-          transitions.notify("online", expectation: online)
+        if state.status == "error" {
+          XCTAssertNil(state.authorityFailure)
+          rejected.fulfill()
         }
       })
-    addTeardownBlock { await runtime.stop() }
-
     await runtime.start()
-    await fulfillment(of: [online, stateDegraded], timeout: 3)
-
-    let reg = registerBodies.values
-    XCTAssertEqual(reg.count, 3)
-    XCTAssertEqual(reg[0]["irohTransport"]["endpointProof"].string, "proof-1")
-    XCTAssertEqual(reg[1]["irohTransport"]["endpointProof"].string, "proof-2")
-    XCTAssertEqual(reg[2]["irohTransport"], .null)
-    XCTAssertTrue(
-      reg[2]["supportedCapabilities"].array?.contains(
-        .string(NodeProcessManager.nodeTunnelV3Capability)) == true)
-
-    let states = stateBodies.values
-    XCTAssertEqual(states.count, 3)
-    XCTAssertNotEqual(states[0]["irohTransport"], .null)
-    XCTAssertNotEqual(states[1]["irohTransport"], .null)
-    XCTAssertEqual(states[2]["irohTransport"], .null)
-
-    let finalState = try XCTUnwrap(latestState.value)
-    XCTAssertEqual(finalState.status, "online")
-    XCTAssertNil(finalState.authorityFailure)
-    XCTAssertTrue(finalState.errors.contains { $0.contains("Tunnel v3 proof rejected") })
+    await fulfillment(of: [rejected], timeout: 3)
     await runtime.stop()
   }
 
@@ -1371,18 +1266,4 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [online, rejected], timeout: 3)
     await runtime.stop()
   }
-}
-
-private final class LockedBodies: @unchecked Sendable {
-  private let lock = NSLock()
-  private var items: [JSONValue] = []
-  func append(_ value: JSONValue) { lock.withLock { items.append(value) } }
-  var values: [JSONValue] { lock.withLock { items } }
-}
-
-private final class LockedRuntimeState: @unchecked Sendable {
-  private let lock = NSLock()
-  private var current: RuntimeState?
-  func set(_ value: RuntimeState) { lock.withLock { current = value } }
-  var value: RuntimeState? { lock.withLock { current } }
 }

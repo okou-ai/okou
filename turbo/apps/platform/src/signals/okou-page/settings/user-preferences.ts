@@ -116,6 +116,9 @@ function confirmedFields(
   ) {
     throw new Error("Presentation format write was not confirmed");
   }
+  if (update.debugRunDuration !== undefined && !result.debugRunUntil) {
+    throw new Error("Debug logging deadline was not confirmed");
+  }
   // Other fields in the response may come from a pre-write snapshot.
   return {
     ...(timezone !== undefined && { timezone }),
@@ -131,6 +134,9 @@ function confirmedFields(
     }),
     ...(update.forYouCoverId !== undefined && {
       forYouCoverId: result.forYouCoverId,
+    }),
+    ...(update.debugRunDuration !== undefined && {
+      debugRunUntil: result.debugRunUntil,
     }),
     ...(update.captureNetworkBodiesRemaining !== undefined && {
       captureNetworkBodiesRemaining: result.captureNetworkBodiesRemaining,

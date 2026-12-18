@@ -2021,12 +2021,14 @@ export function createThreadClaimRunObjects(
         disabledPaidTools,
         presentationPlan,
         onDemandConnectorSkills,
+        { preferences },
       ] = await Promise.all([
         get(okouTokenInput$),
         get(runnerPackages$),
         get(bootstrap.disabledPaidTools$),
         get(bootstrap.plan$),
         get(bootstrap.onDemandConnectorSkills$),
+        get(bootstrap.memberMetadata$),
       ]);
       signal.throwIfAborted();
       if (isRouteError(packagePlan)) {
@@ -2036,6 +2038,7 @@ export function createThreadClaimRunObjects(
       return prepareRunnerLaunch({
         args,
         onDemandConnectorSkills,
+        debugRun: (preferences?.debugRunUntil?.getTime() ?? 0) > now(),
         nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
         disabledPaidTools,
@@ -3257,6 +3260,7 @@ interface ThreadRunnerFacts {
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
   readonly onDemandConnectorSkills: boolean;
+  readonly debugRun: boolean;
   readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
@@ -3271,10 +3275,7 @@ function prepareRunnerLaunch(input: {
     )
       ? { workspaceMcpOnly: true }
       : {}),
-    debugRun: isFeatureEnabled(
-      FeatureSwitchKey.OkouDebug,
-      args.featureSwitchContext,
-    ),
+    debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
     okouToken: input.okouToken,

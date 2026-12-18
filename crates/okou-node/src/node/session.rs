@@ -285,10 +285,25 @@ async fn run_iroh_connection(
 ) -> String {
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
     let session_token = ctx.session_token();
+    let live = if matches!(kind, LinkKind::Iroh { .. })
+        && let Some(client) = ctx.v3()
+    {
+        let Some(token) = client.session() else {
+            conn.close(iroh::endpoint::VarInt::from_u32(403), b"access_unavailable");
+            return "access_unavailable".into();
+        };
+        token
+    } else {
+        session_token.clone()
+    };
     let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()), endpoint);
     tokio::pin!(session);
     loop {
         tokio::select! {
+            _ = live.cancelled() => {
+                conn.close(iroh::endpoint::VarInt::from_u32(403), b"access_revoked");
+                return "access_revoked".into();
+            }
             _ = session_token.cancelled() => {
                 let reason = ctx.cancel_reason();
                 conn.close(iroh::endpoint::VarInt::from_u32(403), reason.as_bytes());
@@ -353,8 +368,16 @@ async fn serve_session(
         return reject(&mut control, err.code, &err.message).await;
     }
     let mut revoked = ctx.agent_revocations.subscribe();
-    let mut control_revoked = ctx.control_revocations.subscribe();
-    let mut network_revoked = ctx.network_revocations.subscribe();
+    let (mut control_revoked, mut network_revoked) = if matches!(kind, LinkKind::Iroh { .. })
+        && let Some(client) = ctx.v3()
+    {
+        (client.control.subscribe(), client.network.subscribe())
+    } else {
+        (
+            ctx.control_revocations.subscribe(),
+            ctx.network_revocations.subscribe(),
+        )
+    };
     let claims = match ctx.verify_ticket(&ticket).await {
         Ok(claims) => claims,
         Err(err) => return reject(&mut control, err.code(), &err.to_string()).await,
@@ -661,7 +684,15 @@ async fn serve_stream(
                         return Ok(());
                     }
                 };
-                let Some(secret) = ctx.desktops.take(&id).await else {
+                let secret = if shared
+                    && iroh_conn.is_some()
+                    && let Some(client) = ctx.v3()
+                {
+                    client.pair(id).await
+                } else {
+                    ctx.desktops.take(&id).await
+                };
+                let Some(secret) = secret else {
                     reject(&mut stream, "unauthorized", "Missing service pairing").await;
                     return Ok::<(), io::Error>(());
                 };

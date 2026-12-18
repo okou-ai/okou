@@ -87,8 +87,10 @@ function servicePolicyChange(
   owner: RemoteDeviceOwner,
   deviceId: string,
   change: ServiceChange,
-  includeDesktop: boolean,
-  includeResources: boolean,
+  {
+    desktop: includeDesktop,
+    resources: includeResources,
+  }: { desktop: boolean; resources: boolean },
 ) {
   const approval = change.action === "approve";
   const action = approval ? "allow" : change.action;
@@ -148,9 +150,9 @@ function servicePolicyChange(
           (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
         )
         FROM ${grants}
-        WHERE ${grants.connectionId}=saved.id AND ${grants.service} IN (VALUES ${selected})),
-      saved.access_allowed AND
-        (saved.access_expires_at IS NULL OR saved.access_expires_at > ${cutoff}),
+        WHERE ${grants.connectionId}=owned.id AND ${grants.service} IN (VALUES ${selected})),
+      owned.access_allowed AND
+        (owned.access_expires_at IS NULL OR owned.access_expires_at > ${cutoff}),
       false)`;
   const ownedThread = threadId
     ? sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${and(eq(chatThreads.id, threadId), eq(chatThreads.orgId, owner.orgId), eq(chatThreads.userId, owner.userId))})`
@@ -210,6 +212,29 @@ function supportsTarget(
   }
 }
 
+// Advance revocations atomically with the grant change. A regrant between
+// notification and fetch must never resurrect a session closed by this write.
+function saveHostAccess(
+  policy: ReturnType<typeof servicePolicyChange>,
+  managed: boolean,
+) {
+  const control =
+    !managed &&
+    policy.targets.some((target) => {
+      return target !== "forward";
+    });
+  const network = !managed && policy.targets.includes("forward");
+  return sql`previous AS (
+      SELECT owned.*, ${policy.revoked} AS revoked FROM owned
+    ), saved AS (
+      UPDATE ${hosts} SET access_allowed=false, access_expires_at=NULL,
+        control_revocation=control_revocation + CASE WHEN ${control} AND previous.revoked THEN 1 ELSE 0 END,
+        network_revocation=network_revocation + CASE WHEN ${network} AND previous.revoked THEN 1 ELSE 0 END
+      FROM previous WHERE ${hosts.id}=previous.id
+      RETURNING previous.*
+    )`;
+}
+
 export const changeRemoteService$ = command(
   async (
     { get, set },
@@ -245,13 +270,10 @@ export const changeRemoteService$ = command(
         : requested;
     const desktop = host.capabilities.includes(NODE_SCREEN_CAPABILITY);
     const own = host.userId === owner.userId;
-    const policy = servicePolicyChange(
-      owner,
-      deviceId,
-      change,
-      desktop && own,
-      own && host.capabilities.includes(NODE_RESOURCES_CAPABILITY),
-    );
+    const policy = servicePolicyChange(owner, deviceId, change, {
+      desktop: desktop && own,
+      resources: own && host.capabilities.includes(NODE_RESOURCES_CAPABILITY),
+    });
     const { approval, action, timestamp, expiry, batch, legacyNode } = policy;
     if (
       !supportsTarget(change.service, host.capabilities, desktop, node, own)
@@ -309,11 +331,7 @@ export const changeRemoteService$ = command(
         AND ${eq(hosts.connectionGeneration, host.generation)}
         AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE
-    ), saved AS (
-      UPDATE ${hosts} SET access_allowed=false, access_expires_at=NULL
-      FROM owned WHERE ${hosts.id}=owned.id
-      RETURNING owned.*
-    ), changed AS (
+    ), ${saveHostAccess(policy, managed)}, changed AS (
       INSERT INTO ${grants} (connection_id,service,action,expires_at)
       SELECT id,target.service,${action}::text,${expiry} FROM saved
       CROSS JOIN (VALUES ${policy.selected}) AS target(service)
@@ -331,7 +349,7 @@ export const changeRemoteService$ = command(
               SELECT count(*) FROM ${grants} previous WHERE previous.connection_id=excluded.connection_id AND previous.action='deny'
             )=${remoteServiceSchema.options.length}))
       RETURNING connection_id,service,expires_at
-    ) SELECT ${policy.result}, ${policy.revoked} AS revoked FROM saved
+    ) SELECT ${policy.result}, saved.revoked FROM saved
       WHERE ${policy.changed}
   `),
     );

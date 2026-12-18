@@ -49,6 +49,10 @@ type MemberPreferences = UserPreferencesResponse & {
   readonly presentationFormat: PresentationOutputFormat | null;
 };
 
+function serializeDeadline(deadline: Date | null | undefined): string | null {
+  return deadline?.toISOString() ?? null;
+}
+
 function parseSendMode(value: unknown): SendMode {
   return value === "cmd-enter" ? "cmd-enter" : "enter";
 }
@@ -73,6 +77,7 @@ export function userPreferences({
     const db = get(db$);
     const [joined] = await db
       .select({
+        debugRunUntil: orgMembersMetadata.debugRunUntil,
         timezone: orgMembersMetadata.timezone,
         locale: orgMembersMetadata.locale,
         sendMode: orgMembersMetadata.sendMode,
@@ -97,6 +102,7 @@ export function userPreferences({
         and(eq(memberMemories.orgId, orgId), eq(memberMemories.userId, userId)),
       );
     return {
+      debugRunUntil: serializeDeadline(joined?.debugRunUntil),
       timezone: joined?.timezone ?? null,
       locale: userLocaleSchema.nullable().parse(joined?.locale ?? null),
       supportedLocales: [...SUPPORTED_USER_LOCALES],
@@ -234,6 +240,14 @@ function userPreferenceUpdateColumns(
   };
 }
 
+const debugRunDurationMs = Object.freeze({
+  "1min": 60_000,
+  "5min": 5 * 60_000,
+  "1h": 3_600_000,
+  "24h": 24 * 3_600_000,
+  "7d": 7 * 24 * 3_600_000,
+});
+
 export const updateUserPreferences$ = command(
   async (
     { get, set },
@@ -263,8 +277,14 @@ export const updateUserPreferences$ = command(
     }
     const preferences = parsed.data;
     const merged = mergeUserPreferences(existing, preferences);
-
     const updatedAt = nowDate();
+    const debugRunUntil =
+      preferences.debugRunDuration === undefined
+        ? undefined
+        : new Date(
+            updatedAt.getTime() +
+              debugRunDurationMs[preferences.debugRunDuration],
+          );
     const writeDb = set(writeDb$);
     await writeDb
       .insert(orgMembersMetadata)
@@ -272,6 +292,7 @@ export const updateUserPreferences$ = command(
         orgId: args.orgId,
         userId: args.userId,
         selectedModel: AUTO_SELECTED_MODEL,
+        debugRunUntil,
         timezone: merged.timezone,
         locale: merged.locale,
         sendMode: merged.sendMode,
@@ -287,6 +308,7 @@ export const updateUserPreferences$ = command(
         target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
         set: {
           ...userPreferenceUpdateColumns(preferences),
+          debugRunUntil,
           updatedAt,
         },
       });
@@ -294,7 +316,11 @@ export const updateUserPreferences$ = command(
 
     return {
       ok: true,
-      data: merged,
+      data: {
+        ...merged,
+        debugRunUntil:
+          serializeDeadline(debugRunUntil) ?? existing.debugRunUntil,
+      },
     };
   },
 );

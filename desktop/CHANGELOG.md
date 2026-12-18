@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.35.5](https://github.com/okou-ai/okou/compare/desktop-v1.35.4...desktop-v1.35.5) (2026-12-18)
+
+
+### Bug Fixes
+
+* **desktop:** size the window by tab and use native settings controls ([#57593](https://github.com/okou-ai/okou/issues/57593)) ([4821f9c](https://github.com/okou-ai/okou/commit/4821f9c42c3f8a043d54df30694555a4fb9dc1f5))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.35.4](https://github.com/okou-ai/okou/compare/desktop-v1.35.3...desktop-v1.35.4) (2026-12-18)
 
 ### Release Dependencies
