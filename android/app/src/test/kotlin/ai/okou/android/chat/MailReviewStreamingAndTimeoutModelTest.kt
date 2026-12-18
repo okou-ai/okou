@@ -210,11 +210,10 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
             assertTrue(fixture.reads.isEmpty())
             assertTrue(mailBatchId in model.batchReviewStreaming.value)
-            val firstRow =
-                checkNotNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId))
+            val firstRow = checkNotNull(model.memberReview(firstMailId))
             assertEquals("Release review", firstRow.summary?.subject)
             assertTrue(firstRow.canSend)
-            assertNull(model.batchMemberReviews.value[mailBatchId]?.get("unknown-draft-id"))
+            assertNull(model.memberReview("unknown-draft-id"))
 
             releaseSecond.complete(Unit)
             advanceUntilIdle()
@@ -227,6 +226,23 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertFalse(rows.getValue(secondMailId).canSend)
             assertTrue(rows.getValue(thirdId).unavailable)
             assertFalse(rows.getValue(thirdId).canSend)
+
+            // A truncated refresh stream preserves previously confirmed unavailable rows.
+            fixture.reviewStreamHandler = {
+                flow {
+                    emit(
+                        MailReviewItem(
+                            mailDraftId = firstMailId,
+                            draft = fixture.drafts.getValue(firstMailId).toReviewDraft(),
+                        ),
+                    )
+                }
+            }
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            advanceUntilIdle()
+            val afterTruncatedRefresh = checkNotNull(model.batchMemberReviews.value[mailBatchId])
+            assertTrue(afterTruncatedRefresh.getValue(thirdId).unavailable)
+            assertFalse(afterTruncatedRefresh.getValue(thirdId).failed)
         }
 
     @Test
@@ -300,15 +316,13 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.pauseBatch(mailBatchId)
             runCurrent()
             assertFalse(mailBatchId in model.batchReviewStreaming.value)
-            assertNull(model.batchMemberReviews.value[mailBatchId]?.get(secondMailId))
+            assertNull(model.memberReview(secondMailId))
             pausedStreamGate.complete(Unit)
 
             fixture.reviewStreamHandler = null
             model.observeBatchResumed(mailBatchId, refresh = true)
             advanceUntilIdle()
-            assertTrue(
-                model.batchMemberReviews.value[mailBatchId]?.get(secondMailId)?.canSend == true,
-            )
+            assertTrue(model.memberReview(secondMailId)?.canSend == true)
 
             // 4. Closing batch review clears streamed summaries cleanly.
             model.closeBatchReview(mailBatchId)
@@ -329,10 +343,7 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.sendBatch(mailBatchId, listOf(firstMailId), mapOf(firstMailId to staleSnapshot))
             advanceUntilIdle()
             assertTrue(fixture.batchSends.isEmpty())
-            assertEquals(
-                MailDraftModel.Error.ReviewChanged,
-                model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.error,
-            )
+            assertEquals(MailDraftModel.Error.ReviewChanged, model.memberReview(firstMailId)?.error)
 
             // Bulk send from streamed summary executes with zero GET /api/mail/drafts calls.
             model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
@@ -347,7 +358,7 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertEquals(1, model.batchActions.value[mailBatchId]?.result?.sent)
             assertEquals(
                 MailDraftStatus.SENT,
-                model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary?.draftStatus,
+                model.memberReview(firstMailId)?.summary?.draftStatus,
             )
             assertEquals(setOf(secondMailId), model.batchReviews.value[mailBatchId]?.selectedIds)
             assertTrue(fixture.reads.isEmpty())
@@ -363,8 +374,7 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertEquals(1, model.batchActions.value[mailBatchId]?.result?.discarded)
             assertEquals(
                 MailDraftStatus.DELETED,
-                model.batchMemberReviews.value[mailBatchId]?.get(secondMailId)?.summary
-                    ?.draftStatus,
+                model.memberReview(secondMailId)?.summary?.draftStatus,
             )
             assertTrue(model.batchReviews.value[mailBatchId]?.selectedIds.orEmpty().isEmpty())
             assertTrue(fixture.reads.isEmpty())
@@ -390,10 +400,7 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertEquals(listOf(firstMailId), fixture.deletes)
             assertEquals(listOf(firstMailId), fixture.reads)
             assertEquals(1, model.batchActions.value[mailBatchId]?.result?.failed)
-            assertEquals(
-                MailDraftModel.Error.WriteRejected,
-                model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.error,
-            )
+            assertEquals(MailDraftModel.Error.WriteRejected, model.memberReview(firstMailId)?.error)
             assertTrue(model.state.value.isEmpty())
 
             // Second attempt: Outlook readback confirms DELETED cleanly.
@@ -407,7 +414,7 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertEquals(1, model.batchActions.value[mailBatchId]?.result?.discarded)
             assertEquals(
                 MailDraftStatus.DELETED,
-                model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary?.draftStatus,
+                model.memberReview(firstMailId)?.summary?.draftStatus,
             )
             assertTrue(model.state.value.isEmpty())
         }
@@ -423,16 +430,14 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertTrue(fixture.reads.isEmpty())
 
             // Realtime change refreshes batch and stream to deliver bounced sent status.
+            val firstDraft = fixture.drafts.getValue(firstMailId)
             fixture.drafts[firstMailId] =
-                fixture.drafts
-                    .getValue(firstMailId)
-                    .copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+                firstDraft.copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
             fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
             advanceUntilIdle()
             assertTrue(fixture.reads.isEmpty())
             assertTrue(fixture.batchReviewStreams.size > streamsAfterOpen)
-            val bouncedSummary =
-                checkNotNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary)
+            val bouncedSummary = checkNotNull(model.memberReview(firstMailId)?.summary)
             assertEquals(MailDraftStatus.SENT, bouncedSummary.draftStatus)
             assertEquals(1, bouncedSummary.bounces?.size)
 
@@ -442,20 +447,18 @@ class MailReviewStreamingAndTimeoutModelTest {
             fixture.changes.emit(ChatChanges(resync = true))
             advanceUntilIdle()
             fixture.onSendBatch = {
+                val secondDraft = fixture.drafts.getValue(secondMailId)
+                val thirdDraft = fixture.drafts.getValue(thirdId)
                 fixture.drafts[secondMailId] =
-                    fixture.drafts
-                        .getValue(secondMailId)
-                        .copy(
-                            accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
-                            detailAvailable = false,
-                        )
+                    secondDraft.copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        detailAvailable = false,
+                    )
                 fixture.drafts[thirdId] =
-                    fixture.drafts
-                        .getValue(thirdId)
-                        .copy(
-                            accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
-                            detailAvailable = false,
-                        )
+                    thirdDraft.copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        detailAvailable = false,
+                    )
                 SendMailDraftsResponse(
                     listOf(
                         MailDraftBatchSendResult(secondMailId, MailDraftBatchSendOutcome.FAILED),
@@ -466,15 +469,12 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.sendBatch(mailBatchId, listOf(secondMailId, thirdId))
             advanceUntilIdle()
             assertTrue(fixture.reads.isEmpty())
-            assertTrue(
-                model.batchMemberReviews.value[mailBatchId]?.get(secondMailId)?.summary
-                    ?.needsReconnect == true,
-            )
-            assertTrue(
-                model.batchMemberReviews.value[mailBatchId]?.get(thirdId)?.summary
-                    ?.needsReconnect == true,
-            )
+            assertTrue(model.memberReview(secondMailId)?.summary?.needsReconnect == true)
+            assertTrue(model.memberReview(thirdId)?.summary?.needsReconnect == true)
         }
+
+    private fun MailDraftModel.memberReview(id: String) =
+        batchMemberReviews.value[mailBatchId]?.get(id)
 
     private fun gmailTimeoutFailure(): ApiFailure.Http =
         ApiFailure.Http(409, "GMAIL_DRAFT_READ_TIMEOUT", "Gmail took too long to respond.", null)

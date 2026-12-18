@@ -121,7 +121,10 @@ import {
   mailDraftSchema,
   mailProviderSchema,
 } from "../contracts/mail";
-import { mailReviewDraftSchema, mailReviewItemSchema } from "../validators/mail";
+import {
+  mailReviewDraftSchema,
+  mailReviewItemSchema,
+} from "../validators/mail";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,

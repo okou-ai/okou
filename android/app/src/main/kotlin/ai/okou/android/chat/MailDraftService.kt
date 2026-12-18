@@ -129,7 +129,7 @@ internal fun MailDraft.toReviewDraft(): MailReviewDraft =
         status = MailReviewDraftStatus.valueOf(status.name),
         detailAvailable = detailAvailable,
         bounces =
-            bounces?.map {
+            bounces?.takeIf { it.isNotEmpty() }?.map {
                 MailReviewDraftBouncesItem(
                     recipient = it.recipient,
                     reason = MailReviewDraftBouncesItemReason.valueOf(it.reason.name),

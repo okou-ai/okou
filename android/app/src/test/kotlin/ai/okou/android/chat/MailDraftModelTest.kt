@@ -463,7 +463,8 @@ class MailDraftModelTest {
 
         override fun reviewBatch(id: String): Flow<MailReviewItem> {
             batchReviewStreams += id
-            reviewStreamHandler?.let { return it(id) }
+            val handler = reviewStreamHandler
+            if (handler != null) return handler(id)
             val snapshot = drafts.toMap()
             return flow {
                 for ((memberId, draft) in snapshot) {

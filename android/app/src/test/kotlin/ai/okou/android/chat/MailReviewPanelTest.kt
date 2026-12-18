@@ -1662,7 +1662,8 @@ abstract class MailReviewPanelFixture {
 
         override fun reviewBatch(id: String): Flow<MailReviewItem> {
             batchReviewStreams += id
-            reviewStreamHandler?.let { return it(id) }
+            val handler = reviewStreamHandler
+            if (handler != null) return handler(id)
             val members =
                 if (singleMemberBatch) mapOf(firstMailId to drafts[firstMailId])
                 else

@@ -170,9 +170,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
 
             releaseSecond.complete(Unit)
             waitMatcher(batchRow("Quarterly follow-up"))
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
-                .assertIsEnabled()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsEnabled()
             compose.runOnIdle { assertTrue(secondMailId !in fixture.reads) }
 
             // Opening the row lazily fetches full draft details once; Back returns without

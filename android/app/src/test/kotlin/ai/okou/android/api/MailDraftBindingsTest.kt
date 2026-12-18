@@ -185,26 +185,24 @@ class MailDraftBindingsTest {
         val secondId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23102"
         val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23103"
         val timestamp = "2026-12-10T12:00:00.000Z"
-        val validBody =
+        val validLines =
             listOf(
                 """{"mailDraftId":"$firstId","draft":{"provider":"gmail","to":["a@example.com"],"cc":["c@example.com"],"bcc":[],"subject":"Launch note","accessStatus":"ready","status":"sent","detailAvailable":true,"bounces":[{"recipient":"a@example.com","reason":"address_not_found","bouncedAt":"$timestamp"}]}}""",
                 "",
                 """{"mailDraftId":"$secondId","draft":null}""",
                 """{"mailDraftId":"$thirdId","draft":null,"failed":true}""",
             )
-                .joinToString("\n") + "\n"
-        val partialMalformedBody =
+        val validBody = validLines.joinToString("\n") + "\n"
+        val partialMalformedLines =
             listOf(
                 """{"mailDraftId":"$firstId","draft":{"provider":"outlook","to":["b@example.com"],"cc":[],"bcc":[],"subject":"First ok","status":"draft","detailAvailable":true}}""",
                 """{"not-valid-review-item":true}""",
             )
-                .joinToString("\n") + "\n"
+        val partialMalformedBody = partialMalformedLines.joinToString("\n") + "\n"
 
         MockWebServer().use { server ->
             server.enqueue(
-                MockResponse()
-                    .setHeader("Content-Type", "application/x-ndjson")
-                    .setBody(validBody),
+                MockResponse().setHeader("Content-Type", "application/x-ndjson").setBody(validBody),
             )
             server.enqueue(
                 MockResponse()

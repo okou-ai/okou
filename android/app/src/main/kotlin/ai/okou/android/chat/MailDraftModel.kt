@@ -1251,6 +1251,7 @@ internal constructor(
         if (members.isEmpty()) return
         var changed = false
         mutableBatchMemberReviews.update { batches ->
+            changed = false
             val current = batches[batchId].orEmpty()
             val updated = current.toMutableMap()
             for (member in members) {
@@ -1258,7 +1259,7 @@ internal constructor(
                 val memberId = member.mailDraftId
                 if (memberId.lowercase() in deliveredLowercase) continue
                 val existing = current[memberId]
-                if (existing?.busy == true) continue
+                if (existing?.busy == true || existing?.unavailable == true) continue
                 val next =
                     BatchMemberReview(
                         summary = existing?.summary.takeUnless { clearCached },
