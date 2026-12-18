@@ -3274,6 +3274,7 @@
         "headerTemplateHint": "({{placeholder}} शामिल होना चाहिए)",
         "httpBasicAuthentication": "HTTP बुनियादी प्रमाणीकरण",
         "httpType": "HTTP API",
+        "invalidPrefix": "हर पंक्ति में एक मान्य HTTPS URL डालें, जैसे https://api.example.com/",
         "keepClientSecret": "संग्रहीत मूल्य को बनाए रखने के लिए क्लाइंट सीक्रेट को खाली छोड़ दें।",
         "keepClientSecretPlaceholder": "चालू रखने के लिए खाली छोड़ें",
         "mcpEndpoint": "MCP एंडपॉइंट",

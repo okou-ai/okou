@@ -1,3 +1,4 @@
+import type { ApiErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import {
   reverificationExpected$,
   reverify$,
@@ -139,21 +140,57 @@ const finishCustomConnectorMutation$ = command(
   },
 );
 
+const internalInvalidPrefix$ = state(false);
+export const customConnectorInvalidPrefix$ = computed((get) => {
+  return get(internalInvalidPrefix$);
+});
+
+const handleConnectorBadRequest$ = command(
+  async (
+    { get, set },
+    result: { readonly status: 400; readonly body: ApiErrorResponse },
+    dialog: DialogState,
+    prefixes: string,
+    signal: AbortSignal,
+  ): Promise<null> => {
+    // Other validation failures share BAD_REQUEST and still need the normal error path.
+    if (
+      result.body.error.code !== "BAD_REQUEST" ||
+      !result.body.error.message.startsWith("Invalid prefix URL: ")
+    ) {
+      return await accept(Promise.resolve(result), [200, 201], signal);
+    }
+    if (
+      get(internalDialog$) === dialog &&
+      get(internalCreateForm$).prefixesRaw === prefixes
+    ) {
+      set(internalEditConfirmation$, null);
+      set(internalInvalidPrefix$, true);
+    }
+    return null;
+  },
+);
+
 export const createCustomConnector$ = command(
   async (
     { get, set },
     body: CreateCustomConnectorBody,
     signal: AbortSignal,
-  ): Promise<CustomConnectorResponse> => {
+  ): Promise<CustomConnectorResponse | null> => {
     const dialog = get(internalDialog$);
+    const prefixes = get(internalCreateForm$).prefixesRaw;
     const result = await accept(
       get(apiClient$)(customConnectorsContract).create({
         body,
         fetchOptions: { signal },
       }),
-      [201],
+      [201, 400],
+      signal,
     );
     signal.throwIfAborted();
+    if (result.status === 400) {
+      return set(handleConnectorBadRequest$, result, dialog, prefixes, signal);
+    }
     const connector = customConnectorResponseSchema.parse(result.body);
     set(finishCustomConnectorMutation$, {
       dialog,
@@ -177,17 +214,22 @@ export const updateCustomConnector$ = command(
       readonly body: UpdateCustomConnectorBody;
     },
     signal: AbortSignal,
-  ): Promise<CustomConnectorResponse> => {
+  ): Promise<CustomConnectorResponse | null> => {
     const dialog = get(internalDialog$);
+    const prefixes = get(internalCreateForm$).prefixesRaw;
     const result = await accept(
       get(apiClient$)(customConnectorByIdContract).update({
         params: { id: args.id },
         body: args.body,
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 400],
+      signal,
     );
     signal.throwIfAborted();
+    if (result.status === 400) {
+      return set(handleConnectorBadRequest$, result, dialog, prefixes, signal);
+    }
     const connector = customConnectorResponseSchema.parse(result.body);
     set(finishCustomConnectorMutation$, {
       dialog,
@@ -674,6 +716,7 @@ const openCustomConnectorFormDialog$ = command(
     form: CustomConnectorCreateForm,
   ) => {
     set(resetIconSelection$);
+    set(internalInvalidPrefix$, false);
     set(internalCreateForm$, form);
     set(internalEditConfirmation$, null);
     set(internalDialog$, dialog);
@@ -909,6 +952,9 @@ export const setCustomConnectorCreateField$ = command(
     field: Exclude<keyof CustomConnectorCreateForm, "authMethodType" | "kind">,
     value: string,
   ) => {
+    if (field === "prefixesRaw") {
+      set(internalInvalidPrefix$, false);
+    }
     set(internalCreateForm$, { ...get(internalCreateForm$), [field]: value });
   },
 );
