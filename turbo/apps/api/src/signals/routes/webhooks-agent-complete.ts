@@ -1,6 +1,10 @@
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { workflowTaskSourceEventId } from "../services/workflow-task-events";
-import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
+import { finalizeActivity$ } from "../services/activity-panel.service";
+import {
+  runWebhookContract,
+  webhookCompleteContract,
+} from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
 import { logger } from "../../lib/log";
 import { apiStartTime$, authorization$ } from "../context/hono";
@@ -204,7 +208,45 @@ const completeAgentRunRoute$ = command(
   },
 );
 
+const activityBody$ = bodyResultOf(runWebhookContract.finalActivity);
+const finalActivityRoute$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const body = await get(activityBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const auth = getSandboxAuthForRun(body.data.runId, get(authorization$));
+    if (!auth) {
+      return unauthorizedRunMismatch;
+    }
+    // The Guest can disconnect immediately. This request owns no completion work.
+    if (auth.threadId) {
+      waitUntil(
+        settleIncludingAbort(
+          set(
+            finalizeActivity$,
+            auth,
+            body.data.entries,
+            body.data.provisionalActivity,
+            AbortSignal.timeout(8000),
+          ),
+        ),
+      );
+    }
+    return { status: 204 as const, body: undefined };
+  },
+);
+
 export const webhooksAgentCompleteRoutes: readonly RouteEntry[] = [
+  {
+    route: runWebhookContract.finalActivity,
+    handler: finalActivityRoute$,
+    requestBodyPolicy: {
+      maxBytes: 128 * 1024,
+      tooLargeMessage: "Final activity is too large",
+    },
+  },
   {
     route: webhookCompleteContract.complete,
     handler: completeAgentRunRoute$,

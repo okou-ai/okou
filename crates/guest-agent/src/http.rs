@@ -382,6 +382,10 @@ impl HttpClient {
         Ok(&self.api_config()?.urls.complete)
     }
 
+    pub(crate) fn final_activity_url(&self) -> Result<String, AgentError> {
+        Ok(urls::final_activity_url(&self.api_config()?.base_url))
+    }
+
     pub(crate) fn heartbeat_url(&self) -> Result<&str, AgentError> {
         Ok(&self.api_config()?.urls.heartbeat)
     }

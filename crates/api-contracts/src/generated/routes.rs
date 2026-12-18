@@ -390,6 +390,16 @@ pub mod webhooks {
             };
         }
 
+        /// Generated route bindings under `webhooks::run::final_activity`.
+        pub mod final_activity {
+            /// Submit final activity from the owning Guest after completion.
+            /// Route contract: `POST /api/webhooks/run/final-activity`.
+            pub const SEND: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/webhooks/run/final-activity",
+            };
+        }
+
         /// Generated route bindings under `webhooks::run::heartbeat`.
         pub mod heartbeat {
             /// Receive heartbeat from sandbox.

@@ -43,6 +43,7 @@ const completionRunColumns = Object.freeze({
   chatThreadId: activeAgentRuns.chatThreadId,
   status: activeAgentRuns.status,
   cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
+  activity: activeAgentRuns.activity,
   triggerSource: activeAgentRuns.triggerSource,
   launchSnapshot: activeAgentRuns.launchSnapshot,
   storageMounts: activeAgentRuns.storageMounts,
@@ -225,6 +226,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         upsertLastThreadRunMetaSql({
           condition: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_terminal_runs)`,
           completedAt: input.at,
+          finalActivityFollows: input.body.finalActivityFollows,
         }),
       ),
       qb.$with("completion_diagnostics", {}).as(cleanup.diagnostics),
@@ -233,6 +235,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     from: locked,
     fields: {
       runnerGroup: locked.runnerGroup,
+      ...(input.body.finalActivityFollows
+        ? { provisionalActivity: locked.activity }
+        : {}),
       // An unchanged writeback returns its mount version. Only use this
       // comparison to skip work, never as proof of publication.
       memoryChanged: (memoryOutput

@@ -107,6 +107,12 @@ const expectedBindings = [
   },
   {
     method: "POST",
+    path: "/api/webhooks/run/final-activity",
+    rustModulePath: ["webhooks", "run", "final_activity"],
+    rustConstName: "SEND",
+  },
+  {
+    method: "POST",
     path: "/api/webhooks/run/heartbeat",
     rustModulePath: ["webhooks", "run", "heartbeat"],
     rustConstName: "SEND",

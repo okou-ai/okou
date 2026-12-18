@@ -1,4 +1,6 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
+import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { sandboxNodeRoutes } from "../sandbox-node";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -160,6 +162,178 @@ describe("thread activity summary", () => {
     );
   }
 
+  const terminal = setupAppWithRoutes({
+    context,
+    routes: webhooksAgentCompleteRoutes,
+  })(runWebhookContract);
+  const entries = [
+    {
+      sequence: 1,
+      index: 0,
+      kind: "message" as const,
+      callId: "",
+      name: "",
+      excerpt: "The launch checks passed.",
+    },
+  ];
+  const finalTasks = [
+    { id: "check", label: "Verify the launch", status: "completed" },
+  ];
+
+  async function finishActivityRun(provisional = false) {
+    const run = await startTrackedRun();
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: run.actor.userId, orgId: run.actor.orgId! },
+      { [FeatureSwitchKey.ChatRunActivity]: true },
+    );
+    if (provisional) {
+      await accept(
+        sandbox.saveSandboxActivity({
+          headers: {
+            authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+          },
+          body: {
+            panel: {
+              tasks: [{ id: "check", label: "Checking", status: "inProgress" }],
+              connectors: ["github"],
+              connections: [],
+            },
+          },
+        }),
+        [200],
+      );
+    }
+    const completed = await webhooks.requestAgentComplete(
+      {
+        runId: run.runId,
+        exitCode: 0,
+        completion: {},
+        finalActivityFollows: true,
+      },
+      run.sandboxHeaders,
+      [200],
+    );
+    if (completed.status !== 200) {
+      throw new Error("Completion failed");
+    }
+    const { provisionalActivity } = completed.body;
+    run.markSettled();
+    await flushWaitUntilForTest();
+    return {
+      ...run,
+      provisionalActivity,
+      submit: async () => {
+        await accept(
+          terminal.finalActivity({
+            headers: run.sandboxHeaders,
+            body: { runId: run.runId, entries, provisionalActivity },
+          }),
+          [204],
+        );
+      },
+      read: async () => {
+        const result = await accept(
+          summaryClient.readActivity({
+            headers: fixture.sessionHeaders(run.actor),
+            params: { id: run.threadId },
+          }),
+          [200],
+        );
+        return result.body;
+      },
+    };
+  }
+
+  it("saves final tasks without a viewer and ignores repeated submissions", async () => {
+    const run = await finishActivityRun();
+    const requests: string[] = [];
+    server.use(
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        requests.push(await request.text());
+        return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
+      }),
+    );
+    await run.submit();
+    await flushWaitUntilForTest();
+    await expect(run.read()).resolves.toMatchObject({
+      runId: run.runId,
+      activity: { panel: { tasks: finalTasks } },
+    });
+    await run.submit();
+    await flushWaitUntilForTest();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("The launch checks passed.");
+    expect(requests[0]).toContain("Prepare the launch checklist");
+    await expect(run.read()).resolves.toMatchObject({
+      activity: { panel: { tasks: finalTasks } },
+    });
+  });
+
+  it("discards provisional activity on model failure without retrying or changing run identity", async () => {
+    const run = await finishActivityRun(true);
+    expect(run.provisionalActivity?.panel.tasks[0]?.status).toBe("inProgress");
+    await expect(run.read()).resolves.toMatchObject({
+      runId: run.runId,
+      activity: null,
+    });
+    let attempts = 0;
+    server.use(
+      http.post(OPENROUTER_URL, () => {
+        attempts++;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    await run.submit();
+    await flushWaitUntilForTest();
+    expect(attempts).toBe(1);
+    await expect(run.read()).resolves.toMatchObject({
+      runId: run.runId,
+      activity: null,
+    });
+  });
+
+  it("restores resources with the final tasks only after successful inference", async () => {
+    const run = await finishActivityRun(true);
+    server.use(
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
+      }),
+    );
+    await run.submit();
+    await flushWaitUntilForTest();
+    await expect(run.read()).resolves.toMatchObject({
+      activity: { panel: { tasks: finalTasks, connectors: ["github"] } },
+    });
+  });
+
+  it("does not attach a late summary to the next completed run", async () => {
+    const run = await finishActivityRun();
+    const next = await fixture.sendChatRun(run.actor, {
+      threadId: run.threadId,
+      prompt: "Continue the release",
+    });
+    const execution = await fixture.runExecution(next.runId);
+    const started = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(OPENROUTER_URL, async () => {
+        started.resolve();
+        await release.promise;
+        return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
+      }),
+    );
+    await run.submit();
+    await started.promise;
+    await fixture.completeChatRunOk(next.runId, execution.sandboxHeaders);
+    release.resolve();
+    await flushWaitUntilForTest();
+    await expect(run.read()).resolves.toMatchObject({
+      runId: next.runId,
+      activity: null,
+    });
+  });
+
   it.each(["completed", "failed", "cancelled"])(
     "retains only the owner's last activity when a run is %s",
     async (outcome) => {
@@ -213,9 +387,26 @@ describe("thread activity summary", () => {
           "Release unavailable",
         );
       } else {
-        await fixture.completeChatRunOk(run.runId, run.sandboxHeaders);
+        await webhooks.requestAgentComplete(
+          {
+            runId: run.runId,
+            exitCode: 0,
+            completion: {},
+            finalActivityFollows: true,
+          },
+          run.sandboxHeaders,
+          [200],
+        );
       }
       run.markSettled();
+      await flushWaitUntilForTest();
+      await accept(
+        terminal.finalActivity({
+          headers: run.sandboxHeaders,
+          body: { runId: run.runId, entries },
+        }),
+        [204],
+      );
       await flushWaitUntilForTest();
       await expect(read(run.actor)).resolves.toMatchObject({
         runId: run.runId,

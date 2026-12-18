@@ -15,7 +15,14 @@ import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
 export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;
   readonly completedAt: Date;
+  readonly finalActivityFollows?: boolean;
 }): SQL {
+  // A lost fire-and-forget request must not leave provisional tasks on a
+  // finished chat. Native plans already have an authoritative snapshot.
+  const activity = args.finalActivityFollows
+    ? sql`CASE WHEN ${activeAgentRuns.activity} #> '{plan,steps,0}' IS NOT NULL
+        THEN ${activeAgentRuns.activity} END`
+    : activeAgentRuns.activity;
   const completedAtParam = sql.param(
     args.completedAt,
     lastThreadRunMeta.completedAt,
@@ -40,7 +47,7 @@ export function upsertLastThreadRunMetaSql(args: {
     ${activeAgentRuns.runId},
     ${activeAgentRuns.userId},
     ${activeAgentRuns.orgId},
-    ${activeAgentRuns.activity},
+    ${activity},
     ${activeAgentRuns.runnerGroup},
     ${activeAgentRuns.launchSnapshot}->>'runnerProfile',
     ${activeAgentRuns.runnerId},

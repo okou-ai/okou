@@ -54,6 +54,15 @@ export const runWebhookContract: ClientDescriptor<
       500: true,
     },
   },
+  finalActivity: {
+    method: "POST",
+    path: "/api/webhooks/run/final-activity",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+    },
+  },
   heartbeat: {
     method: "POST",
     path: "/api/webhooks/run/heartbeat",

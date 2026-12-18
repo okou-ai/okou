@@ -1,5 +1,8 @@
 import { openRouterKey$ } from "./openrouter-key";
-import type { ActivityCursor } from "@okouai/api-contracts/validators/run-diagnostics";
+import type {
+  ActivityCursor,
+  RunActivity,
+} from "@okouai/api-contracts/validators/run-diagnostics";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { activityExcerpt } from "../../lib/run-activity";
@@ -9,10 +12,15 @@ import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.servi
 import { projectUserMessage } from "./chat-user-message.service";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { object, string } from "zod";
 import { generateActivityTasks } from "../external/activity-tasks";
-import { db$ } from "../external/db";
+import { lastThreadRunMeta as meta } from "@okouai/db/schema/last-thread-run-meta";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import type { SandboxAuth } from "../../types/auth";
+import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
 const toolInput = object({
@@ -55,7 +63,7 @@ const tasks$ = command(
     { get },
     goal: string,
     entries: RunActivityEntries,
-    previous: ActivityCursor | undefined,
+    previous: Pick<ActivityCursor, "panel" | "applied"> | undefined,
     signal: AbortSignal,
   ) => {
     const key = await get(openRouterKey$);
@@ -190,3 +198,95 @@ function nextCursor(
     },
   };
 }
+
+// Completion sets both timestamps to the same instant. Advance updatedAt
+// exactly once, before paying for inference. Failures leave activity null.
+export const finalizeActivity$ = command(
+  async (
+    { set },
+    auth: SandboxAuth,
+    entries: RunActivityEntries,
+    prior: RunActivity | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (!auth.threadId || !entries.length) {
+      return;
+    }
+    const db = set(writeDb$);
+    const owner = and(
+      eq(meta.chatThreadId, auth.threadId),
+      eq(meta.lastRunId, auth.runId),
+      eq(meta.orgId, auth.orgId),
+      eq(meta.userId, auth.userId),
+    );
+    const claim = db.$with("final_activity").as(
+      db
+        .update(meta)
+        .set({
+          updatedAt: sql`greatest(timezone('UTC', clock_timestamp()), ${meta.completedAt} + interval '1 microsecond')`,
+        })
+        .where(
+          and(
+            owner,
+            eq(meta.updatedAt, meta.completedAt),
+            isNull(meta.activity),
+          ),
+        )
+        .returning({ threadId: meta.chatThreadId, runId: meta.lastRunId }),
+    );
+    const [claimed] = await db
+      .with(claim)
+      .select({ message: canonicalChatEventUserMessage() })
+      .from(claim)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.id, claim.runId),
+          eq(chatEvents.chatThreadId, claim.threadId),
+        ),
+      );
+    signal.throwIfAborted();
+    if (!claimed) {
+      return;
+    }
+    const flags = await set(
+      loadUserFeatureSwitchContext$,
+      auth.orgId,
+      auth.userId,
+      signal,
+    );
+    if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
+      return;
+    }
+    const tasks = await set(
+      tasks$,
+      activityExcerpt(
+        claimed.message
+          ? projectUserMessage(claimed.message).agentPrompt.trim()
+          : "",
+      ),
+      entries,
+      prior ? { panel: prior.panel, applied: null } : undefined,
+      signal,
+    );
+    if (!tasks) {
+      return;
+    }
+    // Another Run can finish during the model request.
+    await db
+      .update(meta)
+      .set({
+        activity: {
+          subagents: prior?.subagents,
+          runId: auth.runId,
+          panel: {
+            connectors: prior?.panel.connectors ?? [],
+            connections: prior?.panel.connections ?? [],
+            tasks,
+          },
+        },
+      })
+      .where(owner);
+    signal.throwIfAborted();
+  },
+);

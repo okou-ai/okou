@@ -84,6 +84,24 @@ export const liveProgressSchema = object({
     .optional(),
 }).strict();
 
+// Same bounded evidence for live Runner reads and the Guest's terminal webhook.
+export const runnerActivityEntriesSchema = array(
+  object({
+    sequence: count,
+    index: count,
+    kind: enumeration(["message", "tool", "result"]),
+    name: string(),
+    callId: string(),
+    excerpt: string(),
+  }),
+)
+  .max(16)
+  .refine((entries) => {
+    return (
+      new TextEncoder().encode(JSON.stringify(entries)).byteLength <= 16 * 1024
+    );
+  });
+
 const task = object({
   id: string().regex(/^[a-z0-9_-]{1,48}$/u),
   label: string().trim().min(1).max(160),

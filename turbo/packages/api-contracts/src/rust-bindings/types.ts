@@ -733,6 +733,9 @@ export const rustTypeBindings = [
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
           diagnostics: ["Optional aggregate counters for the completed run."],
+          finalActivityFollows: [
+            "The Guest will submit activity independently after completion.",
+          ],
           completion: ["Writeback Storage outputs published with completion."],
         },
       },
