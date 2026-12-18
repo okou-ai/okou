@@ -1136,6 +1136,17 @@ test.each([
     await waitFor(() => {
       expect(trigger).toHaveFocus();
     });
+    for (const action of ["Rename", "Delete device"]) {
+      await user.keyboard("{Enter}");
+      const options = await screen.findByRole("menu");
+      await user.click(within(options).getByText(action));
+      const dialog = await screen.findByRole("dialog");
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(dialog).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+      });
+    }
   },
 );
 

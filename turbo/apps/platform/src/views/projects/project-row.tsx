@@ -55,7 +55,6 @@ import {
 import {
   openProjectEditor$,
   setProjectDialog$,
-  projectDialog$,
 } from "../../signals/projects/project-ui.ts";
 import {
   setProjectExpandedWithMotion$,
@@ -301,13 +300,8 @@ function ProjectMenuContent({
   const { rename, toggleArchive } = GLOBAL_KEYBOARD_SHORTCUTS;
   const signal = useGet(pageSignal$);
   const open = useSet(setProjectDialog$);
-  const dialog = useGet(projectDialog$);
   return (
-    <DropdownMenuContent
-      align="end"
-      finalFocus={dialog ? false : undefined}
-      data-project-menu-content-id={project.id}
-    >
+    <DropdownMenuContent align="end" data-project-menu-content-id={project.id}>
       <ProjectMoveMenuItems project={project} />
       <ProjectFoldMenuItem project={project} expanded={expanded} />
       {device && <ProjectPermissionsItem device={device} />}

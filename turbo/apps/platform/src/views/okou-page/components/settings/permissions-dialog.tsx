@@ -83,7 +83,6 @@ interface ConnectorPermission {
 }
 
 interface PermissionsDrawerProps {
-  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
   initialFocus?: React.ComponentProps<typeof DialogContent>["initialFocus"];
   dialogRef?: React.Ref<HTMLDivElement>;
   scopeKey: string;
@@ -275,7 +274,7 @@ export function PermissionAllowDurationDropdown({
         <span className="max-w-[90px] truncate">{label}</span>
         <ChevronDown size={12} className="shrink-0" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-40" finalFocus={false}>
+      <DropdownMenuContent align="start" className="w-40">
         <DropdownMenuRadioGroup
           value={selected ?? (allowAlwaysActive ? "always" : null)}
           onValueChange={onSelect}
@@ -1192,7 +1191,6 @@ export function PermissionsDialog(props: PermissionsDrawerProps) {
       <DialogContent
         ref={props.dialogRef}
         initialFocus={props.initialFocus}
-        finalFocus={props.finalFocus}
         maxWidth={760}
         height={720}
         contentClassName="flex flex-col overflow-hidden"

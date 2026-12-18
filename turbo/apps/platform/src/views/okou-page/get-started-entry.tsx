@@ -52,7 +52,6 @@ import {
   setQuestIntroKey$,
   setRewardsNoteOpen$,
   setGetStartedMenuOpen$,
-  setGetStartedMenuTrigger$,
   type GetStartedQuest,
   hasCurrentGetStartedPanel$,
 } from "../../signals/okou-page/get-started.ts";
@@ -820,7 +819,6 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
 function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   const menuOpen = useGet(getStartedMenuOpen$);
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
-  const setMenuTrigger = useSet(setGetStartedMenuTrigger$);
   // The phone dialog outlives the dropdown that opened it, so its connection
   // code stays with this shared owner.
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
@@ -846,7 +844,6 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
         <DropdownMenuTrigger
           render={
             <Button
-              ref={setMenuTrigger}
               type="button"
               variant="quiet"
               size="sm"

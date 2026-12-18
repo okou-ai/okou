@@ -25,7 +25,7 @@ test.each([
     path: fixture.path,
   });
   const trigger = await findFastControl("button", "Connectors");
-  click(trigger);
+  await userEvent.click(trigger);
   const menu = await screen.findByRole("dialog", { name: "Connectors" });
   const connect = await findFastControl("button", "Connect my computer", menu);
   connect.focus();
@@ -51,7 +51,7 @@ test.each([
     expect(trigger).toHaveFocus();
   });
 
-  click(trigger);
+  await userEvent.click(trigger);
   const reopenedMenu = await screen.findByRole("dialog", {
     name: "Connectors",
   });

@@ -130,7 +130,7 @@ async function home(admin = true) {
 }
 async function open() {
   const entry = await screen.findByTestId("get-started-entry");
-  click(entry);
+  await userEvent.click(entry);
   await screen.findByRole("menu");
   return entry;
 }

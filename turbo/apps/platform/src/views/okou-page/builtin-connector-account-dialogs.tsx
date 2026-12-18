@@ -97,11 +97,7 @@ function BuiltinAccountConnectDialog() {
   ) : null;
 }
 
-function BuiltinAccountManagerDialog({
-  finalFocus,
-}: {
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+function BuiltinAccountManagerDialog() {
   const connector = useGet(builtinAccountManager$);
   const closeAccountManager = useSet(closeBuiltinAccountManager$);
   const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
@@ -114,7 +110,6 @@ function BuiltinAccountManagerDialog({
   }
   return (
     <ConnectorAccountManagerDialog
-      finalFocus={finalFocus}
       target={{ kind: "builtin", connectorSlug: connector.slug }}
       connectorLabel={connector.label}
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
@@ -176,15 +171,11 @@ function BuiltinScopeReviewDialog() {
   );
 }
 
-export function BuiltinConnectorAccountDialogs({
-  finalFocus,
-}: {
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+export function BuiltinConnectorAccountDialogs() {
   return (
     <>
       <BuiltinAccountConnectDialog />
-      <BuiltinAccountManagerDialog finalFocus={finalFocus} />
+      <BuiltinAccountManagerDialog />
       <BuiltinScopeReviewDialog />
     </>
   );

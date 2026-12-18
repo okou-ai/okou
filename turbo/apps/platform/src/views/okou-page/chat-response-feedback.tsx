@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
   OkouAvatar,
   Textarea,
   Tooltip,
@@ -211,16 +212,16 @@ function FeedbackForm({ signals, pending }: FeedbackProps) {
 }
 
 function FeedbackDialogContent({
-  finalFocus,
+  open,
   ...props
-}: FeedbackProps & {
-  readonly finalFocus: () => HTMLElement | null;
-}) {
+}: FeedbackProps & { readonly open: boolean }) {
   const { t } = useTranslation();
   return (
     <DialogContent
       maxWidth="md"
-      finalFocus={finalFocus}
+      // Streaming can replace the registered trigger while the form is open.
+      // Only return focus when the dialog actually closes.
+      finalFocus={!open}
       closeLabel={t(($) => {
         return $.actions.close;
       })}
@@ -251,13 +252,12 @@ export function ChatResponseFeedbackDialog({
 }) {
   const mutation = useLoadable(signals.mutation$);
   const activeMutation = useGet(signals.mutation$);
-  const openRunId = useGet(signals.openRunId$);
+  const open = useGet(signals.openRunId$) !== null;
   const close = useSet(signals.close$);
-  const returnFocusRunId = useGet(signals.returnFocusRunId$);
   const pending = activeMutation !== undefined && mutation.state === "loading";
   return (
     <Dialog
-      open={openRunId !== null}
+      open={open}
       onOpenChange={(nextOpen, details) => {
         if (pending) {
           // Keep a submitted form attached until the server confirms it.
@@ -268,16 +268,7 @@ export function ChatResponseFeedbackDialog({
       }}
     >
       {children}
-      <FeedbackDialogContent
-        signals={signals}
-        pending={pending}
-        finalFocus={() => {
-          const runId = returnFocusRunId;
-          return runId === null
-            ? null
-            : document.getElementById(`chat-response-feedback-${runId}`);
-        }}
-      />
+      <FeedbackDialogContent open={open} signals={signals} pending={pending} />
     </Dialog>
   );
 }
@@ -293,7 +284,7 @@ const RATED_CUFF_GAP = {
 } as const;
 
 function RatingButton({
-  id,
+  triggerId,
   icon: Icon,
   cuff,
   label,
@@ -304,7 +295,7 @@ function RatingButton({
   hideIcon = false,
   onClick,
 }: {
-  readonly id?: string;
+  readonly triggerId?: string;
   readonly icon: LucideIcon;
   readonly cuff: keyof typeof RATED_CUFF_GAP;
   readonly label: string;
@@ -315,38 +306,48 @@ function RatingButton({
   readonly hideIcon?: boolean;
   readonly onClick: () => void;
 }) {
+  const button = (
+    <Button
+      type="button"
+      variant="quiet"
+      size="icon-xs"
+      iconSize="sm"
+      disabled={disabled}
+      focusableWhenDisabled={focusableWhenDisabled}
+      pending={pending}
+      aria-label={label}
+      aria-pressed={rated}
+      className="group/feedback text-muted-foreground/60"
+      onClick={onClick}
+    >
+      {!hideIcon && (
+        // A saved rating fills the library glyph; dimming the whole
+        // glyph once keeps the fill and outline in the toolbar's single
+        // muted tone.
+        <Icon
+          aria-hidden
+          fill={rated ? "currentColor" : "none"}
+          className={cn(
+            "text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100",
+            rated && RATED_CUFF_GAP[cuff],
+          )}
+        />
+      )}
+    </Button>
+  );
   return (
     <FeedbackTooltip
       label={label}
       render={
-        <Button
-          id={id}
-          type="button"
-          variant="quiet"
-          size="icon-xs"
-          iconSize="sm"
-          disabled={disabled}
-          focusableWhenDisabled={focusableWhenDisabled}
-          pending={pending}
-          aria-label={label}
-          aria-pressed={rated}
-          className="group/feedback text-muted-foreground/60"
-          onClick={onClick}
-        >
-          {!hideIcon && (
-            // A saved rating fills the library glyph; dimming the whole
-            // glyph once keeps the fill and outline in the toolbar's single
-            // muted tone.
-            <Icon
-              aria-hidden
-              fill={rated ? "currentColor" : "none"}
-              className={cn(
-                "text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100",
-                rated && RATED_CUFF_GAP[cuff],
-              )}
-            />
-          )}
-        </Button>
+        triggerId ? (
+          <DialogTrigger
+            id={triggerId}
+            aria-haspopup={rated ? undefined : "dialog"}
+            render={button}
+          />
+        ) : (
+          button
+        )
       }
     />
   );
@@ -403,8 +404,7 @@ export function ChatResponseFeedbackActions({
         {celebrating && <FeedbackThanks />}
       </span>
       <RatingButton
-        // The feedback dialog returns focus here once it closes.
-        id={`chat-response-feedback-${runId}`}
+        triggerId={`chat-response-feedback-${runId}`}
         icon={ThumbsDown}
         cuff="down"
         label={t(($) => {

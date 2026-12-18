@@ -74,16 +74,14 @@ test.each([
     ).resolves.toBeInTheDocument();
   },
 );
-test("chat-emoji-005 the chat takes focus after its change-icon button closes the picker", async () => {
+test("chat-emoji-005 the change-icon button keeps focus after closing the picker", async () => {
   const { trigger } = await visitEmoji(false);
-  click(trigger);
+  await userEvent.click(trigger);
   await screen.findByPlaceholderText("Search emoji");
-  click(trigger);
+  await userEvent.click(trigger);
   await waitFor(() => {
     expect(screen.queryByPlaceholderText("Search emoji")).toBeNull();
-    expect(
-      document.activeElement?.closest("[data-chat-thread-container-id]"),
-    ).toHaveAttribute("data-chat-thread-container-id", RUN_THREAD_ID);
+    expect(trigger).toHaveFocus();
   });
 });
 test("chat-emoji-010 moving between emoji categories retains search until the new category is selected", async () => {

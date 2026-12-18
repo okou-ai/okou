@@ -2212,13 +2212,11 @@ function ConnectorsPopoverButton({
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
-  const setTriggerRef = useSet(signals.connector.setTriggerRef$);
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <TooltipProvider delay={300}>
         <Tooltip>
           <PopoverTrigger
-            ref={setTriggerRef}
             render={
               <TooltipTrigger
                 render={
@@ -3799,15 +3797,11 @@ function composerDirectoryBrowseData(
 function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   const open = useGet(signals.computer.computerUseDownloadDialogOpen$);
   const setOpen = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
-  const trigger = useGet(signals.connector.triggerElement$);
   return open ? (
     <ComputerUseDownloadDialog
       downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
       open={open}
       onOpenChange={setOpen}
-      finalFocus={() => {
-        return trigger ?? true;
-      }}
     />
   ) : null;
 }
@@ -3815,7 +3809,6 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
 function ComposerConnectorsSlot({ signals }: { signals: ComposerSignals }) {
   const actions = useComposerConnectorActions();
   const dialogsOpen = useGet(signals.connector.dialogsOpen$);
-  const triggerElement = useGet(signals.connector.triggerElement$);
   const permissions = useGet(signals.connector.chatAccess.permissions$);
   const permissionSignals = useGet(
     signals.connector.chatAccess.permissionSignals$,
@@ -3832,7 +3825,6 @@ function ComposerConnectorsSlot({ signals }: { signals: ComposerSignals }) {
       <ChatConnectorAccountDialogs signals={signals} />
       {permissions && permissionSignals && (
         <ConnectorPermissionsDialog
-          finalFocus={triggerElement}
           entry={permissions}
           signals={permissionSignals}
         />
@@ -3875,7 +3867,6 @@ function ComposerConnectorDialogsSlot({
   const openConnectorPermissions = useSet(
     signals.connector.openConnectorPermissions$,
   );
-  const directoryFinalFocus = useSet(signals.connector.directoryFinalFocus$);
 
   const pageSignal = useGet(pageSignal$);
   const selectedCustomConnectorId = connectorUi.selectedCustomConnectorId;
@@ -3996,7 +3987,6 @@ function ComposerConnectorDialogsSlot({
       />
       {connectorUi.showAddDialog && (
         <ConnectorDirectoryDialog
-          finalFocus={directoryFinalFocus}
           state={connectorUi}
           onUpdateState={updateConnectorUi}
           categoryCounts={directoryBrowse.categoryCounts}

@@ -11,17 +11,11 @@ import {
 } from "../external/connectors.ts";
 import { resetSignal } from "../utils.ts";
 import {
-  builtinAccountConnectDialog$,
-  customAccountConnectDialog$,
-  connectorAccountNamePrompt$,
   openBuiltinAccountManager$,
   openCustomAccountManager$,
   resetConnectorAccountDialogs$,
 } from "./settings/connector-account-dialogs.ts";
-import {
-  builtinConnectorScopeReviewSelection$,
-  setBuiltinConnectorScopeReviewSelection$,
-} from "./settings/connectors.ts";
+import { setBuiltinConnectorScopeReviewSelection$ } from "./settings/connectors.ts";
 
 // The account dialogs are shared, so opening from another composer transfers
 // their lifetime and releases the previous composer's dialog host.
@@ -84,18 +78,6 @@ export function createChatConnectorAccountManagerSignals() {
   );
   return {
     open$,
-    finalFocus$: command(({ get }, element: HTMLElement | null) => {
-      // A connection or scope-review dialog owns focus during an account handoff.
-      if (
-        get(builtinAccountConnectDialog$) ||
-        get(customAccountConnectDialog$) ||
-        get(builtinConnectorScopeReviewSelection$) ||
-        get(connectorAccountNamePrompt$)
-      ) {
-        return false;
-      }
-      return element?.isConnected ? element : false;
-    }),
     close$: command(({ set }) => {
       set(resetOwner$);
     }),
