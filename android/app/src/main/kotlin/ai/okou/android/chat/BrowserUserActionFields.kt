@@ -93,8 +93,16 @@ internal fun BrowserInputField(
         when (field.fieldKind) {
             FieldKind.SELECT -> {
                 val options = field.control.options.orEmpty()
-                if (field.control.multiple == true) options.any { !it.disabled }
-                else options.any { !it.disabled && (!field.isRequired || !it.empty) }
+                if (field.control.multiple == true) {
+                    val selected =
+                        (edit as? BrowserFieldEdit.Select)?.indexes
+                            ?: options.filter { it.selected }.mapTo(hashSetOf()) { it.index }
+                    options.any {
+                        !it.disabled && (!field.isRequired || !it.empty || it.index in selected)
+                    }
+                } else {
+                    options.any { !it.disabled && (!field.isRequired || !it.empty) }
+                }
             }
             FieldKind.CHECKBOX -> true
             FieldKind.RADIO -> field.control.radioOptions.orEmpty().any { !it.disabled }
@@ -305,7 +313,12 @@ private fun BrowserSelect(
     if (field.control.multiple == true) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         val enabledIndexes = options.filterNot { it.disabled }.mapTo(hashSetOf()) { it.index }
-        val focusIndex = options.firstOrNull { !it.disabled }?.index
+        val focusIndex =
+            options
+                .firstOrNull {
+                    !it.disabled && (!field.isRequired || !it.empty || it.index in selected)
+                }
+                ?.index
         for (option in options) {
             val checked = option.index in selected
             ConversationFieldCheckbox(

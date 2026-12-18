@@ -216,6 +216,42 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     }
 
     @Test
+    fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            withConnectorAuthorization({
+                it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            }) { _, authorization ->
+                withMailFixture(false, reconnectDraft(), authorization, keyboard = true) { fixture
+                    ->
+                    compose.onNodeWithTag("mail-review-card").performClick()
+                    val reconnectButton =
+                        compose.onNode(hasText("Reconnect") and hasClickAction() and inPanel)
+                    reconnectButton.assertIsDisplayed().performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("Draft mailbox") and inSheet, 10_000)
+
+                    compose.runOnIdle {
+                        fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
+                        fixture.invalidateFirstDraft()
+                    }
+                    compose.onNode(hasText("Cancel") and inSheet).performClick()
+                    compose.waitUntil(5_000) {
+                        compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
+                    }
+                    compose.waitUntilAtLeastOneExists(hasText("Deleted") and inPanel, 10_000)
+                    compose
+                        .onNode(hasText("Reconnect") and hasClickAction() and inPanel)
+                        .assertDoesNotExist()
+                }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     fun inlineBatchLinkKeepsSameDialogWindowAcrossCapabilityResolution() {
         val release = CompletableDeferred<Unit>()
         withMailFixture(

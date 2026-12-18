@@ -208,6 +208,22 @@ class BrowserUserActionCardTest {
                                 ) {
                                     it.copy(checked = false)
                                 },
+                                browserInputField(
+                                    "tags",
+                                    FieldKind.SELECT,
+                                    InputType.SELECT_MULTIPLE,
+                                    label = "Tags",
+                                ) {
+                                    it.copy(
+                                        multiple = true,
+                                        optionSetFingerprint = "b".repeat(64),
+                                        options =
+                                            listOf(
+                                                selectOption(0L, "", empty = true),
+                                                selectOption(1L, "Priority"),
+                                            ),
+                                    )
+                                },
                             ),
                     )
                 renderCard(api)
@@ -220,7 +236,12 @@ class BrowserUserActionCardTest {
 
                 notes.performTextInput("Ready")
                 compose.onNodeWithText("Apply input").performClick()
-                compose.onNodeWithText("Confirm notes (required)").assertIsFocused()
+                val agree = compose.onNodeWithText("Confirm notes (required)")
+                agree.assertIsFocused()
+                agree.performClick()
+
+                compose.onNodeWithText("Apply input").performClick()
+                compose.onNodeWithText("Priority").assertIsFocused()
             }
         }
     }
@@ -969,13 +990,14 @@ class BrowserUserActionCardTest {
         label: String,
         disabled: Boolean = false,
         selected: Boolean = false,
+        empty: Boolean = false,
     ) =
         BrowserUserActionResponseFieldsItemControlOptionsItem(
             index,
             label,
             disabled,
             selected,
-            false,
+            empty,
         )
 
     private fun BrowserUserActionFixture.assertNoApply() =

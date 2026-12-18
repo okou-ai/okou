@@ -836,25 +836,26 @@ internal fun MailReviewPanel(
             var pendingReconnectFocus by remember(detailId) { mutableStateOf(false) }
             val reconnectPresented =
                 reconnect?.let { it.draftId == detailId && it.presented } == true
+            val pageEffectiveStatus = pageMember.effectiveStatus(pageEntry?.draft)
             val pageReconnectRequired = pageMember.needsReconnect(pageEntry?.draft)
+            val pageReconnectButtonMounted =
+                pageEntry?.draft != null &&
+                    pageEffectiveStatus != MailDraftStatus.DELETED &&
+                    pageReconnectRequired &&
+                    model.authorization != null
             val pageReconnectEnabled =
                 !overlayBusy && reconnect?.let { it.draftId == detailId && !it.presented } != false
             LaunchedWhenInteractive(
                 detailId,
                 pendingReconnectFocus,
                 reconnectPresented,
-                pageReconnectRequired,
+                pageReconnectButtonMounted,
                 pageReconnectEnabled,
-                pageEntry?.draft != null,
             ) {
                 if (reconnectPresented) {
                     pendingReconnectFocus = true
                 } else if (pendingReconnectFocus) {
-                    if (
-                        pageReconnectRequired &&
-                            pageEntry?.draft != null &&
-                            model.authorization != null
-                    ) {
+                    if (pageReconnectButtonMounted) {
                         if (pageReconnectEnabled) {
                             if (keyboard) reconnectFocus.requestFocus()
                             pendingReconnectFocus = false
@@ -866,7 +867,7 @@ internal fun MailReviewPanel(
             }
             val pageErrorInFooter =
                 pageEntry?.draft != null &&
-                    pageMember.effectiveStatus(pageEntry.draft) == MailDraftStatus.DRAFT &&
+                    pageEffectiveStatus == MailDraftStatus.DRAFT &&
                     pageEntry.showWriteActions
             MailDraftDetails(
                 model,
