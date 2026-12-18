@@ -33,7 +33,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
 import android.content.Context
 import android.graphics.Bitmap
-import android.webkit.MimeTypeMap
 import coil3.memory.MemoryCache
 import java.io.File
 import java.io.OutputStream
@@ -862,7 +861,6 @@ class ArtifactService(
                     source,
                     info.item.title,
                     info.resolvedAccess.version,
-                    isGif = isGifMediaType(info.resolvedAccess.type, info.item.title),
                 ),
             )
             return bitmap
@@ -916,7 +914,6 @@ class ArtifactService(
                 displayName,
                 version,
                 isVideo = isVideo,
-                isGif = resolvedType == "image/gif",
             )
         val cover =
             try {
@@ -1360,37 +1357,10 @@ fun artifactHttpsUrl(value: String): HttpUrl? =
 
 fun parseArtifactTimestamp(value: String): Long = parseApiTimestampMillis(value)
 
-private val mediaExtensionTypes =
-    mapOf(
-        "png" to "image/png",
-        "jpg" to "image/jpeg",
-        "jpeg" to "image/jpeg",
-        "webp" to "image/webp",
-        "gif" to "image/gif",
-        "avif" to "image/avif",
-        "bmp" to "image/bmp",
-        "heic" to "image/heic",
-        "heif" to "image/heif",
-        "svg" to "image/svg+xml",
-        "mp4" to "video/mp4",
-        "m4v" to "video/mp4",
-        "webm" to "video/webm",
-        "mov" to "video/quicktime",
-        "mkv" to "video/x-matroska",
-        "3gp" to "video/3gpp",
-        "mp3" to "audio/mpeg",
-        "m4a" to "audio/mp4",
-        "wav" to "audio/wav",
-        "ogg" to "audio/ogg",
-        "aac" to "audio/aac",
-        "flac" to "audio/flac",
-        "opus" to "audio/opus",
-        "pdf" to "application/pdf",
-    )
-
 fun externalVideoMimeType(url: HttpUrl): String? {
     val ext = url.pathSegments.lastOrNull()?.fileExtension().orEmpty()
-    return mediaExtensionTypes[ext]?.takeIf { it.startsWith("video/") }
+    if (ext.isEmpty()) return null
+    return artifactFileType("", ext).takeIf { it.startsWith("video/") }
 }
 
 private fun String.basename(): String = substringAfterLast('/').substringAfterLast('\\')
@@ -1427,13 +1397,11 @@ fun artifactFileTypeForFilename(contentType: String, filename: String): String {
 fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
-    return mediaExtensionTypes[extension]
-        ?: documentExtensionTypes[extension]
-        ?: runCatching { MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(extension) }
-            .getOrNull()
-            ?.takeIf {
-                it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/")
-            }
+    val ext = extension.lowercase(Locale.ROOT)
+    if (ext == "pdf") return "application/pdf"
+    return supplementalMediaMimeTypeForExtension(ext)
+        ?: documentExtensionTypes[ext]
+        ?: platformMediaMimeTypeFromOs(ext)
         ?: type
 }
 

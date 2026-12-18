@@ -340,31 +340,24 @@ class ImageViewerAnimatedTest {
 
     @Test
     fun animatedImageBadgeFitsLargeTextWithoutClippingOrMergedSemantics() {
-        val kind = mutableStateOf(AnimatedImageBadgeKind.Gif)
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
-                    Box(Modifier.width(320.dp)) { AnimatedImageBadge(kind = kind.value) }
+                    Box(Modifier.width(320.dp)) { AnimatedImageBadge() }
                 }
             }
         }
 
-        fun assertUnclippedBadge(label: String) {
-            compose.onNodeWithText(label).assertDoesNotExist()
-            val text = compose.onNodeWithText(label, useUnmergedTree = true)
-            val layouts = mutableListOf<TextLayoutResult>()
-            text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            val layout = layouts.single()
-            val bounds = text.fetchSemanticsNode().boundsInRoot
-            assertFalse("$label overflowed vertically", layout.didOverflowHeight)
-            assertEquals("$label was clipped", layout.size.height.toFloat(), bounds.height, 1f)
-            assertFalse("$label was ellipsized", layout.isLineEllipsized(0))
+        compose.onNodeWithText("GIF").assertDoesNotExist()
+        val text = compose.onNodeWithText("GIF", useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
         }
-
-        assertUnclippedBadge("GIF")
-        compose.runOnIdle { kind.value = AnimatedImageBadgeKind.Animated }
-        assertUnclippedBadge("Animated")
+        val layout = layouts.single()
+        val bounds = text.fetchSemanticsNode().boundsInRoot
+        assertFalse("GIF overflowed vertically", layout.didOverflowHeight)
+        assertEquals("GIF was clipped", layout.size.height.toFloat(), bounds.height, 1f)
+        assertFalse("GIF was ellipsized", layout.isLineEllipsized(0))
     }
 }

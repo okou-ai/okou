@@ -282,13 +282,6 @@ object ZipArchiveReader {
         runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
     }
 
-    private val imageExtensions =
-        setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif")
-
-    private val videoExtensions = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")
-
-    private val audioExtensions = setOf("mp3", "m4a", "aac", "wav", "ogg", "opus", "flac")
-
     private val documentExtensions =
         setOf(
             "md",
@@ -345,32 +338,9 @@ object ZipArchiveReader {
     private val extensionlessTextNames =
         setOf("readme", "license", "licence", "makefile", "dockerfile", "changelog", "authors")
 
-    private val extensionMimeTypes =
+    private val documentExtensionMimeTypes =
         mapOf(
-            "png" to "image/png",
-            "jpg" to "image/jpeg",
-            "jpeg" to "image/jpeg",
-            "webp" to "image/webp",
-            "gif" to "image/gif",
-            "bmp" to "image/bmp",
-            "heic" to "image/heic",
-            "heif" to "image/heif",
-            "avif" to "image/avif",
-            "svg" to "image/svg+xml",
             "pdf" to "application/pdf",
-            "mp4" to "video/mp4",
-            "m4v" to "video/mp4",
-            "mov" to "video/quicktime",
-            "webm" to "video/webm",
-            "mkv" to "video/x-matroska",
-            "3gp" to "video/3gpp",
-            "mp3" to "audio/mpeg",
-            "m4a" to "audio/mp4",
-            "aac" to "audio/aac",
-            "wav" to "audio/wav",
-            "ogg" to "audio/ogg",
-            "opus" to "audio/opus",
-            "flac" to "audio/flac",
             "md" to "text/markdown",
             "markdown" to "text/markdown",
             "txt" to "text/plain",
@@ -401,12 +371,14 @@ object ZipArchiveReader {
                 ZipEntryKind.Other
             }
         }
-        return when (ext) {
-            in imageExtensions -> ZipEntryKind.Image
-            "pdf" -> ZipEntryKind.Pdf
-            in videoExtensions -> ZipEntryKind.Video
-            in audioExtensions -> ZipEntryKind.Audio
-            in documentExtensions -> ZipEntryKind.Document
+        if (ext == "pdf") return ZipEntryKind.Pdf
+        if (ext in documentExtensions) return ZipEntryKind.Document
+        val mime = supplementalMediaMimeTypeForExtension(ext) ?: platformMediaMimeTypeFromOs(ext)
+        return when {
+            mime == null -> ZipEntryKind.Other
+            mime.startsWith("image/") -> ZipEntryKind.Image
+            mime.startsWith("video/") -> ZipEntryKind.Video
+            mime.startsWith("audio/") -> ZipEntryKind.Audio
             else -> ZipEntryKind.Other
         }
     }
@@ -417,10 +389,16 @@ object ZipArchiveReader {
         }
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
-            extensionMimeTypes[ext]?.let {
+            documentExtensionMimeTypes[ext]?.let {
                 return it
             }
             if (ext in documentExtensions) return "text/plain"
+            supplementalMediaMimeTypeForExtension(ext)?.let {
+                return it
+            }
+            platformMediaMimeTypeFromOs(ext)?.let {
+                return it
+            }
         } else if (filename.lowercase(Locale.ROOT) in extensionlessTextNames) {
             return "text/plain"
         }

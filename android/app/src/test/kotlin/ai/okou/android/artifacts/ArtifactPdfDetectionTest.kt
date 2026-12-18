@@ -175,11 +175,15 @@ class ArtifactPdfDetectionTest {
                 "diff" to "text/plain",
             )
         for ((extension, mime) in expected) {
+            val upper = extension.uppercase(Locale.ROOT)
             assertEquals(mime, artifactFileType("application/octet-stream", extension))
             assertEquals(mime, artifactFileType("", extension))
+            assertEquals(mime, artifactFileType("", upper))
             assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
-            assertTrue(isPreviewableDocument("", "SAMPLE.${extension.uppercase(Locale.ROOT)}"))
+            assertTrue(isPreviewableDocument("", "SAMPLE.$upper"))
         }
+        assertEquals("application/pdf", artifactFileType("", "PDF"))
+        assertEquals("image/png", artifactFileType("", "PNG"))
 
         assertEquals(
             "text/plain",

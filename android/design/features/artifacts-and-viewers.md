@@ -211,12 +211,13 @@ access revocation) and the
   image` pill (or shared failure illustration without thumbnail). Confirmed
   expiry/deletion/revocation shows `Image unavailable` and removes
   original-dependent actions while retaining Back and paging.
-- **Animated images:** Multi-frame GIF and Animated WebP files decode and play
-  automatically on the active page using their encoded loop count, with no
-  playback control bar. Disable region subsampling for animated files so zoom
-  never replaces playback with static tiles, pause animation below `RESUMED`,
-  and hold static frame 0 on adjacent pager pages or whenever reduced motion is
-  enabled.
+- **Animated images:** OS-supported animated images (multi-frame GIF, Animated
+  WebP, Animated HEIF, and any other animated format supported by Android's
+  `ImageDecoder`) decode and play automatically on the active page using their
+  encoded loop count, with no playback control bar. Disable region subsampling
+  for animated files so zoom never replaces playback with static tiles, pause
+  animation below `RESUMED`, and hold static frame 0 on adjacent pager pages or
+  whenever reduced motion is enabled.
 - **Gestures & accessibility:** Native double-tap zoom/fit, pinch, pan, and
   inertia (image owns pan while zoomed; pager owns swipe at fit); preserve zoom
   point across expand/rotate. Provide TalkBack custom actions (`Zoom in`,

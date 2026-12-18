@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">你无权访问此成果</string>
     <string name="artifact_avatar">头像</string>
     <string name="artifact_image_actions">图片操作</string>
-    <string name="artifact_image_animated_badge">动图</string>
     <string name="artifact_image_animated_state">动态图片</string>
     <string name="artifact_image_collapse">收起图片查看器</string>
     <string name="artifact_image_expand">展开图片查看器</string>
     <string name="artifact_image_fit">适屏</string>
     <string name="artifact_image_fitted">已恢复适屏</string>
-    <string name="artifact_image_gif_state">GIF 动图</string>
     <string name="artifact_image_load_failed">暂时无法加载图片</string>
     <string name="artifact_image_loading">正在加载图片</string>
     <string name="artifact_image_next_page">下一张图片</string>

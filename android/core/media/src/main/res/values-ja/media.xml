@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">この成果物へのアクセス権がありません</string>
     <string name="artifact_avatar">アバター</string>
     <string name="artifact_image_actions">画像の操作</string>
-    <string name="artifact_image_animated_badge">アニメ</string>
     <string name="artifact_image_animated_state">アニメーション画像</string>
     <string name="artifact_image_collapse">画像ビューアを縮小</string>
     <string name="artifact_image_expand">画像ビューアを拡大</string>
     <string name="artifact_image_fit">画面に合わせる</string>
     <string name="artifact_image_fitted">画面に合わせました</string>
-    <string name="artifact_image_gif_state">アニメーション GIF</string>
     <string name="artifact_image_load_failed">現在は画像を読み込めません</string>
     <string name="artifact_image_loading">画像を読み込み中…</string>
     <string name="artifact_image_next_page">次の画像</string>

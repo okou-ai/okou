@@ -7,6 +7,8 @@ import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
 import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.isSvgDocument
+import ai.okou.android.artifacts.probeImageHeader
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -127,13 +129,19 @@ private val SupplementalMimeExtensions =
     mapOf(
         "image/avif" to "avif",
         "image/heic" to "heic",
+        "image/heic-sequence" to "heics",
         "image/heif" to "heif",
+        "image/heif-sequence" to "heifs",
+        "image/svg+xml" to "svg",
         "image/webp" to "webp",
+        "image/x-adobe-dng" to "dng",
+        "video/ogg" to "ogv",
+        "video/x-flv" to "flv",
+        "video/x-matroska" to "mkv",
+        "audio/opus" to "opus",
+        "audio/x-matroska" to "mka",
         "text/markdown" to "md",
     )
-
-private val SupplementalExtensionMimes =
-    SupplementalMimeExtensions.entries.associate { (mime, ext) -> ext to mime }
 
 internal fun String?.isCursorMimeType(): Boolean {
     val normalized = this?.substringBefore(';')?.trim()?.lowercase(Locale.US) ?: return false
@@ -169,11 +177,15 @@ internal fun mimeTypeFromFilename(filename: String?): String? {
     val ext = name.substring(dot + 1).lowercase(Locale.US)
     if (ext.isEmpty() || ext.any { !it.isLetterOrDigit() }) return null
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).toSpecificMimeType()
-        ?: SupplementalExtensionMimes[ext]
 }
+
+private fun isMpegTransportStreamMime(mimeType: String?): Boolean =
+    mimeType.equals("video/mp2t", ignoreCase = true) ||
+        mimeType.equals("video/mp2ts", ignoreCase = true)
 
 internal fun extensionForMimeType(mimeType: String): String? {
     val specific = mimeType.toSpecificMimeType() ?: return null
+    if (isMpegTransportStreamMime(specific)) return "m2ts"
     return MimeTypeMap.getSingleton()
         .getExtensionFromMimeType(specific)
         ?.lowercase(Locale.US)
@@ -204,6 +216,12 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         val currentMime = mimeTypeFromFilename(base)
         if (currentMime.equals(resolvedMime, ignoreCase = true)) return base
         if (
+            isMpegTransportStreamMime(resolvedMime) &&
+                (currentExt == "ts" || isMpegTransportStreamMime(currentMime))
+        ) {
+            return base
+        }
+        if (
             resolvedMime.equals("text/plain", ignoreCase = true) &&
                 currentExt.length <= 8 &&
                 currentExt.all { it.isLetterOrDigit() }
@@ -221,14 +239,21 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
     return base.take(stemMax) + suffix
 }
 
-internal fun sniffStagedImageMimeType(file: File): String? =
-    try {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, options)
-        options.outMimeType.toSpecificMimeType()
-    } catch (_: Throwable) {
-        null
+internal fun sniffStagedImageMimeType(file: File): String? {
+    val fromBitmapFactory =
+        try {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, options)
+            options.outMimeType.toSpecificMimeType()
+        } catch (_: Throwable) {
+            null
+        }
+    if (fromBitmapFactory != null) return fromBitmapFactory
+    probeImageHeader(file)?.mimeType.toSpecificMimeType()?.let {
+        return it
     }
+    return if (isSvgDocument(file)) "image/svg+xml" else null
+}
 
 internal data class ResolvedAttachmentMetadata(
     val attachment: DraftChatAttachment,
