@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.165.1](https://github.com/okou-ai/okou/compare/android-v0.165.0...android-v0.165.1) (2026-12-18)
+
+
+### Refactoring
+
+* **android:** finish connectors boundaries and group app parameters ([#57418](https://github.com/okou-ai/okou/issues/57418)) ([a2bd144](https://github.com/okou-ai/okou/commit/a2bd144259f977ffe7d668dfbc3e8be369d9644f))
+
 ## [0.165.0](https://github.com/okou-ai/okou/compare/android-v0.164.1...android-v0.165.0) (2026-12-17)
 
 
