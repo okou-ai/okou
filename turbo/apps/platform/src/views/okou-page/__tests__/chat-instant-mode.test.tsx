@@ -1,3 +1,12 @@
+import {
+  mockChatEventRows,
+  normalizeMockChatEvents,
+} from "./chat-event-test-helpers.ts";
+import {
+  assistantEvent,
+  promptEvent,
+  publishRunUpdate,
+} from "./chat-run-test-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   chatEventsContract,
@@ -20,9 +29,12 @@ test("Instant mode only hands off the opening for the submitted text", async () 
   const thread = continuityThread(879, 1, "Geometry");
   const workspace = installContinuityWorkspace(context, {
     caseId: 879,
+    chatEventRows: [],
     threads: [thread],
   });
   const release = context.mocks.deferred<void>();
+  const inputId = crypto.randomUUID();
+  const eventId = crypto.randomUUID();
   const texts: string[] = [];
   context.mocks.api(chatThreadInstantContract.preview, ({ body, respond }) => {
     texts.push(body.text);
@@ -30,6 +42,14 @@ test("Instant mode only hands off the opening for the submitted text", async () 
       200,
       new ReadableStream<Uint8Array>({
         async start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({
+                inputId,
+                eventId,
+              }) + "\n",
+            ),
+          );
           controller.enqueue(
             new TextEncoder().encode(
               JSON.stringify("Preview of " + body.text) + "\n",
@@ -74,13 +94,37 @@ test("Instant mode only hands off the opening for the submitted text", async () 
   click(await findFastControl("button", "Send"));
   await waitFor(() => {
     expect(sends).toMatchObject([
-      { prompt: "Squares", instantPreview: "Preview of Squares" },
+      {
+        prompt: "Squares",
+        instantPreview: "Preview of Squares",
+        clientEventId: inputId,
+      },
     ]);
   });
   release.resolve();
   await expect(
     screen.findByText("Preview of Squares after send"),
   ).resolves.toBeInTheDocument();
+  const runId = crypto.randomUUID();
+  workspace.setChatEventRows(
+    mockChatEventRows(
+      normalizeMockChatEvents(
+        [
+          promptEvent({ id: inputId, runId, seqId: 1, text: "Squares" }),
+          assistantEvent({
+            id: crypto.randomUUID(),
+            runId,
+            seqId: 2,
+            text: "Four equal sides.",
+          }),
+        ],
+        thread.id,
+      ),
+    ),
+  );
+  publishRunUpdate(thread.id);
+  await screen.findByText("Four equal sides.");
+  expect(screen.queryByText("Preview of Squares after send")).toBeNull();
 });
 
 test("Unsent text stays out of preview requests when Instant mode is disabled", async () => {

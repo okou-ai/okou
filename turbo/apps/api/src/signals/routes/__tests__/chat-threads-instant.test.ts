@@ -1,4 +1,5 @@
 import { chatThreadInstantContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { object, uuid } from "zod";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -7,7 +8,10 @@ import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadInstantRoutes } from "../chat-threads-instant";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 
 const context = testContext();
@@ -16,10 +20,10 @@ const client = setupAppWithRoutes({ context, routes: chatThreadInstantRoutes })(
   chatThreadInstantContract,
 );
 
-test(
-  "limits the stream to visible text from the owner's conversation and hands off the opening to the next run",
+test.each(["complete", "truncated"] as const)(
+  "only accepts an owned, complete Instant stream once (%s)",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
+  async (mode) => {
     const requests: unknown[] = [];
     const opening = "The next step is";
     server.use(
@@ -32,14 +36,19 @@ test(
         const data = [
           { reasoning: "private" },
           { content: opening },
-          { content: "🌿".repeat(320) },
+          ...(requests.length === 1 || mode === "truncated"
+            ? [{ content: "🌿".repeat(320) }]
+            : [{ content: " to launch." }]),
         ]
           .map((delta) => {
             return "data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\n";
           })
           .join("");
         return new HttpResponse(
-          ": OPENROUTER PROCESSING\n\n" + data + "data: [DONE]\n\n",
+          ": OPENROUTER PROCESSING\n\n" +
+            data +
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
+            "data: [DONE]\n\n",
           { headers: { "Content-Type": "text/event-stream" } },
         );
       }),
@@ -91,7 +100,25 @@ test(
         JSON.stringify("🌿".repeat(300 - opening.length)) +
         "\n",
     );
+    const candidate = await accept(
+      client.preview({
+        headers: fixture.sessionHeaders(actor),
+        params,
+        body: { text: prompt, streamEvents: true },
+      }),
+      [200],
+    );
+    const bytes: unknown = candidate.body;
+    if (!(bytes instanceof Blob)) {
+      throw new Error("Expected stream");
+    }
+    const [frame] = (await bytes.text()).split("\n");
+    const { inputId, eventId } = object({
+      inputId: uuid(),
+      eventId: uuid(),
+    }).parse(JSON.parse(frame ?? ""));
     const next = await fixture.sendChatRun(actor, {
+      clientEventId: inputId,
       threadId: first.threadId,
       prompt,
       instantPreview: opening,
@@ -99,6 +126,45 @@ test(
     const run = await fixture.runExecution(next.runId);
     expect(run.execution.prompt).toContain(opening);
     expect(run.execution.prompt).toContain(prompt);
+    expect(run.execution.appendSystemPrompt).toContain("okou wait");
+    expect(run.execution.appendSystemPrompt).toContain("okou finish");
+    const headers = {
+      authorization: "Bearer " + okouTokenFromExecution(run.execution),
+    };
+    if (mode === "truncated") {
+      await accept(
+        client.resolve({ headers, body: { action: "finish" } }),
+        [409],
+      );
+      await fixture.completeChatRunOk(next.runId, run.sandboxHeaders);
+      return;
+    }
+    const text = opening + " to launch.";
+    for (const action of ["wait", "finish"] as const) {
+      const resolved = await accept(
+        client.resolve({ headers, body: { action } }),
+        [200],
+      );
+      expect(resolved.body).toStrictEqual({ eventId, text });
+    }
+    await accept(
+      client.resolve({ headers, body: { action: "finish" } }),
+      [409],
+    );
     await fixture.completeChatRunOk(next.runId, run.sandboxHeaders);
+    const history = await fixture.waitForThreadMessages(
+      actor,
+      first.threadId,
+      (items) => {
+        return items.some((e) => {
+          return e.runId === next.runId && e.eventType === "run.completed";
+        });
+      },
+    );
+    expect(
+      history.events.filter((e) => {
+        return e.runId === next.runId && e.eventType === "output.message";
+      }),
+    ).toMatchObject([{ id: eventId, content: text }]);
   },
 );

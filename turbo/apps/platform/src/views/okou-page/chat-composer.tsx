@@ -4004,35 +4004,6 @@ function ComposerConnectorDialogsSlot({
   );
 }
 
-function InstantOpening({
-  instant,
-}: {
-  instant: NonNullable<ComposerSignals["instant"]>;
-}) {
-  const { t } = useTranslation();
-  const opening = useGet(instant.visible$);
-  if (!opening) {
-    return null;
-  }
-  return (
-    <div className="mb-2 max-h-36 overflow-y-auto px-3 text-sm text-muted-foreground">
-      <div className="mb-1 text-xs font-medium">
-        {t(($) => {
-          return $.instant.preview;
-        })}
-      </div>
-      <div
-        className={cn(
-          "whitespace-pre-wrap break-words",
-          opening.clientEventId && "text-foreground",
-        )}
-      >
-        {opening.text}
-      </div>
-    </div>
-  );
-}
-
 function ComposerIdleControls({
   signals,
   actions,
@@ -4288,7 +4259,6 @@ export function ChatComposer({
           <PendingItemsStrip signals={signals} picker={picker} />
         )}
         {!picker && discovery}
-        {signals.instant && <InstantOpening instant={signals.instant} />}
         <ComposerCard signals={signals} layout={layout} />
         <ImageAnnotationEditor signals={signals.imageAnnotation} />
       </div>

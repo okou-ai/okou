@@ -4262,9 +4262,6 @@
     },
     "title": "Ideas & Use Cases"
   },
-  "instant": {
-    "preview": "Preview"
-  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "Invitation accepted for another account"

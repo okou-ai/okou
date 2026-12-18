@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { chatInstant } from "@okouai/db/schema/chat-instant";
+import { instantHash, resolveInstantRoutes } from "./run-instant";
 import { chatThreadInstantContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -32,7 +35,7 @@ const body$ = bodyResultOf(preview);
 const params$ = pathParamsOf(preview);
 const instructions = [
   OKOU_IDENTITY_PROMPT,
-  "Preview the opening of a response in the user's language. Write up to 300 characters of useful plain text. No tools, links, promises, or claims of actions taken. Do not invent live facts. If the draft is unclear or requires external information, return no text.",
+  "Give a complete, self-contained answer in the user's language if possible. Write under 300 characters of useful plain text. No tools, links, promises, or claims of actions taken. Do not invent live facts. If the draft is unclear or requires external information, return no text.",
   RESTRICTED_EXPLICIT_CONTENT_PROMPT,
 ].join("\n\n");
 
@@ -151,7 +154,34 @@ const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     return providerUnavailable("Instant preview unavailable");
   }
-  return new Response(previewTextStream(result.value.body), {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const db = set(writeDb$);
+  const inputId = randomUUID();
+  const eventId = randomUUID();
+  if (body.data.streamEvents) {
+    await db.insert(chatInstant).values({
+      inputId,
+      eventId,
+      orgId,
+      userId,
+      threadId: get(params$).id,
+      promptHash: instantHash(body.data.text),
+      expiresAt: sql`now() + interval '15 minutes'`,
+    });
+  }
+  const handoff = body.data.streamEvents
+    ? {
+        inputId,
+        eventId,
+        async settle(answer: string) {
+          await db
+            .update(chatInstant)
+            .set({ answer })
+            .where(eq(chatInstant.inputId, inputId));
+        },
+      }
+    : undefined;
+  return new Response(previewTextStream(result.value.body, handoff), {
     headers: {
       "Content-Type": "application/x-ndjson",
       "Cache-Control": "private, no-store, no-transform",
@@ -161,6 +191,7 @@ const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const chatThreadInstantRoutes: readonly RouteEntry[] = [
+  ...resolveInstantRoutes,
   {
     route: preview,
     handler: authRoute(

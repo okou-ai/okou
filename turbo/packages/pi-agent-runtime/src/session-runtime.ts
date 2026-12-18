@@ -18,6 +18,7 @@ import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/
 import { isAutoRunPreset } from "@okouai/core/auto-run-model";
 import { join } from "node:path";
 import { createPiMemoryReader } from "./memory-reader-node";
+import { withInstantFinish } from "./instant-bash";
 import { PiImageHistory } from "./image-history";
 import type { PiPreheatedResourceSnapshot } from "./api-types";
 import { resolvePiAgentModel } from "./model-catalog";
@@ -259,6 +260,7 @@ export async function createPiAgentSessionForRuntime(
       };
     },
   };
+  const bash = createBashTool(args.cwd, bashOptions);
   const created = await measurePiPreparation(
     args.onPreparationTiming,
     "session_create",
@@ -272,7 +274,7 @@ export async function createPiAgentSessionForRuntime(
           args.sessionManager,
           args.model.thinkingLevel,
         ),
-        customTools: [createBashTool(args.cwd, bashOptions), ...memory.tools],
+        customTools: [withInstantFinish(bash), ...memory.tools],
       });
     },
     signal,

@@ -3,7 +3,12 @@ import { openRouterChat } from "./openrouter-models";
 import { safeJsonParse } from "../utils";
 
 const chunk = object({
-  choices: array(object({ delta: object({ content: string().nullish() }) })),
+  choices: array(
+    object({
+      finish_reason: string().nullish(),
+      delta: object({ content: string().nullish() }),
+    }),
+  ),
 });
 
 export function requestInstantPreview(
@@ -27,13 +32,34 @@ export function requestInstantPreview(
 
 // Forward only visible content. OpenRouter's SSE comments, request metadata,
 // reasoning and provider diagnostics never cross the browser boundary.
-export function previewTextStream(source: ReadableStream<Uint8Array>) {
+export function previewTextStream(
+  source: ReadableStream<Uint8Array>,
+  handoff?: {
+    inputId: string;
+    eventId: string;
+    settle: (text: string) => Promise<void>;
+  },
+) {
+  let answer = "";
+  let stopped = false;
   const encoder = new TextEncoder();
   let pending = "";
   let remaining = 300;
   return source.pipeThrough(new TextDecoderStream()).pipeThrough(
     new TransformStream<string, Uint8Array>({
-      transform(value, controller) {
+      start(controller) {
+        if (handoff) {
+          controller.enqueue(
+            encoder.encode(
+              JSON.stringify({
+                inputId: handoff.inputId,
+                eventId: handoff.eventId,
+              }) + "\n",
+            ),
+          );
+        }
+      },
+      async transform(value, controller) {
         const lines = (pending + value).split("\n");
         pending = lines.pop()!;
         for (const line of lines) {
@@ -42,6 +68,7 @@ export function previewTextStream(source: ReadableStream<Uint8Array>) {
           }
           const data = line.slice(5).trim();
           if (data === "[DONE]") {
+            await handoff?.settle(stopped ? answer : "");
             controller.terminate();
             return;
           }
@@ -50,20 +77,30 @@ export function previewTextStream(source: ReadableStream<Uint8Array>) {
             controller.error(new Error("Invalid instant preview"));
             return;
           }
-          const content = part.data.choices[0]?.delta.content;
+          const choice = part.data.choices[0];
+          if (choice?.finish_reason === "stop") {
+            stopped = true;
+          }
+          const content = choice?.delta.content;
           if (!content) {
             continue;
           }
-          const chars = Array.from(content).slice(0, remaining);
+          const points = Array.from(content);
+          const chars = points.slice(0, remaining);
+          answer += chars.join("");
           controller.enqueue(
             encoder.encode(JSON.stringify(chars.join("")) + "\n"),
           );
           remaining -= chars.length;
-          if (remaining === 0) {
+          if (chars.length !== points.length) {
+            await handoff?.settle("");
             controller.terminate();
             return;
           }
         }
+      },
+      async flush() {
+        await handoff?.settle("");
       },
     }),
   );

@@ -36,10 +36,27 @@ const sessionOutputPreviews$ = state<ReadonlyMap<string, SessionOutputPreview>>(
   new Map(),
 );
 
+export const discardSessionOutput$ = command(
+  ({ get, set }, threadId: string, eventId: string) => {
+    const previews = get(sessionOutputPreviews$);
+    if (previews.get(threadId)?.id !== eventId) {
+      return;
+    }
+    const next = new Map(previews);
+    next.delete(threadId);
+    set(sessionOutputPreviews$, next);
+  },
+);
+
+type DraftDelta = Omit<SessionOutputDelta, "runId" | "runEventId"> & {
+  readonly runId?: never;
+  readonly runEventId?: never;
+};
+
 export const appendOptimisticSessionOutput$ = command(
   (
     { get, set },
-    chunk: SessionOutputDelta,
+    chunk: SessionOutputDelta | DraftDelta,
     persistedIds: ReadonlySet<string>,
   ): boolean => {
     if (persistedIds.has(chunk.eventId)) {
@@ -59,7 +76,7 @@ export const appendOptimisticSessionOutput$ = command(
       set(sessionOutputPreviews$, next);
       return true;
     }
-    if (chunk.chunkIndex !== 0) {
+    if (chunk.chunkIndex !== 0 || (chunk.runId === undefined && existing)) {
       return false;
     }
     const next = new Map(previews);
@@ -88,7 +105,11 @@ export const userMessageDelivery$ = computed((get) => {
 });
 
 export const markUserMessageFailed$ = command(
-  ({ set }, request: UserMessageRequest) => {
+  ({ get, set }, request: UserMessageRequest) => {
+    const preview = get(sessionOutputPreviews$).get(request.body.threadId);
+    if (preview?.runId === undefined && preview) {
+      set(discardSessionOutput$, preview.threadId, preview.id);
+    }
     // The stream can confirm the event before its POST rejects. Only transition
     // an existing entry, never recreate an already reconciled message.
     set(localChatEvents$, (entries) => {
