@@ -231,13 +231,27 @@ describe("node-install-worker", () => {
     expect(upstream.requests).toHaveLength(0);
   });
 
-  it("maps upstream 404 to 404, rejects redirects and 5xx as 502, and fails fast without NODE_UPDATES_ORIGIN", async () => {
+  it("maps upstream 404 to 404, rejects redirects without following them and 5xx as 502, and fails fast without NODE_UPDATES_ORIGIN", async () => {
+    const redirectTarget = await startUpstream({
+      "/redirected": {
+        status: 200,
+        body: JSON.stringify({
+          schemaVersion: 1,
+          version: "1.28.0",
+          pubDate: "2026-12-18T00:00:00.000Z",
+        }),
+      },
+    });
+    const targetUrl = redirectTarget.origin.replace(
+      "/node-updates/okou",
+      "/redirected",
+    );
     const upstream = await startUpstream({
       "/node-updates/okou/releases/v1.28.0/SHA256SUMS": { status: 404 },
       "/node-updates/okou/install.sh": { status: 500 },
       "/node-updates/okou/manifest.json": {
         status: 302,
-        headers: { Location: "https://github.com/okou-ai/okou" },
+        headers: { Location: targetUrl },
       },
     });
     const env = prodEnv(upstream.origin);
@@ -257,6 +271,7 @@ describe("node-install-worker", () => {
       (await worker.fetch(new Request("https://node.okou.ai/manifest"), env))
         .status,
     ).toBe(502);
+    expect(redirectTarget.requests).toHaveLength(0);
 
     await expect(
       worker.fetch(new Request("https://node.okou.ai/"), {
