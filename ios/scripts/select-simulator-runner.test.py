@@ -471,6 +471,73 @@ class SelectionTests(unittest.TestCase):
             self.evaluate(mode="--finish")
         self.assertNotIn(path, self.requests)
 
+    def test_only_confirmed_destination_loss_can_override_a_failed_test_command(self):
+        device = {"name": selector.DEVICE_STEP, "conclusion": "success"}
+        tests = {"name": selector.TEST_STEP, "conclusion": "failure"}
+        proof = {"name": selector.DESTINATION_STEP, "conclusion": "success"}
+        self.job.update(
+            status="completed", conclusion="failure", steps=[device, tests, proof]
+        )
+        self.assertEqual(self.evaluate(mode="--finish"), "route=hosted\n")
+        for change in (
+            {"steps": [device, tests, dict(proof, conclusion="skipped")]},
+            {"steps": [device, tests, dict(proof, conclusion="failure")]},
+            {
+                "steps": [
+                    device,
+                    tests,
+                    proof,
+                    {"name": "lint", "conclusion": "failure"},
+                ]
+            },
+            {"conclusion": "cancelled"},
+        ):
+            with self.subTest(change=change), patch.dict(self.job, change):
+                with self.assertRaises(RuntimeError):
+                    self.evaluate(mode="--finish")
+                self.assertEqual(self.output.read_text(), "")
+
+    def test_destination_loss_requires_a_single_pre_test_xcode_result(self):
+        # Xcode 27.1, merge-group run 50286086336. A previously booted
+        # simulator vanished before xcodebuild could start any tests.
+        message = (
+            "Unable to find a device matching the provided destination specifier:\n"
+            "\t\t{ platform:iOS Simulator, OS:27.0, name:iPhone 18 Pro }\n"
+        )
+        issue = {"message": {"_value": message}}
+        issues = {"errorSummaries": {"_values": [issue]}}
+        metrics = {
+            "errorCount": {"_value": "1"},
+            "testsCount": {"_value": "0"},
+            "testsFailedCount": {"_value": "0"},
+            "testsSkippedCount": {"_value": "0"},
+        }
+        result = {
+            "status": {"_value": "failedToStart"},
+            "metrics": metrics,
+            "issues": issues,
+        }
+        build = {"status": {"_value": "succeeded"}}
+        action = {"actionResult": result, "buildResult": build}
+        record = {"actions": {"_values": [action]}}
+        self.assertTrue(selector.destination_failure(record))
+        for obj, change in (
+            (record["actions"], {"_values": [action, action]}),
+            (result, {"status": {"_value": "failed"}}),
+            (result, {"testsRef": {}}),
+            (build, {"status": {"_value": "failed"}}),
+            (metrics, {"errorCount": {"_value": "2"}}),
+            (metrics, {"testsCount": {}}),
+            (metrics, {"testsCount": {"_value": "1"}}),
+            (metrics, {"testsFailedCount": {"_value": "1"}}),
+            (issues, {"testFailureSummaries": {"_values": [{}]}}),
+            (issues, {"errorSummaries": {"_values": [issue, issue]}}),
+            (issue, {"message": {"_value": "An app assertion failed"}}),
+            (issue, {"message": {"_value": message.replace("27.0", "27.1")}}),
+        ):
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertFalse(selector.destination_failure(record))
+
     def test_job_visibility_lag_does_not_dispatch_twice(self):
         # Placeholder rows are normal immediately after a dispatch.
         for jobs in ([], [None]):
@@ -674,9 +741,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(
             "bash ios/scripts/ci-test.sh run", named(hosted, selector.TEST_STEP)["run"]
         )
-        self.assertEqual(
-            named(worker, selector.TEST_STEP)["run"], "bash ios/scripts/ci-test.sh run"
-        )
+        tests = named(worker, selector.TEST_STEP)
+        self.assertIn("bash ios/scripts/ci-test.sh run", tests["run"])
+        self.assertIn('exit "$status"', tests["run"])
+        self.assertNotIn("continue-on-error", tests)
+        proof = named(worker, selector.DESTINATION_STEP)
+        self.assertIn("steps.tests.outputs.exit_code == '70'", proof["if"])
+        self.assertIn("xcresulttool get object", proof["run"])
+        self.assertIn("--destination-failure", proof["run"])
         self.assertIn(
             "actions/upload-artifact@",
             named(worker, "Transfer simulator inputs and evidence")["uses"],

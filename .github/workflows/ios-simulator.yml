@@ -81,7 +81,18 @@ jobs:
           GITHUB_RUN_ID="$PARENT_RUN" GITHUB_SHA="$QUEUE_SHA" bash ios/scripts/transfer-ci-test-products.sh unpack
       - name: Build app and run isolated simulator tests
         id: tests
-        run: bash ios/scripts/ci-test.sh run
+        run: |
+          bash ios/scripts/ci-test.sh run || {
+            status=$?
+            echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+            exit "$status"
+          }
+      - name: Confirm Xcode lost the destination before testing
+        if: failure() && steps.tests.outcome == 'failure' && steps.tests.outputs.exit_code == '70'
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool get object --legacy --format json --path "$RUNNER_TEMP/okou-ios-ci/Tests.xcresult" |
+            python3 -I "$HOME/actions-runner/hooks/ios-reviewed/select-simulator-runner.py" --destination-failure
       - name: Record simulator inputs
         run: |
           set -euo pipefail

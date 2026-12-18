@@ -39,7 +39,10 @@ before activation. The labels alone do not enforce access control.
    It verifies products compiled by the parent package job before executing
    the full App suite. A failed simulator reservation or boot before tests,
    or a GitHub-confirmed runner disconnect without a failing step, allows one
-   hosted attempt. Compilation, formatting, product verification, assertions,
+   hosted attempt. Xcode can also lose a booted device. That case requires
+   exit 70 and a single failed-to-start action in the result bundle, with a
+   successful build, no tests started and only the configured destination missing.
+   Compilation, formatting, product verification, assertions,
    cancellations and unknown errors after the grant cannot trigger a retry.
 5. Linux requires worker and test-step success before the parent imports the
    result bound to the child ID, parent ID and queue SHA. The gate and publisher
