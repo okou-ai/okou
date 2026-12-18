@@ -1,5 +1,6 @@
 //! One Ably subscription per host generation. Only the authenticated host API
 //! supplies credentials, revocation versions and interactive pairing secrets.
+use super::ticket::{AccessVersion, TicketClaims};
 use ably_subscriber::{Event, SubscribeConfig};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
@@ -20,15 +21,72 @@ pub(crate) struct Request {
 pub(crate) struct Client {
     requests: mpsc::Sender<Request>,
     active: Mutex<Option<CancellationToken>>,
-    pub control: watch::Sender<()>,
-    pub network: watch::Sender<()>,
+    versions: watch::Sender<Option<Versions>>,
+    refresh: tokio::sync::Mutex<()>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct Versions {
+    generation: u64,
+    control: u64,
+    network: u64,
+    #[serde(default)]
+    members: Vec<Member>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Member {
+    member_id: String,
     control: u64,
     network: u64,
 }
+
+pub(super) struct Access {
+    versions: watch::Receiver<Option<Versions>>,
+    expected: AccessVersion,
+    control: bool,
+    network: bool,
+}
+
+impl Access {
+    fn valid(&self, versions: &Versions) -> bool {
+        if versions.generation != self.expected.generation {
+            return false;
+        }
+        let (control, network) = if let Some(id) = &self.expected.member_id {
+            let Some(member) = versions
+                .members
+                .iter()
+                .find(|member| &member.member_id == id)
+            else {
+                return false;
+            };
+            (member.control, member.network)
+        } else {
+            (versions.control, versions.network)
+        };
+        (!self.control || self.expected.control == control)
+            && (!self.network || self.expected.network == network)
+    }
+
+    fn current(&self) -> bool {
+        self.versions
+            .borrow()
+            .as_ref()
+            .is_some_and(|v| self.valid(v))
+    }
+
+    pub(super) async fn revoked(mut self) {
+        loop {
+            if !self.current() || self.versions.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+const RECHECK: Duration = Duration::from_secs(60);
 
 impl Client {
     pub fn start(channel: String) -> (Arc<Self>, mpsc::Receiver<Request>, AbortOnDropHandle<()>) {
@@ -47,8 +105,8 @@ impl Client {
         let client = Arc::new(Self {
             requests,
             active: Mutex::new(None),
-            control: watch::channel(()).0,
-            network: watch::channel(()).0,
+            versions: watch::channel(None).0,
+            refresh: tokio::sync::Mutex::new(()),
         });
         (client, rx)
     }
@@ -101,8 +159,16 @@ impl Client {
         config.enter_presence = true;
         config.report_presence_latency = true;
         let mut subscription = ably_subscriber::subscribe(config).await.ok()?;
-        let mut previous: Option<Versions> = None;
-        while let Some(event) = subscription.next().await {
+        let mut periodic = tokio::time::interval_at(tokio::time::Instant::now() + RECHECK, RECHECK);
+        periodic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            let event = tokio::select! {
+                event = subscription.next() => event?,
+                _ = periodic.tick() => {
+                    self.recheck().await?;
+                    continue;
+                }
+            };
             let connected = matches!(event, Event::Connected);
             match event {
                 Event::Disconnected { .. } => {
@@ -123,7 +189,7 @@ impl Client {
                     continue;
                 }
             }
-            self.synchronize(&mut previous).await?;
+            self.synchronize().await?;
             if connected {
                 self.notify("v3Ready");
             }
@@ -131,24 +197,52 @@ impl Client {
         }
         None
     }
-    async fn synchronize(&self, previous: &mut Option<Versions>) -> Option<()> {
-        let current: Versions =
-            serde_json::from_value(self.request("v3-access", None).await?).ok()?;
-        if let Some(before) = previous.as_ref() {
-            if before.control != current.control {
-                self.control.send_replace(());
-            }
-            if before.network != current.network {
-                self.network.send_replace(());
-            }
-        }
-        *previous = Some(current);
+    async fn synchronize(&self) -> Option<()> {
+        self.refresh_versions().await?;
         self.active
             .lock()
             .ok()?
             .get_or_insert_with(CancellationToken::new);
         Some(())
     }
+
+    async fn recheck(&self) -> Option<()> {
+        if self.session().is_some() && self.versions.receiver_count() != 0 {
+            self.refresh_versions().await?;
+        }
+        Some(())
+    }
+
+    async fn refresh_versions(&self) -> Option<()> {
+        // Never let a slower admission read overwrite a later revocation.
+        let _guard = self.refresh.lock().await;
+        let current: Versions =
+            serde_json::from_value(self.request("v3-access", None).await?).ok()?;
+        self.versions.send_if_modified(|versions| {
+            if versions.as_ref() == Some(&current) {
+                return false;
+            }
+            *versions = Some(current);
+            true
+        });
+        Some(())
+    }
+
+    pub(super) async fn admit(&self, claims: &TicketClaims) -> Option<Access> {
+        let expected = claims.access_version.clone()?;
+        let access = Access {
+            versions: self.versions.subscribe(),
+            expected,
+            control: claims.uses_control_grant(),
+            network: claims.uses_network_grant(),
+        };
+        // A first-time member or a new grant may arrive ahead of Ably.
+        if !access.current() {
+            self.refresh_versions().await?;
+        }
+        access.current().then_some(access)
+    }
+
     fn notify(&self, route: &'static str) {
         let _ = self.requests.try_send(Request {
             route,
@@ -166,24 +260,17 @@ mod tests {
     #[tokio::test]
     async fn admission_waits_for_access_and_disconnect_fences_existing_sessions() {
         let (client, mut requests) = Client::new();
-        let mut versions = None;
-        let control = client.control.subscribe();
-        let network = client.network.subscribe();
         assert!(client.session().is_none());
-        for version in [0, 1] {
-            let serve = async {
-                let request = requests.recv().await.unwrap();
-                assert_eq!(request.route, "v3-access");
-                request
-                    .reply
-                    .send(json!({"control":version,"network":0}))
-                    .unwrap();
-            };
-            let (synced, ()) = tokio::join!(client.synchronize(&mut versions), serve);
-            assert!(synced.is_some());
-        }
-        assert!(control.has_changed().unwrap());
-        assert!(!network.has_changed().unwrap());
+        let serve = async {
+            let request = requests.recv().await.unwrap();
+            assert_eq!(request.route, "v3-access");
+            request
+                .reply
+                .send(json!({"generation":1,"control":0,"network":0}))
+                .unwrap();
+        };
+        let (synced, ()) = tokio::join!(client.synchronize(), serve);
+        assert!(synced.is_some());
         let active = client.session().unwrap();
         client.disconnect();
         assert!(active.is_cancelled());
@@ -207,3 +294,6 @@ mod tests {
         assert_eq!(key, Some([13; 32]));
     }
 }
+
+#[cfg(test)]
+mod forwarding;

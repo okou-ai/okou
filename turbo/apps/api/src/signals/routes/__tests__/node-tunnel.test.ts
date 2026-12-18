@@ -1193,6 +1193,7 @@ describe("node tunnel routes", () => {
       [204],
     );
     expect((await hosts.v3Access(connection)).body).toStrictEqual({
+      generation: connection.connectionGeneration,
       control: initial.body.control + 1,
       network: initial.body.network,
     });
@@ -1320,6 +1321,11 @@ describe("node tunnel routes", () => {
     const ticketPayload = decodeSegment(connected.body.ticket.split(".")[1]);
     expect(ticketPayload).toMatchObject({
       aud: v3Host.hostId,
+      access_version: {
+        generation: v3Host.connection.connectionGeneration,
+        control: 0,
+        network: 0,
+      },
       eid: v3Identity.endpointId,
       scope: ["svc:meta", "svc:fs"],
     });

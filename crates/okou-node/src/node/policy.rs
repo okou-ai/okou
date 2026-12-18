@@ -254,7 +254,9 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
-            || (next.service.is_some() && next.scope != self.claims.scope)
+            || ((next.service.is_some() || self.claims.access_version.is_some())
+                && next.scope != self.claims.scope)
+            || !self.claims.same_grant(&next)
         {
             return Err(PolicyError::new(
                 "ticket_invalid",
@@ -403,6 +405,7 @@ mod tests {
             sub: sub.into(),
             scope: scope.iter().map(|s| (*s).into()).collect(),
             exp: 2000,
+            access_version: None,
             access_exp: Some(5000),
             jti: "jti-1".into(),
             loopback_only,

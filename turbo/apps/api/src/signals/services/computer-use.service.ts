@@ -1,3 +1,7 @@
+import {
+  nodeAccessVersion$,
+  type NodeAccessVersion,
+} from "./node-access-versions";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -1218,6 +1222,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
+        readonly accessVersion?: NodeAccessVersion;
         readonly webRtc: boolean;
         readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
@@ -1238,7 +1243,14 @@ export const resolveGrantedNodeAccess$ = command(
         : resolved;
     }
     const { host } = resolved;
+    const accessVersion = params.v3Presence
+      ? await set(nodeAccessVersion$, host, params, signal)
+      : undefined;
+    if (accessVersion === null) {
+      return { status: "not_authorized" };
+    }
     const allowedBase = {
+      accessVersion,
       status: "allowed" as const,
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
@@ -1291,6 +1303,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
+        readonly accessVersion?: NodeAccessVersion;
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
         readonly rendezvous: boolean;
@@ -1319,6 +1332,12 @@ export const resolveBrowserNodeAccess$ = command(
       return { status: "not_found" };
     }
     signal.throwIfAborted();
+    const accessVersion = params.v3Presence
+      ? await set(nodeAccessVersion$, host, params, signal)
+      : undefined;
+    if (accessVersion === null) {
+      return { status: "not_found" };
+    }
     const transport = hostTransport(host, params.v3Presence === true);
     // Older managed nodes reject the user-session mask. This only affects
     // wire encoding, never whether an interactive request needs an agent grant.
@@ -1332,6 +1351,7 @@ export const resolveBrowserNodeAccess$ = command(
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...transport,
+      accessVersion,
       ownerSession,
     };
   },
