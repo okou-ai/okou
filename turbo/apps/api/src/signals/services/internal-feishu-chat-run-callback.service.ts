@@ -1,4 +1,6 @@
-import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
+import { formatReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { feishuChatThreadRoutes } from "@okouai/db/schema/feishu-chat-thread-route";
@@ -157,13 +159,21 @@ export const deliverFeishuChatAdmissionFailure$ = command(
 
 function formatFeishuRunModelLabel(
   catalog: ModelCatalog,
-  runModel: {
-    readonly selectedModel: string;
-    readonly serviceTier?: ChatThreadServiceTier;
-  },
-): string {
-  const shortName = catalogShortName(catalog, runModel.selectedModel);
-  return runModel.serviceTier === "priority" ? `${shortName} Fast` : shortName;
+  selection: ChatInputModelSelection,
+): string | undefined {
+  if (isAutoSelectedModel(selection.selectedModel)) {
+    return undefined;
+  }
+  const parts = [catalogShortName(catalog, selection.selectedModel)];
+  if (selection.reasoningEffort) {
+    parts.push(formatReasoningEffort(selection.reasoningEffort));
+  }
+  if (selection.codexServiceTier === "fast") {
+    parts.push("Fast");
+  } else if (selection.codexServiceTier === "ultrafast") {
+    parts.push("Ultrafast");
+  }
+  return parts.join(" ");
 }
 
 const deliverFeishuChatReply$ = command(
@@ -176,17 +186,22 @@ const deliverFeishuChatReply$ = command(
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
-    const { run, runModel, messageContent, messageError, runFailureId } =
-      await set(
-        loadChannelChatDeliveryRunAndEvent$,
-        {
-          channelLabel: "Feishu",
-          contextType: "feishu",
-          runId: args.runId,
-          chatEventId: args.chatEventId,
-        },
-        signal,
-      );
+    const {
+      run,
+      runModelSelection,
+      messageContent,
+      messageError,
+      runFailureId,
+    } = await set(
+      loadChannelChatDeliveryRunAndEvent$,
+      {
+        channelLabel: "Feishu",
+        contextType: "feishu",
+        runId: args.runId,
+        chatEventId: args.chatEventId,
+      },
+      signal,
+    );
     const binding = await set(
       loadFeishuBinding$,
       { ...run, target: args.target, requireConnectorId: true },
@@ -196,6 +211,9 @@ const deliverFeishuChatReply$ = command(
       return "skipped_revoked";
     }
 
+    const needsModelCatalog =
+      runModelSelection !== null &&
+      !isAutoSelectedModel(runModelSelection.selectedModel);
     const [[mentionerRow], catalog] = await Promise.all([
       get(db$)
         .select({ count: countDistinct(feishuChatThreadRoutes.connectionId) })
@@ -211,7 +229,9 @@ const deliverFeishuChatReply$ = command(
             eq(feishuChatThreadRoutes.threadId, args.target.threadId),
           ),
         ),
-      runModel ? set(loadModelCatalog$, signal) : Promise.resolve(null),
+      needsModelCatalog
+        ? set(loadModelCatalog$, signal)
+        : Promise.resolve(null),
     ]);
     signal.throwIfAborted();
     const replyTo = replyToFooter(
@@ -219,12 +239,13 @@ const deliverFeishuChatReply$ = command(
         ? `<at id=${binding.feishuOpenId}></at>`
         : undefined,
     );
-    const modelLabel =
-      runModel && catalog
-        ? escapeMarkdownFooterLabel(
-            formatFeishuRunModelLabel(catalog, runModel),
-          )
+    const rawModelLabel =
+      runModelSelection && catalog
+        ? formatFeishuRunModelLabel(catalog, runModelSelection)
         : undefined;
+    const modelLabel = rawModelLabel
+      ? escapeMarkdownFooterLabel(rawModelLabel)
+      : undefined;
     const footerText =
       [replyTo, modelLabel].filter(Boolean).join(" · ") || undefined;
     const { content, modelRecoveryEventId } = await set(
