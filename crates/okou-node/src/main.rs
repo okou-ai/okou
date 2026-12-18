@@ -95,9 +95,6 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
-        /// Opt in to Okou Tunnel v3 (`iroh` QUIC; also `OKOU_TUNNEL_V3=1`)
-        #[arg(long)]
-        enable_tunnel_v3: bool,
         /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
         #[arg(long = "iroh-relay")]
         iroh_relays: Vec<String>,
@@ -121,9 +118,6 @@ enum Command {
         /// Optional Desktop installation ID for Tunnel v3 registration proofs
         #[arg(long)]
         installation_id: Option<String>,
-        /// Opt in to Okou Tunnel v3 (`iroh` QUIC; also `OKOU_TUNNEL_V3=1`)
-        #[arg(long)]
-        enable_tunnel_v3: bool,
         /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
         #[arg(long = "iroh-relay")]
         iroh_relays: Vec<String>,
@@ -262,13 +256,11 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             name,
             no_shareable,
             activity_log,
-            enable_tunnel_v3,
             iroh_relays,
             iroh_relay_only,
         } => {
             okou_node::configure_activity_log(activity_log, !no_shareable);
             let iroh = NodeIrohOptions {
-                enabled: enable_tunnel_v3 || NodeIrohOptions::env_enabled(),
                 relay_urls: iroh_relays,
                 relay_only: iroh_relay_only,
             };
@@ -279,7 +271,6 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             api_url,
             app_version,
             installation_id,
-            enable_tunnel_v3,
             iroh_relays,
             iroh_relay_only,
             dev_node_id,
@@ -292,7 +283,6 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
                     installation_id,
                     iroh: NodeIrohOptions {
-                        enabled: enable_tunnel_v3 || NodeIrohOptions::env_enabled(),
                         relay_urls: iroh_relays,
                         relay_only: iroh_relay_only,
                     },

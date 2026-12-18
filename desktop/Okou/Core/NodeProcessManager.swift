@@ -152,13 +152,6 @@ public actor NodeProcessManager {
   private var readinessObserver: (@Sendable () async -> Void)?
   private var relayRefreshObserver: (@Sendable () async -> Void)?
 
-  private static func tunnelV3EnvEnabled() -> Bool {
-    guard let raw = ProcessInfo.processInfo.environment["OKOU_TUNNEL_V3"]?
-      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    else { return false }
-    return raw == "1" || raw == "true"
-  }
-
   public init(
     helpersDirectory: URL? = nil,
     apiURL: URL? = nil,
@@ -177,12 +170,9 @@ public actor NodeProcessManager {
       let executableURL = helpersDirectory.appendingPathComponent("okou-node")
       if FileManager.default.isExecutableFile(atPath: executableURL.path) {
         self.isAvailable = true
-        var arguments = [
+        let arguments = [
           "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
         ]
-        if Self.tunnelV3EnvEnabled() {
-          arguments.append("--enable-tunnel-v3")
-        }
         self.launcher = Self.makeProcessLauncher(
           executableURL: executableURL,
           arguments: arguments,

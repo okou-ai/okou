@@ -28,22 +28,10 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
 /// Runtime configuration for Okou Tunnel v3 (`iroh` QUIC).
-///
-/// Disabled by default (`enabled = false`); opt in via `--enable-tunnel-v3` or `OKOU_TUNNEL_V3=1`.
 #[derive(Debug, Clone, Default)]
 pub struct NodeIrohOptions {
-    pub enabled: bool,
     pub relay_urls: Vec<String>,
     pub relay_only: bool,
-}
-
-impl NodeIrohOptions {
-    /// Returns whether `OKOU_TUNNEL_V3` opts this process into Tunnel v3.
-    pub fn env_enabled() -> bool {
-        std::env::var("OKOU_TUNNEL_V3")
-            .ok()
-            .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true"))
-    }
 }
 
 pub struct NodeRuntimeOptions {
@@ -124,7 +112,7 @@ pub async fn run_node_service(
         }
     }
 
-    let mut iroh_runtime = if options.iroh.enabled {
+    let iroh_runtime = {
         let iroh_relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
         let iroh_identity_path = options
             .config_path
@@ -152,22 +140,18 @@ pub async fn run_node_service(
         let iroh_server = spawn_server(iroh_endpoint.clone(), node.clone(), iroh_shutdown.clone());
 
         let (endpoint_tx, _) = tokio::sync::watch::channel(iroh_endpoint);
-        Some(ActiveIrohRuntime {
+        ActiveIrohRuntime {
             identity: iroh_identity,
             endpoint_tx,
             relay_urls: Arc::new(tokio::sync::Mutex::new(iroh_relay_urls)),
             server: Arc::new(tokio::sync::Mutex::new(Some(iroh_server))),
             relay_only: options.iroh.relay_only,
             shutdown: iroh_shutdown,
-        })
-    } else {
-        None
+        }
     };
 
     let mut capabilities = supported_capabilities();
-    if iroh_runtime.is_some() {
-        capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
-    }
+    capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -208,15 +192,18 @@ pub async fn run_node_service(
     let registration = register_with_retry(
         &api,
         || {
-            let iroh_transport = iroh_runtime.as_ref().map(|rt| {
-                let ep = rt.current_endpoint();
-                let relays = rt
-                    .relay_urls
-                    .try_lock()
-                    .map(|guard| guard.clone())
-                    .unwrap_or_default();
-                build_iroh_registration(&rt.identity, &options.installation_id, &ep, &relays)
-            });
+            let ep = iroh_runtime.current_endpoint();
+            let relays = iroh_runtime
+                .relay_urls
+                .try_lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_default();
+            let iroh_transport = Some(build_iroh_registration(
+                &iroh_runtime.identity,
+                &options.installation_id,
+                &ep,
+                &relays,
+            ));
             HostRegisterBody {
                 installation_id: options.installation_id.clone(),
                 liveness_mode: "presence",
@@ -236,17 +223,13 @@ pub async fn run_node_service(
     let registration = match registration {
         Ok(registration) => registration,
         Err(err) => {
-            if let Some(rt) = iroh_runtime {
-                rt.shutdown().await;
-            }
+            iroh_runtime.shutdown().await;
             node.shutdown();
             return Err(err);
         }
     };
     let Some(registration) = registration else {
-        if let Some(rt) = iroh_runtime {
-            rt.shutdown().await;
-        }
+        iroh_runtime.shutdown().await;
         node.shutdown();
         return Ok(());
     };
@@ -270,10 +253,8 @@ pub async fn run_node_service(
         let _ = api.stop_host(&host_id, generation).await;
         return Err("Registration did not enable Node rendezvous".into());
     }
-    if let Some(rt) = iroh_runtime.as_mut()
-        && !registration.iroh_relays.is_empty()
-    {
-        let endpoint = rt.current_endpoint();
+    if !registration.iroh_relays.is_empty() {
+        let endpoint = iroh_runtime.current_endpoint();
         match apply_relay_urls(
             &endpoint,
             &registration.iroh_relays,
@@ -283,7 +264,7 @@ pub async fn run_node_service(
         {
             Ok(applied) => {
                 let updated_relays = {
-                    let mut relays = rt.relay_urls.lock().await;
+                    let mut relays = iroh_runtime.relay_urls.lock().await;
                     let mut changed = false;
                     for relay in applied {
                         if !relays.contains(&relay) {
@@ -296,7 +277,7 @@ pub async fn run_node_service(
                 if let Some(relays) = updated_relays {
                     let _ = wait_relay_online(&endpoint, Duration::from_secs(3)).await;
                     let updated_transport = build_iroh_registration(
-                        &rt.identity,
+                        &iroh_runtime.identity,
                         &options.installation_id,
                         &endpoint,
                         &relays,
@@ -330,9 +311,7 @@ pub async fn run_node_service(
         }
     }
     if shutdown.is_cancelled() {
-        if let Some(rt) = iroh_runtime {
-            rt.shutdown().await;
-        }
+        iroh_runtime.shutdown().await;
         node.shutdown();
         let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
@@ -355,7 +334,7 @@ pub async fn run_node_service(
         })
     });
 
-    let relay_recovery_task = iroh_runtime.as_ref().map(|rt| {
+    let relay_recovery_task = {
         let api = api.clone();
         let node = node.clone();
         let host_id = host_id.clone();
@@ -366,13 +345,13 @@ pub async fn run_node_service(
         let permissions = permissions.clone();
         let cancel = runtime_cancel.clone();
         let fatal = fatal_tx.clone();
-        let identity = rt.identity.clone();
-        let endpoint_tx = rt.endpoint_tx.clone();
-        let mut endpoint_rx = rt.endpoint_tx.subscribe();
-        let relay_urls = rt.relay_urls.clone();
-        let server_slot = rt.server.clone();
-        let relay_only = rt.relay_only;
-        let iroh_shutdown = rt.shutdown.clone();
+        let identity = iroh_runtime.identity.clone();
+        let endpoint_tx = iroh_runtime.endpoint_tx.clone();
+        let mut endpoint_rx = iroh_runtime.endpoint_tx.subscribe();
+        let relay_urls = iroh_runtime.relay_urls.clone();
+        let server_slot = iroh_runtime.server.clone();
+        let relay_only = iroh_runtime.relay_only;
+        let iroh_shutdown = iroh_runtime.shutdown.clone();
 
         tokio::spawn(async move {
             let mut backoff_secs = 2u64;
@@ -524,7 +503,7 @@ pub async fn run_node_service(
                 }
             }
         })
-    });
+    };
     #[cfg(target_os = "macos")]
     let state_task = {
         let api = api.clone();
@@ -537,13 +516,9 @@ pub async fn run_node_service(
         let permissions = permissions.clone();
         let cancel = runtime_cancel.clone();
         let fatal = fatal_tx.clone();
-        let iroh_state = iroh_runtime.as_ref().map(|rt| {
-            (
-                rt.identity.clone(),
-                rt.endpoint_tx.subscribe(),
-                rt.relay_urls.clone(),
-            )
-        });
+        let iroh_identity = iroh_runtime.identity.clone();
+        let iroh_endpoint_rx = iroh_runtime.endpoint_tx.subscribe();
+        let iroh_relay_urls = iroh_runtime.relay_urls.clone();
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             let mut initial = capabilities.clone();
@@ -560,19 +535,14 @@ pub async fn run_node_service(
                 if published.0 == caps && published.1 == perms {
                     continue;
                 }
-                let iroh_transport = match &iroh_state {
-                    Some((id, ep_rx, relays)) => {
-                        let ep = ep_rx.borrow().clone();
-                        let relay_list = relays.lock().await.clone();
-                        Some(build_iroh_registration(
-                            id,
-                            &installation_id,
-                            &ep,
-                            &relay_list,
-                        ))
-                    }
-                    None => None,
-                };
+                let ep = iroh_endpoint_rx.borrow().clone();
+                let relay_list = iroh_relay_urls.lock().await.clone();
+                let iroh_transport = Some(build_iroh_registration(
+                    &iroh_identity,
+                    &installation_id,
+                    &ep,
+                    &relay_list,
+                ));
                 let body = HostRuntimeBody {
                     installation_id: installation_id.clone(),
                     connection_generation: generation,
@@ -654,16 +624,12 @@ pub async fn run_node_service(
         }
     }
     node.shutdown();
-    if let Some(rt) = iroh_runtime {
-        rt.shutdown().await;
-    }
+    iroh_runtime.shutdown().await;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     if let Some(state_task) = state_task {
         let _ = state_task.await;
     }
-    if let Some(recovery_task) = relay_recovery_task {
-        let _ = recovery_task.await;
-    }
+    let _ = relay_recovery_task.await;
 
     if let Err(err) = api.stop_host(&host_id, generation).await {
         tracing::warn!(error = %err, "Failed to report host stop");

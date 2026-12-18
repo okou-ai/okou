@@ -16,9 +16,7 @@ use super::{
     session::LinkKind,
     ticket::{PublicKeySet, TicketKeys, now_unix, parse_key_set},
 };
-use crate::{
-    directories::DirectoryBrowser, pipe_host::parse_pipe_wake_payload, runtime::NodeIrohOptions,
-};
+use crate::{directories::DirectoryBrowser, pipe_host::parse_pipe_wake_payload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io, sync::Arc, time::Duration};
@@ -539,6 +537,14 @@ impl Node {
     }
 }
 
+/// Sandbox Tunnel v3 skips V2 relay pairing when enabled, so it remains
+/// opt-in via `OKOU_TUNNEL_V3` until sandbox traffic is cut over.
+fn sandbox_tunnel_v3_enabled() -> bool {
+    std::env::var("OKOU_TUNNEL_V3")
+        .ok()
+        .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+}
+
 pub async fn run(run_id: Uuid) -> Result<(), String> {
     let token = std::env::var("OKOU_TOKEN").map_err(|_| "Missing Run credential")?;
     let base =
@@ -560,7 +566,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         base,
         token,
         run_id,
-        tunnel_v3: NodeIrohOptions::env_enabled(),
+        tunnel_v3: sandbox_tunnel_v3_enabled(),
         iroh_relay_urls: Vec::new(),
     };
     let path = format!("/tmp/okou-node-{run_id}.sock");

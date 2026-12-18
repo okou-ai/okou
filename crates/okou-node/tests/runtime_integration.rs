@@ -419,14 +419,27 @@ async fn rendezvous_tunnel_wakes_close_as_revoked_or_shutdown() {
 
     let api_server = MockServer::start_async().await;
     let host_id_reg = host_id.clone();
+    let register_body = Arc::new(Mutex::new(Option::<Value>::None));
+    let register_body_mock = register_body.clone();
     api_server
         .mock_async(move |when, then| {
             when.method(POST).path("/api/computer-use/hosts/register");
-            then.status(200).json_body(json!({
-                "hostId": host_id_reg,
-                "connectionGeneration": 1,
-                "rendezvous": true
-            }));
+            then.respond_with(move |req: &HttpMockRequest| {
+                let parsed: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                *register_body_mock.lock().unwrap() = Some(parsed);
+                HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(
+                        json!({
+                            "hostId": host_id_reg,
+                            "connectionGeneration": 1,
+                            "rendezvous": true
+                        })
+                        .to_string(),
+                    )
+                    .build()
+            });
         })
         .await;
     let path = format!("/api/computer-use/hosts/{host_id}/rendezvous");
@@ -471,6 +484,32 @@ async fn rendezvous_tunnel_wakes_close_as_revoked_or_shutdown() {
     .await
     .expect("node should stop once the second tunnel is up");
     assert!(run_res.is_ok(), "unexpected error: {run_res:?}");
+
+    let registered = register_body
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("register request body");
+    assert!(
+        registered["supportedCapabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cap| cap.as_str() == Some("node.tunnel.v3")),
+        "standalone node should advertise node.tunnel.v3 by default: {registered}"
+    );
+    assert!(
+        registered["irohTransport"]["endpointId"]
+            .as_str()
+            .is_some_and(|id| id.len() == 64),
+        "standalone node should register signed irohTransport by default: {registered}"
+    );
+    assert!(
+        registered["irohTransport"]["endpointProof"]
+            .as_str()
+            .is_some_and(|proof| !proof.is_empty()),
+        "standalone node should include irohTransport endpointProof: {registered}"
+    );
 
     assert!(okou_node::instance::status(&config_path).unwrap().is_none());
     let (revoked, stopped) = tokio::time::timeout(Duration::from_secs(5), ws_task)
