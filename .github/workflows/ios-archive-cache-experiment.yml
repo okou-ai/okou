@@ -1,110 +1,283 @@
-name: iOS Release Archive Cache Experiment
-
-on:
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: Cold seed, warm reuse, or uncached baseline
-        type: choice
-        options: [seed, warm, baseline]
-        default: warm
-      label:
-        description: Measurement label
-        type: string
-        default: warm
-  workflow_call:
-    secrets:
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-    inputs:
-      mode:
-        type: string
-        required: true
-      label:
-        type: string
-        required: true
-
+name: Reviewed iOS simulator dispatch replay on hosted Macs
+'on':
+  workflow_dispatch: {}
 permissions:
   contents: read
   actions: read
-
+  pull-requests: read
 env:
-  npm_config_audit: "false"
-
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: http.version
+  GIT_CONFIG_VALUE_0: HTTP/1.1
 jobs:
-  measure:
-    name: ${{ inputs.label }}
-    concurrency:
-      group: ${{ inputs.mode == 'seed' && github.ref == 'refs/heads/main' && 'ios-archive-cache-main' || format('ios-measure-{0}-{1}', github.run_id, inputs.label) }}
-      cancel-in-progress: false
+  replay:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'okou-ai/okou' && github.ref == 'refs/heads/ci/ios-reviewed-fallback-check' && github.actor_id == '1206841' && github.triggering_actor == 'lancy' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      busy: ${{ steps.route.outputs.busy }}
+      offline: ${{ steps.route.outputs.offline }}
+      available: ${{ steps.route.outputs.available }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - id: route
+      name: Replay a queue entry with synthetic review and capacity responses
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        python3 -I - <<'PYTHON'
+        import importlib.util
+        import json
+        import os
+        import pathlib
+        spec = importlib.util.spec_from_file_location("policy", "ios/scripts/select-simulator-runner.py")
+        policy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(policy)
+        base = "f1580a3be872e30948478725f4dab19c42602d47"
+        head = "e54450449bd654773c766bd84e24c714bf30284d"
+        ref = "refs/heads/gh-readonly-queue/main/pr-57451-" + base
+        event = pathlib.Path(os.environ["RUNNER_TEMP"]) / "queue.json"
+        event.write_text(json.dumps(dict(action="checks_requested", repository=dict(full_name="okou-ai/okou"),
+            merge_group=dict(head_sha=head, head_ref=ref, base_sha=base, base_ref="refs/heads/main"))))
+        token = os.environ["GH_TOKEN"]
+        live = policy.github
+        pr = live("pulls/57451", token)
+        assert pr["merge_commit_sha"] == head and pr["state"] == "closed"
+        reviews = live("pulls/57451/reviews?per_page=100", token)
+        assert not reviews
+        pin = live(f"contents/.github/workflows/ios.yml?ref={head}", token)["sha"]
+        os.environ.update(GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="merge_group", GITHUB_REF=ref,
+            GITHUB_SHA=head, GITHUB_RUN_ID="50222843009", IOS_SIMULATOR_RUNNER_ID="21",
+            IOS_SIMULATOR_TEAM_IDS=str(pr["user"]["id"]) + " 999999999", IOS_SIMULATOR_WORKFLOW_BLOB=pin,
+            IOS_SIMULATOR_RUNNER_READ_TOKEN="fixture")
+        print("Replaying historical queue metadata. The original PR had no approvals.")
+        print("All positive reviews below are synthetic. No self-hosted job can be scheduled.")
+        reviewer = {"type":"User", "id":999999999, "login":"fixture-reviewer"}
+        inventory_checks = []
+        def replay(path, auth):
+            if path == "actions/runners?per_page=100":
+                assert auth == "fixture"
+                inventory_checks.append(state)
+                return {"total_count":1,"runners":[dict(id=21,name="sea-mini-1",os="macOS",
+                    status="offline" if state=="offline" else "online",busy=state=="busy",
+                    labels=[dict(name=n) for n in ("self-hosted", "macOS", "ARM64", "sea-mini-1")])]}
+            assert auth == token
+            if path == "pulls/57451":
+                return dict(pr, state="open")
+            if path == "pulls/57451/reviews?per_page=100":
+                if state == "unreviewed":
+                    return reviews
+                return [dict(user=reviewer, state="APPROVED", commit_id=pr["head"]["sha"])]
+            if path == "collaborators/fixture-reviewer/permission":
+                return {"user":reviewer, "permission":"write"}
+            return live(path,auth)
+        policy.github = replay
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            for state in ("unreviewed", "available", "busy", "offline"):
+                reason = policy.choose()
+                print("Simulated state:", state, "decision:", reason)
+                assert reason == ("ineligible" if state == "unreviewed" else state)
+                print(state+"="+str(reason=="available").lower(),file=output)
+        assert inventory_checks == ["available","busy","offline"]
+        PYTHON
+  prepare-package-sources:
+    needs: replay
+    if: needs.replay.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Fetch locked package revisions
+      id: sources
+      run: |
+        mkdir "$RUNNER_TEMP/package-inputs"
+        sources=$(python3 ios/scripts/prepare-package-sources.py ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/package-inputs")
+        echo "path=$sources" >> "$GITHUB_OUTPUT"
+    - name: Transfer locked source repositories
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ios-package-sources-${{ github.sha }}
+        overwrite: true
+        path: ${{ steps.sources.outputs.path }}
+        compression-level: 0
+        if-no-files-found: error
+        retention-days: 1
+  test-packages:
+    needs: replay
+    if: needs.replay.outputs.available == 'true'
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.mode == 'seed' && 30 || 15 }}
+    timeout-minutes: 15
+    outputs:
+      producer-attempt: ${{ github.run_attempt }}
     env:
+      IOS_PARALLEL_APP_TESTS: 'true'
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
-      IOS_ARCHIVE_CACHE_MODE: ${{ inputs.mode }}
-      IOS_ARCHIVE_CACHE_LABEL: ${{ inputs.label }}
-      IOS_ARCHIVE_CACHE_ENABLED: ${{ inputs.mode != 'baseline' && 'true' || 'false' }}
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: http.version
-      GIT_CONFIG_VALUE_0: HTTP/1.1
     steps:
-      - name: Require main for shared Release cache measurements
-        if: inputs.mode != 'baseline' && github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::Run the persistent cache experiment on main"
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Pin archive inputs and start measurement
-        run: python3 ops/ios-archive-cache/measure.py prepare
-      - name: Seed Release archive caches
-        id: seed
-        if: inputs.mode == 'seed'
-        uses: ./.github/actions/setup-ios-build-cache/seed-archive
-        env:
-          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
-          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-        with:
-          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
-          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          build-log: ${{ env.IOS_ARCHIVE_MEASUREMENT_DIR }}/build.log
-      - name: Restore persistent Release archive caches
-        id: cache
-        if: inputs.mode == 'warm'
-        uses: ./.github/actions/setup-ios-build-cache
-        env:
-          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
-          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        with:
-          target: archive
-      - name: Require exact warm cache reuse
-        if: inputs.mode == 'warm'
-        env:
-          DEPENDENCIES_HIT: ${{ steps.cache.outputs.dependencies-hit }}
-          COMPILATION_HIT: ${{ steps.cache.outputs.compilation-hit }}
-        run: test "$DEPENDENCIES_HIT" = true && test "$COMPILATION_HIT" = true
-      - name: Build and validate a fresh device Release archive
-        if: inputs.mode != 'seed'
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash ios/scripts/build-archive.sh 2>&1 | tee "$IOS_ARCHIVE_MEASUREMENT_DIR/build.log"
-      - name: Record measurements including cache saves
-        env:
-          IOS_CACHE_DEPENDENCIES_HIT: ${{ steps.seed.outputs.dependencies-hit || steps.cache.outputs.dependencies-hit }}
-          IOS_CACHE_COMPILATION_HIT: ${{ steps.seed.outputs.compilation-hit || steps.cache.outputs.compilation-hit }}
-        run: python3 ops/ios-archive-cache/measure.py report
-      - name: Retain archive measurements
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-release-cache-${{ inputs.label }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-archive-cache-measurement
-          if-no-files-found: error
-          retention-days: 7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+      id: checkout
+    - id: producer-cache
+      name: Capture toolchain for a cold compile
+      run: |
+        set -euo pipefail
+        python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/toolchain.json"
+        echo "toolchain-file=$RUNNER_TEMP/toolchain.json" >> "$GITHUB_OUTPUT"
+        echo "dependencies-hit=false" >> "$GITHUB_OUTPUT"
+    - name: Await locked sources from this run
+      id: producer-sources
+      if: env.IOS_PARALLEL_APP_TESTS == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: python3 ios/scripts/wait-ci-test-artifact.py sources
+    - name: Receive locked sources for the parallel build
+      if: env.IOS_PARALLEL_APP_TESTS == 'true'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: ${{ steps.producer-sources.outputs.name }}
+        path: ${{ runner.temp }}/ios-package-sources
+    - name: Compile the complete App test products
+      if: env.IOS_PARALLEL_APP_TESTS == 'true'
+      env:
+        IOS_BUILD_CACHE_ENABLED: 'true'
+        IOS_PRODUCT_TOOLCHAIN: ${{ steps.producer-cache.outputs.toolchain-file }}
+        IOS_SWIFTPM_CACHE_HIT: ${{ steps.producer-cache.outputs.dependencies-hit }}
+      run: |
+        export IOS_PACKAGE_SOURCES_DIR="$RUNNER_TEMP/ios-package-sources"
+        # Xcode's system Git helper reads the locked mirrors prepared by ci-test.sh.
+        git config --global --add include.path "$RUNNER_TEMP/okou-ios-ci/package-sources.gitconfig"
+        bash ios/scripts/ci-test.sh build
+        bash ios/scripts/transfer-ci-test-products.sh pack
+    - name: Transfer the built App and its test specification
+      if: env.IOS_PARALLEL_APP_TESTS == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ios-ci-products-${{ github.sha }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/ios-native-products/
+        compression-level: 0
+        if-no-files-found: error
+        retention-days: 1
+    - name: Run isolated Swift package tests
+      if: '!cancelled() && steps.checkout.outcome == ''success'''
+      run: bash ios/scripts/ci-package-test.sh
+  build-test-busy:
+    needs:
+    - prepare-package-sources
+    - replay
+    if: '!cancelled() && needs.prepare-package-sources.result == ''success'' && !(needs.replay.result == ''success'' && needs.replay.outputs.busy == ''true'') && needs.replay.outputs.busy == ''false'''
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      IOS_PARALLEL_APP_TESTS: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_BUILD_CACHE_ENABLED: 'true'
+      IOS_XCODE_STARTUP_SAMPLING: 'false'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - id: evidence
+      name: Check hosted placement before testing
+      run: |
+        set -euo pipefail
+        test "$RUNNER_ENVIRONMENT" = github-hosted
+        test "$RUNNER_OS" = macOS
+        test "$RUNNER_ARCH" = ARM64
+        test "$(xcodebuild -version | tail -1)" = "Build version 27A9275"
+        echo "Selected a GitHub-hosted Apple silicon Mac."
+        echo "run_tests=true" >> "$GITHUB_OUTPUT"
+    - name: Configure archive workspace
+      run: |
+        echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+        echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
+    - name: Capture promotion inputs
+      run: |
+        mkdir "$IOS_ARCHIVE_DIR"
+        python3 ios/scripts/archive-promotion.py toolchain "$IOS_ARCHIVE_DIR/toolchain.json"
+        python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/inputs.json"
+    - name: Check Swift formatting and property lists
+      run: |
+        xcodebuild -version
+        xcrun swift-format lint --strict --parallel --recursive ios/Okou ios/OkouTests ios/Push ios/Widgets
+        plutil -lint ios/Okou/Resources/Info.plist ios/Okou/Resources/Okou.entitlements ios/NotificationExtension/Info.plist ios/NotificationExtension/NotificationExtension.entitlements ios/Widgets/Info.plist ios/Widgets/OkouWidgets.entitlements ios/Okou.xcodeproj/project.pbxproj
+    - name: Build app and run isolated simulator tests
+      if: github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true'
+      env:
+        IOS_PRODUCT_TOOLCHAIN: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
+        GH_TOKEN: ${{ env.IOS_PARALLEL_APP_TESTS == 'true' && github.token || '' }}
+        RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        if [[ "$IOS_PARALLEL_APP_TESTS" == true ]]; then
+          # Keep one shell across simulator startup and test execution.
+          bash ios/scripts/prepare-parallel-simulator.sh
+          unset GH_TOKEN
+          echo "iOS starting test-without-building"
+          bash ios/scripts/ci-test.sh run
+        else
+          bash ios/scripts/run-ci-tests.sh
+        fi
+  build-test-offline:
+    needs:
+    - prepare-package-sources
+    - replay
+    if: '!cancelled() && needs.prepare-package-sources.result == ''success'' && !(needs.replay.result == ''success'' && needs.replay.outputs.offline == ''true'') && needs.replay.outputs.offline == ''false'''
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      IOS_PARALLEL_APP_TESTS: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_BUILD_CACHE_ENABLED: 'true'
+      IOS_XCODE_STARTUP_SAMPLING: 'false'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - id: evidence
+      name: Check hosted placement before testing
+      run: |
+        set -euo pipefail
+        test "$RUNNER_ENVIRONMENT" = github-hosted
+        test "$RUNNER_OS" = macOS
+        test "$RUNNER_ARCH" = ARM64
+        test "$(xcodebuild -version | tail -1)" = "Build version 27A9275"
+        echo "Selected a GitHub-hosted Apple silicon Mac."
+        echo "run_tests=true" >> "$GITHUB_OUTPUT"
+    - name: Configure archive workspace
+      run: |
+        echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+        echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
+    - name: Capture promotion inputs
+      run: |
+        mkdir "$IOS_ARCHIVE_DIR"
+        python3 ios/scripts/archive-promotion.py toolchain "$IOS_ARCHIVE_DIR/toolchain.json"
+        python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/inputs.json"
+    - name: Check Swift formatting and property lists
+      run: |
+        xcodebuild -version
+        xcrun swift-format lint --strict --parallel --recursive ios/Okou ios/OkouTests ios/Push ios/Widgets
+        plutil -lint ios/Okou/Resources/Info.plist ios/Okou/Resources/Okou.entitlements ios/NotificationExtension/Info.plist ios/NotificationExtension/NotificationExtension.entitlements ios/Widgets/Info.plist ios/Widgets/OkouWidgets.entitlements ios/Okou.xcodeproj/project.pbxproj
+    - name: Build app and run isolated simulator tests
+      if: github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true'
+      env:
+        IOS_PRODUCT_TOOLCHAIN: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
+        GH_TOKEN: ${{ env.IOS_PARALLEL_APP_TESTS == 'true' && github.token || '' }}
+        RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        if [[ "$IOS_PARALLEL_APP_TESTS" == true ]]; then
+          # Keep one shell across simulator startup and test execution.
+          bash ios/scripts/prepare-parallel-simulator.sh
+          unset GH_TOKEN
+          echo "iOS starting test-without-building"
+          bash ios/scripts/ci-test.sh run
+        else
+          bash ios/scripts/run-ci-tests.sh
+        fi
