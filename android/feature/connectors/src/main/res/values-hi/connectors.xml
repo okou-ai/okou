@@ -3,7 +3,6 @@
     <string name="connector_title">कनेक्टर</string>
     <string name="connector_discover">खोजें</string>
     <string name="connector_connected">कनेक्ट किए गए</string>
-    <string name="connector_clear">खोज मिटाएँ</string>
     <string name="connector_filter">कनेक्टर फ़िल्टर करें</string>
     <string name="connector_connected_only">केवल कनेक्ट किए गए</string>
     <string name="connector_filter_state">%1$s · %2$s</string>

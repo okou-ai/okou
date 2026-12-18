@@ -42,7 +42,6 @@
     <string name="mail_review_changed">O rascunho mudou. Confira a versão mais recente antes de continuar.</string>
     <string name="mail_review_send_unconfirmed">Não foi possível confirmar se este e-mail foi enviado. Verifique o status antes de continuar.</string>
     <string name="mail_review_delete_unconfirmed">Não foi possível confirmar se este rascunho foi excluído. Verifique o status antes de continuar.</string>
-    <string name="mail_review_reconnect_required">É preciso reconectar</string>
     <string name="mail_review_reconnect">Reconectar</string>
     <string name="mail_review_no_recipients">Sem destinatários</string>
     <string name="mail_review_to_summary">Para %1$s</string>
@@ -57,7 +56,6 @@
         <item quantity="many">%1$d de %2$d enviados</item>
         <item quantity="other">%1$d de %2$d enviados</item>
     </plurals>
-    <string name="mail_review_check_status">Verificar status</string>
     <string name="mail_review_delete">Excluir</string>
     <string name="mail_review_delete_title">Excluir o rascunho de e-mail?</string>
     <string name="mail_review_delete_description">O rascunho será removido da sua conta de e-mail.</string>

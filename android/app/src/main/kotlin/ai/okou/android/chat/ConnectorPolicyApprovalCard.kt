@@ -342,4 +342,6 @@ private fun PermissionDuration.label(): Int =
 
 @Composable
 private fun permissionName(name: String): String =
-    if (name == "__unknown__") stringResource(R.string.chat_connector_other_endpoints) else name
+    if (name == "__unknown__") {
+        stringResource(ConnectorsR.string.connector_permissions_other_endpoints)
+    } else name

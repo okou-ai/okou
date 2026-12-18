@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
@@ -494,7 +495,7 @@ private fun MailInlineImageLoading(cacheKey: String) {
         Spacer(Modifier.fillMaxWidth().height(MailInlineImagePlaceholderHeight))
         return
     }
-    val loadingLabel = stringResource(R.string.inline_image_loading)
+    val loadingLabel = stringResource(MediaR.string.artifact_image_loading)
     OkouSkeletonBlock(
         Modifier.fillMaxWidth()
             .height(MailInlineImagePlaceholderHeight)
@@ -521,7 +522,7 @@ private fun MailInlineImageUnavailable() {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            stringResource(R.string.inline_image_unavailable),
+            stringResource(MediaR.string.artifact_image_unavailable),
             modifier =
                 if (interactive) {
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }

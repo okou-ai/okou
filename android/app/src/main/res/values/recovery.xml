@@ -15,7 +15,6 @@
     <string name="recovery_submitted">Continue accepted. Waiting for conversation history.</string>
     <string name="recovery_reset_newer_message">Usage reset. Sent messages will continue as usual.</string>
     <string name="recovery_failed">Couldn’t finish recovery. Check the original operation before retrying.</string>
-    <string name="recovery_credits">Resets available</string>
     <string name="recovery_account">Model account</string>
     <string name="recovery_reset_time">Usage resets</string>
     <string name="recovery_reset_title">Reset usage</string>

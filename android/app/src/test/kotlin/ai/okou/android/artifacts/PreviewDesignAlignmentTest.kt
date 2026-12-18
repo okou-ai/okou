@@ -494,7 +494,7 @@ class PreviewDesignAlignmentTest {
                     }
                 }
                 val shortLoading = string(R.string.inline_image_loading_short)
-                val fullLoading = string(R.string.inline_image_loading)
+                val fullLoading = string(MediaR.string.artifact_image_loading)
                 compose.waitUntil(5_000) {
                     compose
                         .onAllNodes(hasText(shortLoading), useUnmergedTree = true)
@@ -845,7 +845,7 @@ class PreviewDesignAlignmentTest {
             }
 
             val imageActions = string(MediaR.string.artifact_image_actions)
-            val moreActions = string(MediaR.string.artifact_more_actions)
+            val moreActions = string(UiR.string.chat_more_actions)
             val viewSource = string(MediaR.string.artifact_view_source)
             val imageUnavailable = string(MediaR.string.artifact_image_unavailable)
             val sourceUnavailable = string(MediaR.string.artifact_preview_source_unavailable)

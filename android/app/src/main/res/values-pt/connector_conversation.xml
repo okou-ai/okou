@@ -13,7 +13,6 @@
     <string name="chat_connector_duration_day">24 horas</string>
     <string name="chat_connector_duration_week">7 dias</string>
     <string name="chat_connector_duration_always">Sempre</string>
-    <string name="chat_connector_other_endpoints">Outros endpoints</string>
     <string name="chat_connector_apply_failed">Não foi possível salvar a solicitação.</string>
     <string name="chat_connector_saved">Solicitação salva</string>
     <string name="chat_connector_saving">Salvando solicitação…</string>

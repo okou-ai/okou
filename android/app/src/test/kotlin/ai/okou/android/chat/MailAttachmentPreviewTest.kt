@@ -11,6 +11,7 @@ import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.content.Intent
 import android.net.Uri
@@ -137,7 +138,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             assertEquals(Uri.fromFile(downloadedFiles.single()), openedUri)
             compose.onNodeWithText("Open with").assertDoesNotExist()
 
-            val moreActions = compose.activity.getString(MediaR.string.artifact_more_actions)
+            val moreActions = compose.activity.getString(UiR.string.chat_more_actions)
             val saveFile = compose.activity.getString(MediaR.string.artifact_save)
             compose.onNodeWithContentDescription(moreActions).assertIsDisplayed().performClick()
             compose.onNodeWithText(saveFile).assertIsDisplayed()
@@ -295,7 +296,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
                     compose.activity.getString(R.string.chat_attachment_type_text),
                     Formatter.formatShortFileSize(compose.activity, 64L),
                 )
-            val moreActions = compose.activity.getString(MediaR.string.artifact_more_actions)
+            val moreActions = compose.activity.getString(UiR.string.chat_more_actions)
             val saveFile = compose.activity.getString(MediaR.string.artifact_save)
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.onNode(hasText(textSummary) and inPanel).performScrollTo().assertIsDisplayed()
@@ -565,7 +566,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(MediaR.string.artifact_more_actions),
+                    compose.activity.getString(UiR.string.chat_more_actions),
                 )
                 .assertDoesNotExist()
             compose
@@ -606,7 +607,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(MediaR.string.artifact_more_actions),
+                    compose.activity.getString(UiR.string.chat_more_actions),
                 )
                 .assertDoesNotExist()
             compose.onNodeWithText("Open with").assertDoesNotExist()

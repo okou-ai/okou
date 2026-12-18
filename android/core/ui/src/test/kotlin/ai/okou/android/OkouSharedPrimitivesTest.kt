@@ -6,20 +6,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -29,6 +38,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -236,5 +246,123 @@ class OkouSharedPrimitivesTest {
         val midY = pixels.height / 2
         assertEquals(expectedIndicator, pixels[pixels.width * 15 / 100, midY])
         assertEquals(expectedTrack, pixels[pixels.width * 60 / 100, midY])
+    }
+
+    @Test
+    fun okouFilterChipPairsFocusOutlineWithSelectionAndReservesMultiSelectSlot() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        val multiSelected = mutableStateOf(false)
+        var multiClicks = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Column {
+                            Box(Modifier.padding(4.dp).testTag("unselected_chip_host")) {
+                                OkouFilterChip(
+                                    selected = false,
+                                    onClick = {},
+                                    label = { Text("Filter") },
+                                    modifier = Modifier.testTag("single_chip"),
+                                )
+                            }
+                            Box(Modifier.padding(4.dp).testTag("selected_chip_host")) {
+                                OkouFilterChip(
+                                    selected = true,
+                                    onClick = {},
+                                    label = { Text("Active") },
+                                    modifier = Modifier.testTag("selected_chip"),
+                                )
+                            }
+                            OkouFilterChip(
+                                selected = multiSelected.value,
+                                onClick = {
+                                    multiClicks++
+                                    multiSelected.value = !multiSelected.value
+                                },
+                                label = { Text("Filter") },
+                                modifier = Modifier.testTag("multi_chip"),
+                                multiSelect = true,
+                            )
+                            OkouFilterChip(
+                                selected = false,
+                                onClick = {},
+                                label = { Text("Disabled") },
+                                modifier = Modifier.testTag("disabled_chip"),
+                                enabled = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val unselectedHost = compose.onNodeWithTag("unselected_chip_host")
+        val unselectedBefore = unselectedHost.captureToImage().toPixelMap()
+        val singleChip = compose.onNodeWithTag("single_chip")
+        singleChip.performSemanticsAction(SemanticsActions.RequestFocus)
+        singleChip.assertIsFocused()
+        val unselectedAfter = unselectedHost.captureToImage().toPixelMap()
+        assertTrue(
+            "Unselected OkouFilterChip should draw an onSurface keyboard focus outline",
+            hasAddedColorPixels(unselectedBefore, unselectedAfter, colors.onSurface.toArgb()),
+        )
+
+        val selectedHost = compose.onNodeWithTag("selected_chip_host")
+        val selectedBefore = selectedHost.captureToImage().toPixelMap()
+        val selectedChip = compose.onNodeWithTag("selected_chip")
+        selectedChip.performSemanticsAction(SemanticsActions.RequestFocus)
+        selectedChip.assertIsFocused()
+        val selectedAfter = selectedHost.captureToImage().toPixelMap()
+        assertTrue(
+            "Selected OkouFilterChip should draw an onSecondaryContainer keyboard focus outline",
+            hasAddedColorPixels(
+                selectedBefore,
+                selectedAfter,
+                colors.onSecondaryContainer.toArgb(),
+            ),
+        )
+
+        val singleBounds = singleChip.getUnclippedBoundsInRoot()
+        val multiChip = compose.onNodeWithTag("multi_chip")
+        multiChip.assertIsNotSelected()
+        val multiUnselectedBounds = multiChip.getUnclippedBoundsInRoot()
+        assertTrue(
+            "multiSelect OkouFilterChip should reserve leading icon space while unselected",
+            multiUnselectedBounds.right - multiUnselectedBounds.left >
+                singleBounds.right - singleBounds.left,
+        )
+
+        multiChip.performClick()
+        assertEquals(1, multiClicks)
+        multiChip.assertIsSelected()
+        val multiSelectedBounds = multiChip.getUnclippedBoundsInRoot()
+        assertEquals(
+            multiUnselectedBounds.right - multiUnselectedBounds.left,
+            multiSelectedBounds.right - multiSelectedBounds.left,
+        )
+
+        compose.onNodeWithTag("disabled_chip").assertIsNotEnabled()
+    }
+
+    private fun hasAddedColorPixels(
+        before: PixelMap,
+        after: PixelMap,
+        targetArgb: Int,
+    ): Boolean {
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }

@@ -15,7 +15,6 @@
     <string name="recovery_submitted">계속 요청이 접수되었습니다. 대화 기록을 기다립니다.</string>
     <string name="recovery_reset_newer_message">사용량이 재설정되었습니다. 보낸 메시지는 평소대로 계속됩니다.</string>
     <string name="recovery_failed">복구가 완료되지 않았습니다. 재시도 전에 원래 작업을 확인하세요.</string>
-    <string name="recovery_credits">사용 가능한 초기화 횟수</string>
     <string name="recovery_account">모델 계정</string>
     <string name="recovery_reset_time">사용량 재설정 시간</string>
     <string name="recovery_reset_title">사용량 재설정</string>

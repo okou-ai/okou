@@ -3,7 +3,6 @@
     <string name="connector_title">コネクター</string>
     <string name="connector_discover">見つける</string>
     <string name="connector_connected">接続済み</string>
-    <string name="connector_clear">検索をクリア</string>
     <string name="connector_filter">コネクターを絞り込む</string>
     <string name="connector_connected_only">接続済みのみ</string>
     <string name="connector_filter_state">%1$s · %2$s</string>

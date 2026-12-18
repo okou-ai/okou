@@ -192,12 +192,12 @@ class ModelAccountResetUiTest {
         )
 
         val resetButton = compose.onNodeWithText("Reset usage")
-        val dialogWarning = compose.onNodeWithText("This cannot be undone.", substring = true)
+        val dialogWarning = compose.onNodeWithText("This can’t be undone.", substring = true)
         val restingBounds = resetButton.getUnclippedBoundsInRoot()
         resetButton.assertIsEnabled().performClick()
         compose
             .onNodeWithText(
-                "Use 1 reset credit to reset current usage windows for standby@example.test (2 remaining). This cannot be undone.",
+                "Use 1 reset credit to reset current usage windows for standby@example.test (2 remaining). This can’t be undone.",
             )
             .assertIsDisplayed()
         assertTrue(activated.isEmpty())
@@ -500,7 +500,7 @@ class ModelAccountResetUiTest {
         compose.onNodeWithText("Reset usage").assertIsDisplayed().performClick()
         compose
             .onNodeWithText(
-                "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This cannot be undone.",
+                "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
             )
             .assertIsDisplayed()
     }

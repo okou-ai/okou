@@ -198,7 +198,7 @@ internal fun ConversationInlineImage(
                 InlineImageStatus.Loading ->
                     stringResource(
                         if (isVideo) MediaR.string.inline_video_loading
-                        else R.string.inline_image_loading,
+                        else MediaR.string.artifact_image_loading,
                     )
                 InlineImageStatus.Ready -> null
                 InlineImageStatus.MissingThumbnail ->
@@ -206,7 +206,7 @@ internal fun ConversationInlineImage(
                 InlineImageStatus.Unavailable ->
                     stringResource(
                         if (isVideo) MediaR.string.inline_video_unavailable
-                        else R.string.inline_image_unavailable,
+                        else MediaR.string.artifact_image_unavailable,
                     )
             }
         val actionLabel =

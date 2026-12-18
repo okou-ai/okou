@@ -3,7 +3,6 @@
     <string name="connector_title">Konektor</string>
     <string name="connector_discover">Jelajahi</string>
     <string name="connector_connected">Terhubung</string>
-    <string name="connector_clear">Hapus pencarian</string>
     <string name="connector_filter">Filter konektor</string>
     <string name="connector_connected_only">Hanya yang terhubung</string>
     <string name="connector_filter_state">%1$s · %2$s</string>

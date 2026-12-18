@@ -80,10 +80,8 @@
     <string name="chat_row_action_rejected_named">No se pudo completar «%1$s».</string>
     <string name="chat_row_action_offline_named">No se pudo completar «%1$s». Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="chat_rename_required">Introduce un nombre.</string>
-    <string name="inline_image_loading">Cargando imagen…</string>
     <string name="inline_image_loading_short">Cargando</string>
     <string name="inline_image_no_thumbnail">Miniatura no disponible</string>
-    <string name="inline_image_unavailable">Imagen no disponible</string>
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir enlace</string>
     <string name="chat_list_sync_failed">No se pudieron sincronizar los chats.</string>

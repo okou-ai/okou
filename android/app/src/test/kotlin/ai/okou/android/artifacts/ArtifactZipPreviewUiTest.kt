@@ -341,7 +341,7 @@ class ArtifactZipPreviewUiTest {
                     Triple("locked.txt", byteArrayOf(1, 2, 3), true),
                 ),
             )
-        val moreDesc = compose.activity.getString(MediaR.string.artifact_more_actions)
+        val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
         val copyLinkLabel = compose.activity.getString(ArtifactsR.string.artifact_copy_link)
@@ -372,7 +372,7 @@ class ArtifactZipPreviewUiTest {
                     Triple("locked.txt", byteArrayOf(1, 2, 3), true),
                 ),
             )
-        val moreDesc = compose.activity.getString(MediaR.string.artifact_more_actions)
+        val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
         val copyLinkLabel = compose.activity.getString(ArtifactsR.string.artifact_copy_link)

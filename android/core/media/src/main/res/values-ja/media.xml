@@ -18,7 +18,6 @@
     <string name="artifact_image_unavailable">画像を利用できません</string>
     <string name="artifact_image_zoom_in">拡大</string>
     <string name="artifact_image_zoom_out">縮小</string>
-    <string name="artifact_more_actions">その他の操作</string>
     <string name="artifact_next_item">次の項目</string>
     <string name="artifact_open_website">ブラウザで開く</string>
     <string name="artifact_pause">一時停止</string>

@@ -39,7 +39,6 @@
     <string name="mail_review_changed">This draft changed. Review the latest version before continuing.</string>
     <string name="mail_review_send_unconfirmed">Couldn’t confirm whether this email was sent. Check status before taking further action.</string>
     <string name="mail_review_delete_unconfirmed">Couldn’t confirm whether this draft was deleted. Check status before taking further action.</string>
-    <string name="mail_review_reconnect_required">Reconnect required</string>
     <string name="mail_review_reconnect">Reconnect</string>
     <string name="mail_review_no_recipients">No recipients</string>
     <string name="mail_review_to_summary">To %1$s</string>
@@ -59,7 +58,6 @@
         <item quantity="one">%d email</item>
         <item quantity="other">%d emails</item>
     </plurals>
-    <string name="mail_review_check_status">Check status</string>
     <string name="mail_review_delete">Delete</string>
     <string name="mail_review_delete_title">Delete email draft?</string>
     <string name="mail_review_delete_description">This removes the draft from your mail account.</string>

@@ -18,7 +18,6 @@
     <string name="artifact_image_unavailable">이미지를 사용할 수 없음</string>
     <string name="artifact_image_zoom_in">확대</string>
     <string name="artifact_image_zoom_out">축소</string>
-    <string name="artifact_more_actions">추가 작업</string>
     <string name="artifact_next_item">다음 항목</string>
     <string name="artifact_open_website">브라우저에서 열기</string>
     <string name="artifact_pause">일시중지</string>

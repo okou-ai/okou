@@ -3,13 +3,13 @@ package ai.okou.android.settings
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFilterChip
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
@@ -31,11 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -200,24 +198,19 @@ fun FeatureSwitchContent(
                 }
             },
         ) { modifier, open ->
-            val colors = MaterialTheme.colorScheme
-            WithButtonFocusOutline(
-                if (selectedMaintainer != null) colors.onSecondaryContainer else colors.onSurface,
-            ) {
-                FilterChip(
-                    selected = selectedMaintainer != null,
-                    onClick = open,
-                    modifier = modifier,
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.settings_feature_switches_maintainer_value,
-                                selectedMaintainer ?: all,
-                            ),
-                        )
-                    },
-                )
-            }
+            OkouFilterChip(
+                selected = selectedMaintainer != null,
+                onClick = open,
+                label = {
+                    Text(
+                        stringResource(
+                            R.string.settings_feature_switches_maintainer_value,
+                            selectedMaintainer ?: all,
+                        ),
+                    )
+                },
+                modifier = modifier,
+            )
         }
     }
     val needle = query.trim()

@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.quotas
 import ai.okou.android.settingsDetailsStacked
@@ -456,7 +457,12 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
             }
         }
         data.account?.subscriptionResetCredits?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_credits), integer.format(it)))
+            add(
+                RecoveryFact(
+                    stringResource(SettingsR.string.settings_account_reset_available),
+                    integer.format(it),
+                ),
+            )
         }
         data.billing?.let {
             add(RecoveryFact(stringResource(R.string.recovery_billing), balance.format(it.credits)))
@@ -487,7 +493,12 @@ internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsIt
             add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
         }
         account.subscriptionResetCredits?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_credits), integer.format(it)))
+            add(
+                RecoveryFact(
+                    stringResource(SettingsR.string.settings_account_reset_available),
+                    integer.format(it),
+                ),
+            )
         }
     }
     RecoveryFacts(facts)

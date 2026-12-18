@@ -443,6 +443,40 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertEqual(5, len(findings))
             self.assertTrue(all("OkouOutlinedTextField" in item for item in findings))
 
+    def test_rejects_raw_filter_chip_outside_workspace_filter_row(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/WorkspaceFilterRow.kt",
+                "import androidx.compose.material3.FilterChip\n"
+                "fun OkouFilterChip() { FilterChip(selected = false, onClick = {}, label = {}) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodChip.kt",
+                "import androidx.compose.material3.FilterChipDefaults\n"
+                "fun Good() {\n"
+                "    val size = FilterChipDefaults.IconSize\n"
+                "    OkouFilterChip(selected = false, onClick = {}, label = {})\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadChip.kt",
+                "import androidx.compose.material3.FilterChip as RawChip\n"
+                "fun BadA() { FilterChip(selected = false, onClick = {}, label = {}) }\n"
+                "fun BadB() { `FilterChip`(selected = false, onClick = {}, label = {}) }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OtherChip.kt",
+                "fun BadC() { FilterChip(selected = false, onClick = {}, label = {}) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(4, len(findings))
+            self.assertTrue(all("OkouFilterChip" in item for item in findings))
+
 
 if __name__ == "__main__":
     unittest.main()

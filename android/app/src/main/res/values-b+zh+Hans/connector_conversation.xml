@@ -13,7 +13,6 @@
     <string name="chat_connector_duration_day">24 小时</string>
     <string name="chat_connector_duration_week">7 天</string>
     <string name="chat_connector_duration_always">永久</string>
-    <string name="chat_connector_other_endpoints">其他端点</string>
     <string name="chat_connector_apply_failed">无法保存此请求。</string>
     <string name="chat_connector_saved">请求已保存</string>
     <string name="chat_connector_saving">正在保存请求…</string>

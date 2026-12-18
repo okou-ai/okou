@@ -283,7 +283,7 @@ class PersonalInstructionsSettingsTest {
             cancel.assertIsNotEnabled()
         }
         awaitState(model) { it.saveRejected }
-        val failed = stringNode(SettingsR.string.instructions_save_rejected, unmerged = true)
+        val failed = stringNode(UiR.string.chat_rename_save_failed, unmerged = true)
         failed.assertIsDisplayed()
         save.assertIsEnabled()
         cancel.assertIsEnabled()
@@ -318,7 +318,7 @@ class PersonalInstructionsSettingsTest {
         input.performScrollTo().performClick().performTextReplacement(large)
         input.performTextInputSelection(TextRange(13))
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        val rejected = stringNode(SettingsR.string.instructions_save_rejected, unmerged = true)
+        val rejected = stringNode(UiR.string.chat_rename_save_failed, unmerged = true)
         awaitState(model) { it.saveRejected }
         rejected.assertExists()
         assertTrue(
@@ -370,9 +370,9 @@ class PersonalInstructionsSettingsTest {
         app.readGate.countDown()
         awaitRead(model, InstructionsRead.Failed)
         val failureNode =
-            stringNode(SettingsR.string.instructions_load_failed)
+            stringNode(UiR.string.chat_list_first_load_failed)
                 .assertIsDisplayed()
-                .assertTextEquals(app.getString(SettingsR.string.instructions_load_failed))
+                .assertTextEquals(app.getString(UiR.string.chat_list_first_load_failed))
         val failureLayouts = mutableListOf<TextLayoutResult>()
         failureNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(failureLayouts))
@@ -424,7 +424,7 @@ class PersonalInstructionsSettingsTest {
             stringNode(UiR.string.settings_saving).assertExists()
         }
         awaitState(model) { it.saveRejected }
-        stringNode(SettingsR.string.instructions_save_rejected).assertExists()
+        stringNode(UiR.string.chat_rename_save_failed).assertExists()
         feedback.assertDoesNotExist()
         assertEquals(reads, requestCount("GET"))
     }

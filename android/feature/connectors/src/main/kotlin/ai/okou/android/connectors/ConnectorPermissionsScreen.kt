@@ -340,7 +340,7 @@ private fun ConnectorPermissionList(
                                         illustrationLayout = ContentIllustrationLayout.Section,
                                         action = {
                                             TextButton(onClick = clearSearch) {
-                                                Text(stringResource(R.string.connector_clear))
+                                                Text(stringResource(UiR.string.chat_search_clear))
                                             }
                                         },
                                     )

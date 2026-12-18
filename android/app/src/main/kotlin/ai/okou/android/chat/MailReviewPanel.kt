@@ -5,6 +5,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFilterChip
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
@@ -18,6 +19,7 @@ import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
@@ -45,7 +47,6 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -887,28 +888,22 @@ internal fun MailReviewPanel(
                         )
                     for ((option, labelRes, count) in filters) {
                         val isSelected = filter == option
-                        WithButtonFocusOutline(
-                            if (isSelected) colors.onSecondaryContainer else colors.onSurface,
-                        ) {
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { model.setBatchFilter(batchLink.id, option) },
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            R.string.mail_review_filter_count,
-                                            stringResource(labelRes),
-                                            count,
-                                        ),
-                                    )
-                                },
-                                modifier =
-                                    Modifier.testTag(
-                                            "mail-review-filter-${option.name.lowercase()}",
-                                        )
-                                        .semantics { role = Role.Tab },
-                            )
-                        }
+                        OkouFilterChip(
+                            selected = isSelected,
+                            onClick = { model.setBatchFilter(batchLink.id, option) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        R.string.mail_review_filter_count,
+                                        stringResource(labelRes),
+                                        count,
+                                    ),
+                                )
+                            },
+                            modifier =
+                                Modifier.testTag("mail-review-filter-${option.name.lowercase()}")
+                                    .semantics { role = Role.Tab },
+                        )
                     }
                 }
                 if (filter != MailBatchFilter.Sent && draftCount > 0) {
@@ -1305,7 +1300,7 @@ private fun MailDraftDetails(
         MailReviewNotice(R.string.mail_review_queued_detail)
     }
     if (unconfirmed || (!unavailable && effectiveStatus?.isInFlight == true)) {
-        val checkLabel = stringResource(R.string.mail_review_check_status)
+        val checkLabel = stringResource(R.string.conversation_action_check_status)
         val checkingLabel = stringResource(R.string.chat_project_checking)
         OkouActionButton(
             label = if (checking) checkingLabel else checkLabel,
@@ -1425,7 +1420,7 @@ private fun mailBatchRowStatusLabel(
             status == MailDraftStatus.SENT &&
             (member.bounced == true || !draft?.bounces.isNullOrEmpty()) ->
             R.string.mail_review_bounced
-        member.needsReconnect(draft) -> R.string.mail_review_reconnect_required
+        member.needsReconnect(draft) -> SettingsR.string.settings_account_reconnect
         entry?.error == Error.SendUnconfirmed || entry?.error == Error.DeleteUnconfirmed ->
             R.string.mail_review_batch_row_unconfirmed
         status == MailDraftStatus.DRAFT && entry?.error == Error.RateLimited ->
@@ -1552,7 +1547,7 @@ private fun mailDraftStatusLabel(
             status == MailDraftStatus.SENT &&
             (member?.bounced == true || !draft?.bounces.isNullOrEmpty()) ->
             R.string.mail_review_bounced
-        member.needsReconnect(draft) -> R.string.mail_review_reconnect_required
+        member.needsReconnect(draft) -> SettingsR.string.settings_account_reconnect
         else ->
             when (status) {
                 MailDraftStatus.DRAFT -> R.string.mail_review_draft_status
@@ -1565,7 +1560,7 @@ private fun mailDraftStatusLabel(
 }
 
 private fun mailDraftStatusIsError(@StringRes label: Int): Boolean =
-    label == R.string.mail_review_bounced || label == R.string.mail_review_reconnect_required
+    label == R.string.mail_review_bounced || label == SettingsR.string.settings_account_reconnect
 
 @Composable
 private fun MailReviewNotice(@StringRes label: Int, isError: Boolean = false) {

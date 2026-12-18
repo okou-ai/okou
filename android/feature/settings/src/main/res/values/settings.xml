@@ -53,7 +53,7 @@
     <string name="settings_account_reset_available">Resets available</string>
     <string name="settings_account_reset_expires_today">Expires today at %1$s</string>
     <string name="settings_account_reset_expires">Expires %1$s at %2$s</string>
-    <string name="settings_account_reset_confirm">Use 1 reset credit to reset current usage windows for %1$s (%2$s remaining). This cannot be undone.</string>
+    <string name="settings_account_reset_confirm">Use 1 reset credit to reset current usage windows for %1$s (%2$s remaining). This can’t be undone.</string>
     <string name="settings_account_reset_nothing">Usage doesn’t need resetting right now.</string>
     <string name="settings_account_reset_no_credit">No reset credits available.</string>
     <string name="settings_account_reset_failed">Couldn’t reset usage.</string>
@@ -214,11 +214,9 @@
     <string name="instructions_discard">Discard changes</string>
     <string name="instructions_draft_clear_failed">Couldn’t clear the local draft.</string>
     <string name="instructions_invalid">The text contains an unsupported character.</string>
-    <string name="instructions_load_failed">Couldn’t load</string>
     <string name="instructions_loading">Loading Instructions…</string>
     <string name="instructions_placeholder">What would you like Okou to keep in mind?</string>
     <string name="instructions_refresh_failed">Couldn’t refresh. Showing the last loaded Instructions.</string>
-    <string name="instructions_save_rejected">Couldn’t save. Your changes are kept.</string>
     <string name="instructions_title">Personal Instructions</string>
     <string name="instructions_unavailable">Personal Instructions are unavailable in this context.</string>
     <string name="instructions_unsaved">You have unsaved changes.</string>

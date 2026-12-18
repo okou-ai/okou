@@ -208,11 +208,9 @@
     <string name="instructions_discard">捨棄變更</string>
     <string name="instructions_draft_clear_failed">無法清除本機草稿。</string>
     <string name="instructions_invalid">文字含有不支援的字元。</string>
-    <string name="instructions_load_failed">暫時無法載入</string>
     <string name="instructions_loading">正在載入個人指令…</string>
     <string name="instructions_placeholder">填寫你希望 Okou 遵循的回覆偏好</string>
     <string name="instructions_refresh_failed">暫時無法更新，顯示上次讀取的個人指令。</string>
-    <string name="instructions_save_rejected">未能儲存，變更已保留。</string>
     <string name="instructions_title">個人指令</string>
     <string name="instructions_unavailable">目前無法使用個人指令。</string>
     <string name="instructions_unsaved">你有未儲存的變更。</string>

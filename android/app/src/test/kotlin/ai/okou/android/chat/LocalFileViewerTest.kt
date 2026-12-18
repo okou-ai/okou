@@ -236,7 +236,7 @@ internal class LocalFileViewerTest {
                 compose.runOnIdle { attachmentsState.value = emptyList() }
                 compose.waitForIdle()
                 compose
-                    .onNodeWithContentDescription(str(MediaR.string.artifact_more_actions))
+                    .onNodeWithContentDescription(str(UiR.string.chat_more_actions))
                     .assertDoesNotExist()
             }
         }
@@ -292,9 +292,7 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("diagram.png", substring = true).assertExists()
 
             // Overflow exposes Save file and Share file.
-            compose
-                .onNodeWithContentDescription(str(MediaR.string.artifact_more_actions))
-                .performClick()
+            compose.onNodeWithContentDescription(str(UiR.string.chat_more_actions)).performClick()
             compose.onNodeWithText(str(MediaR.string.artifact_save)).assertIsDisplayed()
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             compose.runOnIdle { model.showDraftPreview(null) }
@@ -601,7 +599,7 @@ internal class LocalFileViewerTest {
             )
         }
 
-        val moreActions = str(MediaR.string.artifact_more_actions)
+        val moreActions = str(UiR.string.chat_more_actions)
         val pdfUnavailable = str(ArtifactsR.string.artifact_pdf_unavailable)
         val videoUnavailable = str(MediaR.string.inline_video_unavailable)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
@@ -1042,7 +1040,7 @@ internal class LocalFileViewerTest {
                     return false
                 }
             }
-        val moreActions = str(MediaR.string.artifact_more_actions)
+        val moreActions = str(UiR.string.chat_more_actions)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
         try {
             setViewerContent {
@@ -1092,7 +1090,7 @@ internal class LocalFileViewerTest {
                 }
             }
         val restoration = StateRestorationTester(compose)
-        val moreActions = str(MediaR.string.artifact_more_actions)
+        val moreActions = str(UiR.string.chat_more_actions)
         val saveLabel = str(MediaR.string.artifact_save)
         try {
             restoration.setContent {
@@ -1228,7 +1226,7 @@ internal class LocalFileViewerTest {
 
     private fun clickOverflowAction(
         actionRes: Int,
-        menuRes: Int = MediaR.string.artifact_more_actions,
+        menuRes: Int = UiR.string.chat_more_actions,
     ) {
         compose.onNodeWithContentDescription(str(menuRes)).performClick()
         compose.onNodeWithText(str(actionRes)).performClick()
