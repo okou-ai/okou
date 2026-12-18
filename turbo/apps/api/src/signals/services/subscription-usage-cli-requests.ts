@@ -1,16 +1,16 @@
 // Keep CLI versions aligned with crates/runner/scripts/build-template.sh.
 // Wire parity against the shipped CLI binaries is verified by
 // turbo/apps/api/src/signals/routes/__tests__/subscription-usage-cli-parity.cli-parity.test.ts.
-const CODEX_CLI_VERSION = "0.178.0";
+const CODEX_CLI_VERSION = "0.179.0";
 const CODEX_CLI_USER_AGENT = `codex_cli_rs/${CODEX_CLI_VERSION} (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; ${CODEX_CLI_VERSION})`;
 
-const CLAUDE_CODE_CLI_VERSION = "2.1.351";
+const CLAUDE_CODE_CLI_VERSION = "2.1.352";
 const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
 const CLAUDE_CODE_PROFILE_USER_AGENT = `claude-code/${CLAUDE_CODE_CLI_VERSION}`;
 const CLAUDE_CODE_USAGE_USER_AGENT = `claude-cli/${CLAUDE_CODE_CLI_VERSION} (external, sdk-cli)`;
 
-const ANTIGRAVITY_CLI_VERSION = "1.5.31";
-const ANTIGRAVITY_CLI_CL = "1044443475";
+const ANTIGRAVITY_CLI_VERSION = "1.6.0";
+const ANTIGRAVITY_CLI_CL = "1046865824";
 const ANTIGRAVITY_CLI_USER_AGENT = `antigravity/cli/${ANTIGRAVITY_CLI_VERSION} (aidev_client; os_type=linux; arch=amd64; cl=${ANTIGRAVITY_CLI_CL}; auth_method=consumer)`;
 
 export const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";

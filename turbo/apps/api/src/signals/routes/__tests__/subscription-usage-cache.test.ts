@@ -2736,7 +2736,7 @@ describe("DB-backed subscription usage cache", () => {
     });
     const refreshToken = `rt_codex_429_${randomUUID()}`;
     const expectedUserAgent =
-      "codex_cli_rs/0.178.0 (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; 0.178.0)";
+      "codex_cli_rs/0.179.0 (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; 0.179.0)";
 
     const usageHeaders: Headers[] = [];
     const resetCreditHeaders: Headers[] = [];
@@ -3079,7 +3079,7 @@ describe("DB-backed subscription usage cache", () => {
       expect(captured.get("accept")).toBe("application/json, text/plain, */*");
       expect(captured.get("cache-control")).toBe("no-cache");
       expect(captured.get("content-type")).toBe("application/json");
-      expect(captured.get("user-agent")).toBe("claude-code/2.1.351");
+      expect(captured.get("user-agent")).toBe("claude-code/2.1.352");
       expect(captured.get("anthropic-beta")).toBeNull();
     }
     expect(usageHeaders[0]?.get("authorization")).toBe(`Bearer ${token}`);
@@ -3088,7 +3088,7 @@ describe("DB-backed subscription usage cache", () => {
     );
     expect(usageHeaders[0]?.get("content-type")).toBe("application/json");
     expect(usageHeaders[0]?.get("user-agent")).toBe(
-      "claude-cli/2.1.351 (external, sdk-cli)",
+      "claude-cli/2.1.352 (external, sdk-cli)",
     );
     expect(usageHeaders[0]?.get("anthropic-beta")).toBe("oauth-2025-04-20");
     expect(usageHeaders[0]?.get("cache-control")).toBeNull();
