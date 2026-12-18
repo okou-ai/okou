@@ -2,9 +2,9 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <size
-        android:width="12dp"
-        android:height="12dp" />
+        android:width="8dp"
+        android:height="8dp" />
     <stroke
-        android:width="2dp"
+        android:width="1.6dp"
         android:color="@color/okou_widget_primary" />
 </shape>

@@ -144,10 +144,10 @@ on the lock screen, it is restricted to the home screen
     display decorative scroll or item-limit footer copy inside the widget.
   - **Row alignment with [Inbox](inbox.md#chat-and-project-rows)**: Omit
     redundant chat-bubble and pin leading icons; show leading `edit_note`
-    only on draft rows. Unread titles use SemiBold (`600`) with an 8dp
-    `Primary` trailing dot; running rows show a static trailing running
-    indicator without a remote chronometer; idle rows show a short relative
-    time.
+    only on draft rows. Unread titles use SemiBold (`600`) with an 8dp solid
+    `Primary` trailing dot; running rows show a static 8dp hollow `Primary`
+    ring centered identically to the unread dot without a remote chronometer;
+    idle rows show a short relative time.
   - **Empty and signed-out states**: Empty workspaces keep the header and
     invite starting a new chat. Signed-out state clears all persisted titles
     and displays `Sign in to Okou` / `Your chats will show up here` with

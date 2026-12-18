@@ -178,10 +178,8 @@ class StatusChatsWidgetProviderTest {
             View.VISIBLE,
             mediumView.findViewById<View>(R.id.widget_sc_row_0_draft).visibility,
         )
-        assertEquals(
-            View.VISIBLE,
-            mediumView.findViewById<View>(R.id.widget_sc_row_0_unread_dot).visibility,
-        )
+        val row0UnreadDot = mediumView.findViewById<View>(R.id.widget_sc_row_0_unread_dot)
+        assertEquals(View.VISIBLE, row0UnreadDot.visibility)
         assertEquals(
             View.GONE,
             mediumView.findViewById<View>(R.id.widget_sc_row_0_running).visibility,
@@ -194,10 +192,10 @@ class StatusChatsWidgetProviderTest {
             View.GONE,
             mediumView.findViewById<View>(R.id.widget_sc_row_1_draft).visibility,
         )
-        assertEquals(
-            View.VISIBLE,
-            mediumView.findViewById<View>(R.id.widget_sc_row_1_running).visibility,
-        )
+        val row1Running = mediumView.findViewById<View>(R.id.widget_sc_row_1_running)
+        assertEquals(View.VISIBLE, row1Running.visibility)
+        assertEquals(row0UnreadDot.layoutParams.width, row1Running.layoutParams.width)
+        assertEquals(row0UnreadDot.layoutParams.height, row1Running.layoutParams.height)
         assertEquals(View.GONE, mediumView.findViewById<View>(R.id.widget_sc_empty).visibility)
 
         val idleOnly =
@@ -267,10 +265,16 @@ class StatusChatsWidgetProviderTest {
             row0.findViewById<TextView>(R.id.widget_sc_item_title).text.toString(),
         )
         assertEquals(View.VISIBLE, row0.findViewById<View>(R.id.widget_sc_item_draft).visibility)
-        assertEquals(
-            View.VISIBLE,
-            row0.findViewById<View>(R.id.widget_sc_item_unread_dot).visibility,
-        )
+        val itemUnreadDot = row0.findViewById<View>(R.id.widget_sc_item_unread_dot)
+        assertEquals(View.VISIBLE, itemUnreadDot.visibility)
+
+        val row1 = checkNotNull(factory.getViewAt(1)).apply(app, FrameLayout(app))
+        val itemRunning = row1.findViewById<View>(R.id.widget_sc_item_running)
+        assertEquals(View.VISIBLE, itemRunning.visibility)
+        assertEquals(View.GONE, row1.findViewById<View>(R.id.widget_sc_item_unread_dot).visibility)
+        assertEquals(View.GONE, row1.findViewById<View>(R.id.widget_sc_item_time).visibility)
+        assertEquals(itemUnreadDot.layoutParams.width, itemRunning.layoutParams.width)
+        assertEquals(itemUnreadDot.layoutParams.height, itemRunning.layoutParams.height)
 
         val row2 = checkNotNull(factory.getViewAt(2)).apply(app, FrameLayout(app))
         assertEquals(View.VISIBLE, row2.findViewById<View>(R.id.widget_sc_item_time).visibility)

@@ -127,8 +127,8 @@
 
         <ImageView
             android:id="@+id/widget_sc_row_0_running"
-            android:layout_width="12dp"
-            android:layout_height="12dp"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
             android:layout_marginStart="8dp"
             android:contentDescription="@string/widget_status_working_row"
             android:src="@drawable/bg_widget_running_ring"
@@ -187,8 +187,8 @@
 
         <ImageView
             android:id="@+id/widget_sc_row_1_running"
-            android:layout_width="12dp"
-            android:layout_height="12dp"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
             android:layout_marginStart="8dp"
             android:contentDescription="@string/widget_status_working_row"
             android:src="@drawable/bg_widget_running_ring"
