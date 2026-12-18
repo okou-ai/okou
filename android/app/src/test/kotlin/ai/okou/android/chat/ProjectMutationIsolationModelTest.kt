@@ -67,7 +67,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         block: suspend Env.() -> Unit,
     ) = runTest { withRefreshedModel(wrapped) { Env(this, service, it).block() } }
 
-    private inner class ProjectService : Service() {
+    private open inner class ProjectService : Service() {
         private val names =
             linkedMapOf(CHAT_PROJECT to "Research", projectB to "Operations", projectC to "Archive")
         private val projectTail = mutableListOf<ProjectEventsEventsItem>()

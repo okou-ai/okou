@@ -455,27 +455,29 @@ class CustomConnectorAuthorization(
                     }
                 } finally {
                     val currentJob = coroutineContext.job
-                    if (authorized()) {
-                        updateState { if (it.busy) it.copy(busy = false) else it }
-                        val pendingNativeReturn = pendingNativeReturnAttemptId
-                        pendingNativeReturnAttemptId = null
-                        val current = mutable.value
-                        val browser = current?.step as? CustomConnectorAuthorizationStep.Browser
-                        if (
-                            currentJob.isActive &&
-                                current != null &&
-                                current.authorizedConnectionId == null &&
-                                current.browserOpened &&
-                                pendingNativeReturn != null &&
-                                browser?.attemptId == pendingNativeReturn
-                        ) {
-                            if (actionJob === currentJob) actionJob = null
-                            checkAuthorization()
+                    if (actionJob === currentJob) {
+                        if (authorized()) {
+                            updateState { if (it.busy) it.copy(busy = false) else it }
+                            val pendingNativeReturn = pendingNativeReturnAttemptId
+                            pendingNativeReturnAttemptId = null
+                            val current = mutable.value
+                            val browser = current?.step as? CustomConnectorAuthorizationStep.Browser
+                            if (
+                                currentJob.isActive &&
+                                    current != null &&
+                                    current.authorizedConnectionId == null &&
+                                    current.browserOpened &&
+                                    pendingNativeReturn != null &&
+                                    browser?.attemptId == pendingNativeReturn
+                            ) {
+                                actionJob = null
+                                checkAuthorization()
+                            } else {
+                                scheduleVerification()
+                            }
                         } else {
-                            scheduleVerification()
+                            clearIfUnauthorized()
                         }
-                    } else {
-                        clearIfUnauthorized()
                     }
                 }
             }

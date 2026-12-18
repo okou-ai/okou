@@ -96,8 +96,7 @@ internal suspend fun <T : Any> retryConnectorRead(
 
 fun Exception.connectionFailed(): Boolean = this is ApiFailure.Network && this.connectionFailed
 
-internal fun Exception.hasUncertainResponse(): Boolean =
-    this is ApiFailure && !writeDidNotExecute()
+internal fun Exception.hasUncertainResponse(): Boolean = this is ApiFailure && !writeDidNotExecute()
 
 internal fun Exception.isDefinitiveAuthorizationFailure(): Boolean =
     definitivelyRejectedWrite() ||
