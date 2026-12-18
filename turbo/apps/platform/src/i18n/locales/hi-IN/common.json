@@ -2226,13 +2226,6 @@
       "voice": "वॉइस मैसेज"
     },
     "newChat": "नई चैट",
-    "options": {
-      "clearFeedbackContext": "फ़ीडबैक संदर्भ हटाएँ",
-      "confirmed": "चयन की पुष्टि हुई",
-      "feedbackPlaceholder": "बताएँ कि क्या बदलना है...",
-      "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
-      "submitFailed": "आपका चयन सबमिट नहीं हो सका। कृपया फिर से प्रयास करें।"
-    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",

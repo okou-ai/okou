@@ -2207,13 +2207,6 @@
       "voice": "音声メッセージ"
     },
     "newChat": "新しいチャット",
-    "options": {
-      "clearFeedbackContext": "フィードバックのコンテキストを削除",
-      "confirmed": "選択を確定しました",
-      "feedbackPlaceholder": "変更したい内容を教えてください...",
-      "loadFailed": "このリクエストを読み込めませんでした。",
-      "submitFailed": "選択を送信できませんでした。もう一度お試しください。"
-    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",

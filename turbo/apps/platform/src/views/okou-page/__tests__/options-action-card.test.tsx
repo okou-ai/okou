@@ -37,20 +37,20 @@ type CallbackReceipt = {
   };
 };
 
-function emailStrategyPayload(): ChatOptionsPayload {
+function reportStructurePayload(): ChatOptionsPayload {
   return {
     v: 1,
-    title: "Email strategy",
-    note: "Highlighted text changes for each recipient.",
+    title: "Report structure",
+    note: "Highlighted parts adapt to your source data.",
     options: [
       {
-        id: "value-first",
-        label: "Value first",
-        description: "Share a useful, tailored deliverable up front.",
+        id: "executive",
+        label: "Executive brief",
+        description: "Lead with conclusions and key metrics.",
         preview: [
-          "**{{Subject tailored to the company}}**",
+          "**{{Report title}}**",
           "",
-          "Hi {{First name}},",
+          "Summary for {{Audience}},",
           "",
           "- {{Key deliverable}}",
           "",
@@ -64,16 +64,20 @@ function emailStrategyPayload(): ChatOptionsPayload {
         ].join("\n"),
       },
       {
-        id: "pilot-research",
-        label: "Pilot research",
-        description: "Study one concrete opportunity before offering a pilot.",
+        id: "deep-dive",
+        label: "Deep dive",
+        description: "Walk through methodology and full breakdown.",
         preview:
-          "**{{Pilot proposal}}**\n\nHi {{First name}}, let us test {{Specific workflow}}.",
+          "**{{Deep dive title}}**\n\n1. Context\n2. {{Detailed analysis}}\n3. Recommendations",
       },
     ],
     actions: [
-      { type: "feedback", label: "Optimize with my feedback" },
-      { type: "confirm", label: "Draft emails" },
+      {
+        type: "prefill",
+        label: "Adjust this plan",
+        text: "For {{option}}, please adjust: ",
+      },
+      { type: "confirm", label: "Generate report" },
     ],
   };
 }
@@ -123,13 +127,13 @@ test("renders safe Markdown with {{...}} pills, switches options, and submits co
     origin: ORIGIN,
     requestId,
     threadId: RUN_THREAD_ID,
-    payload: emailStrategyPayload(),
+    payload: reportStructurePayload(),
   });
 
   mockOptionsReceipt(requestId, false);
   const sent = context.mocks.deferred<CallbackReceipt>();
   await openChatWithAssistantText(
-    `Pick a strategy before drafting:\n\n${actionUrl}`,
+    `Pick a structure before generating:\n\n${actionUrl}`,
     {
       onSendRequest: (body) => {
         sent.resolve(body);
@@ -139,9 +143,9 @@ test("renders safe Markdown with {{...}} pills, switches options, and submits co
 
   const card = await screen.findByTestId("options-action-card");
   const view = within(card);
-  await view.findByText("Email strategy");
+  await view.findByText("Report structure");
   expect(
-    view.getByText("Highlighted text changes for each recipient."),
+    view.getByText("Highlighted parts adapt to your source data."),
   ).toBeInTheDocument();
 
   // Template variable pills render outside code spans/blocks, including bold and list items.
@@ -150,8 +154,8 @@ test("renders safe Markdown with {{...}} pills, switches options, and submits co
     return node.textContent;
   });
   expect(markTexts).toStrictEqual([
-    "Subject tailored to the company",
-    "First name",
+    "Report title",
+    "Audience",
     "Key deliverable",
   ]);
   expect(marks[0]?.closest("strong")).not.toBeNull();
@@ -167,34 +171,34 @@ test("renders safe Markdown with {{...}} pills, switches options, and submits co
   expect(card.textContent).toContain('<img src=x onerror="alert(1)">');
 
   // Switch dropdown option locally and verify preview updates immediately.
-  const trigger = view.getByRole("combobox", { name: "Email strategy" });
+  const trigger = view.getByRole("combobox", { name: "Report structure" });
   await waitFor(() => {
     expect(trigger).not.toBeDisabled();
   });
   click(trigger);
-  const pilotOption = await screen.findByText("Pilot research");
+  const deepDiveOption = await screen.findByText("Deep dive");
   expect(
-    screen.getByText("Study one concrete opportunity before offering a pilot."),
+    screen.getByText("Walk through methodology and full breakdown."),
   ).toBeInTheDocument();
-  click(pilotOption);
+  click(deepDiveOption);
 
   await waitFor(() => {
-    expect(card.textContent).toContain("Pilot proposal");
+    expect(card.textContent).toContain("Deep dive title");
   });
 
   // Confirm selected option.
-  click(await findEnabledButton("Draft emails", card));
+  click(await findEnabledButton("Generate report", card));
   const receipt = await sent.promise;
   expect(receipt.threadId).toBe(RUN_THREAD_ID);
   expect(receipt.clientEventId).toBe(requestId);
   expect(receipt.prompt).toContain(`"requestId":"${requestId}"`);
-  expect(receipt.prompt).toContain('"optionId":"pilot-research"');
-  expect(receipt.prompt).toContain('"optionLabel":"Pilot research"');
+  expect(receipt.prompt).toContain('"optionId":"deep-dive"');
+  expect(receipt.prompt).toContain('"optionLabel":"Deep dive"');
 
   const status = await view.findByTestId("options-action-card-confirmed");
-  expect(status).toHaveTextContent("Pilot research");
-  expect(queryButton("Draft emails", card)).toBeNull();
-  expect(queryButton("Optimize with my feedback", card)).toBeNull();
+  expect(status).toHaveTextContent("Deep dive");
+  expect(queryButton("Generate report", card)).toBeNull();
+  expect(queryButton("Adjust this plan", card)).toBeNull();
 });
 
 test("single-option confirm-only card hides select dropdown and renders one action button", async () => {
@@ -230,69 +234,57 @@ test("single-option confirm-only card hides select dropdown and renders one acti
   expect(queryAllByRoleFast("button", card)).toHaveLength(1);
 });
 
-test("feedback button attaches dismissible composer context, syncs on option change, and sends context with message", async () => {
+test("prefill button inserts option text into the composer without auto-sending and replaces prior prefill", async () => {
   const requestId = crypto.randomUUID();
   const actionUrl = buildChatOptionsActionUrl({
     origin: ORIGIN,
     requestId,
     threadId: RUN_THREAD_ID,
-    payload: emailStrategyPayload(),
+    payload: reportStructurePayload(),
   });
 
   mockOptionsReceipt(requestId, false);
   const sent = context.mocks.deferred<CallbackReceipt>();
+  let sendCount = 0;
   await openChatWithAssistantText(actionUrl, {
     onSendRequest: (body) => {
+      sendCount += 1;
       sent.resolve(body);
     },
   });
 
   const card = await screen.findByTestId("options-action-card");
   const view = within(card);
-
-  click(await findEnabledButton("Optimize with my feedback", card));
-
-  const chip = await screen.findByTestId("composer-options-feedback-chip");
-  expect(chip).toHaveTextContent("Email strategy");
-  expect(chip).toHaveTextContent("Value first");
-  expect(screen.getByText("Tell me what to change...")).toBeInTheDocument();
-
-  // Switching the card dropdown updates the attached feedback chip in sync.
-  click(view.getByRole("combobox", { name: "Email strategy" }));
-  click(await screen.findByText("Pilot research"));
-  await waitFor(() => {
-    expect(
-      screen.getByTestId("composer-options-feedback-chip"),
-    ).toHaveTextContent("Pilot research");
-  });
-
-  // Dismissing and re-attaching works cleanly.
-  click(within(chip).getByLabelText("Remove feedback context"));
-  expect(screen.queryByTestId("composer-options-feedback-chip")).toBeNull();
-
-  click(await findEnabledButton("Optimize with my feedback", card));
-  await screen.findByTestId("composer-options-feedback-chip");
-
-  // Type a feedback message in the composer and send it.
   const editor = document.querySelector('[contenteditable="true"]');
   expect(editor).not.toBeNull();
-  await fill(editor!, "Make it shorter");
-  const sendButton = await findEnabledButton("Send");
-  click(sendButton);
+
+  // Clicking prefill inserts resolved text into the composer without sending.
+  click(await findEnabledButton("Adjust this plan", card));
+  await waitFor(() => {
+    expect(editor?.textContent).toContain(
+      "For Executive brief, please adjust:",
+    );
+  });
+  expect(sendCount).toBe(0);
+
+  // Switching the dropdown and clicking prefill again replaces the previous prefill in place.
+  click(view.getByRole("combobox", { name: "Report structure" }));
+  click(await screen.findByText("Deep dive"));
+  click(await findEnabledButton("Adjust this plan", card));
+  await waitFor(() => {
+    expect(editor?.textContent).toContain("For Deep dive, please adjust:");
+  });
+  expect(editor?.textContent).not.toContain("Executive brief");
+  expect(sendCount).toBe(0);
+
+  // User edits and submits normally.
+  await fill(editor!, "For Deep dive, please adjust: keep it under 2 pages");
+  click(await findEnabledButton("Send"));
 
   const receipt = await sent.promise;
-  const additionalInfoPart = receipt.userMessage?.parts.find((part) => {
-    return part.type === "additional_info";
-  });
-  expect(additionalInfoPart?.text).toContain("Card: Email strategy");
-  expect(additionalInfoPart?.text).toContain(
-    "Selected option: Pilot research (id: pilot-research)",
+  expect(receipt.prompt).toContain(
+    "For Deep dive, please adjust: keep it under 2 pages",
   );
-  expect(additionalInfoPart?.text).toContain(`Request ID: ${requestId}`);
-
-  await waitFor(() => {
-    expect(screen.queryByTestId("composer-options-feedback-chip")).toBeNull();
-  });
 });
 
 test("restores confirmed option label from transcript on reload", async () => {
@@ -301,14 +293,14 @@ test("restores confirmed option label from transcript on reload", async () => {
     origin: ORIGIN,
     requestId,
     threadId: RUN_THREAD_ID,
-    payload: emailStrategyPayload(),
+    payload: reportStructurePayload(),
   });
 
   const confirmationMessage = formatChatOptionsSelectionMessage({
     requestId,
-    title: "Email strategy",
-    optionId: "pilot-research",
-    optionLabel: "Pilot research",
+    title: "Report structure",
+    optionId: "deep-dive",
+    optionLabel: "Deep dive",
   });
 
   await openChatWithAssistantText(actionUrl, {
@@ -324,9 +316,9 @@ test("restores confirmed option label from transcript on reload", async () => {
   const card = await screen.findByTestId("options-action-card");
   const view = within(card);
   const status = await view.findByTestId("options-action-card-confirmed");
-  expect(status).toHaveTextContent("Pilot research");
-  expect(card.textContent).toContain("Pilot proposal");
-  expect(queryButton("Draft emails", card)).toBeNull();
+  expect(status).toHaveTextContent("Deep dive");
+  expect(card.textContent).toContain("Deep dive title");
+  expect(queryButton("Generate report", card)).toBeNull();
 });
 
 test("cross-thread or tampered options URL renders unavailable action card", async () => {
@@ -335,7 +327,7 @@ test("cross-thread or tampered options URL renders unavailable action card", asy
     origin: ORIGIN,
     requestId,
     threadId: "550e8400-e29b-41d4-a716-446655449999",
-    payload: emailStrategyPayload(),
+    payload: reportStructurePayload(),
   });
 
   await openChatWithAssistantText(otherThreadUrl);

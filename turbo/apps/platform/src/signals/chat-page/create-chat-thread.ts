@@ -113,7 +113,6 @@ import {
   messageDocumentToDisplayText,
   trimUserMessageForSend,
 } from "../okou-page/user-message-document-codec.ts";
-import type { ComposerOptionsFeedbackSignals } from "../okou-page/composer-options-feedback.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
   createArtifactCardSignalsRegistry,
@@ -1451,13 +1450,13 @@ function createPagedEventResources({
   chatEvents,
   onBrowserPageInput$,
   driveAccountRevision$,
-  optionsFeedback,
+  prefillComposer$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
-  readonly optionsFeedback: ComposerOptionsFeedbackSignals;
+  readonly prefillComposer$: Command<void, [string]>;
 }) {
   const { threadId } = chatActionContext;
   const artifactDetails = createMessageArtifactDetails(
@@ -1506,7 +1505,7 @@ function createPagedEventResources({
   const optionsActionCardSignals = createOptionsActionCardSignalsRegistry({
     receipts$,
     selections$: optionsSelections$,
-    optionsFeedback,
+    prefillComposer$,
   });
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
@@ -1871,7 +1870,7 @@ interface ChatThreadMessagePipelineOptions {
   chatEvents: ChatEventSignals;
   driveAccountRevision$: Computed<string>;
   activity: ThreadActivitySummarySignals;
-  optionsFeedback: ComposerOptionsFeedbackSignals;
+  prefillComposer$: Command<void, [string]>;
 }
 
 function createRefreshArtifactPreviewsCommand(
@@ -1905,7 +1904,7 @@ function createChatThreadMessagePipeline({
   driveAccountRevision$,
   activity,
   onBrowserPageInput$,
-  optionsFeedback,
+  prefillComposer$,
 }: ChatThreadMessagePipelineOptions) {
   const { threadId } = chatActionContext;
   // Position is created before scroll writers are wired to the render window.
@@ -1915,7 +1914,7 @@ function createChatThreadMessagePipeline({
     chatActionContext,
     chatEvents,
     onBrowserPageInput$,
-    optionsFeedback,
+    prefillComposer$,
   });
   const usage = createChatRunUsageSignals(
     threadId,
@@ -3117,7 +3116,7 @@ export function createChatPanelSignals(
     driveAccountRevision$,
     activity,
     onBrowserPageInput$: onPageInput$,
-    optionsFeedback: composer.optionsFeedback,
+    prefillComposer$: composer.editor.replacePromptText$,
   });
   const browserPresence = createBrowserPresenceSignals({
     latestRunId$: messages.latestRunId$,

@@ -3,6 +3,7 @@ import {
   CHAT_OPTIONS_PATH_PREFIX,
   formatChatOptionsSelectionMessage,
   parseChatOptionsActionUrlParts,
+  resolveChatOptionsPrefillText,
   type ChatOptionsOption,
   type ChatOptionsPayload,
   type ChatOptionsSelection,
@@ -19,7 +20,6 @@ import {
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import type { ComposerOptionsFeedbackSignals } from "../okou-page/composer-options-feedback.ts";
 import {
   type CardInputReceipts,
   runChatActionCallback$,
@@ -56,7 +56,7 @@ export interface OptionsActionSignals {
   readonly receipt$: Computed<Promise<OptionsCardReceiptState>>;
   readonly inFlight$: Computed<boolean>;
   readonly selectOption$: Command<void, [string]>;
-  readonly requestFeedback$: Command<void, []>;
+  readonly prefill$: Command<void, []>;
   readonly confirm$: Command<Promise<void>, [AbortSignal]>;
 }
 
@@ -106,7 +106,7 @@ export function parseOptionsActionUrl(
 export interface CreateOptionsActionSignalsDeps {
   readonly receipts$?: CardInputReceipts;
   readonly selections$?: OptionsSelectionReceipts;
-  readonly optionsFeedback?: ComposerOptionsFeedbackSignals;
+  readonly prefillComposer$?: Command<void, [string]>;
 }
 
 function createOptionsReceiptSignal(
@@ -171,7 +171,7 @@ export function createOptionsActionSignals(
   deps: CreateOptionsActionSignalsDeps = {},
 ): OptionsActionSignals {
   const { threadId, requestId, payload } = descriptor;
-  const { receipts$, selections$, optionsFeedback } = deps;
+  const { receipts$, selections$, prefillComposer$ } = deps;
 
   const selectedIdState$ = state<string>(payload.options[0]!.id);
   const inFlightState$ = state(false);
@@ -210,26 +210,23 @@ export function createOptionsActionSignals(
       return;
     }
     set(selectedIdState$, option.id);
-    if (optionsFeedback) {
-      set(optionsFeedback.syncOption$, {
-        requestId,
-        optionId: option.id,
-        optionLabel: option.label,
-      });
-    }
   });
 
-  const requestFeedback$ = command(({ get, set }) => {
-    if (get(isLocked$) || !optionsFeedback) {
+  const prefill$ = command(({ get, set }) => {
+    if (get(isLocked$) || !prefillComposer$) {
+      return;
+    }
+    const prefillAction = payload.actions.find((action) => {
+      return action.type === "prefill";
+    });
+    if (!prefillAction) {
       return;
     }
     const option = get(selectedOption$);
-    set(optionsFeedback.attach$, {
-      requestId,
-      title: payload.title,
-      optionId: option.id,
-      optionLabel: option.label,
-    });
+    set(
+      prefillComposer$,
+      resolveChatOptionsPrefillText(prefillAction.text, option.label),
+    );
   });
 
   const performConfirm$ = command(
@@ -258,9 +255,6 @@ export function createOptionsActionSignals(
         optionLabel: option.label,
       });
       set(submitted$, true);
-      if (optionsFeedback) {
-        set(optionsFeedback.clear$, requestId);
-      }
     },
   );
 
@@ -288,7 +282,7 @@ export function createOptionsActionSignals(
       return get(inFlightState$);
     }),
     selectOption$,
-    requestFeedback$,
+    prefill$,
     confirm$,
   };
 }

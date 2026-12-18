@@ -2207,13 +2207,6 @@
       "voice": "Pesan suara"
     },
     "newChat": "Chat baru",
-    "options": {
-      "clearFeedbackContext": "Hapus konteks masukan",
-      "confirmed": "Pilihan dikonfirmasi",
-      "feedbackPlaceholder": "Beri tahu saya apa yang perlu diubah...",
-      "loadFailed": "Tidak dapat memuat permintaan ini.",
-      "submitFailed": "Tidak dapat mengirim pilihan Anda. Silakan coba lagi."
-    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",

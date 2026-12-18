@@ -66,11 +66,13 @@ export function createOptionsCommand(): Command {
       `
 Provide a JSON object with title, optional note, options (1-6 items with unique
 id, label, optional description, and Markdown preview supporting inline {{...}}
-highlights), and actions (1-2 items with unique type "feedback" | "confirm",
-requiring one "confirm" action and explicit non-empty labels). Never request
-credentials or use options cards to authorize protected actions.
+highlights), and actions (1-2 items with unique type "prefill" | "confirm",
+requiring one "confirm" action and explicit non-empty labels; "prefill" inserts
+its text into the chat composer with {{option}} replaced by the selected option
+label, without auto-sending). Never request credentials or use options cards to
+authorize protected actions.
 
-  okou chat options --spec '{"title":"Email strategy","note":"Highlighted text changes for each recipient.","options":[{"id":"value-first","label":"Value first","description":"Share a tailored brief up front.","preview":"**{{Subject}}**\\n\\nHi {{First name}},"}],"actions":[{"type":"feedback","label":"Optimize with my feedback"},{"type":"confirm","label":"Draft emails"}]}' --json
+  okou chat options --spec '{"title":"Report structure","note":"Highlighted parts adapt to your source data.","options":[{"id":"executive","label":"Executive brief","description":"Lead with conclusions and key metrics.","preview":"**{{Title}}**\\n\\n- Key takeaway: {{Main finding}}\\n- Next step: {{Recommended action}}"},{"id":"deep-dive","label":"Deep dive","description":"Walk through methodology and full breakdown.","preview":"**{{Title}}**\\n\\n1. Context\\n2. {{Detailed analysis}}\\n3. Recommendations"}],"actions":[{"type":"prefill","label":"Adjust this plan","text":"For {{option}}, please adjust: "},{"type":"confirm","label":"Generate report"}]}' --json
 
 Return actionUrl on its own line. When the user confirms an option, the response
 arrives as a chat message with requestId, optionId, and optionLabel.`,

@@ -61,10 +61,10 @@ function OptionsCardAlert({
       <span>
         {kind === "load"
           ? t(($) => {
-              return $.chat.options.loadFailed;
+              return $.chat.elicitation.loadFailed;
             })
           : t(($) => {
-              return $.chat.options.submitFailed;
+              return $.chat.elicitation.submitFailed;
             })}
       </span>
     </p>
@@ -153,7 +153,7 @@ function OptionsFooter({
   controlsDisabled,
   busy,
   alertKind,
-  onFeedback,
+  onPrefill,
   onConfirm,
 }: {
   readonly actions: readonly ChatOptionsAction[];
@@ -162,12 +162,12 @@ function OptionsFooter({
   readonly controlsDisabled: boolean;
   readonly busy: boolean;
   readonly alertKind: "load" | "submit" | null;
-  readonly onFeedback: () => void;
+  readonly onPrefill: () => void;
   readonly onConfirm: () => void;
 }) {
   const { t } = useTranslation();
-  const feedbackAction = actions.find((action) => {
-    return action.type === "feedback";
+  const prefillAction = actions.find((action) => {
+    return action.type === "prefill";
   });
   const confirmAction = actions.find((action) => {
     return action.type === "confirm";
@@ -188,20 +188,20 @@ function OptionsFooter({
           <span className="truncate">
             {confirmedLabel ??
               t(($) => {
-                return $.chat.options.confirmed;
+                return $.chat.elicitation.submitted;
               })}
           </span>
         </div>
-      ) : feedbackAction ? (
+      ) : prefillAction ? (
         <div className="grid grid-cols-2 gap-2.5 @max-xs:grid-cols-1">
           <Button
             type="button"
             variant="outline"
             className="w-full"
             disabled={controlsDisabled}
-            onClick={onFeedback}
+            onClick={onPrefill}
           >
-            {feedbackAction.label}
+            {prefillAction.label}
           </Button>
           <Button
             type="button"
@@ -241,7 +241,7 @@ export function OptionsActionCard({
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
   const inFlight = useGet(signals.inFlight$);
   const selectOption = useSet(signals.selectOption$);
-  const requestFeedback = useSet(signals.requestFeedback$);
+  const prefill = useSet(signals.prefill$);
   const [confirmOp, confirm] = useLoadableSet(signals.confirm$);
   const receiptState = resolveReceiptViewState(
     useLastLoadable(signals.receipt$),
@@ -289,9 +289,9 @@ export function OptionsActionCard({
             controlsDisabled={controlsDisabled}
             busy={busy}
             alertKind={alertKind}
-            onFeedback={() => {
+            onPrefill={() => {
               if (!controlsDisabled) {
-                requestFeedback();
+                prefill();
               }
             }}
             onConfirm={() => {

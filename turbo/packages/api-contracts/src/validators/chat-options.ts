@@ -1,10 +1,10 @@
 import {
   array,
+  discriminatedUnion,
   literal,
   object,
   string,
   uuid,
-  enum as zEnum,
   type RefinementCtx,
   type infer as zInfer,
 } from "zod";
@@ -24,6 +24,7 @@ export const CHAT_OPTIONS_MAX_OPTION_LABEL_LENGTH = 128;
 export const CHAT_OPTIONS_MAX_OPTION_DESCRIPTION_LENGTH = 512;
 export const CHAT_OPTIONS_MAX_PREVIEW_LENGTH = 4000;
 export const CHAT_OPTIONS_MAX_ACTION_LABEL_LENGTH = 128;
+export const CHAT_OPTIONS_MAX_PREFILL_TEXT_LENGTH = 512;
 
 const idSchema = uuid();
 
@@ -59,12 +60,28 @@ export const chatOptionsOptionSchema = object({
     ),
 }).strict();
 
-export const chatOptionsActionTypeSchema = zEnum(["feedback", "confirm"]);
+const chatOptionsPrefillActionSchema = object({
+  type: literal("prefill"),
+  label: boundedNonblank(CHAT_OPTIONS_MAX_ACTION_LABEL_LENGTH),
+  text: string()
+    .max(CHAT_OPTIONS_MAX_PREFILL_TEXT_LENGTH)
+    .refine(
+      (value) => {
+        return value.trim().length > 0;
+      },
+      { message: "Prefill text must not be empty" },
+    ),
+}).strict();
 
-export const chatOptionsActionSchema = object({
-  type: chatOptionsActionTypeSchema,
+const chatOptionsConfirmActionSchema = object({
+  type: literal("confirm"),
   label: boundedNonblank(CHAT_OPTIONS_MAX_ACTION_LABEL_LENGTH),
 }).strict();
+
+export const chatOptionsActionSchema = discriminatedUnion("type", [
+  chatOptionsPrefillActionSchema,
+  chatOptionsConfirmActionSchema,
+]);
 
 const chatOptionsSpecShape = {
   title: boundedNonblank(CHAT_OPTIONS_MAX_TITLE_LENGTH),
@@ -80,7 +97,7 @@ const chatOptionsSpecShape = {
 function validateChatOptionsCollections(
   spec: {
     readonly options: readonly { readonly id: string }[];
-    readonly actions: readonly { readonly type: "feedback" | "confirm" }[];
+    readonly actions: readonly { readonly type: "prefill" | "confirm" }[];
   },
   ctx: RefinementCtx,
 ): void {
@@ -129,7 +146,6 @@ export const chatOptionsPayloadSchema = object({
   .superRefine(validateChatOptionsCollections);
 
 export type ChatOptionsOption = zInfer<typeof chatOptionsOptionSchema>;
-export type ChatOptionsActionType = zInfer<typeof chatOptionsActionTypeSchema>;
 export type ChatOptionsAction = zInfer<typeof chatOptionsActionSchema>;
 export type ChatOptionsSpec = zInfer<typeof chatOptionsSpecSchema>;
 export type ChatOptionsPayload = zInfer<typeof chatOptionsPayloadSchema>;
@@ -338,20 +354,9 @@ export function parseChatOptionsSelectionMessage(
   };
 }
 
-export interface ChatOptionsFeedbackContext {
-  readonly requestId: string;
-  readonly title: string;
-  readonly optionId: string;
-  readonly optionLabel: string;
-}
-
-export function formatChatOptionsFeedbackContext(
-  context: ChatOptionsFeedbackContext,
+export function resolveChatOptionsPrefillText(
+  template: string,
+  optionLabel: string,
 ): string {
-  return [
-    "The user is giving feedback on an inline options card:",
-    `- Card: ${normalizeInlineLabel(context.title)}`,
-    `- Selected option: ${normalizeInlineLabel(context.optionLabel)} (id: ${context.optionId})`,
-    `- Request ID: ${context.requestId}`,
-  ].join("\n");
+  return template.replaceAll("{{option}}", optionLabel);
 }

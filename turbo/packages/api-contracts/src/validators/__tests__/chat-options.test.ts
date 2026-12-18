@@ -6,10 +6,10 @@ import {
   ChatOptionsUrlTooLongError,
   buildChatOptionsActionUrl,
   chatOptionsSpecSchema,
-  formatChatOptionsFeedbackContext,
   formatChatOptionsSelectionMessage,
   parseChatOptionsActionUrlParts,
   parseChatOptionsSelectionMessage,
+  resolveChatOptionsPrefillText,
   type ChatOptionsPayload,
   type ChatOptionsSpec,
 } from "../chat-options";
@@ -20,25 +20,29 @@ const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 
 function validSpec(): ChatOptionsSpec {
   return {
-    title: "Email strategy",
-    note: "Highlighted text changes for each recipient.",
+    title: "Report structure",
+    note: "Highlighted parts adapt to your source data.",
     options: [
       {
-        id: "value-first",
-        label: "Value first",
-        description: "Share a useful, tailored deliverable up front.",
+        id: "executive",
+        label: "Executive brief",
+        description: "Lead with conclusions and key metrics.",
         preview:
-          "**{{Subject tailored to the company}}**\n\nHi {{First name}},\n\n{{Opening about their work}}\n\n📎 {{Personalized attachment}}",
+          "**{{Title}}**\n\n- Key takeaway: {{Main finding}}\n- Next step: {{Recommended action}}",
       },
       {
-        id: "signal-based",
-        label: "Signal-based",
-        preview: "Hi {{First name}},\n\nNoticed {{Recent milestone}}.",
+        id: "deep-dive",
+        label: "Deep dive",
+        preview: "1. Context\n2. {{Detailed analysis}}\n3. Recommendations",
       },
     ],
     actions: [
-      { type: "feedback", label: "Optimize with my feedback" },
-      { type: "confirm", label: "Draft emails" },
+      {
+        type: "prefill",
+        label: "Adjust this plan",
+        text: "For {{option}}, please adjust: ",
+      },
+      { type: "confirm", label: "Generate report" },
     ],
   };
 }
@@ -128,7 +132,7 @@ describe("chatOptionsSpecSchema", () => {
     ).toBe(false);
   });
 
-  it("enforces actions rules: 1-2 items, unique types, must include confirm, non-empty labels", () => {
+  it("enforces actions rules: 1-2 items, unique types, must include confirm, valid prefill text, non-empty labels", () => {
     expect(
       chatOptionsSpecSchema.safeParse({ ...validSpec(), actions: [] }).success,
     ).toBe(false);
@@ -136,7 +140,9 @@ describe("chatOptionsSpecSchema", () => {
     expect(
       chatOptionsSpecSchema.safeParse({
         ...validSpec(),
-        actions: [{ type: "feedback", label: "Only feedback" }],
+        actions: [
+          { type: "prefill", label: "Only prefill", text: "Adjust {{option}}" },
+        ],
       }).success,
     ).toBe(false);
 
@@ -154,8 +160,47 @@ describe("chatOptionsSpecSchema", () => {
       chatOptionsSpecSchema.safeParse({
         ...validSpec(),
         actions: [
-          { type: "feedback", label: "   " },
-          { type: "confirm", label: "Draft emails" },
+          { type: "prefill", label: "First", text: "Adjust A" },
+          { type: "prefill", label: "Second", text: "Adjust B" },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      chatOptionsSpecSchema.safeParse({
+        ...validSpec(),
+        actions: [
+          { type: "prefill", label: "   ", text: "Adjust {{option}}" },
+          { type: "confirm", label: "Generate report" },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      chatOptionsSpecSchema.safeParse({
+        ...validSpec(),
+        actions: [
+          { type: "prefill", label: "Adjust this plan", text: "   " },
+          { type: "confirm", label: "Generate report" },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      chatOptionsSpecSchema.safeParse({
+        ...validSpec(),
+        actions: [
+          { type: "prefill", label: "Adjust this plan" },
+          { type: "confirm", label: "Generate report" },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      chatOptionsSpecSchema.safeParse({
+        ...validSpec(),
+        actions: [
+          { type: "confirm", label: "Generate report", text: "unexpected" },
         ],
       }).success,
     ).toBe(false);
@@ -247,20 +292,22 @@ describe("buildChatOptionsActionUrl & parseChatOptionsActionUrlParts", () => {
   });
 });
 
-describe("chat options selection & feedback formatting", () => {
+describe("chat options selection & prefill formatting", () => {
   it("round-trips selection messages and rejects mismatched requestIds", () => {
     const message = formatChatOptionsSelectionMessage({
       requestId: REQUEST_ID,
-      title: "Email strategy",
-      optionId: "value-first",
-      optionLabel: "Value first",
+      title: "Report structure",
+      optionId: "executive",
+      optionLabel: "Executive brief",
     });
 
-    expect(message).toContain('Selected "Value first" for "Email strategy".');
+    expect(message).toContain(
+      'Selected "Executive brief" for "Report structure".',
+    );
     expect(parseChatOptionsSelectionMessage(message, REQUEST_ID)).toEqual({
       requestId: REQUEST_ID,
-      optionId: "value-first",
-      optionLabel: "Value first",
+      optionId: "executive",
+      optionLabel: "Executive brief",
     });
     expect(
       parseChatOptionsSelectionMessage(
@@ -270,15 +317,15 @@ describe("chat options selection & feedback formatting", () => {
     ).toBeNull();
   });
 
-  it("formats feedback context for additional_info", () => {
-    const context = formatChatOptionsFeedbackContext({
-      requestId: REQUEST_ID,
-      title: "Email strategy",
-      optionId: "value-first",
-      optionLabel: "Value first",
-    });
-    expect(context).toContain("Card: Email strategy");
-    expect(context).toContain("Selected option: Value first (id: value-first)");
-    expect(context).toContain(`Request ID: ${REQUEST_ID}`);
+  it("replaces {{option}} placeholders when resolving prefill text", () => {
+    expect(
+      resolveChatOptionsPrefillText(
+        "For {{option}}, adjust {{option}}: ",
+        "Executive brief",
+      ),
+    ).toBe("For Executive brief, adjust Executive brief: ");
+    expect(
+      resolveChatOptionsPrefillText("Ask a follow-up question", "Deep dive"),
+    ).toBe("Ask a follow-up question");
   });
 });

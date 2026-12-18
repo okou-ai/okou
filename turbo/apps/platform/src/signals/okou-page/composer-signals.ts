@@ -1,8 +1,3 @@
-import { formatChatOptionsFeedbackContext } from "@okouai/api-contracts/validators/chat-options";
-import {
-  createComposerOptionsFeedbackSignals,
-  type ComposerOptionsFeedbackSignals,
-} from "./composer-options-feedback.ts";
 import { createComputerSuggestions } from "./composer-chat-thread-suggestions.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import {
@@ -308,7 +303,6 @@ export interface ComposerSignals {
   readonly editor: ComposerEditorSignals;
   readonly voice: ComposerVoiceInputSignals;
   readonly feedback: WorkflowComposerSignals["feedback"];
-  readonly optionsFeedback: ComposerOptionsFeedbackSignals;
   readonly workflow: ComposerWorkflowEditorSignals;
   readonly suggestion: ComposerSuggestionSignals;
   readonly connector: ComposerConnectorSignals;
@@ -703,14 +697,11 @@ export function createComposerSignals(
     workflowComposer.editor,
   );
   const voice = createComposerVoiceInput(options, workflowComposer);
-  const optionsFeedback = createComposerOptionsFeedbackSignals(
-    workflowComposer.focus$,
-  );
   const submission = createComposerSubmissionSignals(
     options,
     eventSignals,
     workflowComposer,
-    { voice, create, taskChips, optionsFeedback },
+    { voice, create, taskChips },
   );
   const fileInput = createComposerFileInputSignals();
   const connector = options.connector ?? createComposerConnectorSignals();
@@ -746,7 +737,6 @@ export function createComposerSignals(
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
-    optionsFeedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
     suggestion: composerSuggestionSignals(
       workflowComposer,
@@ -768,7 +758,10 @@ export function createComposerSignals(
     computer: createComputerUseGuideSignals(
       `${options.forwardComposer ? "forward" : "composer"}:${options.threadId ?? "new-chat"}`,
     ),
-    submission: { ...submission, sending$: eventSignals.sending$ },
+    submission: {
+      ...submission,
+      sending$: eventSignals.sending$,
+    },
     queue: {
       pendingEvents$: eventSignals.pendingEvents$,
       removeAutomationEvent$: options.removeAutomationEvent$,
@@ -1057,39 +1050,6 @@ interface SubmitCurrentInputOptions {
   readonly voice: ComposerVoiceInputSignals;
   readonly create: ComposerCreateSignals;
   readonly taskChips: ComposerTaskChipsSignals;
-  readonly optionsFeedback: ComposerOptionsFeedbackSignals;
-}
-
-function buildSubmissionEditorDocument({
-  workflowComposer,
-  submission,
-  additionalInfo,
-  voiceClipIds,
-  presentationFormat,
-  imageModel,
-}: {
-  readonly workflowComposer: WorkflowComposerSignals;
-  readonly submission: WorkflowComposerSubmissionSnapshot;
-  readonly additionalInfo: string | undefined;
-  readonly voiceClipIds: readonly string[];
-  readonly presentationFormat: ReturnType<
-    ComposerTaskChipsSignals["selection$"]["read"]
-  >["format"];
-  readonly imageModel:
-    Awaited<ReturnType<(typeof composerImageModelForRun$)["read"]>> | undefined;
-}) {
-  if (!additionalInfo && voiceClipIds.length === 0) {
-    return submission.editorDocument;
-  }
-  return createEditorDocumentSnapshot(
-    workflowComposer.editor.schema.nodeFromJSON(
-      submission.editorDocument.toEditorDocument(),
-    ),
-    additionalInfo,
-    voiceClipIds,
-    presentationFormat,
-    imageModel ? imageModelContextPart(imageModel) : undefined,
-  );
 }
 
 function createSubmitCurrentInput({
@@ -1098,7 +1058,6 @@ function createSubmitCurrentInput({
   voice,
   create,
   taskChips,
-  optionsFeedback,
 }: SubmitCurrentInputOptions) {
   const draft = options.draft.signals;
   return command(
@@ -1158,31 +1117,33 @@ function createSubmitCurrentInput({
         selection.task === "visualization"
           ? get(taskChips.visualization.preferences$)
           : undefined;
-      const optionsFeedbackContext = get(optionsFeedback.context$);
+      const composerAdditionalInfo = buildComposerAdditionalInfo(
+        mode,
+        get(create.presentationSlideCount$),
+        visualization,
+      );
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
-        optionsFeedbackContext
-          ? formatChatOptionsFeedbackContext(optionsFeedbackContext)
-          : undefined,
-        buildComposerAdditionalInfo(
-          mode,
-          get(create.presentationSlideCount$),
-          visualization,
-        ),
+        composerAdditionalInfo,
         selection.format
           ? `User-selected presentation format: ${selection.format}`
           : undefined,
       );
+      const editorDocument =
+        additionalInfo || voiceClipIds.length > 0
+          ? createEditorDocumentSnapshot(
+              workflowComposer.editor.schema.nodeFromJSON(
+                submission.editorDocument.toEditorDocument(),
+              ),
+              additionalInfo,
+              voiceClipIds,
+              selection.format,
+              imageModel ? imageModelContextPart(imageModel) : undefined,
+            )
+          : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
         prompt: visiblePrompt,
-        editorDocument: buildSubmissionEditorDocument({
-          workflowComposer,
-          submission,
-          additionalInfo,
-          voiceClipIds,
-          presentationFormat: selection.format,
-          imageModel,
-        }),
+        editorDocument,
       };
       if (!(await set(checkPaidToolForCreation$, mode, signal))) {
         return false;
@@ -1211,7 +1172,6 @@ function createSubmitCurrentInput({
         );
       }
       if (submitted) {
-        set(optionsFeedback.clear$);
         set(taskChips.clearSubmittedTask$, selection);
         await set(taskChips.home.dismissMenu$, menuRevision, signal);
       }
@@ -1228,12 +1188,10 @@ function createComposerSubmissionSignals(
     voice,
     create,
     taskChips,
-    optionsFeedback,
   }: {
     voice: ComposerVoiceInputSignals;
     create: ComposerCreateSignals;
     taskChips: ComposerTaskChipsSignals;
-    optionsFeedback: ComposerOptionsFeedbackSignals;
   },
 ) {
   const { state$: voiceState$, owner$ } = voice;
@@ -1257,7 +1215,6 @@ function createComposerSubmissionSignals(
     voice,
     create,
     taskChips,
-    optionsFeedback,
   });
   const pendingOwner$ = state<{ owner: ComposerVoiceInputOwner | null } | null>(
     null,

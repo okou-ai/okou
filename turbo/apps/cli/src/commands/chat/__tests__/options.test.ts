@@ -11,24 +11,29 @@ import { chatCommand } from "../index";
 
 const threadId = "550e8400-e29b-41d4-a716-446655440001";
 const spec = {
-  title: "Email strategy",
-  note: "Highlighted text changes for each recipient.",
+  title: "Report structure",
+  note: "Highlighted parts adapt to your source data.",
   options: [
     {
-      id: "value-first",
-      label: "Value first",
-      description: "Share a useful, tailored deliverable up front.",
-      preview: "**{{Subject}}**\n\nHi {{First name}},",
+      id: "executive",
+      label: "Executive brief",
+      description: "Lead with conclusions and key metrics.",
+      preview:
+        "**{{Title}}**\n\n- Key takeaway: {{Main finding}}\n- Next step: {{Recommended action}}",
     },
     {
-      id: "signal-based",
-      label: "Signal-based",
-      preview: "Hi {{First name}}, saw {{Recent launch}}.",
+      id: "deep-dive",
+      label: "Deep dive",
+      preview: "1. Context\n2. {{Detailed analysis}}\n3. Recommendations",
     },
   ],
   actions: [
-    { type: "feedback", label: "Optimize with my feedback" },
-    { type: "confirm", label: "Draft emails" },
+    {
+      type: "prefill",
+      label: "Adjust this plan",
+      text: "For {{option}}, please adjust: ",
+    },
+    { type: "confirm", label: "Generate report" },
   ],
 };
 
@@ -128,14 +133,16 @@ it("keeps the options command out of external channels", async () => {
   );
 });
 
-it("rejects specs missing a confirm action or containing extra fields", async () => {
+it("rejects specs missing a confirm action, blank prefill text, or extra fields", async () => {
   mockForms(true);
   await expect(
     runOptions([
       "--spec",
       JSON.stringify({
         ...spec,
-        actions: [{ type: "feedback", label: "Only feedback" }],
+        actions: [
+          { type: "prefill", label: "Only prefill", text: "Adjust {{option}}" },
+        ],
       }),
       "--json",
     ]),
@@ -148,7 +155,25 @@ it("rejects specs missing a confirm action or containing extra fields", async ()
   await expect(
     runOptions([
       "--spec",
-      JSON.stringify({ ...spec, recommended: "value-first" }),
+      JSON.stringify({
+        ...spec,
+        actions: [
+          { type: "prefill", label: "Adjust this plan", text: "   " },
+          { type: "confirm", label: "Generate report" },
+        ],
+      }),
+      "--json",
+    ]),
+  ).rejects.toThrow("command exited");
+  expect(console.error).toHaveBeenCalledWith(
+    expect.stringContaining("Invalid options spec"),
+  );
+
+  vi.mocked(console.error).mockClear();
+  await expect(
+    runOptions([
+      "--spec",
+      JSON.stringify({ ...spec, recommended: "executive" }),
       "--json",
     ]),
   ).rejects.toThrow("command exited");

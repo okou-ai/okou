@@ -2226,13 +2226,6 @@
       "voice": "Sprachnachricht"
     },
     "newChat": "Neuer Chat",
-    "options": {
-      "clearFeedbackContext": "Feedback-Kontext entfernen",
-      "confirmed": "Auswahl bestätigt",
-      "feedbackPlaceholder": "Sag mir, was geändert werden soll...",
-      "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
-      "submitFailed": "Deine Auswahl konnte nicht gesendet werden. Bitte versuche es erneut."
-    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",
