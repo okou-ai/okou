@@ -1,3 +1,4 @@
+import CCState
 import CCStateSwiftUI
 import ChatData
 import SwiftUI
@@ -6,11 +7,15 @@ import SwiftUI
 /// Send / Discard. Nothing leaves until the user confirms.
 struct MailDraftCard: View {
   let store: MailDraftCardStore
+  let bounceEnabled: Computed<Bool>
   let loadsState: Bool
 
   var body: some View {
-    StoreProvider(store.stateStore) { MailDraftDemandView(store: store, loadsState: loadsState) }
-      .id(ObjectIdentifier(store))
+    StoreProvider(store.stateStore) {
+      MailDraftDemandView(
+        store: store, bounceEnabled: bounceEnabled, loadsState: loadsState)
+    }
+    .id(ObjectIdentifier(store))
   }
 }
 
@@ -19,17 +24,21 @@ private struct MailDraftDemandView: View {
   let loadsState: Bool
   @LoadableValue private var requested: Loadable<Bool>
   @LoadableValue private var presentation: Loadable<MailDraftCardStore.Presentation>
+  @LoadableValue private var bounceEnabled: Loadable<Bool>
 
-  init(store: MailDraftCardStore, loadsState: Bool) {
+  init(store: MailDraftCardStore, bounceEnabled: Computed<Bool>, loadsState: Bool) {
     self.store = store
     self.loadsState = loadsState
     _requested = LoadableValue(store.requested)
     _presentation = LoadableValue(store.presentation)
+    _bounceEnabled = LoadableValue(bounceEnabled)
   }
 
   private var current: MailDraftCardStore.Presentation {
     presentation.data ?? MailDraftCardStore.Presentation()
   }
+
+  private var showsBounce: Bool { bounceEnabled.data == true }
 
   var body: some View {
     content
@@ -42,11 +51,14 @@ private struct MailDraftDemandView: View {
 
   @ViewBuilder private var content: some View {
     switch requested {
-    case .hasData(true): MailDraftValueView(store: store, attempt: current.attempt)
+    case .hasData(true):
+      MailDraftValueView(store: store, attempt: current.attempt, showsBounce: showsBounce)
     case .loading, .hasData(false):
-      MailDraftCardContent(store: store, attempt: current.attempt, phase: .loading)
+      MailDraftCardContent(
+        store: store, attempt: current.attempt, showsBounce: showsBounce, phase: .loading)
     case .hasError(let error):
-      MailDraftCardContent(store: store, attempt: current.attempt, phase: .hasError(error))
+      MailDraftCardContent(
+        store: store, attempt: current.attempt, showsBounce: showsBounce, phase: .hasError(error))
     }
   }
 }
@@ -54,20 +66,25 @@ private struct MailDraftDemandView: View {
 private struct MailDraftValueView: View {
   let store: MailDraftCardStore
   let attempt: MailDraftCardStore.Attempt
+  let showsBounce: Bool
   @LoadableValue private var draft: Loadable<ChatMailDraft?>
 
-  init(store: MailDraftCardStore, attempt: MailDraftCardStore.Attempt) {
+  init(store: MailDraftCardStore, attempt: MailDraftCardStore.Attempt, showsBounce: Bool) {
     self.store = store
     self.attempt = attempt
+    self.showsBounce = showsBounce
     _draft = LoadableValue(task: store.value, keepLast: true)
   }
 
-  var body: some View { MailDraftCardContent(store: store, attempt: attempt, phase: draft) }
+  var body: some View {
+    MailDraftCardContent(store: store, attempt: attempt, showsBounce: showsBounce, phase: draft)
+  }
 }
 
 private struct MailDraftCardContent: View {
   let store: MailDraftCardStore
   let attempt: MailDraftCardStore.Attempt
+  let showsBounce: Bool
   let phase: Loadable<ChatMailDraft?>
   @State private var showsDetails = false
   @State private var confirmsSend = false
@@ -137,10 +154,20 @@ private struct MailDraftCardContent: View {
       }
     }
     if let draft = draft {
-      if draft.status == .sent {
+      if showsBounce, let bounces = draft.bounces, !bounces.isEmpty {
+        Section {
+          OkouApprovalStatusRow(
+            message: mailBounceSummary(bounces), icon: "circle-alert", tone: .destructive)
+        }
+      } else if draft.status == .sent {
         Section {
           OkouApprovalStatusRow(
             message: String(localized: "Sent"), icon: "circle-check", tone: .success)
+        }
+      } else if draft.status == .queued {
+        Section {
+          OkouApprovalStatusRow(
+            message: String(localized: "Queued to send"), icon: "clock", tone: .muted)
         }
       } else if draft.status == .deleted {
         Section {
@@ -250,11 +277,21 @@ private struct MailDraftCardContent: View {
 
   private func statusText(_ draft: ChatMailDraft) -> String {
     if attempt.requiresReadback { return String(localized: "Check draft status") }
+    if showsBounce, draft.hasBounces { return String(localized: "Bounced") }
     return switch draft.status {
     case .draft: String(localized: "Draft · not sent")
+    case .queued: String(localized: "Queued")
     case .sending: String(localized: "Sending…")
     case .sent: String(localized: "Sent")
     case .deleted: String(localized: "Discarded")
     }
   }
+}
+
+func mailBounceSummary(_ bounces: [ChatMailDraft.Bounce]) -> String {
+  let recipients = bounces.map(\.recipient).joined(separator: ", ")
+  if bounces.count == 1 {
+    return String(localized: "Bounced for \(recipients)")
+  }
+  return String(localized: "Bounced for \(bounces.count) recipients: \(recipients)")
 }
