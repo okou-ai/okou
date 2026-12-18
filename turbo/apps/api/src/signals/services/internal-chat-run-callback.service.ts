@@ -1,9 +1,6 @@
 import { openRouterKey$ } from "./openrouter-key";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
+import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { deliverEmailChatAdmissionFailure$ } from "./internal-email-chat-run-callback.service";
 import { loadWechatQueuedDelivery$ } from "./wechat-context.service";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
@@ -1200,17 +1197,6 @@ export const handleChatTerminalRun$ = command(
         const work = await (run.status === "completed"
           ? set(prepareCompletedTerminalChatCallbackWork$, preparation, signal)
           : set(prepareFailedTerminalChatCallbackWork$, preparation, signal));
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: chatThread.userId,
-              orgId: chatThread.orgId,
-              threadId: chatThread.chatThreadId,
-            },
-            signal,
-          ),
-        );
         return { work, chatThread, inputContextType, deliveryChannel };
       })(),
       signal,
