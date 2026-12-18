@@ -2970,8 +2970,6 @@
     "memberSettingsDescription": "Choose which {{connector}} accounts Okou can use across your chats.",
     "permissions": "Permissions",
     "permissionsDescription": "These rules apply to this connector across your chats and accounts.",
-    "sidebarAccounts_one": "{{count}} Account",
-    "sidebarAccounts_other": "{{count}} Accounts",
     "totalAccounts": "{{value}} accounts"
   },
   "connectors": {

@@ -1,6 +1,6 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
-import { ConnectionsPanel } from "./connections-panel.tsx";
+import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -591,18 +591,12 @@ function ThreadBrowserSessionPanel({
   );
 }
 
-function ThreadConnections({
-  thread,
-  remote,
-}: {
-  readonly thread: ChatPanelSignals;
-  readonly remote: boolean;
-}) {
+function ThreadComputers({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
   const title = t(($) => {
-    return remote ? $.computers.title : $.chat.connectors.title;
+    return $.computers.title;
   });
   return (
     <aside
@@ -610,7 +604,7 @@ function ThreadConnections({
       className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
     >
       <ThreadSidebarHeader title={title} onClose={close} />
-      <ConnectionsPanel key={session} thread={thread} remote={remote} />
+      <ComputersPanel key={session} thread={thread} />
     </aside>
   );
 }
@@ -644,15 +638,8 @@ export function ThreadSidebarSlot({
         />
       );
     }
-    case "connectors":
     case "remote-access": {
-      return (
-        <ThreadConnections
-          key={`${thread.threadId}:${target.type}`}
-          thread={thread}
-          remote={target.type === "remote-access"}
-        />
-      );
+      return <ThreadComputers key={thread.threadId} thread={thread} />;
     }
     case "automations": {
       // Rendered by ChatThreadSidebarPane: the automations body lives in

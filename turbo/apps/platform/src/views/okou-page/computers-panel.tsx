@@ -4,7 +4,7 @@ import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import { ChevronDown, ChevronRight, Laptop, Monitor, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Laptop, Monitor } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import {
@@ -14,10 +14,7 @@ import {
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
-import {
-  PermissionsAction,
-  SidebarConnectors,
-} from "./chat-connector-menu.tsx";
+import { PermissionsAction } from "./chat-connector-menu.tsx";
 import {
   NodeShortcut,
   useComposerDevices,
@@ -176,7 +173,7 @@ function DeviceList({
 }) {
   const { t } = useTranslation();
   const { mount, devices, load, expiry, time } = useComposerDevices();
-  const panel = thread.composer.connector.chatAccess.panel;
+  const panel = thread.sidebar.computers;
   const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -233,25 +230,21 @@ function DeviceList({
   );
 }
 
-export function ConnectionsPanel({
+export function ComputersPanel({
   thread,
-  remote,
 }: {
-  readonly remote: boolean;
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const signals = thread.composer;
-  const panel = signals.connector.chatAccess.panel;
+  const panel = thread.sidebar.computers;
   const mount = useSet(panel.mount$);
-  const connectorsRef = useSet(panel.connectorsRef$);
   const search = useGet(panel.search$);
-  const change = useSet(panel.searchConnections$);
-  const add = useSet(signals.connector.openAddConnectorsDialog$);
-  const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
-  const trigger = useSet(signals.connector.setTriggerRef$);
+  const change = useSet(panel.searchDevices$);
+  const connect = useSet(
+    thread.composer.computer.setComputerUseDownloadDialogOpen$,
+  );
   const label = t(($) => {
-    return remote ? $.remoteDevices.find : $.connectors.catalog.search;
+    return $.remoteDevices.find;
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col">
@@ -267,36 +260,21 @@ export function ConnectionsPanel({
         />
       </div>
       <PageScrollArea className="overscroll-contain px-4 pb-3">
-        {remote ? (
-          <DeviceList thread={thread} search={search} />
-        ) : (
-          <div ref={connectorsRef}>
-            <SidebarConnectors signals={signals} search={search} />
-          </div>
-        )}
+        <DeviceList thread={thread} search={search} />
       </PageScrollArea>
       <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
-        {!remote ? (
-          <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
-            <Plus size={16} />
-            {t(($) => {
-              return $.chat.connectors.addConnectors;
-            })}
-          </Button>
-        ) : (
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              connect(true);
-            }}
-          >
-            <Monitor size={16} />
-            {t(($) => {
-              return $.remoteDevices.addNode;
-            })}
-          </Button>
-        )}
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() => {
+            connect(true);
+          }}
+        >
+          <Monitor size={16} />
+          {t(($) => {
+            return $.remoteDevices.addNode;
+          })}
+        </Button>
       </footer>
     </div>
   );
