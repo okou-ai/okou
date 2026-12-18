@@ -222,18 +222,17 @@ class ClerkAuthenticationTest {
     fun completeClerkReverificationFailsBeforePresentingWhenSessionIsInactive() = runTest {
         var presented = false
         var renewed = false
-        val failure =
-            runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = { throw ApiFailure.Unauthenticated() },
-                        present = {
-                            presented = true
-                            ReverificationOutcome.Verified
-                        },
-                        renewSessionToken = { renewed = true },
-                    )
-                }
-                .exceptionOrNull()
+        val failure = runCatching {
+            completeClerkReverification(
+                requireActiveSession = { throw ApiFailure.Unauthenticated() },
+                present = {
+                    presented = true
+                    ReverificationOutcome.Verified
+                },
+                renewSessionToken = { renewed = true },
+            )
+        }
+            .exceptionOrNull()
         assertTrue(failure is ApiFailure.Unauthenticated)
         assertFalse(presented)
         assertFalse(renewed)
@@ -253,61 +252,57 @@ class ClerkAuthenticationTest {
 
         var lostRenewed = false
         var active = true
-        val lostSession =
-            runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
-                        present = {
-                            active = false
-                            ReverificationOutcome.Verified
-                        },
-                        renewSessionToken = { lostRenewed = true },
-                    )
-                }
-                .exceptionOrNull()
+        val lostSession = runCatching {
+            completeClerkReverification(
+                requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
+                present = {
+                    active = false
+                    ReverificationOutcome.Verified
+                },
+                renewSessionToken = { lostRenewed = true },
+            )
+        }
+            .exceptionOrNull()
         assertTrue(lostSession is ApiFailure.Unauthenticated)
         assertFalse(lostRenewed)
     }
 
     @Test
     fun completeClerkReverificationMapsCancellationAndUnavailableBySessionState() = runTest {
-        val cancelled =
-            runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = {},
-                        present = { ReverificationOutcome.Cancelled },
-                        renewSessionToken = { throw AssertionError("Should not renew") },
-                    )
-                }
-                .exceptionOrNull()
+        val cancelled = runCatching {
+            completeClerkReverification(
+                requireActiveSession = {},
+                present = { ReverificationOutcome.Cancelled },
+                renewSessionToken = { throw AssertionError("Should not renew") },
+            )
+        }
+            .exceptionOrNull()
         assertTrue(cancelled is CancellationException)
 
-        val backgrounded =
-            runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = {},
-                        present = { ReverificationOutcome.Unavailable },
-                        renewSessionToken = { throw AssertionError("Should not renew") },
-                    )
-                }
-                .exceptionOrNull()
+        val backgrounded = runCatching {
+            completeClerkReverification(
+                requireActiveSession = {},
+                present = { ReverificationOutcome.Unavailable },
+                renewSessionToken = { throw AssertionError("Should not renew") },
+            )
+        }
+            .exceptionOrNull()
         assertTrue(backgrounded is CancellationException)
 
         var signedIn = true
-        val signedOut =
-            runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = {
-                            if (!signedIn) throw ApiFailure.Unauthenticated()
-                        },
-                        present = {
-                            signedIn = false
-                            ReverificationOutcome.Unavailable
-                        },
-                        renewSessionToken = { throw AssertionError("Should not renew") },
-                    )
-                }
-                .exceptionOrNull()
+        val signedOut = runCatching {
+            completeClerkReverification(
+                requireActiveSession = {
+                    if (!signedIn) throw ApiFailure.Unauthenticated()
+                },
+                present = {
+                    signedIn = false
+                    ReverificationOutcome.Unavailable
+                },
+                renewSessionToken = { throw AssertionError("Should not renew") },
+            )
+        }
+            .exceptionOrNull()
         assertTrue(signedOut is ApiFailure.Unauthenticated)
     }
 
@@ -316,42 +311,41 @@ class ClerkAuthenticationTest {
         val io = IOException("offline")
         val network =
             runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = {},
-                        present = { ReverificationOutcome.NetworkFailure(io) },
-                        renewSessionToken = { throw AssertionError("Should not renew") },
-                    )
-                }
+                completeClerkReverification(
+                    requireActiveSession = {},
+                    present = { ReverificationOutcome.NetworkFailure(io) },
+                    renewSessionToken = { throw AssertionError("Should not renew") },
+                )
+            }
                 .exceptionOrNull() as ApiFailure.Network
         assertSame(io, network.cause)
 
         val cause = IllegalArgumentException("unsupported")
         val incompatible =
             runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = {},
-                        present = { ReverificationOutcome.Failed(cause) },
-                        renewSessionToken = { throw AssertionError("Should not renew") },
-                    )
-                }
+                completeClerkReverification(
+                    requireActiveSession = {},
+                    present = { ReverificationOutcome.Failed(cause) },
+                    renewSessionToken = { throw AssertionError("Should not renew") },
+                )
+            }
                 .exceptionOrNull() as ApiFailure.IncompatibleResponse
         assertSame(cause, incompatible.cause)
 
         var signedIn = true
-        val failedAfterSignOut =
-            runCatching {
-                    completeClerkReverification(
-                        requireActiveSession = {
-                            if (!signedIn) throw ApiFailure.Unauthenticated()
-                        },
-                        present = {
-                            signedIn = false
-                            ReverificationOutcome.Failed(cause)
-                        },
-                        renewSessionToken = { throw AssertionError("Should not renew") },
-                    )
-                }
-                .exceptionOrNull()
+        val failedAfterSignOut = runCatching {
+            completeClerkReverification(
+                requireActiveSession = {
+                    if (!signedIn) throw ApiFailure.Unauthenticated()
+                },
+                present = {
+                    signedIn = false
+                    ReverificationOutcome.Failed(cause)
+                },
+                renewSessionToken = { throw AssertionError("Should not renew") },
+            )
+        }
+            .exceptionOrNull()
         assertTrue(failedAfterSignOut is ApiFailure.Unauthenticated)
     }
 

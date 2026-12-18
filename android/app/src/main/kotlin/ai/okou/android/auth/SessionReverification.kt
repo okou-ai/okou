@@ -45,30 +45,29 @@ internal class SessionReverification(private val scope: CoroutineScope) {
 
     suspend fun verify(authentication: Authentication, session: NativeSession) {
         currentCoroutineContext().ensureActive()
-        val challenge =
-            lock.withLock {
-                val existing = active?.takeIf { !it.work.isCompleted }
-                if (existing != null) {
-                    existing.waiters++
-                    existing
-                } else {
-                    val work =
-                        scope.async(start = CoroutineStart.LAZY) {
-                            try {
-                                authentication.reverify(session)
-                                Result.success(Unit)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                Result.failure(error)
-                            }
+        val challenge = lock.withLock {
+            val existing = active?.takeIf { !it.work.isCompleted }
+            if (existing != null) {
+                existing.waiters++
+                existing
+            } else {
+                val work =
+                    scope.async(start = CoroutineStart.LAZY) {
+                        try {
+                            authentication.reverify(session)
+                            Result.success(Unit)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Result.failure(error)
                         }
-                    ActiveChallenge(work, waiters = 1).also {
-                        active = it
-                        work.start()
                     }
+                ActiveChallenge(work, waiters = 1).also {
+                    active = it
+                    work.start()
                 }
             }
+        }
         try {
             challenge.work.await().getOrThrow()
         } finally {

@@ -52,16 +52,15 @@ class MainActivityLaunchTest {
         assertEquals(R.string.asset_statements, resourceId)
 
         val statements = Json.parseToJsonElement(app.getString(resourceId)).jsonArray
-        val sites =
-            statements.map { entry ->
-                val statement = entry.jsonObject
-                val relations =
-                    statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
-                assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
-                val target = statement.getValue("target").jsonObject
-                assertEquals("web", target.getValue("namespace").jsonPrimitive.content)
-                target.getValue("site").jsonPrimitive.content
-            }
+        val sites = statements.map { entry ->
+            val statement = entry.jsonObject
+            val relations =
+                statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
+            val target = statement.getValue("target").jsonObject
+            assertEquals("web", target.getValue("namespace").jsonPrimitive.content)
+            target.getValue("site").jsonPrimitive.content
+        }
         assertEquals(listOf("https://okou.ai", "https://app.okou.ai"), sites)
     }
 
