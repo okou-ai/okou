@@ -983,21 +983,30 @@ function oauthAuthorizationParamsFromForm(
   form: CustomConnectorCreateForm,
   connector?: CustomConnectorResponse,
 ): Readonly<Record<string, string>> {
-  const authorizationParams = {
-    ...connector?.oauthConfig?.authorizationParams,
-  };
+  const knownParamNames = new Set([
+    "access_type",
+    "audience",
+    "prompt",
+    "resource",
+  ]);
+  const authorizationParams: Record<string, string> = {};
+  for (const [name, value] of Object.entries(
+    connector?.oauthConfig?.authorizationParams ?? {},
+  )) {
+    if (!knownParamNames.has(name)) {
+      authorizationParams[name] = value;
+    }
+  }
   const formParams = [
-    ["resource", form.oauthResource],
-    ["audience", form.oauthAudience],
     ["access_type", form.oauthAccessType],
+    ["audience", form.oauthAudience],
     ["prompt", form.oauthPrompt],
+    ["resource", form.oauthResource],
   ] as const;
   for (const [name, rawValue] of formParams) {
     const value = rawValue.trim();
     if (value) {
       authorizationParams[name] = value;
-    } else {
-      delete authorizationParams[name];
     }
   }
   return authorizationParams;

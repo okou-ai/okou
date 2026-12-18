@@ -773,22 +773,24 @@ test(
       const run = await connectorRun(fixture, connector.id);
 
       // Hang OIDC discovery until the bounded refresh-identity AbortSignal fires.
+      // Own the deferred with context.signal so TimeoutError is observed by the
+      // abort listener rather than reported as an unhandled deferred rejection.
       let discoveryAborted = false;
       server.use(
         http.get(
           "https://custom-oauth.example.test/.well-known/openid-configuration",
           ({ request }) => {
-            const stalled = createDeferredPromise<Response>(request.signal);
-            if (request.signal.aborted) {
+            const stalled = createDeferredPromise<Response>(context.signal);
+            const onAbort = () => {
               discoveryAborted = true;
+              if (!stalled.settled()) {
+                stalled.resolve(HttpResponse.error());
+              }
+            };
+            if (request.signal.aborted) {
+              onAbort();
             } else {
-              request.signal.addEventListener(
-                "abort",
-                () => {
-                  discoveryAborted = true;
-                },
-                { once: true },
-              );
+              request.signal.addEventListener("abort", onAbort, { once: true });
             }
             return stalled.promise;
           },

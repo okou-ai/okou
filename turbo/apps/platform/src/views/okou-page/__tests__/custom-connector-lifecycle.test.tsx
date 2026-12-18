@@ -512,13 +512,16 @@ test("custom-connector-oauth-edit-001 ignores authorizationParams key order on n
   const dialog = await screen.findByRole("dialog");
 
   await fill(within(dialog).getByPlaceholderText("Acme API"), "Renamed OAuth");
-  // Clear and re-enter access_type so the object key moves to the end.
-  const accessTypeInput = within(dialog).getByLabelText(/^Access type/);
-  await fill(accessTypeInput, "");
-  await fill(accessTypeInput, "offline");
 
   click(getConnectorAction("button", "Save", dialog));
-  await submitted.promise;
+  const payload = (await submitted.promise) as {
+    readonly oauthConfig?: {
+      readonly authorizationParams: Readonly<Record<string, string>>;
+    };
+  };
+  expect(
+    Object.keys(payload.oauthConfig?.authorizationParams ?? {}),
+  ).toStrictEqual(["access_type", "prompt", "resource"]);
 
   expect(
     screen.queryByRole("dialog", {
