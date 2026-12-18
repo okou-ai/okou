@@ -35,13 +35,12 @@ class SessionReverificationTest {
             ReverificationOutcome.Verified,
             classifyClerkReverificationResult(ClerkResult.success(ReverificationResult())),
         )
+        val cancelled =
+            ReverificationCancellationException::class.java.getDeclaredConstructor().newInstance()
         assertEquals(
             ReverificationOutcome.Cancelled,
             classifyClerkReverificationResult(
-                ClerkResult.Failure(
-                    error = null,
-                    throwable = ReverificationCancellationException(),
-                ),
+                ClerkResult.Failure(error = null, throwable = cancelled),
             ),
         )
         assertEquals(
