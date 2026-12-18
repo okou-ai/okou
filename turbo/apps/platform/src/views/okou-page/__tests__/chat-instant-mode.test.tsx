@@ -99,6 +99,7 @@ test.each(["complete", "streaming"])(
       expect(texts).toStrictEqual(["Triangles", "Squares"]);
     });
     expect(screen.queryByText(/Preview of/)).toBeNull();
+    expect(screen.queryByText("Working…")).toBeNull();
     click(await findFastControl("button", "Send"));
     await waitFor(() => {
       expect(sends).toMatchObject([
@@ -109,7 +110,10 @@ test.each(["complete", "streaming"])(
         },
       ]);
     });
-    await screen.findByText("Preview of Squares");
+    const preview = await screen.findByText("Preview of Squares");
+    const working = screen.getByText("Working…");
+    expect(working).toBeVisible();
+    expect(working).toAppearBefore(preview);
     release.resolve();
     await screen.findByText(
       phase === "streaming"
@@ -136,6 +140,8 @@ test.each(["complete", "streaming"])(
     );
     publishRunUpdate(thread.id);
     await screen.findByText("Four equal sides.");
+    expect(screen.queryByText("Working…")).toBeNull();
+    expect(screen.getByText(/^Working for /u)).toBeVisible();
     expect(screen.queryByText(/Preview of Squares/)).toBeNull();
   },
 );
