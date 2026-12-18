@@ -1,5 +1,4 @@
 import {
-  array,
   discriminatedUnion,
   enum as zEnum,
   literal,
@@ -13,73 +12,44 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import {
-  runnerGroupSchema,
-  runnerHeartbeatGenerationSchema,
-} from "./runner-primitives";
+import { runnerHeartbeatGenerationSchema } from "./runner-primitives";
 
 const sha256 = string().regex(/^[a-f0-9]{64}$/);
-const ownerId = string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const owner = { orgId: ownerId, userId: ownerId };
 const sourceRunId = uuid();
-const request = {
-  threadId: uuid(),
-  reuseKey: string().max(128),
+const runner = {
   profile: string().min(1).max(64),
   runnerId: uuid(),
   heartbeatGeneration: runnerHeartbeatGenerationSchema,
 };
 
-// A Thread can keep its Home across CLI switches. Session continuation is
-// decided separately from access to the archived files.
-export const homeBackupScopeSchema = object({
-  ...owner,
-  ...request,
-  sourceRunId,
-  runnerGroup: runnerGroupSchema,
-}).strict();
-
 // A Session-only fallback cannot attest that a full Home was preserved.
 export const homeBackupKindSchema = zEnum(["full", "session"]);
 
-// Return the quoted ETag header from each R2 UploadPart in part-number order.
-const partEtag = string().regex(/^"[a-f0-9]{32}"$/);
-// R2's per-request limit also applies to UploadPart.
+// R2's per-request limit for a single PutObject upload (5 GiB - 5 MiB).
 // https://developers.cloudflare.com/r2/platform/limits/
-const maxPartBytes = 5 * 1024 ** 3 - 5 * 1024 ** 2;
-const part = object({
-  bytes: number().int().positive().max(maxPartBytes),
-  sha256,
-}).strict();
+const maxObjectBytes = 5 * 1024 ** 3 - 5 * 1024 ** 2;
 const grant = object({
   url: url(),
   headers: record(string(), string()),
 });
 const body = discriminatedUnion("action", [
   object({
-    action: literal("prepare"),
-    ...request,
+    action: literal("upload"),
+    ...runner,
+    threadId: uuid(),
     sourceRunId,
     kind: homeBackupKindSchema,
-    parts: array(part).min(1).max(1000),
-  }).strict(),
-  object({
-    action: literal("commit"),
-    ...request,
-    sourceRunId,
-    uploadToken: string().min(1).max(8192),
-    partEtags: array(partEtag).min(1).max(1000),
+    bytes: number().int().positive().max(maxObjectBytes),
+    sha256,
   }).strict(),
   object({
     action: literal("read"),
-    ...request,
-    ...owner,
+    ...runner,
     runId: uuid(),
   }).strict(),
 ]);
 
 export type HomeBackupRequest = zInfer<typeof body>;
-export type HomeBackupScope = zInfer<typeof homeBackupScopeSchema>;
 
 export const runnerHomeBackupsContract = initContract().router({
   access: {
@@ -90,12 +60,11 @@ export const runnerHomeBackupsContract = initContract().router({
     responses: {
       200: discriminatedUnion("action", [
         object({
-          action: literal("prepare"),
-          uploadToken: string(),
-          parts: array(grant),
+          action: literal("upload"),
+          ...grant.shape,
         }),
-        // Prepare can also confirm an existing backup without staging parts.
-        object({ action: literal("commit") }),
+        // An identical or stronger backup for the same source Run already exists.
+        object({ action: literal("exists") }),
         object({
           action: literal("read"),
           metadata: object({ sourceRunId }).strict(),
@@ -105,7 +74,6 @@ export const runnerHomeBackupsContract = initContract().router({
       400: apiErrorSchema,
       401: apiErrorSchema,
       404: apiErrorSchema,
-      409: apiErrorSchema,
       500: apiErrorSchema,
     },
     summary: "Publish or read the single private Home backup for a Thread",

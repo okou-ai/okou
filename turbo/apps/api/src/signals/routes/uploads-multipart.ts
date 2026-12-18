@@ -62,7 +62,7 @@ const completeMultipartInner$ = command(
       return badRequestMessage("Multipart upload is incomplete");
     }
 
-    await get(completeMultipartS3Upload({ bucket, key, uploadId, parts }));
+    await get(completeMultipartS3Upload(bucket, key, uploadId, parts));
     signal.throwIfAborted();
 
     const completed = await set(

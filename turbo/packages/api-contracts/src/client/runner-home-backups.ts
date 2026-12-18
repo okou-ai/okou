@@ -15,7 +15,6 @@ export const runnerHomeBackupsContract: ClientDescriptor<
       400: true,
       401: true,
       404: true,
-      409: true,
       500: true,
     },
   },

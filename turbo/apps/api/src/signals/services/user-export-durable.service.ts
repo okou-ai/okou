@@ -1030,7 +1030,10 @@ const publishStep$ = command(
       }
       await get(
         completeMultipartS3Upload(
-          { bucket, key: state.resultKey, uploadId: state.uploadId, parts },
+          bucket,
+          state.resultKey,
+          state.uploadId,
+          parts,
           signal,
         ),
       );

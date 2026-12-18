@@ -1059,6 +1059,9 @@ export function generatePresignedPutUrl(
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
+    readonly checksumSha256?: string;
+    /** Omit for unconditional writes. null requires an absent destination. */
+    readonly expectedEtag?: string | null;
   } = {},
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1116,11 +1119,6 @@ export function generatePresignedUploadPartUrl(
   key: string,
   uploadId: string,
   partNumber: number,
-  options?: {
-    readonly expiresInSeconds: number;
-    readonly contentLength: number;
-    readonly checksumSha256: string;
-  },
 ): Computed<Promise<string>> {
   return computed((get): Promise<string> => {
     const client = get(s3ClientForBucket(bucket, true));
@@ -1131,18 +1129,8 @@ export function generatePresignedUploadPartUrl(
         Key: key,
         UploadId: uploadId,
         PartNumber: partNumber,
-        ContentLength: options?.contentLength,
-        ChecksumSHA256: options?.checksumSha256,
       }),
-      {
-        expiresIn: options?.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
-        ...(options
-          ? {
-              signableHeaders: new Set(["content-length"]),
-              unhoistableHeaders: new Set(["x-amz-checksum-sha256"]),
-            }
-          : {}),
-      },
+      { expiresIn: PRESIGNED_URL_TTL_SECONDS },
     );
   });
 }
@@ -1236,28 +1224,19 @@ export function tryListMultipartS3Parts(
 }
 
 export function completeMultipartS3Upload(
-  args: {
-    readonly bucket: string;
-    readonly key: string;
-    readonly uploadId: string;
-    readonly parts: readonly MultipartS3Part[];
-    /** Omit for unconditional writes. null requires an absent destination. */
-    readonly expectedEtag?: string | null;
-  },
+  bucket: string,
+  key: string,
+  uploadId: string,
+  parts: readonly MultipartS3Part[],
   signal?: AbortSignal,
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
-    const { bucket, key, uploadId, parts, expectedEtag } = args;
     const client = get(s3ClientForBucket(bucket));
     await client.send(
       new CompleteMultipartUploadCommand({
         Bucket: bucket,
         Key: key,
         UploadId: uploadId,
-        // R2 evaluates the destination condition atomically at completion.
-        // A condition on CreateMultipartUpload alone cannot fence replacements.
-        IfMatch: expectedEtag ?? undefined,
-        IfNoneMatch: expectedEtag === null ? "*" : undefined,
         MultipartUpload: {
           Parts: parts.map((part) => {
             return { ETag: part.etag, PartNumber: part.partNumber };
@@ -1298,6 +1277,8 @@ function generatePresignedPutUrlWithClient(
     readonly contentLength?: number;
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
+    readonly checksumSha256?: string;
+    readonly expectedEtag?: string | null;
   },
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1314,31 +1295,39 @@ function generatePresignedPutUrlWithClient(
     const metadataHeaders = options.metadata
       ? s3MetadataHeaders(options.metadata)
       : undefined;
+    const checksumSha256 = options.checksumSha256 ?? options.immutableChecksum;
+    const expectedEtag =
+      options.expectedEtag !== undefined
+        ? options.expectedEtag
+        : options.immutableChecksum
+          ? null
+          : undefined;
+    const conditionHeader =
+      expectedEtag === null
+        ? "if-none-match"
+        : expectedEtag !== undefined
+          ? "if-match"
+          : undefined;
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
       ContentType: contentType,
       Metadata: options.metadata,
       ContentLength: options.contentLength,
-      ...(options.immutableChecksum
-        ? { IfNoneMatch: "*", ChecksumSHA256: options.immutableChecksum }
-        : {}),
+      ...(expectedEtag === null ? { IfNoneMatch: "*" } : {}),
+      ...(typeof expectedEtag === "string" ? { IfMatch: expectedEtag } : {}),
+      ...(checksumSha256 ? { ChecksumSHA256: checksumSha256 } : {}),
     });
+    const signable = [
+      ...(options.contentLength !== undefined ? ["content-length"] : []),
+      ...(conditionHeader ? [conditionHeader, "content-type"] : []),
+    ];
     return getSignedUrl(client, command, {
       expiresIn: options.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
-      ...(options.contentLength === undefined
-        ? {}
-        : {
-            signableHeaders: new Set([
-              "content-length",
-              ...(options.immutableChecksum
-                ? ["if-none-match", "content-type"]
-                : []),
-            ]),
-          }),
+      ...(signable.length > 0 ? { signableHeaders: new Set(signable) } : {}),
       unhoistableHeaders: new Set([
         ...Object.keys(metadataHeaders ?? {}),
-        ...(options.immutableChecksum ? ["x-amz-checksum-sha256"] : []),
+        ...(checksumSha256 ? ["x-amz-checksum-sha256"] : []),
       ]),
     });
   });

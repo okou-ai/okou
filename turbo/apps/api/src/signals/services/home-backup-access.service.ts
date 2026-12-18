@@ -1,98 +1,113 @@
-import {
-  homeBackupScopeSchema,
-  type HomeBackupRequest,
-} from "@okouai/api-contracts/contracts/runner-home-backups";
+import type { HomeBackupRequest } from "@okouai/api-contracts/contracts/runner-home-backups";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { command } from "ccstate";
-import { and, eq, exists, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+import { object, string, uuid, type infer as zInfer } from "zod";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
   isOfficialRunnerGroup,
-  runnerReuseKey,
   runnerReuseStateFreshAfter,
 } from "./runner-reuse-preference";
 
+const ownerId = string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const homeBackupTargetSchema = object({
+  orgId: ownerId,
+  userId: ownerId,
+  threadId: uuid(),
+  sourceRunId: uuid(),
+}).strict();
+
+export type HomeBackupTarget = zInfer<typeof homeBackupTargetSchema>;
+
 // A Run owns its generation, but the host's shared disk survives a restart or
-// upgrade. Bind grants to the current collector on the recorded producer host.
-// The bounded heartbeat inventory can omit precisely the cold Homes GC selects.
-export const resolveHomeBackupScope$ = command(
-  async ({ get }, input: HomeBackupRequest, signal: AbortSignal) => {
+// upgrade. Authorize uploads for a live collector on the recorded producer host
+// (running or draining), and authorize reads only for the assigned active Run.
+export const resolveHomeBackupTarget$ = command(
+  async (
+    { get },
+    input: HomeBackupRequest,
+    signal: AbortSignal,
+  ): Promise<HomeBackupTarget | null> => {
     const db = get(db$);
     const producer = lastThreadRunMeta;
-    const assignment =
+    const freshAfter = runnerReuseStateFreshAfter(nowDate());
+    const [row] =
       input.action === "read"
-        ? exists(
-            db
-              .select({ id: activeAgentRuns.runId })
-              .from(activeAgentRuns)
-              .where(
-                and(
-                  eq(activeAgentRuns.runId, input.runId),
-                  eq(activeAgentRuns.chatThreadId, chatThreads.id),
-                  eq(activeAgentRuns.orgId, chatThreads.orgId),
-                  eq(activeAgentRuns.userId, chatThreads.userId),
-                  eq(activeAgentRuns.status, "running"),
-                  isNull(activeAgentRuns.runnerCancellationMode),
-                  eq(activeAgentRuns.runnerGroup, runnerState.runnerGroup),
-                  eq(activeAgentRuns.runnerId, runnerState.runnerId),
-                  eq(
-                    activeAgentRuns.runnerHeartbeatGeneration,
-                    runnerState.heartbeatGeneration,
-                  ),
-                  sql`${activeAgentRuns.launchSnapshot}->>'runnerProfile' = ${input.profile}`,
-                ),
+        ? await db
+            .select({
+              threadId: chatThreads.id,
+              orgId: chatThreads.orgId,
+              userId: chatThreads.userId,
+              sourceRunId: producer.lastRunId,
+              runnerGroup: producer.runnerGroup,
+            })
+            .from(activeAgentRuns)
+            .innerJoin(
+              chatThreads,
+              and(
+                eq(chatThreads.id, activeAgentRuns.chatThreadId),
+                eq(chatThreads.orgId, activeAgentRuns.orgId),
+                eq(chatThreads.userId, activeAgentRuns.userId),
               ),
-          )
-        : and(
-            eq(producer.lastRunId, input.sourceRunId),
-            eq(runnerState.mode, "running"),
-            ne(producer.runnerHostname, ""),
-            eq(runnerState.runnerHostname, producer.runnerHostname),
-          );
-
-    const [row] = await db
-      .select({
-        threadId: chatThreads.id,
-        orgId: chatThreads.orgId,
-        userId: chatThreads.userId,
-        sourceRunId: producer.lastRunId,
-        profile: producer.runnerProfile,
-        runnerId: runnerState.runnerId,
-        heartbeatGeneration: runnerState.heartbeatGeneration,
-        runnerGroup: producer.runnerGroup,
-      })
-      .from(chatThreads)
-      .innerJoin(producer, eq(producer.chatThreadId, chatThreads.id))
-      .innerJoin(runnerState, eq(runnerState.runnerId, input.runnerId))
-      .where(
-        and(
-          eq(chatThreads.id, input.threadId),
-          eq(producer.runnerProfile, input.profile),
-          eq(runnerState.runnerGroup, producer.runnerGroup),
-          eq(runnerState.heartbeatGeneration, input.heartbeatGeneration),
-          gt(runnerState.lastSeenAt, runnerReuseStateFreshAfter(nowDate())),
-          assignment,
-        ),
-      );
+            )
+            .innerJoin(producer, eq(producer.chatThreadId, chatThreads.id))
+            .innerJoin(runnerState, eq(runnerState.runnerId, input.runnerId))
+            .where(
+              and(
+                eq(activeAgentRuns.runId, input.runId),
+                eq(activeAgentRuns.status, "running"),
+                isNull(activeAgentRuns.runnerCancellationMode),
+                eq(activeAgentRuns.runnerId, runnerState.runnerId),
+                eq(
+                  activeAgentRuns.runnerHeartbeatGeneration,
+                  runnerState.heartbeatGeneration,
+                ),
+                eq(activeAgentRuns.runnerGroup, runnerState.runnerGroup),
+                sql`${activeAgentRuns.launchSnapshot}->>'runnerProfile' = ${input.profile}`,
+                eq(producer.runnerProfile, input.profile),
+                eq(runnerState.runnerGroup, producer.runnerGroup),
+                eq(runnerState.heartbeatGeneration, input.heartbeatGeneration),
+                gt(runnerState.lastSeenAt, freshAfter),
+              ),
+            )
+        : await db
+            .select({
+              threadId: chatThreads.id,
+              orgId: chatThreads.orgId,
+              userId: chatThreads.userId,
+              sourceRunId: producer.lastRunId,
+              runnerGroup: producer.runnerGroup,
+            })
+            .from(chatThreads)
+            .innerJoin(producer, eq(producer.chatThreadId, chatThreads.id))
+            .innerJoin(runnerState, eq(runnerState.runnerId, input.runnerId))
+            .where(
+              and(
+                eq(chatThreads.id, input.threadId),
+                eq(producer.lastRunId, input.sourceRunId),
+                eq(producer.runnerProfile, input.profile),
+                ne(producer.runnerHostname, ""),
+                eq(runnerState.runnerGroup, producer.runnerGroup),
+                eq(runnerState.runnerHostname, producer.runnerHostname),
+                eq(runnerState.heartbeatGeneration, input.heartbeatGeneration),
+                inArray(runnerState.mode, ["running", "draining"]),
+                gt(runnerState.lastSeenAt, freshAfter),
+              ),
+            );
     signal.throwIfAborted();
-    if (
-      !row ||
-      !row.runnerGroup ||
-      !isOfficialRunnerGroup(row.runnerGroup) ||
-      input.reuseKey !== runnerReuseKey(row.threadId) ||
-      (input.action === "read" &&
-        (input.userId !== row.userId || input.orgId !== row.orgId))
-    ) {
+    if (!row || !row.runnerGroup || !isOfficialRunnerGroup(row.runnerGroup)) {
       return null;
     }
-    const scope = homeBackupScopeSchema.safeParse({
-      ...row,
-      reuseKey: input.reuseKey,
+    const target = homeBackupTargetSchema.safeParse({
+      orgId: row.orgId,
+      userId: row.userId,
+      threadId: row.threadId,
+      sourceRunId: row.sourceRunId,
     });
-    return scope.success ? scope.data : null;
+    return target.success ? target.data : null;
   },
 );
