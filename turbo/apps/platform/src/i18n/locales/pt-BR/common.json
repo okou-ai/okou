@@ -3355,6 +3355,7 @@
         },
         "prefixes": "Prefixos",
         "prefixesHint": "(um por linha, somente https)",
+        "publicClientNoSecret": "Nenhuma (cliente público)",
         "queryParamName": "Nome do parâmetro de consulta",
         "queryParamTemplate": "Modelo de valor",
         "recommended": "(Recomendado)",

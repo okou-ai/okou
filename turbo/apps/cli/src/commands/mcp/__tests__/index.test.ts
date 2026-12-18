@@ -2050,6 +2050,90 @@ describe("okou mcp command", () => {
     ).toHaveLength(1);
   });
 
+  it("retries once on HTTP 401 and succeeds after proxy token refresh", async () => {
+    stubConnectorList();
+    let callAttempts = 0;
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "search", inputSchema: { type: "object" } }]],
+      callResponse: (requestId) => {
+        callAttempts += 1;
+        if (callAttempts === 1) {
+          return new HttpResponse("expired-upstream-token", { status: 401 });
+        }
+        return HttpResponse.json({
+          jsonrpc: "2.0",
+          id: requestId,
+          result: {
+            resultType: "complete",
+            content: [{ type: "text", text: "recovered after refresh" }],
+          },
+        });
+      },
+    });
+
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "_acme-mcp",
+      "search",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+
+    expect(process.exitCode).toBeUndefined();
+    expect(
+      seen.filter((request) => {
+        return request.method === "tools/call";
+      }),
+    ).toHaveLength(2);
+    expect(outputText(consoleLog)).toContain("recovered after refresh");
+  });
+
+  it("stops after one HTTP 401 retry and reports a safe authentication error without leaking upstream body", async () => {
+    stubConnectorList();
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "search", inputSchema: { type: "object" } }]],
+      callResponse: () => {
+        return new HttpResponse("secret-upstream-auth-detail", { status: 401 });
+      },
+    });
+
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "_acme-mcp",
+      "search",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+
+    expect(process.exitCode).toBe(1);
+    expect(
+      seen.filter((request) => {
+        return request.method === "tools/call";
+      }),
+    ).toHaveLength(2);
+    expect(consoleLog).toHaveBeenCalledWith(
+      JSON.stringify({
+        status: "error",
+        error: {
+          kind: "transport",
+          code: "unauthorized",
+          message:
+            "MCP server rejected authentication (HTTP 401). Reconnect the connector account and try again.",
+          retryable: false,
+        },
+      }),
+    );
+    expect(outputText(consoleLog)).not.toContain("secret-upstream-auth-detail");
+  });
+
   it("preserves structured tool errors and the raw human payload", async () => {
     const toolError = {
       content: [{ type: "text", text: "limit is too large" }],

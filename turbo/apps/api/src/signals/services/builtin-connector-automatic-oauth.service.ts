@@ -1228,9 +1228,11 @@ export const resolveBuiltinConnectorAutomaticMcpCredential = command(
     if (!access) {
       return await set(markReconnect$, account.id, signal);
     }
-    // Providers may omit refresh tokens: use a still-valid access token until expiry.
+    // Providers may omit refresh tokens: use a still-valid access token until expiry,
+    // including after an upstream 401 force-refresh trigger, so a single 401 does not
+    // permanently poison a non-refreshable account.
     if (
-      !args.forceRefresh &&
+      (!args.forceRefresh || !refresh) &&
       accessTokenRemainsValid(account.tokenExpiresAt, refresh ? 60_000 : 0)
     ) {
       return {

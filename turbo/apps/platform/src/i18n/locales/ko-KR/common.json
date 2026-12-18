@@ -3281,6 +3281,7 @@
         },
         "prefixes": "접두사",
         "prefixesHint": "(한 줄에 하나씩, https만)",
+        "publicClientNoSecret": "없음 (공개 클라이언트)",
         "queryParamName": "쿼리 매개변수 이름",
         "queryParamTemplate": "값 템플릿",
         "recommended": "(권장)",

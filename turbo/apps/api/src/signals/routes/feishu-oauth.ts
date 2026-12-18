@@ -939,7 +939,7 @@ const prepareClaimedFeishuOAuth$ = command(
       decryptCustomConnectorOAuth2Credentials(connector, featureContext),
     );
     signal.throwIfAborted();
-    if (!credentials) {
+    if (!credentials || credentials.clientSecret === null) {
       return {
         response: completionErrorResponse(
           `Could not read ${FEISHU_PLATFORMS[platform].name} OAuth client credentials.`,
@@ -952,7 +952,10 @@ const prepareClaimedFeishuOAuth$ = command(
       connector,
       installation,
       featureContext,
-      credentials,
+      credentials: {
+        clientId: credentials.clientId,
+        clientSecret: credentials.clientSecret,
+      },
       code: input.code,
     };
   },

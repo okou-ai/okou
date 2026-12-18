@@ -3305,6 +3305,7 @@
         },
         "prefixes": "Prefixes",
         "prefixesHint": "(one per line, https only)",
+        "publicClientNoSecret": "None (public client)",
         "queryParamName": "Query parameter name",
         "queryParamTemplate": "Value template",
         "recommended": "(Recommended)",

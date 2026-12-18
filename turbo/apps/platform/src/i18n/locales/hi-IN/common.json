@@ -3307,6 +3307,7 @@
         },
         "prefixes": "उपसर्गों",
         "prefixesHint": "(प्रति पंक्ति एक, केवल https)",
+        "publicClientNoSecret": "कोई नहीं (पब्लिक क्लाइंट)",
         "queryParamName": "क्वेरी पैरामीटर नाम",
         "queryParamTemplate": "मान टेम्पलेट",
         "recommended": "(अनुशंसित)",

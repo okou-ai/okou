@@ -16,7 +16,7 @@ import { orgCustomConnectors } from "./org-custom-connector";
 export type OrgCustomConnectorOAuthProviderAdapter = "standard" | "feishu";
 export type OrgCustomConnectorOAuthPkceMethod = "none" | "S256";
 export type OrgCustomConnectorOAuthTokenEndpointAuthMethod =
-  "client_secret_basic" | "client_secret_post";
+  "none" | "client_secret_basic" | "client_secret_post";
 
 /**
  * Organization-owned OAuth application configuration for a custom connector.
@@ -33,7 +33,7 @@ export const orgCustomConnectorOauthConfigs = pgTable(
       .$type<OrgCustomConnectorOAuthProviderAdapter>()
       .notNull(),
     clientId: varchar("client_id", { length: 255 }).notNull(),
-    encryptedClientSecret: text("encrypted_client_secret").notNull(),
+    encryptedClientSecret: text("encrypted_client_secret"),
     authorizationUrl: text("authorization_url").notNull(),
     tokenUrl: text("token_url").notNull(),
     tokenEndpointAuthMethod: varchar("token_endpoint_auth_method", {
@@ -72,9 +72,18 @@ export const orgCustomConnectorOauthConfigs = pgTable(
       ),
       check(
         "chk_org_custom_connector_oauth_configs_token_auth_method",
-        sql`${table.tokenEndpointAuthMethod} IN (
-          'client_secret_basic',
-          'client_secret_post'
+        sql`(
+          (
+            ${table.tokenEndpointAuthMethod} = 'none'
+            AND ${table.encryptedClientSecret} IS NULL
+            AND ${table.pkceMethod} = 'S256'
+          ) OR (
+            ${table.tokenEndpointAuthMethod} IN (
+              'client_secret_basic',
+              'client_secret_post'
+            )
+            AND ${table.encryptedClientSecret} IS NOT NULL
+          )
         )`,
       ),
     ];

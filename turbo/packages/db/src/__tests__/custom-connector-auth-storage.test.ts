@@ -60,6 +60,9 @@ describe("custom connector auth storage schema", () => {
     expect(definitionSql).toContain("\"fields\" = '[]'::jsonb");
 
     expect(orgCustomConnectorOauthConfigs.connectorId.primary).toBe(true);
+    expect(orgCustomConnectorOauthConfigs.encryptedClientSecret.notNull).toBe(
+      false,
+    );
     expect(oauthConfig.foreignKeys).toHaveLength(1);
     expect(oauthConfig.foreignKeys[0]?.onDelete).toBe("cascade");
     expect(names(oauthConfig.checks)).toEqual(
@@ -68,6 +71,27 @@ describe("custom connector auth storage schema", () => {
         "chk_org_custom_connector_oauth_configs_pkce_method",
         "chk_org_custom_connector_oauth_configs_token_auth_method",
       ]),
+    );
+    const tokenAuthMethodCheck = oauthConfig.checks.find((check) => {
+      return (
+        check.name ===
+        "chk_org_custom_connector_oauth_configs_token_auth_method"
+      );
+    });
+    expect(tokenAuthMethodCheck).toBeDefined();
+    if (!tokenAuthMethodCheck) {
+      throw new Error("Missing OAuth token auth method check");
+    }
+    const tokenAuthMethodSql = dialect.sqlToQuery(
+      tokenAuthMethodCheck.value,
+    ).sql;
+    expect(tokenAuthMethodSql).toContain(
+      "\"token_endpoint_auth_method\" = 'none'",
+    );
+    expect(tokenAuthMethodSql).toContain('"encrypted_client_secret" IS NULL');
+    expect(tokenAuthMethodSql).toContain("\"pkce_method\" = 'S256'");
+    expect(tokenAuthMethodSql).toContain(
+      '"encrypted_client_secret" IS NOT NULL',
     );
   });
 

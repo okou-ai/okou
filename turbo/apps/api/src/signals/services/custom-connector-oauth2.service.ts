@@ -39,10 +39,7 @@ import {
 } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
-import {
-  mcpOAuthScopeListSchema,
-  mcpOAuthScopeTokenSchema,
-} from "@okouai/api-contracts/contracts/mcp-connectors";
+import { mcpOAuthScopeListSchema } from "@okouai/api-contracts/contracts/mcp-connectors";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { prepareCustomConnectorNetworkFetch$ } from "./custom-connector-network-authority.service";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
@@ -230,13 +227,29 @@ export function isCustomConnectorAutomaticOAuthStateContext(
   return context.authMode === "automatic";
 }
 
+export type CustomConnectorOAuthTokenResponseErrorCode =
+  "invalid_response" | "invalid_access_token" | "invalid_expires_in";
+
+export class CustomConnectorOAuthTokenResponseError extends Error {
+  readonly code: CustomConnectorOAuthTokenResponseErrorCode;
+
+  constructor(
+    code: CustomConnectorOAuthTokenResponseErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CustomConnectorOAuthTokenResponseError";
+    this.code = code;
+  }
+}
+
 const oauthTokenResponseSchema = object({
   access_token: string().min(1),
-  refresh_token: string().min(1).nullable().optional(),
-  id_token: string().min(1).nullable().optional(),
-  token_type: string().min(1).optional(),
-  expires_in: union([number(), string()]).optional(),
-  scope: string().trim().min(1).optional(),
+  refresh_token: string().nullable().optional(),
+  id_token: string().nullable().optional(),
+  token_type: string().nullable().optional(),
+  expires_in: union([number(), string()]).nullable().optional(),
+  scope: string().nullable().optional(),
 });
 
 const oauthTokenErrorResponseSchema = object({
@@ -255,7 +268,7 @@ export interface CustomConnectorOAuthTokenResult {
 
 interface OAuthClientCredentials {
   readonly clientId: string;
-  readonly clientSecret: string;
+  readonly clientSecret: string | null;
 }
 
 interface PublicHttpsResponse {
@@ -274,13 +287,30 @@ function tokenResponseData(response: PublicHttpsResponse): unknown {
   return Object.fromEntries(new URLSearchParams(response.body));
 }
 
-function expiresInSeconds(value: number | string | undefined): number | null {
-  if (value === undefined) {
+function normalizeOptionalTokenString(
+  value: string | null | undefined,
+): string | null {
+  if (value === undefined || value === null || value.trim().length === 0) {
     return null;
   }
-  const seconds = typeof value === "number" ? value : Number(value);
+  return value;
+}
+
+function expiresInSeconds(
+  value: number | string | null | undefined,
+): number | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value === "string" && value.trim().length === 0) {
+    return null;
+  }
+  const seconds = typeof value === "number" ? value : Number(value.trim());
   if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error("OAuth token response has an invalid expires_in value");
+    throw new CustomConnectorOAuthTokenResponseError(
+      "invalid_expires_in",
+      "OAuth token response has an invalid expires_in value",
+    );
   }
   return seconds;
 }
@@ -296,7 +326,17 @@ function hasHttpHeaderControlCharacter(value: string): boolean {
 }
 
 function oauthScopeTokens(scope: string): readonly string[] {
-  return scope.split(/\s+/u);
+  return scope.trim().split(/\s+/u).filter(Boolean);
+}
+
+function normalizeOAuthScopes(
+  scope: string | null | undefined,
+): readonly string[] | null {
+  if (scope === undefined || scope === null) {
+    return null;
+  }
+  const trimmed = scope.trim();
+  return trimmed.length === 0 ? null : oauthScopeTokens(trimmed);
 }
 
 function customConnectorOAuth2AuthorizationScopes(
@@ -339,32 +379,44 @@ function tokenResult(
     tokenResponseData(response),
   );
   if (!parsed.success) {
-    throw new Error("OAuth token response is invalid");
+    throw new CustomConnectorOAuthTokenResponseError(
+      "invalid_response",
+      "OAuth token response is invalid",
+    );
   }
   if (hasHttpHeaderControlCharacter(parsed.data.access_token)) {
-    throw new Error("OAuth token response contains an invalid access token");
+    throw new CustomConnectorOAuthTokenResponseError(
+      "invalid_access_token",
+      "OAuth token response contains an invalid access token",
+    );
   }
   const expiresIn = expiresInSeconds(parsed.data.expires_in);
   return {
     accessToken: parsed.data.access_token,
-    refreshToken: parsed.data.refresh_token ?? null,
-    idToken: parsed.data.id_token ?? null,
+    refreshToken: normalizeOptionalTokenString(parsed.data.refresh_token),
+    idToken: normalizeOptionalTokenString(parsed.data.id_token),
     expiresAt:
       expiresIn === null
         ? null
         : new Date(nowDate().getTime() + expiresIn * 1000),
-    scopes:
-      parsed.data.scope === undefined
-        ? null
-        : oauthScopeTokens(parsed.data.scope),
+    scopes: normalizeOAuthScopes(parsed.data.scope),
   };
 }
 
 function tokenRequestAuthentication(args: {
   readonly config: CustomConnectorOAuthConfigRow;
-  readonly clientSecret: string;
+  readonly clientSecret: string | null;
   readonly form: URLSearchParams;
 }): string | undefined {
+  if (args.config.tokenEndpointAuthMethod === "none") {
+    args.form.set("client_id", args.config.clientId);
+    return undefined;
+  }
+  if (args.clientSecret === null) {
+    throw new Error(
+      "OAuth client secret is required for confidential client authentication",
+    );
+  }
   if (args.config.tokenEndpointAuthMethod === "client_secret_post") {
     args.form.set("client_id", args.config.clientId);
     args.form.set("client_secret", args.clientSecret);
@@ -380,7 +432,7 @@ async function requestToken(
   args: {
     readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
-    readonly clientSecret: string;
+    readonly clientSecret: string | null;
     readonly form: URLSearchParams;
   },
   signal: AbortSignal,
@@ -486,7 +538,7 @@ async function requestAndEnrichStaticCustomOAuthToken(
   args: {
     readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
-    readonly clientSecret: string;
+    readonly clientSecret: string | null;
     readonly form: URLSearchParams;
   },
   signal: AbortSignal,
@@ -508,11 +560,21 @@ async function requestAndEnrichStaticCustomOAuthToken(
   };
 }
 
+function applyStaticOAuthTokenResource(
+  form: URLSearchParams,
+  config: CustomConnectorOAuthConfigRow,
+): void {
+  const resource = config.authorizationParams.resource;
+  if (resource) {
+    form.set("resource", resource);
+  }
+}
+
 export async function exchangeStandardCustomConnectorOAuth2Code(
   args: {
     readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
-    readonly clientSecret: string;
+    readonly clientSecret: string | null;
     readonly code: string;
     readonly codeVerifier: string | null;
     readonly redirectUri: string;
@@ -527,6 +589,7 @@ export async function exchangeStandardCustomConnectorOAuth2Code(
   if (args.codeVerifier) {
     form.set("code_verifier", args.codeVerifier);
   }
+  applyStaticOAuthTokenResource(form, args.config);
   return await requestAndEnrichStaticCustomOAuthToken(
     { ...args, form },
     signal,
@@ -537,12 +600,15 @@ async function refreshCustomConnectorOAuth2Token(
   args: {
     readonly fetchFn: FetchLike;
     readonly config: CustomConnectorOAuthConfigRow;
-    readonly clientSecret: string;
+    readonly clientSecret: string | null;
     readonly refreshToken: string;
   },
   signal: AbortSignal,
 ): Promise<CustomConnectorOAuthTokenResult> {
   if (args.config.providerAdapter === "feishu") {
+    if (args.clientSecret === null) {
+      throw new Error("Feishu OAuth client secret is missing");
+    }
     return await runFeishuOAuthTokenRequest(
       refreshFeishuOAuthToken(
         {
@@ -560,6 +626,7 @@ async function refreshCustomConnectorOAuth2Token(
     grant_type: "refresh_token",
     refresh_token: args.refreshToken,
   });
+  applyStaticOAuthTokenResource(form, args.config);
   return await requestAndEnrichStaticCustomOAuthToken(
     { ...args, form },
     signal,
@@ -579,6 +646,7 @@ function buildCustomConnectorOAuth2AuthorizationUrl(args: {
   readonly redirectUri: string;
   readonly state: string;
   readonly codeVerifier: string | null;
+  readonly scopes?: readonly string[];
 }): string {
   const url = new URL(args.config.authorizationUrl);
   for (const [name, value] of Object.entries(args.config.authorizationParams)) {
@@ -588,8 +656,9 @@ function buildCustomConnectorOAuth2AuthorizationUrl(args: {
   url.searchParams.set("client_id", args.config.clientId);
   url.searchParams.set("redirect_uri", args.redirectUri);
   url.searchParams.set("state", args.state);
-  if (args.config.scopes.length > 0) {
-    url.searchParams.set("scope", args.config.scopes.join(" "));
+  const scopes = args.scopes ?? args.config.scopes;
+  if (scopes.length > 0) {
+    url.searchParams.set("scope", scopes.join(" "));
   } else {
     url.searchParams.delete("scope");
   }
@@ -1241,17 +1310,22 @@ export const startCustomConnectorOAuth2$ = command(
   },
 );
 
-function automaticOAuthReauthorizationScopes(
+function parsedStoredOAuthScopes(raw: string | null): readonly string[] {
+  if (!raw) {
+    return [];
+  }
+  const parsed = array(string().min(1)).safeParse(safeJsonParse(raw));
+  return parsed.success ? parsed.data : [];
+}
+
+function mcpOAuthReauthorizationScopes(
+  baseScopes: readonly string[],
   connection: Pick<StoredConnection, "oauthScopes">,
   challengedScopes: readonly string[],
 ): readonly string[] | null {
-  const storedScopes = connection.oauthScopes
-    ? array(mcpOAuthScopeTokenSchema)
-        .max(100)
-        .parse(safeJsonParse(connection.oauthScopes))
-    : [];
+  const storedScopes = parsedStoredOAuthScopes(connection.oauthScopes);
   const parsed = mcpOAuthScopeListSchema.safeParse([
-    ...new Set([...storedScopes, ...challengedScopes]),
+    ...new Set([...baseScopes, ...storedScopes, ...challengedScopes]),
   ]);
   return parsed.success ? parsed.data : null;
 }
@@ -1264,15 +1338,13 @@ function automaticOAuthReauthorizationFailure(error: unknown) {
   });
 }
 
-function automaticOAuthReauthorizationUnavailable(
-  target: "account" | "connector",
-) {
+function mcpOAuthReauthorizationUnavailable(target: "account" | "connector") {
   return conflict(
     `MCP OAuth reauthorization is unavailable for this ${target}`,
   );
 }
 
-interface AutomaticOAuthReauthorizationArgs {
+interface McpOAuthReauthorizationArgs {
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -1289,7 +1361,7 @@ function automaticReauthorizationClient() {
   return { clientMetadata, redirectUri };
 }
 
-function automaticOAuthConnectionUsable(
+function oauthConnectionUsableForReauthorization(
   connection: StoredConnection | null,
 ): connection is StoredConnection {
   return (
@@ -1300,10 +1372,111 @@ function automaticOAuthConnectionUsable(
   );
 }
 
-export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
+function isReauthorizableStaticMcpOAuthConnector(
+  connector: CustomConnectorRow,
+): connector is CustomConnectorRow & {
+  readonly kind: "mcp";
+  readonly authMode: "oauth";
+  readonly oauthConfig: CustomConnectorOAuthConfigRow;
+} {
+  return (
+    connector.kind === "mcp" &&
+    isCustomOAuthConnector(connector) &&
+    !isIntegrationManagedCustomConnector(connector) &&
+    connector.oauthConfig.providerAdapter === "standard"
+  );
+}
+
+const startStaticMcpOAuthReauthorization$ = command(
+  async (
+    { set },
+    args: McpOAuthReauthorizationArgs & {
+      readonly connector: CustomConnectorRow & {
+        readonly kind: "mcp";
+        readonly authMode: "oauth";
+        readonly oauthConfig: CustomConnectorOAuthConfigRow;
+      };
+    },
+    signal: AbortSignal,
+  ) => {
+    const { connector } = args;
+    const connection = await set(loadCustomOAuthConnection$, {
+      dbMode: "write",
+      orgId: args.orgId,
+      userId: args.userId,
+      customConnectorId: connector.id,
+      memberConnectorId: args.connectionId,
+      storageVersion: connector.storageVersion,
+      definitionAuthMode: "oauth",
+    });
+    signal.throwIfAborted();
+    if (!oauthConnectionUsableForReauthorization(connection)) {
+      return mcpOAuthReauthorizationUnavailable("account");
+    }
+    const scopes = mcpOAuthReauthorizationScopes(
+      connector.oauthConfig.scopes,
+      connection,
+      args.scopes,
+    );
+    if (!scopes) {
+      return badRequestMessage("MCP OAuth scope request is too large");
+    }
+    const { redirectUri } = automaticReauthorizationClient();
+    const state = generateConnectorOAuthState();
+    const codeVerifier =
+      connector.oauthConfig.pkceMethod === "S256" ? createPkceVerifier() : null;
+    const authorizationUrl = buildCustomConnectorOAuth2AuthorizationUrl({
+      config: connector.oauthConfig,
+      redirectUri,
+      state,
+      codeVerifier,
+      scopes,
+    });
+    const persisted = await set(
+      persistCustomConnectorOAuthStart$,
+      {
+        connector,
+        args: {
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorId: args.connectorId,
+          redirectUri,
+          account: {
+            intent: "reconnect",
+            connectionId: args.connectionId,
+          },
+        },
+        prepared: {
+          authMode: "oauth",
+          redirectUri,
+          state,
+          authorizationUrl,
+          codeVerifier,
+          oauthRequestedScopes: scopes.join(" "),
+          context: {
+            version: 2,
+            authMode: "oauth",
+            connectorId: connector.id,
+            storageVersion: connector.storageVersion,
+          },
+        },
+      },
+      signal,
+    );
+    if (persisted.kind !== "ready") {
+      return mcpOAuthReauthorizationUnavailable("account");
+    }
+    return {
+      authorizationUrl,
+      expiresAt: persisted.expiresAt.toISOString(),
+    };
+  },
+);
+
+export const startCustomConnectorMcpOAuthReauthorization$ = command(
   async (
     { get, set },
-    args: AutomaticOAuthReauthorizationArgs,
+    args: McpOAuthReauthorizationArgs,
     signal: AbortSignal,
   ) => {
     const connector = await get(
@@ -1314,8 +1487,18 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
       }),
     );
     signal.throwIfAborted();
-    if (!connector || !isAutomaticOAuthConnector(connector)) {
-      return automaticOAuthReauthorizationUnavailable("connector");
+    if (!connector) {
+      return mcpOAuthReauthorizationUnavailable("connector");
+    }
+    if (isReauthorizableStaticMcpOAuthConnector(connector)) {
+      return await set(
+        startStaticMcpOAuthReauthorization$,
+        { ...args, connector },
+        signal,
+      );
+    }
+    if (!isAutomaticOAuthConnector(connector)) {
+      return mcpOAuthReauthorizationUnavailable("connector");
     }
     const featureContext = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
@@ -1331,8 +1514,8 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
       definitionAuthMode: "automatic",
     });
     signal.throwIfAborted();
-    if (!automaticOAuthConnectionUsable(connection)) {
-      return automaticOAuthReauthorizationUnavailable("account");
+    if (!oauthConnectionUsableForReauthorization(connection)) {
+      return mcpOAuthReauthorizationUnavailable("account");
     }
     const binding = await set(
       readCustomConnectorAutomaticOAuthBinding$,
@@ -1340,9 +1523,9 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
     );
     signal.throwIfAborted();
     if (!binding || binding.customConnectorId !== connector.id) {
-      return automaticOAuthReauthorizationUnavailable("account");
+      return mcpOAuthReauthorizationUnavailable("account");
     }
-    const scopes = automaticOAuthReauthorizationScopes(connection, args.scopes);
+    const scopes = mcpOAuthReauthorizationScopes([], connection, args.scopes);
     if (!scopes) {
       return badRequestMessage("MCP OAuth scope request is too large");
     }
@@ -1402,7 +1585,7 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
       signal,
     );
     if (persisted.kind !== "ready") {
-      return automaticOAuthReauthorizationUnavailable("account");
+      return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
       authorizationUrl: prepared.authorizationUrl,
@@ -1454,6 +1637,18 @@ export async function decryptCustomConnectorOAuth2Credentials(
   featureContext: FeatureSwitchContext,
 ): Promise<OAuthClientCredentials | null> {
   if (!connector.oauthConfig) {
+    return null;
+  }
+  if (connector.oauthConfig.tokenEndpointAuthMethod === "none") {
+    if (connector.oauthConfig.encryptedClientSecret !== null) {
+      return null;
+    }
+    return {
+      clientId: connector.oauthConfig.clientId,
+      clientSecret: null,
+    };
+  }
+  if (connector.oauthConfig.encryptedClientSecret === null) {
     return null;
   }
   return {
@@ -2254,10 +2449,10 @@ const resolveCustomConnectorOAuth2AccessToken$ = command(
     }
     const accessToken = storedConnectionAccessToken(connection);
     if (
-      !args.forceRefresh &&
       !connection.needsReconnect &&
       accessToken.kind === "available" &&
-      connectionAccessTokenIsCurrent(connection)
+      connectionAccessTokenIsCurrent(connection) &&
+      (!args.forceRefresh || !connection.encryptedRefreshToken)
     ) {
       return accessToken;
     }

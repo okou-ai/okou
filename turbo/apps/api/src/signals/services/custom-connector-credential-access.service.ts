@@ -387,7 +387,7 @@ function currentCustomConnectorStoredConnectionIsRuntimeAvailable(
           ? connection.tokenExpiresAt
           : null,
       now,
-      isRefreshable: connection.storedAuthMethod === "oauth",
+      isRefreshable: connection.hasRefreshToken,
     }) === "available"
   );
 }

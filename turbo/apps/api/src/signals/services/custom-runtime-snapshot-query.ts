@@ -41,7 +41,7 @@ const providerAdapterDecoder = zodEnumDriverValueDecoder(
   zEnum(["standard", "feishu"]),
 );
 const tokenAuthMethodDecoder = zodEnumDriverValueDecoder(
-  zEnum(["client_secret_basic", "client_secret_post"]),
+  zEnum(["none", "client_secret_basic", "client_secret_post"]),
 );
 const pkceDecoder = zodEnumDriverValueDecoder(zEnum(["none", "S256"]));
 const storageKindDecoder = zodEnumDriverValueDecoder(
@@ -631,25 +631,38 @@ function customRuntimeDefinitionFromRow(row: SnapshotRow) {
     oauthConfig:
       row.oauth_connectorId === null
         ? null
-        : {
-            connectorId: requiredSlot(row.oauth_connectorId),
-            orgId: requiredSlot(row.oauth_orgId),
-            providerAdapter: requiredSlot(row.oauth_providerAdapter),
-            clientId: requiredSlot(row.oauth_clientId),
-            encryptedClientSecret: requiredSlot(
-              row.oauth_encryptedClientSecret,
-            ),
-            authorizationUrl: requiredSlot(row.oauth_authorizationUrl),
-            tokenUrl: requiredSlot(row.oauth_tokenUrl),
-            tokenEndpointAuthMethod: requiredSlot(
+        : (() => {
+            const tokenEndpointAuthMethod = requiredSlot(
               row.oauth_tokenEndpointAuthMethod,
-            ),
-            pkceMethod: requiredSlot(row.oauth_pkceMethod),
-            scopes: requiredSlot(row.oauth_scopes),
-            authorizationParams: requiredSlot(row.oauth_authorizationParams),
-            createdAt: requiredSlot(row.oauth_createdAt),
-            updatedAt: requiredSlot(row.oauth_updatedAt),
-          },
+            );
+            const encryptedClientSecret =
+              tokenEndpointAuthMethod === "none"
+                ? null
+                : requiredSlot(row.oauth_encryptedClientSecret);
+            if (
+              tokenEndpointAuthMethod === "none" &&
+              row.oauth_encryptedClientSecret !== null
+            ) {
+              throw new Error(
+                "Public custom OAuth connector unexpectedly stored a client secret",
+              );
+            }
+            return {
+              connectorId: requiredSlot(row.oauth_connectorId),
+              orgId: requiredSlot(row.oauth_orgId),
+              providerAdapter: requiredSlot(row.oauth_providerAdapter),
+              clientId: requiredSlot(row.oauth_clientId),
+              encryptedClientSecret,
+              authorizationUrl: requiredSlot(row.oauth_authorizationUrl),
+              tokenUrl: requiredSlot(row.oauth_tokenUrl),
+              tokenEndpointAuthMethod,
+              pkceMethod: requiredSlot(row.oauth_pkceMethod),
+              scopes: requiredSlot(row.oauth_scopes),
+              authorizationParams: requiredSlot(row.oauth_authorizationParams),
+              createdAt: requiredSlot(row.oauth_createdAt),
+              updatedAt: requiredSlot(row.oauth_updatedAt),
+            };
+          })(),
   };
 }
 

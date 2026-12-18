@@ -1818,6 +1818,56 @@ async function validateCustomConnectorOauthModeConstraints(
       fixture.oauthConnectorId,
       fixture.orgId,
     ]);
+    await expectDatabaseError(client, {
+      code: "23514",
+      query: `
+        UPDATE "org_custom_connector_oauth_configs"
+        SET "token_endpoint_auth_method" = 'none',
+            "encrypted_client_secret" = NULL,
+            "pkce_method" = 'none'
+        WHERE "connector_id" = $1
+      `,
+      params: [fixture.oauthConnectorId],
+    });
+    await expectDatabaseError(client, {
+      code: "23514",
+      query: `
+        UPDATE "org_custom_connector_oauth_configs"
+        SET "token_endpoint_auth_method" = 'none',
+            "pkce_method" = 'S256'
+        WHERE "connector_id" = $1
+      `,
+      params: [fixture.oauthConnectorId],
+    });
+    await client.query(
+      `
+        UPDATE "org_custom_connector_oauth_configs"
+        SET "token_endpoint_auth_method" = 'none',
+            "encrypted_client_secret" = NULL,
+            "pkce_method" = 'S256'
+        WHERE "connector_id" = $1
+      `,
+      [fixture.oauthConnectorId],
+    );
+    await expectDatabaseError(client, {
+      code: "23514",
+      query: `
+        UPDATE "org_custom_connector_oauth_configs"
+        SET "token_endpoint_auth_method" = 'client_secret_basic'
+        WHERE "connector_id" = $1
+      `,
+      params: [fixture.oauthConnectorId],
+    });
+    await client.query(
+      `
+        UPDATE "org_custom_connector_oauth_configs"
+        SET "token_endpoint_auth_method" = 'client_secret_basic',
+            "encrypted_client_secret" = 'migration-encrypted-secret',
+            "pkce_method" = 'none'
+        WHERE "connector_id" = $1
+      `,
+      [fixture.oauthConnectorId],
+    );
 
     await client.query(insertAutomaticConnector, [
       fixture.automaticConnectorId,

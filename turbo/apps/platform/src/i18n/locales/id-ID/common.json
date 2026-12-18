@@ -3281,6 +3281,7 @@
         },
         "prefixes": "Awalan",
         "prefixesHint": "(satu per baris, hanya https)",
+        "publicClientNoSecret": "Tidak ada (client publik)",
         "queryParamName": "Nama parameter kueri",
         "queryParamTemplate": "Template nilai",
         "recommended": "(Disarankan)",

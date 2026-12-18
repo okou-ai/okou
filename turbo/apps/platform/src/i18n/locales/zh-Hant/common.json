@@ -3281,6 +3281,7 @@
         },
         "prefixes": "字首",
         "prefixesHint": "（每行一個，僅支援 https）",
+        "publicClientNoSecret": "無（公開客戶端）",
         "queryParamName": "查詢參數名稱",
         "queryParamTemplate": "值範本",
         "recommended": "（推薦）",

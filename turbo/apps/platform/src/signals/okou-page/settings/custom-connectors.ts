@@ -823,7 +823,8 @@ export interface CustomConnectorCreateForm {
   oauthAuthorizationUrl: string;
   oauthTokenUrl: string;
   oauthScopesRaw: string;
-  oauthClientAuthentication: "client_secret_basic" | "client_secret_post";
+  oauthClientAuthentication:
+    "none" | "client_secret_basic" | "client_secret_post";
   oauthPkceMethod: "none" | "S256";
   oauthResource: string;
   oauthAudience: string;
@@ -853,7 +854,7 @@ const OAUTH_CREATE_FORM_DEFAULTS = {
   oauthTokenUrl: "",
   oauthScopesRaw: "",
   oauthClientAuthentication: "client_secret_post",
-  oauthPkceMethod: "none",
+  oauthPkceMethod: "S256",
   oauthResource: "",
   oauthAudience: "",
   oauthAccessType: "",
