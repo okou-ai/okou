@@ -65,7 +65,10 @@ function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
 
 function ActivityPanel({ run }: { readonly run: Activity }) {
   const { t } = useTranslation();
-  const { tasks, agents, devices, connectors } = useActivity(run);
+  const tasks = useGet(run.panel$)?.tasks ?? [];
+  const agents = useGet(run.subagents$) ?? [];
+  const devices = useLastResolved(run.devices$) ?? [];
+  const connectors = useLastResolved(run.connectors$) ?? [];
   if (!(tasks.length || agents.length || devices.length || connectors.length)) {
     return null;
   }
@@ -182,15 +185,4 @@ function ActivityTasks({
       </ol>
     </section>
   );
-}
-
-function useActivity(run: Activity) {
-  const snapshot = useGet(run.frame$);
-  const panel = useGet(run.panel$);
-  return {
-    tasks: panel?.tasks ?? [],
-    agents: snapshot?.subagents ?? [],
-    devices: useLastResolved(run.devices$) ?? [],
-    connectors: useLastResolved(run.connectors$) ?? [],
-  };
 }

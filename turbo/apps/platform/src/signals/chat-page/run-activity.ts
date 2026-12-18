@@ -34,30 +34,24 @@ export function createAgentActivity(
   // null outside the lifetime of a thread with the feature enabled. The pane
   // width only decides in CSS whether the panel is shown.
   const visible$ = state<boolean | null>(null);
-  const activityRunId$ = computed((get) => {
-    return get(visible$) ? get(chatEvents.activeRunId$) : null;
-  });
+  const { activeRunId$, liveRunId$, threadId } = chatEvents;
   const saved = createSavedActivity(chatEvents, visible$);
   const plan$ = computed(async (get) => {
-    const activeId = get(activityRunId$);
+    const activeId = get(activeRunId$);
     if (!activeId) {
       return;
     }
     const row = await get(saved.activity$);
     return row?.runId === activeId ? row.activity?.panel.tasks : undefined;
   });
-  const stream = createAgentStream(
-    chatEvents.liveRunId$,
-    activityRunId$,
-    visible$,
-  );
+  const stream = createAgentStream(liveRunId$, activeRunId$, visible$);
   const setup$ = createActivitySetup(
-    chatEvents.threadId,
+    threadId,
     visible$,
     saved.refresh$,
     stream.subscribe$,
   );
-  const current$ = createActivityPanel(visible$, activityRunId$, saved, stream);
+  const current$ = createActivityPanel(visible$, activeRunId$, saved, stream);
   const usage$ = computed((get) => {
     const frame = get(stream.frame$);
     return frame?.liveRates
@@ -74,7 +68,7 @@ export function createAgentActivity(
     plan$,
     usage$,
     subagents$,
-    liveRunId$: chatEvents.liveRunId$,
+    liveRunId$,
     sync$: stream.syncRows$,
     openChange$: stream.openChange$,
   };
@@ -217,59 +211,45 @@ function createActivitySetup(
 
 function createActivityPanel(
   visible$: State<boolean | null>,
-  activityRunId$: Computed<string | null>,
+  activeRunId$: Computed<string | null>,
   store: ReturnType<typeof createSavedActivity>,
   stream: ReturnType<typeof createAgentStream>,
 ) {
   const hasLiveActivity$ = computed((get) => {
     const frame = get(stream.frame$);
-    if (!frame) {
-      return false;
-    }
     return Boolean(
-      frame.subagents?.length ||
-      frame.panel?.connectors.length ||
-      frame.panel?.connections.length,
+      frame?.subagents?.length ||
+      frame?.panel?.connectors.length ||
+      frame?.panel?.connections.length,
     );
   });
   return computed(async (get) => {
     if (!get(visible$)) {
       return null;
     }
-    const activeId = get(activityRunId$);
+    const activeId = get(activeRunId$);
     const row = await get(store.activity$);
-    // Keep the previous completed panel until the new run has visible content.
+    // Keep the completed plan until the active run has something to show.
     const historical =
-      row?.completedAt &&
-      (!activeId || (activeId !== row.runId && !get(hasLiveActivity$)))
-        ? row
-        : null;
-    const runId = historical?.runId ?? activeId;
+      row?.completedAt && row.runId !== activeId && !get(hasLiveActivity$);
+    const runId = historical ? row.runId : activeId;
     if (!runId) {
       return null;
     }
     const saved = row?.runId === runId ? row.activity : null;
-    const frame$ = computed<Partial<RunActivity> | null>((get) => {
-      if (historical || get(activityRunId$) !== runId) {
-        return saved;
-      }
-      const frame = get(stream.frame$);
-      if (!frame) {
-        return saved;
-      }
-      const panel = frame.panel
-        ? {
-            tasks: saved?.panel.tasks ?? [],
-            ...frame.panel,
-          }
-        : saved?.panel;
-      return {
-        panel,
-        subagents: frame.subagents ?? saved?.subagents,
-      };
+    const live$ = computed((get) => {
+      return !historical && get(activeRunId$) === runId
+        ? get(stream.frame$)
+        : undefined;
+    });
+    const subagents$ = computed((get) => {
+      return get(live$)?.subagents ?? saved?.subagents;
     });
     const panel$ = computed((get) => {
-      return get(frame$)?.panel;
+      const panel = get(live$)?.panel;
+      return panel
+        ? { tasks: saved?.panel.tasks ?? [], ...panel }
+        : saved?.panel;
     });
     const connectors$ = createActivityConnectors(panel$);
     const devices$ = computed(async (get) => {
@@ -291,7 +271,7 @@ function createActivityPanel(
       panel$,
       connectors$,
       devices$,
-      frame$,
+      subagents$,
     };
   });
 }
