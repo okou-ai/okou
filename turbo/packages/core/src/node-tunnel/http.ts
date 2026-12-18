@@ -2,6 +2,8 @@
  * Minimal HTTP/1.1 client over one tunnel stream. Each `svc:*` stream
  * carries exactly one request and its response (docs/node-tunnel-protocol.md, L5).
  */
+import { createParser, TYPE } from "llhttp-wasm";
+import { Uint8ArrayList } from "uint8arraylist";
 import {
   NodeTunnelError,
   type NodeActivityLabels,
@@ -10,7 +12,7 @@ import {
 } from "./session";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const endOfHead = encoder.encode("\r\n\r\n");
 const MAX_HEAD_BYTES = 64 * 1024;
 
 export interface NodeTunnelResponse {
@@ -70,202 +72,140 @@ export function requestHeaders(
   return headers;
 }
 
-export interface ResponseHead {
-  readonly status: number;
-  readonly headers: Map<string, string>;
-  /** Bytes read past the head; they belong to the body. */
-  readonly rest: Uint8Array<ArrayBuffer>;
-}
+type TunnelResponse =
+  | { upgraded: true; rest: Uint8Array }
+  | {
+      upgraded: false;
+      status: number;
+      headers: Map<string, string>;
+      body: ReadableStream<Uint8Array>;
+    };
 
-function concat(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(a.byteLength + b.byteLength);
-  out.set(a, 0);
-  out.set(b, a.byteLength);
-  return out;
-}
-
-function findHeadEnd(bytes: Uint8Array): number {
-  for (let i = 0; i + 3 < bytes.byteLength; i += 1) {
-    if (
-      bytes[i] === 13 &&
-      bytes[i + 1] === 10 &&
-      bytes[i + 2] === 13 &&
-      bytes[i + 3] === 10
-    ) {
-      return i;
-    }
+// The WASM binding exposes header fragments as separate fields. Give it one
+// bounded head so a split UTF-8 value or field name stays intact. Bytes after
+// a 101 already belong to the upgraded protocol.
+async function readHead(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const bytes = new Uint8ArrayList();
+  while (bytes.byteLength <= MAX_HEAD_BYTES) {
+    const next = await reader.read();
+    if (next.done)
+      throw new NodeTunnelError("protocol_error", "Missing HTTP response head");
+    const offset = Math.max(0, bytes.byteLength - endOfHead.length + 1);
+    bytes.append(next.value);
+    const index = bytes.indexOf(endOfHead, offset);
+    if (index < 0) continue;
+    const end = index + endOfHead.length;
+    if (end > MAX_HEAD_BYTES) break;
+    return { head: bytes.subarray(0, end), rest: bytes.subarray(end) };
   }
-  return -1;
+  throw new NodeTunnelError("protocol_error", "HTTP response head too large");
 }
 
-/** Reads and parses the response head from a stream reader. */
-export async function readResponseHead(
+export async function readResponse(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<ResponseHead> {
-  let buffer: Uint8Array<ArrayBuffer> = new Uint8Array(0);
-  for (;;) {
-    const end = findHeadEnd(buffer);
-    if (end !== -1) {
-      const lines = decoder.decode(buffer.subarray(0, end)).split("\r\n");
-      const statusMatch = /^HTTP\/1\.[01] (\d{3})/.exec(lines[0] ?? "");
-      if (!statusMatch?.[1]) {
-        throw new NodeTunnelError("protocol_error", "Malformed HTTP response");
-      }
-      const headers = new Map<string, string>();
-      for (const line of lines.slice(1)) {
-        const colon = line.indexOf(":");
-        if (colon <= 0) continue;
-        headers.set(
-          line.slice(0, colon).trim().toLowerCase(),
-          line.slice(colon + 1).trim(),
-        );
-      }
-      return {
-        status: Number(statusMatch[1]),
-        headers,
-        rest: buffer.slice(end + 4),
+): Promise<TunnelResponse> {
+  const { head, rest } = await readHead(reader);
+  if (TYPE.RESPONSE === undefined) {
+    throw new NodeTunnelError("protocol_error", "Missing HTTP response parser");
+  }
+  const parser = createParser(TYPE.RESPONSE);
+  const headers = new Map<string, string>();
+  let status: number | undefined;
+  let complete = false;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    parser.destroy();
+  };
+  parser.onHeadersComplete = (message) => {
+    const fields = message.rawHeaders;
+    for (let i = 0; i < fields.length; i += 2) {
+      const name = fields[i];
+      const value = fields[i + 1];
+      if (!name || value === undefined) return -1;
+      headers.set(name.toLowerCase(), value);
+    }
+    status = message.statusCode;
+    // llhttp's return value 2 stops parsing exactly at the upgrade.
+    return status === 101 ? 2 : 0;
+  };
+  parser.onMessageComplete = () => {
+    complete = true;
+    return 0;
+  };
+  const result = parser.execute(head);
+  if (status === 101 && parser.getErrorName(result) === "HPE_PAUSED_UPGRADE") {
+    release();
+    return { upgraded: true, rest };
+  }
+  if (result || !status) {
+    release();
+    throw new NodeTunnelError("protocol_error", "Malformed HTTP response");
+  }
+
+  let emitted = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      // A reset can arrive while the consumer is backpressured and no pull
+      // is pending. Release the WASM allocation even if it never reads again.
+      reader.closed.catch((error: unknown) => {
+        if (!released) {
+          release();
+          controller.error(error);
+        }
+      });
+      parser.onBody = (bytes) => {
+        if (bytes.length) {
+          emitted = true;
+          controller.enqueue(bytes);
+        }
+        return 0;
       };
-    }
-    if (buffer.byteLength > MAX_HEAD_BYTES) {
-      throw new NodeTunnelError(
-        "protocol_error",
-        "HTTP response head too large",
-      );
-    }
-    const { value, done } = await reader.read();
-    if (done) {
-      throw new NodeTunnelError(
-        "protocol_error",
-        "Node closed the stream before responding",
-      );
-    }
-    buffer = concat(buffer, value);
-  }
-}
-
-/** Body stream framed by Content-Length, chunked encoding, or end of stream. */
-function bodyStream(
-  head: ResponseHead,
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-): ReadableStream<Uint8Array> {
-  const lengthHeader = head.headers.get("content-length");
-  const chunked =
-    head.headers.get("transfer-encoding")?.toLowerCase().includes("chunked") ??
-    false;
-  let pending: Uint8Array<ArrayBuffer> = head.rest;
-  let remaining = lengthHeader === undefined ? null : Number(lengthHeader);
-
-  async function more(): Promise<boolean> {
-    const { value, done } = await reader.read();
-    if (done) return false;
-    pending = concat(pending, value);
-    return true;
-  }
-
-  if (chunked) {
-    let chunkLeft = 0;
-    let finished = false;
-    return new ReadableStream<Uint8Array>({
-      pull: async (controller) => {
-        for (;;) {
-          if (finished) {
-            controller.close();
-            return;
-          }
-          if (chunkLeft > 0) {
-            if (pending.byteLength === 0 && !(await more())) {
-              controller.error(
-                new NodeTunnelError("protocol_error", "Truncated chunked body"),
-              );
-              return;
-            }
-            const take = Math.min(chunkLeft, pending.byteLength);
-            controller.enqueue(pending.slice(0, take));
-            pending = pending.slice(take);
-            chunkLeft -= take;
-            if (chunkLeft === 0) {
-              while (pending.byteLength < 2) {
-                if (!(await more())) break;
-              }
-              pending = pending.slice(2);
-            }
-            return;
-          }
-          let lineEnd = -1;
-          for (;;) {
-            lineEnd = pending.findIndex((byte, index) => {
-              return byte === 13 && pending[index + 1] === 10;
-            });
-            if (lineEnd !== -1) break;
-            if (!(await more())) {
-              controller.error(
-                new NodeTunnelError("protocol_error", "Truncated chunked body"),
-              );
-              return;
-            }
-          }
-          const size = Number.parseInt(
-            decoder.decode(pending.subarray(0, lineEnd)).split(";")[0] ?? "",
-            16,
-          );
-          pending = pending.slice(lineEnd + 2);
-          if (!Number.isFinite(size)) {
-            controller.error(
-              new NodeTunnelError("protocol_error", "Malformed chunk size"),
-            );
-            return;
-          }
-          if (size === 0) {
-            finished = true;
-            continue;
-          }
-          chunkLeft = size;
-        }
-      },
-      cancel: async (reason) => {
-        await reader.cancel(reason);
-      },
-    });
-  }
-
-  return new ReadableStream<Uint8Array>({
-    pull: async (controller) => {
-      if (remaining === 0) {
+      parser.onMessageBegin = () => {
+        return 1;
+      }; // One response per tunnel stream.
+      if (rest.length && parser.execute(rest)) {
+        release();
+        controller.error(
+          new NodeTunnelError("protocol_error", "Malformed response body"),
+        );
+      } else if (complete) {
+        release();
         controller.close();
-        return;
       }
-      if (pending.byteLength === 0 && !(await more())) {
-        if (remaining === null) {
-          controller.close();
-        } else {
-          controller.error(
-            new NodeTunnelError("protocol_error", "Truncated response body"),
-          );
-        }
-        return;
-      }
-      const take =
-        remaining === null
-          ? pending.byteLength
-          : Math.min(remaining, pending.byteLength);
-      controller.enqueue(pending.slice(0, take));
-      pending = pending.slice(take);
-      if (remaining !== null) remaining -= take;
     },
-    cancel: async (reason) => {
-      await reader.cancel(reason);
+    async pull(controller) {
+      try {
+        // A chunk length, extension or CRLF can arrive alone. A pull must
+        // supply data or reach EOF before yielding back to the consumer.
+        emitted = false;
+        while (!complete && !emitted) {
+          const next = await reader.read();
+          if (released) return;
+          const code = next.done ? parser.finish() : parser.execute(next.value);
+          if (code || (next.done && !complete)) {
+            throw new NodeTunnelError(
+              "protocol_error",
+              next.done ? "Truncated response body" : "Malformed response body",
+            );
+          }
+        }
+        if (complete) {
+          release();
+          controller.close();
+        }
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
+    cancel(reason) {
+      release();
+      return reader.cancel(reason);
     },
   });
-}
-
-async function readAll(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-  const reader = body.getReader();
-  let out: Uint8Array<ArrayBuffer> = new Uint8Array(0);
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return out;
-    out = concat(out, value);
-  }
+  return { upgraded: false, status, headers, body };
 }
 
 async function writeBody(
@@ -322,17 +262,19 @@ export async function nodeTunnelFetch(
     }
     await writer.close();
     const reader = stream.readable.getReader();
-    const head = await readResponseHead(reader);
-    const responseBody = bodyStream(head, reader);
+    const response = await readResponse(reader);
+    if (response.upgraded)
+      throw new NodeTunnelError("protocol_error", "Unexpected HTTP upgrade");
+    const content = new Response(response.body);
     return {
-      status: head.status,
-      headers: head.headers,
-      body: responseBody,
-      json: async () => {
-        return JSON.parse(decoder.decode(await readAll(responseBody)));
+      status: response.status,
+      headers: response.headers,
+      body: response.body,
+      json: () => {
+        return content.json();
       },
-      text: async () => {
-        return decoder.decode(await readAll(responseBody));
+      text: () => {
+        return content.text();
       },
     };
   } catch (error) {

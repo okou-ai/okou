@@ -5,9 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
@@ -132,13 +132,6 @@ impl TicketError {
 }
 
 #[derive(Debug, Deserialize)]
-struct Header {
-    alg: String,
-    typ: String,
-    kid: String,
-}
-
-#[derive(Debug, Deserialize)]
 struct Payload {
     #[serde(default)]
     owner: bool,
@@ -186,43 +179,23 @@ pub fn verify_with_keys(
     node_id: &str,
     now: u64,
 ) -> Result<TicketClaims, TicketError> {
-    let (header, payload) = decode_unverified(ticket)?;
-    let key = keys.get(&header.kid).ok_or(TicketError::Invalid)?;
-    verify_signature(key, ticket)?;
-    check_claims(payload, node_id, now)
+    let kid = ticket_key_id(ticket)?;
+    let key = keys.get(&kid).ok_or(TicketError::Invalid)?;
+    let mut validation = Validation::new(Algorithm::EdDSA);
+    // check_claims uses the session clock, exact expiry and typed audience errors.
+    validation.validate_exp = false;
+    validation.validate_aud = false;
+    let verified = decode::<Payload>(ticket, &DecodingKey::from_ed_der(key), &validation)
+        .map_err(|_| TicketError::Invalid)?;
+    check_claims(verified.claims, node_id, now)
 }
 
-fn decode_unverified(ticket: &str) -> Result<(Header, Payload), TicketError> {
-    let mut parts = ticket.split('.');
-    let (Some(h), Some(p), Some(_sig), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(TicketError::Invalid);
-    };
-    let header: Header = URL_SAFE_NO_PAD
-        .decode(h)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or(TicketError::Invalid)?;
-    if header.alg != "EdDSA" || header.typ != TICKET_TYPE {
+fn ticket_key_id(ticket: &str) -> Result<String, TicketError> {
+    let header = decode_header(ticket).map_err(|_| TicketError::Invalid)?;
+    if header.alg != Algorithm::EdDSA || header.typ.as_deref() != Some(TICKET_TYPE) {
         return Err(TicketError::Invalid);
     }
-    let payload: Payload = URL_SAFE_NO_PAD
-        .decode(p)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or(TicketError::Invalid)?;
-    Ok((header, payload))
-}
-
-fn verify_signature(public_key: &[u8], ticket: &str) -> Result<(), TicketError> {
-    let (signing_input, signature) = ticket.rsplit_once('.').ok_or(TicketError::Invalid)?;
-    let signature = URL_SAFE_NO_PAD
-        .decode(signature)
-        .map_err(|_| TicketError::Invalid)?;
-    UnparsedPublicKey::new(&ED25519, public_key)
-        .verify(signing_input.as_bytes(), &signature)
-        .map_err(|_| TicketError::Invalid)
+    header.kid.ok_or(TicketError::Invalid)
 }
 
 fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaims, TicketError> {
@@ -395,10 +368,10 @@ impl TicketKeys {
         node_id: &str,
         now: impl FnOnce() -> u64,
     ) -> Result<TicketClaims, TicketError> {
-        let (header, _) = decode_unverified(ticket)?;
-        let known = self.state.lock().await.keys.contains_key(&header.kid);
+        let kid = ticket_key_id(ticket)?;
+        let known = self.state.lock().await.keys.contains_key(&kid);
         if !known {
-            self.refresh(&header.kid).await;
+            self.refresh(&kid).await;
         }
         let state = self.state.lock().await;
         verify_with_keys(&state.keys, ticket, node_id, now())

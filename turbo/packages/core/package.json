@@ -48,6 +48,8 @@
     "fflate": "^0.8.3",
     "fractional-indexing": "^3.4.0",
     "htmlparser2": "^10.1.0",
+    "it-reader": "7.0.0",
+    "llhttp-wasm": "1.0.3",
     "tar": "^8.0.5",
     "uint8arraylist": "3.0.2",
     "yaml": "^2.9.0",

@@ -48,27 +48,11 @@ export async function terminalChannel(
   );
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  let pending = new Uint8Array();
-  async function read(length: number) {
-    if (length > 65536) throw new Error("Oversized terminal frame");
-    const result = new Uint8Array(length);
-    let offset = 0;
-    while (offset < length) {
-      if (!pending.length) {
-        pending = new Uint8Array(await secure.receive());
-        if (!pending.length) throw new Error("Terminal closed");
-      }
-      const n = Math.min(length - offset, pending.length);
-      result.set(pending.subarray(0, n), offset);
-      pending = pending.subarray(n);
-      offset += n;
-    }
-    return result;
-  }
   return {
     async receive() {
-      const length = new DataView((await read(4)).buffer).getUint32(0);
-      return event.parse(JSON.parse(decoder.decode(await read(length))));
+      const length = new DataView((await secure.read(4)).buffer).getUint32(0);
+      if (length > 65536) throw new Error("Oversized terminal frame");
+      return event.parse(JSON.parse(decoder.decode(await secure.read(length))));
     },
     async send(request: Request) {
       const data = encoder.encode(JSON.stringify(request));

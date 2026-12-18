@@ -9,7 +9,7 @@ import {
   encodeExecMessage,
 } from "./exec-codec";
 import { decodeJson } from "./protocol";
-import { encodeRequestHead, readResponseHead, requestHeaders } from "./http";
+import { encodeRequestHead, readResponse, requestHeaders } from "./http";
 import { NodeTunnelError, type NodeTunnelSession } from "./session";
 
 const encoder = new TextEncoder();
@@ -139,52 +139,37 @@ function errorFromPayload(payload: Uint8Array): NodeTunnelError {
   return new NodeTunnelError("internal", "Exec request failed");
 }
 
-/** Output stream that reports when its local buffer drains below the mark. */
-class OutputPipe {
-  readonly readable: ReadableStream<Uint8Array>;
-  private controller!: ReadableStreamDefaultController<Uint8Array>;
-  private drainWaiters: Array<() => void> = [];
-  private closed = false;
-
-  constructor() {
-    this.readable = new ReadableStream<Uint8Array>(
-      {
-        start: (controller) => {
-          this.controller = controller;
-        },
-        pull: () => {
-          for (const resolve of this.drainWaiters.splice(0)) resolve();
-        },
-        cancel: () => {
-          this.closed = true;
-          for (const resolve of this.drainWaiters.splice(0)) resolve();
-        },
+// An abandoned stdout or stderr must not interrupt the sibling stream.
+// Command cancellation, in contrast, errors both sides even during a write.
+function outputPipe() {
+  let controller: TransformStreamDefaultController<Uint8Array>;
+  const stream = new TransformStream<Uint8Array, Uint8Array>(
+    {
+      start(value) {
+        controller = value;
       },
-      new ByteLengthQueuingStrategy({ highWaterMark: OUTPUT_HIGH_WATER_BYTES }),
-    );
-  }
-
-  async push(chunk: Uint8Array): Promise<void> {
-    if (this.closed) return;
-    this.controller.enqueue(chunk);
-    while (!this.closed && (this.controller.desiredSize ?? 1) <= 0) {
-      await new Promise<void>((resolve) => {
-        this.drainWaiters.push(resolve);
-      });
-    }
-  }
-
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.controller.close();
-  }
-
-  error(error: Error): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.controller.error(error);
-  }
+    },
+    undefined,
+    new ByteLengthQueuingStrategy({ highWaterMark: OUTPUT_HIGH_WATER_BYTES }),
+  );
+  const writer = stream.writable.getWriter();
+  let discarded = false;
+  const discard = () => {
+    discarded = true;
+  };
+  writer.closed.catch(discard);
+  return {
+    readable: stream.readable,
+    async push(chunk: Uint8Array) {
+      if (!discarded) await writer.write(chunk).catch(discard);
+    },
+    close() {
+      if (!discarded) void writer.close().catch(discard);
+    },
+    error(error: Error) {
+      controller.error(error);
+    },
+  };
 }
 
 /**
@@ -226,8 +211,10 @@ export async function openNodeExec(
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
   let exited = false;
+  let cancelOutput: (() => void) | undefined;
   const cancel = () => {
     if (exited) return;
+    cancelOutput?.();
     stream.reset("cancelled", "Command cancelled by client");
   };
   const onAbort = () => {
@@ -251,22 +238,15 @@ export async function openNodeExec(
       ),
     );
     await writer.write(body);
-    const head = await readResponseHead(reader);
-    if (head.status !== 101) {
-      let payload = head.rest;
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const merged = new Uint8Array(payload.byteLength + value.byteLength);
-        merged.set(payload, 0);
-        merged.set(value, payload.byteLength);
-        payload = merged;
-      }
-      throw errorFromPayload(payload);
+    const head = await readResponse(reader);
+    if (!head.upgraded) {
+      throw errorFromPayload(
+        new Uint8Array(await new Response(head.body).arrayBuffer()),
+      );
     }
 
-    const stdout = new OutputPipe();
-    const stderr = new OutputPipe();
+    const stdout = outputPipe();
+    const stderr = outputPipe();
     const decoderState = new ExecMessageDecoder();
     let resolveExit!: (exit: NodeExecExit) => void;
     let rejectExit!: (error: Error) => void;
@@ -280,6 +260,7 @@ export async function openNodeExec(
     });
 
     const finish = (error: Error | null, result?: NodeExecExit) => {
+      if (exited) return;
       exited = true;
       request.signal?.removeEventListener("abort", onAbort);
       if (error) {
@@ -293,10 +274,15 @@ export async function openNodeExec(
       }
     };
 
+    cancelOutput = () => {
+      finish(new NodeTunnelError("cancelled", "Command cancelled by client"));
+    };
+    if (request.signal?.aborted) cancel();
     const pump = async () => {
       let pending: Uint8Array = head.rest;
       for (;;) {
         for (const message of decoderState.push(pending)) {
+          if (exited) return;
           switch (message.type) {
             case EXEC_MESSAGE.STARTED:
               request.onStarted?.(parseStarted(message.payload));
@@ -326,6 +312,7 @@ export async function openNodeExec(
               break;
           }
         }
+        if (exited) return;
         const { value, done } = await reader.read();
         if (done) {
           finish(

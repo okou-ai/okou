@@ -156,6 +156,7 @@ async function setupRelay(controller: AbortController) {
   const child = spawn(binary, ["sandbox", runId], {
     env: {
       ...process.env,
+      OKOU_TUNNEL_V3: "0",
       OKOU_TOKEN: "sandbox-test",
       OKOU_API_BACKEND_URL: "http://127.0.0.1:" + port,
     },

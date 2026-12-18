@@ -21,6 +21,30 @@ function frameJson(value: unknown): Uint8Array {
   return out;
 }
 
+it("only accepts a clean FIN between complete control records", async () => {
+  const frame = frameJson({ type: "opened" });
+  for (const count of [0, 1, 4, frame.length - 1]) {
+    const channel = new ByteStreamChannel({
+      readable: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(frame);
+          controller.enqueue(frame.subarray(0, count));
+          controller.close();
+        },
+      }),
+      writable: new WritableStream<Uint8Array>(),
+      abort() {},
+      onClose() {},
+    });
+    await expect(channel.readControl()).resolves.toEqual({ type: "opened" });
+    if (count === 0) await expect(channel.readControl()).resolves.toBeNull();
+    else
+      await expect(channel.readControl()).rejects.toMatchObject({
+        code: "ERR_UNDER_READ",
+      });
+  }
+});
+
 describe("Tunnel v3 pure-browser connector", () => {
   it("dials pureBrowserDialer, validates EndpointId, and fails closed when unconfigured", async () => {
     const endpointId = makeEd25519EndpointId();
@@ -262,6 +286,56 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     session.close("done");
+  });
+
+  it("keeps body bytes across split frame prefixes, coalesced OPEN and fragmented HTTP headers", async () => {
+    const session = await makePipelinedSession(({ enqueue, close }) => {
+      const opened = frameJson({ type: "opened" });
+      enqueue(opened.subarray(0, 1));
+      enqueue(
+        Buffer.concat([
+          opened.subarray(1),
+          encoder.encode("HTTP/1.1 200 OK\r\nTransfer-En"),
+        ]),
+      );
+      enqueue(
+        encoder.encode("coding: chunked\r\nX-Empty:\r\nX-Name: okou\r\n\r"),
+      );
+      // Split chunk metadata and delimiters into reads with no body bytes.
+      for (const byte of encoder.encode("\n3;id=1\r\nabc\r\n0\r\n\r\n")) {
+        enqueue(Uint8Array.of(byte));
+      }
+      close();
+    });
+    const response = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+      ticket: "ticket",
+    });
+    expect(response.headers.get("x-empty")).toBe("");
+    expect(response.headers.get("x-name")).toBe("okou");
+    await expect(response.text()).resolves.toBe("abc");
+    session.close();
+  });
+
+  it.each([
+    "Content-Length: 4\r\n\r\nabc",
+    "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+  ])("rejects incomplete HTTP bodies (%s)", async (partial) => {
+    const session = await makePipelinedSession(({ enqueue, close }) => {
+      enqueue(frameJson({ type: "opened" }));
+      enqueue(encoder.encode("HTTP/1.1 200 OK\r\n" + partial));
+      close();
+    });
+    const response = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+      ticket: "ticket",
+    });
+    await expect(response.text()).rejects.toMatchObject({
+      code: "protocol_error",
+    });
+    session.close();
   });
 
   it("preserves exact NodeTunnelError codes when pipelined open is rejected", async () => {

@@ -2,10 +2,16 @@
 
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
+use futures_util::{TryStreamExt, stream};
+use http_body_util::{BodyExt, Full};
+use hyper::{Request, Response, body::Incoming, client::conn::http1};
+use hyper_util::rt::TokioIo;
 use iroh::endpoint::{Connection, VarInt};
 use iroh::{Endpoint, EndpointAddr};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
+use tokio_util::io::{ReaderStream, StreamReader};
 
 use super::CONTROL_VERSION;
 use super::TUNNEL_V3_ALPN;
@@ -71,13 +77,18 @@ impl PendingTargetStream {
     /// Reads the server's `Control::Opened` or `Control::Error` reply, returning the
     /// ready bidirectional stream or the exact server rejection error code.
     pub async fn finish_open(mut self) -> Result<IrohBiStream, String> {
-        let reply: Control = timeout(HANDSHAKE_TIMEOUT, read_json(&mut self.stream))
+        Self::read_opened(&mut self.stream).await?;
+        Ok(self.stream)
+    }
+
+    async fn read_opened(reader: &mut (impl tokio::io::AsyncRead + Unpin)) -> Result<(), String> {
+        let reply: Control = timeout(HANDSHAKE_TIMEOUT, read_json(reader))
             .await
             .map_err(|_| "Timed out reading Opened".to_string())?
             .map_err(|err| format!("Failed reading Opened: {err}"))?;
 
         match reply {
-            Control::Opened => Ok(self.stream),
+            Control::Opened => Ok(()),
             Control::Error { code, message } => {
                 Err(format!("Stream open rejected ({code}): {message}"))
             }
@@ -224,18 +235,12 @@ impl IrohSession {
             .await
     }
 
-    /// Sends a single HTTP/1.1 request on a dedicated QUIC stream (1-RTT pipelined open)
-    /// and reads the full response.
-    pub async fn http_request(
+    async fn request(
         &self,
         target: &str,
-        method: &str,
-        path: &str,
-        ticket: &str,
-        body: Option<&[u8]>,
-        content_type: Option<&str>,
-    ) -> Result<(u16, Vec<u8>), String> {
-        let mut pending = self
+        request: Request<Full<Bytes>>,
+    ) -> Result<Response<Incoming>, String> {
+        let pending = self
             .open_target_pipelined(&OpenPayload {
                 target: target.to_string(),
                 pair_id: None,
@@ -246,129 +251,109 @@ impl IrohSession {
                 thread_title: None,
             })
             .await?;
+        let (send, mut recv) = pending.stream.into_split();
 
-        let body_bytes = body.unwrap_or(&[]);
-        let mut req = format!(
-            "{method} {path} HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: close\r\nContent-Length: {}\r\n",
-            body_bytes.len()
-        );
-        if let Some(ct) = content_type {
-            req.push_str(&format!("Content-Type: {ct}\r\n"));
-        }
-        req.push_str("\r\n");
-
-        let write_result = async {
-            pending.write_all(req.as_bytes()).await?;
-            if !body_bytes.is_empty() {
-                pending.write_all(body_bytes).await?;
-            }
-            pending.shutdown().await
-        }
-        .await;
-
-        let mut stream = match write_result {
-            Ok(()) => pending.finish_open().await?,
-            Err(write_err) => {
-                // Always surface the server's exact Control::Error if it rejected OpenPayload.
-                let _ = pending.finish_open().await?;
-                return Err(write_err);
-            }
-        };
-
-        let mut raw = Vec::new();
-        stream
-            .read_to_end(&mut raw)
+        // Hyper can send immediately. Only hand it the receive half after
+        // consuming Opened, so a rejection keeps its original tunnel code.
+        let (ready, incoming) = tokio::sync::oneshot::channel();
+        let chunks = stream::once(incoming)
+            .map_err(std::io::Error::other)
+            .map_ok(ReaderStream::new)
+            .try_flatten();
+        let io = tokio::io::join(StreamReader::new(Box::pin(chunks)), send);
+        let (mut sender, connection) = http1::Builder::new()
+            .max_buf_size(64 * 1024)
+            .handshake(TokioIo::new(io))
             .await
-            .map_err(|err| format!("Failed reading HTTP response: {err}"))?;
-        parse_http_response(&raw)
+            .map_err(|err| err.to_string())?;
+        tokio::spawn(connection.with_upgrades());
+        let open = async move {
+            PendingTargetStream::read_opened(&mut recv).await?;
+            let _ = ready.send(recv);
+            Ok::<_, String>(())
+        };
+        // An Open rejection must also release a flow-controlled upload.
+        let send = async { Ok(sender.send_request(request).await) };
+        let ((), response) = tokio::try_join!(open, send)?;
+        response.map_err(|err| format!("HTTP request failed: {err}"))
     }
 
-    /// Runs a shell script over `svc:exec` using `POST /v1/exec` + `Upgrade: okou-exec/1`
-    /// with 1-RTT pipelined stream open.
-    pub async fn exec_script(&self, ticket: &str, script: &str) -> Result<ExecOutput, String> {
-        let mut pending = self
-            .open_target_pipelined(&OpenPayload {
-                target: "svc:exec".to_string(),
-                pair_id: None,
-                operation: None,
-                address: None,
-                reason: None,
-                thread_id: None,
-                thread_title: None,
-            })
-            .await?;
-
-        let body_bytes = serde_json::to_vec(&serde_json::json!({ "script": script }))
-            .map_err(|err| format!("Failed to encode exec request: {err}"))?;
-        let req = format!(
-            "POST /v1/exec HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: Upgrade\r\nUpgrade: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-            exec::UPGRADE_PROTOCOL,
-            body_bytes.len()
-        );
-        let write_result = async {
-            pending.write_all(req.as_bytes()).await?;
-            pending.write_all(&body_bytes).await?;
-            pending.flush().await
+    pub(super) async fn http_response(
+        &self,
+        target: &str,
+        method: &str,
+        path: &str,
+        ticket: &str,
+        body: Option<&[u8]>,
+        content_type: Option<&str>,
+    ) -> Result<Response<Incoming>, String> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("Host", "node")
+            .header("Authorization", format!("Bearer {ticket}"))
+            .header("Connection", "close");
+        if let Some(ct) = content_type {
+            request = request.header("Content-Type", ct);
         }
-        .await;
+        let request = request
+            .body(Full::new(Bytes::copy_from_slice(body.unwrap_or_default())))
+            .map_err(|err| err.to_string())?;
+        self.request(target, request).await
+    }
 
-        let mut stream = match write_result {
-            Ok(()) => pending.finish_open().await?,
-            Err(write_err) => {
-                let _ = pending.finish_open().await?;
-                return Err(write_err);
-            }
-        };
+    pub async fn http_request(
+        &self,
+        target: &str,
+        method: &str,
+        path: &str,
+        ticket: &str,
+        body: Option<&[u8]>,
+        content_type: Option<&str>,
+    ) -> Result<(u16, Vec<u8>), String> {
+        let response = self
+            .http_response(target, method, path, ticket, body, content_type)
+            .await?;
+        let status = response.status().as_u16();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .map_err(|err| format!("Failed reading HTTP response: {err}"))?;
+        Ok((status, body.to_bytes().to_vec()))
+    }
 
-        let mut raw = Vec::new();
-        let mut chunk = [0u8; 4096];
-        let header_end = loop {
-            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-                break pos;
-            }
-            let n = stream
-                .read(&mut chunk)
+    pub async fn exec_script(&self, ticket: &str, script: &str) -> Result<ExecOutput, String> {
+        let body = serde_json::to_vec(&serde_json::json!({ "script": script }))
+            .map_err(|err| format!("Failed to encode exec request: {err}"))?;
+        let request = Request::post("/v1/exec")
+            .header("Host", "node")
+            .header("Authorization", format!("Bearer {ticket}"))
+            .header("Connection", "Upgrade")
+            .header("Upgrade", exec::UPGRADE_PROTOCOL)
+            .header("Content-Type", "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|err| err.to_string())?;
+        let response = self.request("svc:exec", request).await?;
+        if response.status() != hyper::StatusCode::SWITCHING_PROTOCOLS {
+            let status = response.status();
+            let message = response
+                .into_body()
+                .collect()
                 .await
-                .map_err(|err| format!("Failed reading exec upgrade response: {err}"))?;
-            if n == 0 {
-                return Err("Exec stream closed before HTTP upgrade response".into());
-            }
-            if let Some(slice) = chunk.get(..n) {
-                raw.extend_from_slice(slice);
-            }
-            if raw.len() > 64 * 1024 {
-                return Err("Exec HTTP upgrade response headers too large".into());
-            }
-        };
-
-        let head_bytes = raw
-            .get(..header_end)
-            .ok_or_else(|| "Malformed exec upgrade response".to_string())?;
-        let head = std::str::from_utf8(head_bytes)
-            .map_err(|err| format!("Non-UTF-8 exec upgrade headers: {err}"))?;
-        let status_line = head
-            .lines()
-            .next()
-            .ok_or_else(|| "Empty exec upgrade status line".to_string())?;
-        let status: u16 = status_line
-            .split_whitespace()
-            .nth(1)
-            .ok_or_else(|| format!("Missing HTTP status in '{status_line}'"))?
-            .parse()
-            .map_err(|err| format!("Invalid HTTP status: {err}"))?;
-        if status != 101 {
-            let tail = raw.get(header_end + 4..).unwrap_or_default();
+                .map_err(|err| err.to_string())?;
             return Err(format!(
                 "Expected 101 Switching Protocols for svc:exec, got {status}: {}",
-                String::from_utf8_lossy(tail)
+                String::from_utf8_lossy(&message.to_bytes())
             ));
         }
-
+        let mut stream = TokioIo::new(
+            hyper::upgrade::on(response)
+                .await
+                .map_err(|err| err.to_string())?,
+        );
+        let mut chunk = [0u8; 4096];
         let mut decoder = ExecDecoder::default();
-        if let Some(leftover) = raw.get(header_end + 4..) {
-            decoder.push(leftover);
-        }
-
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut exit_code = None;
@@ -444,71 +429,4 @@ impl IrohSession {
     pub fn close(self) {
         self.conn.close(VarInt::from_u32(0), b"client_close");
     }
-}
-
-fn parse_http_response(raw: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    let split = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| "Malformed HTTP response: missing header terminator".to_string())?;
-    let head_slice = raw
-        .get(..split)
-        .ok_or_else(|| "Malformed HTTP response header slice".to_string())?;
-    let body_slice = raw
-        .get(split + 4..)
-        .ok_or_else(|| "Malformed HTTP response body slice".to_string())?;
-    let head = std::str::from_utf8(head_slice)
-        .map_err(|err| format!("Non-UTF-8 HTTP response header: {err}"))?;
-    let status_line = head
-        .lines()
-        .next()
-        .ok_or_else(|| "Empty HTTP status line".to_string())?;
-    let status: u16 = status_line
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| format!("Missing HTTP status code in '{status_line}'"))?
-        .parse()
-        .map_err(|err| format!("Invalid HTTP status code: {err}"))?;
-
-    let is_chunked = head.lines().any(|line| {
-        line.to_ascii_lowercase().starts_with("transfer-encoding:")
-            && line.to_ascii_lowercase().contains("chunked")
-    });
-    let body = if is_chunked {
-        decode_chunked(body_slice)?
-    } else {
-        body_slice.to_vec()
-    };
-    Ok((status, body))
-}
-
-fn decode_chunked(mut input: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    while let Some(crlf) = input.windows(2).position(|w| w == b"\r\n") {
-        let size_bytes = input
-            .get(..crlf)
-            .ok_or_else(|| "Truncated chunk header".to_string())?;
-        let size_str = std::str::from_utf8(size_bytes)
-            .map_err(|err| format!("Invalid chunk size UTF-8: {err}"))?
-            .split(';')
-            .next()
-            .unwrap_or_default()
-            .trim();
-        let size = usize::from_str_radix(size_str, 16)
-            .map_err(|err| format!("Invalid chunk size '{size_str}': {err}"))?;
-        let rest = input
-            .get(crlf + 2..)
-            .ok_or_else(|| "Truncated chunk body".to_string())?;
-        if size == 0 {
-            break;
-        }
-        let chunk = rest
-            .get(..size)
-            .ok_or_else(|| "Chunk larger than remaining bytes".to_string())?;
-        out.extend_from_slice(chunk);
-        input = rest
-            .get(size + 2..)
-            .ok_or_else(|| "Missing chunk trailing CRLF".to_string())?;
-    }
-    Ok(out)
 }

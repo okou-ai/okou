@@ -26,9 +26,7 @@ use crate::activity_log::{
     now_iso8601, read_bounded_preview,
 };
 use crate::config::ensure_private_dir;
-use crate::node::exec::{
-    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, signal_name, write_stdin,
-};
+use crate::node::exec::{ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, signal_name, write_stdin};
 use crate::node::exec_codec::{
     self, Decoder, ErrorPayload, ExitPayload, StartedPayload, TruncatedPayload,
 };
@@ -546,7 +544,7 @@ async fn receive_input<R: AsyncRead + Unpin>(
     let drained = Arc::new(Notify::new());
     let (stdin_tx, stdin_rx) = mpsc::unbounded_channel::<Option<Vec<u8>>>();
     let _stdin_writer = stdin.map(|stdin| {
-        AbortOnDrop(tokio::spawn(write_stdin(
+        tokio_util::task::AbortOnDropHandle::new(tokio::spawn(write_stdin(
             stdin,
             stdin_rx,
             pending.clone(),

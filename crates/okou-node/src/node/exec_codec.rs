@@ -1,6 +1,8 @@
 //! `svc:exec` message framing: `type (u8) | length (u32 BE) | payload`.
 
+use bytes::{Buf, BytesMut};
 use serde::{Deserialize, Serialize};
+use tokio_util::codec::{Decoder as _, LengthDelimitedCodec};
 
 pub const HEADER_BYTES: usize = 5;
 pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
@@ -72,9 +74,27 @@ pub enum ExecCodecError {
 }
 
 /// Incremental decoder for a byte stream of exec messages.
-#[derive(Debug, Default)]
 pub struct Decoder {
-    buffer: Vec<u8>,
+    buffer: BytesMut,
+    codec: LengthDelimitedCodec,
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        // Keep the type and length prefix in each decoded frame. Tokio bounds
+        // the wire length before adding the prefix to the returned size.
+        let codec = LengthDelimitedCodec::builder()
+            .length_field_offset(1)
+            .length_field_type::<u32>()
+            .length_adjustment(HEADER_BYTES as isize)
+            .num_skip(0)
+            .max_frame_length(MAX_PAYLOAD_BYTES)
+            .new_codec();
+        Self {
+            buffer: BytesMut::new(),
+            codec,
+        }
+    }
 }
 
 impl Decoder {
@@ -83,21 +103,16 @@ impl Decoder {
     }
 
     pub fn next_message(&mut self) -> Result<Option<(u8, Vec<u8>)>, ExecCodecError> {
-        let Some(header) = self.buffer.get(..HEADER_BYTES) else {
+        let Some(mut frame) = self
+            .codec
+            .decode(&mut self.buffer)
+            .map_err(|_| ExecCodecError::TooLarge)?
+        else {
             return Ok(None);
         };
-        let [message_type, l0, l1, l2, l3] =
-            <[u8; HEADER_BYTES]>::try_from(header).unwrap_or([0; HEADER_BYTES]);
-        let len = u32::from_be_bytes([l0, l1, l2, l3]) as usize;
-        if len > MAX_PAYLOAD_BYTES {
-            return Err(ExecCodecError::TooLarge);
-        }
-        let Some(payload) = self.buffer.get(HEADER_BYTES..HEADER_BYTES + len) else {
-            return Ok(None);
-        };
-        let payload = payload.to_vec();
-        self.buffer.drain(..HEADER_BYTES + len);
-        Ok(Some((message_type, payload)))
+        let kind = frame.get_u8();
+        frame.advance(HEADER_BYTES - 1);
+        Ok(Some((kind, frame.to_vec())))
     }
 }
 
@@ -121,6 +136,16 @@ mod tests {
         message_type: u8,
         payload_hex: String,
         bytes_hex: String,
+    }
+
+    #[test]
+    fn payload_limit_excludes_the_type_and_length_fields() {
+        let mut decoder = Decoder::default();
+        let payload = vec![42; MAX_PAYLOAD_BYTES];
+        decoder.push(&encode(STDOUT, &payload));
+        assert_eq!(decoder.next_message().unwrap(), Some((STDOUT, payload)));
+        decoder.push(&[STDOUT, 0, 1, 0, 1]);
+        assert_eq!(decoder.next_message(), Err(ExecCodecError::TooLarge));
     }
 
     #[test]

@@ -423,14 +423,6 @@ where
 
 pub(crate) const STDIN_BUFFER_BYTES: usize = 1024 * 1024;
 
-pub(crate) struct AbortOnDrop(pub(crate) tokio::task::JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 pub(crate) async fn write_stdin(
     mut stdin: tokio::process::ChildStdin,
     mut rx: mpsc::UnboundedReceiver<Option<Vec<u8>>>,
@@ -493,7 +485,7 @@ where
         pending.clone(),
         drained.clone(),
     ));
-    let _abort_writer = AbortOnDrop(writer);
+    let _abort_writer = tokio_util::task::AbortOnDropHandle::new(writer);
     let mut stdin_open = true;
     let mut deadline = timeout_ms.map(|ms| tokio::time::Instant::now() + Duration::from_millis(ms));
     let mut timed_out = false;

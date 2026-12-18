@@ -690,6 +690,32 @@ describe("node tunnel session", () => {
       .toHaveLength(3);
   });
 
+  it("settles exit when cancelled while stdout is full and unread", async () => {
+    const link = fakeNode(async (stream) => {
+      await stream.accept();
+      await stream.body().readable.getReader().read();
+      stream.send(encoder.encode("HTTP/1.1 101 Switching Protocols\r\n\r\n"));
+      const frame = encodeExecMessage(
+        EXEC_MESSAGE.STDOUT,
+        new Uint8Array(65536),
+      );
+      for (let i = 0; i < 18; i++) stream.send(frame);
+    });
+    const session = await start(link);
+    const channel = await openNodeExec(session, {
+      ticket: "ticket",
+      argv: ["cat"],
+    });
+    // Consume one frame, then leave the remaining output backpressured.
+    const output = channel.stdout.getReader();
+    expect((await output.read()).value?.length).toBe(65536);
+    await session.reauth("next");
+    channel.cancel();
+    await expect(channel.exit).rejects.toMatchObject({ code: "cancelled" });
+    await expect(output.read()).rejects.toMatchObject({ code: "cancelled" });
+    session.close();
+  });
+
   it("fails pending reads, commands, writes and opens on disconnect", async () => {
     const link = fakeNode(async (stream, header) => {
       if (header.target === "svc:fs") return;
