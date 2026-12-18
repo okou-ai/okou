@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.997.0](https://github.com/okou-ai/okou/compare/core-v8.996.0...core-v8.997.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add eight material & finish cube covers and move screen print to poster ([#57474](https://github.com/okou-ai/okou/issues/57474)) ([131796f](https://github.com/okou-ai/okou/commit/131796fa6bcafc4b9a497157390374a4411df7cc))
+
 ## [8.996.0](https://github.com/okou-ai/okou/compare/core-v8.995.0...core-v8.996.0) (2026-12-18)
 
 

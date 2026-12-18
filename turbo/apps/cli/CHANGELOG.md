@@ -1,5 +1,20 @@
 # Changelog
 
+## [11.41.0](https://github.com/okou-ai/okou/compare/cli-v11.40.0...cli-v11.41.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add eight material & finish cube covers and move screen print to poster ([#57474](https://github.com/okou-ai/okou/issues/57474)) ([131796f](https://github.com/okou-ai/okou/commit/131796fa6bcafc4b9a497157390374a4411df7cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.997.0
+    * @okouai/pi-agent-runtime bumped to 1.58.9
+
 ## [11.40.0](https://github.com/okou-ai/okou/compare/cli-v11.39.3...cli-v11.40.0) (2026-12-18)
 
 
