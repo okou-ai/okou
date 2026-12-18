@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { healthContract } from "@okouai/api-contracts/contracts/health";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { mockEnv, mockOptionalEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
+import { server } from "../mocks/server";
 import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
@@ -31,16 +33,34 @@ function requirePreviewBypass(): string {
 
 describe("createApp", () => {
   it("serves concurrent Vercel requests while warming the active Run catalog snapshot once", async () => {
+    const endpoint = `https://${randomUUID()}.r2.example.com`;
     const bucket = `catalog-warmup-${randomUUID()}`;
+    mockEnv("S3_ENDPOINT", endpoint);
+    mockEnv("S3_FORCE_PATH_STYLE", "true");
     mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
     mockOptionalEnv("VERCEL_REGION", "iad1");
+    context.mocks.s3.useRealGetObject.mockReturnValue(true);
     const started = createDeferredPromise<void>(context.signal);
     const release = createDeferredPromise<void>(context.signal);
-    context.mocks.s3.send.mockImplementationOnce(async () => {
-      started.resolve();
-      await release.promise;
-      throw new Error("Catalog storage unavailable");
-    });
+    const requestedPaths: string[] = [];
+    server.use(
+      http.get(`${endpoint}/*`, async ({ request }) => {
+        requestedPaths.push(
+          new URL(request.url).pathname
+            .split("/")
+            .map((segment) => {
+              return decodeURIComponent(segment);
+            })
+            .join("/"),
+        );
+        started.resolve();
+        await release.promise;
+        return HttpResponse.xml(
+          "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>",
+          { status: 404 },
+        );
+      }),
+    );
 
     const responses = await Promise.all([checkHealth({}), checkHealth({})]);
     await started.promise;
@@ -64,15 +84,9 @@ describe("createApp", () => {
       throw new Error("Missing active catalog");
     }
     const { schemaVersion, catalogDigest } = body.catalog;
-    expect(context.mocks.s3.send).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        input: {
-          Bucket: bucket,
-          Key: `connectors/v${schemaVersion}/run-snapshots/v1/${catalogDigest}.json.gz`,
-        },
-      }),
-      expect.anything(),
-    );
+    expect(requestedPaths).toStrictEqual([
+      `/${bucket}/connectors/v${schemaVersion}/run-snapshots/v1/${catalogDigest}.json.gz`,
+    ]);
   });
 
   describe("not found", () => {

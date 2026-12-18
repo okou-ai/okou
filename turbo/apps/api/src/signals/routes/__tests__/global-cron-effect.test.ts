@@ -127,6 +127,7 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -2067,23 +2068,25 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a member approval for read_page");
     }
     // The shared HTTP rule must refresh even before Chat resumes the tool.
-    context.mocks.ably.batchPublish.mockClear();
+    const ablyBatches = captureAblyBatchPublications(context);
     const callback = await saveAnswer(pending.body.requestId, {
       duration: "always",
     });
     expect(callback.message).toContain(
       `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
     );
-    expect(context.mocks.ably.batchPublish).toHaveBeenCalledExactlyOnceWith({
-      channels: [`runner-group:${run.runnerGroup}`],
-      messages: [
-        {
-          name: "connector-runtime-sync",
-          data: JSON.stringify({ runId: run.runId, target: notion.target }),
-          encoding: "json",
-        },
-      ],
-    });
+    expect(ablyBatches).toStrictEqual([
+      {
+        channels: [`runner-group:${run.runnerGroup}`],
+        messages: [
+          {
+            name: "connector-runtime-sync",
+            encoding: "json",
+            data: { runId: run.runId, target: notion.target },
+          },
+        ],
+      },
+    ]);
     await expect(syncTools(account)).resolves.toMatchObject([
       {
         state: "available",

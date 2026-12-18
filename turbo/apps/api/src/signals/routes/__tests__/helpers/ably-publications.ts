@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { MsgPack } from "ably/modular";
 import { http, HttpResponse } from "msw";
 import { array, object, string, unknown as zUnknown } from "zod";
@@ -11,6 +12,58 @@ interface CapturedAblyPublication {
   readonly channel: string;
   readonly name: string;
   readonly data?: unknown;
+}
+
+interface CapturedAblyBatchMessage {
+  readonly name: string;
+  readonly data?: unknown;
+  readonly encoding?: string;
+}
+
+interface CapturedAblyBatchPublication {
+  readonly channels: readonly string[];
+  readonly messages: readonly CapturedAblyBatchMessage[];
+}
+
+const ablyMessageSchema = object({
+  name: string(),
+  data: zUnknown().optional(),
+  encoding: string().optional(),
+});
+
+const ablyBatchRequestSchema = array(
+  object({
+    channels: array(string()),
+    messages: array(ablyMessageSchema),
+  }),
+);
+
+function decodeAblyMsgPack(body: ArrayBuffer): unknown {
+  if (
+    typeof MsgPack !== "object" ||
+    MsgPack === null ||
+    !("decode" in MsgPack) ||
+    typeof MsgPack.decode !== "function"
+  ) {
+    throw new Error("Expected native Ably MessagePack codec");
+  }
+  return MsgPack.decode(body);
+}
+
+function encodeAblyMsgPack(value: unknown): ArrayBuffer {
+  if (
+    typeof MsgPack !== "object" ||
+    MsgPack === null ||
+    !("encode" in MsgPack) ||
+    typeof MsgPack.encode !== "function"
+  ) {
+    throw new Error("Expected native Ably MessagePack encoder");
+  }
+  const encoded: unknown = MsgPack.encode(value);
+  if (!(encoded instanceof ArrayBuffer)) {
+    throw new Error("Expected a MessagePack response buffer");
+  }
+  return encoded;
 }
 
 function decodeAblyMessageData(
@@ -36,21 +89,9 @@ export function captureAblyPublications(
     http.post(
       "https://main.realtime.ably.net/channels/:channelName/messages",
       async ({ request, params }) => {
-        if (
-          typeof MsgPack !== "object" ||
-          MsgPack === null ||
-          !("decode" in MsgPack) ||
-          typeof MsgPack.decode !== "function"
-        ) {
-          throw new Error("Expected native Ably MessagePack codec");
-        }
-        const messages = array(
-          object({
-            name: string(),
-            data: zUnknown().optional(),
-            encoding: string().optional(),
-          }),
-        ).parse(MsgPack.decode(await request.arrayBuffer()));
+        const messages = array(ablyMessageSchema).parse(
+          decodeAblyMsgPack(await request.arrayBuffer()),
+        );
         if (reject) {
           reject = false;
           return HttpResponse.json(
@@ -75,19 +116,66 @@ export function captureAblyPublications(
                 }),
           });
         }
-        if (!("encode" in MsgPack) || typeof MsgPack.encode !== "function") {
-          throw new Error("Expected native Ably MessagePack encoder");
+        return HttpResponse.arrayBuffer(
+          encodeAblyMsgPack({ serials: [null] }),
+          {
+            status: 201,
+            headers: { "content-type": "application/x-msgpack" },
+          },
+        );
+      },
+    ),
+  );
+  return publications;
+}
+
+export function captureAblyBatchPublications(context: TestContext) {
+  mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
+  context.mocks.ably.useRealBatchPublish.mockReturnValue(true);
+  const batches: CapturedAblyBatchPublication[] = [];
+  server.use(
+    http.post(
+      "https://main.realtime.ably.net/messages",
+      async ({ request }) => {
+        const specs = ablyBatchRequestSchema.parse(
+          decodeAblyMsgPack(await request.arrayBuffer()),
+        );
+        for (const spec of specs) {
+          batches.push({
+            channels: spec.channels,
+            messages: spec.messages.map((message) => {
+              return {
+                name: message.name,
+                ...(message.encoding === undefined
+                  ? {}
+                  : { encoding: message.encoding }),
+                ...(message.data === undefined
+                  ? {}
+                  : {
+                      data: decodeAblyMessageData(
+                        message.data,
+                        message.encoding,
+                      ),
+                    }),
+              };
+            }),
+          });
         }
-        const encoded: unknown = MsgPack.encode({ serials: [null] });
-        if (!(encoded instanceof ArrayBuffer)) {
-          throw new Error("Expected a MessagePack response buffer");
-        }
-        return HttpResponse.arrayBuffer(encoded, {
+        const responses = specs.map((spec) => {
+          return {
+            successCount: spec.channels.length,
+            failureCount: 0,
+            results: spec.channels.map((channel) => {
+              return { channel, messageId: `msg-${randomUUID()}` };
+            }),
+          };
+        });
+        return HttpResponse.arrayBuffer(encodeAblyMsgPack(responses), {
           status: 201,
           headers: { "content-type": "application/x-msgpack" },
         });
       },
     ),
   );
-  return publications;
+  return batches;
 }
