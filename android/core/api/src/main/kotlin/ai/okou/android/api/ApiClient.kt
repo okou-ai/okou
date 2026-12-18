@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
+import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.FollowupSuggestionRequest
 import ai.okou.android.api.generated.ForYouCardsQuery
 import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
@@ -195,6 +196,23 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
                 )
         }
     }
+
+    suspend fun commitDraft(target: ServerDraftTarget, body: JsonObject): DraftReceipt =
+        transport
+            .sendWrite(service, 200, renewOnUnauthorized = false) {
+                if (target.threadId != null)
+                    syncThreadDraft(
+                        it,
+                        target.threadId,
+                        transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
+                    )
+                else
+                    syncWorkspaceDraft(
+                        it,
+                        transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                    )
+            }
+            .body() ?: throw ApiFailure.IncompatibleResponse()
 
     /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
     suspend fun transcribeVoice(body: MultipartBody): String? {

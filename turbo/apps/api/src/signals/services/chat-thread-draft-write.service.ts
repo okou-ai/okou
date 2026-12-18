@@ -14,6 +14,11 @@ import { writeDb$ } from "../external/db";
 import { repairUserMessageText } from "./chat-user-message.service";
 
 interface ChatThreadDraftWrite {
+  readonly snapshot?: {
+    draftYdoc: string;
+    draftEpoch: number;
+    draftRevision: number;
+  };
   readonly legacyMemberDraft?: boolean;
   readonly orgId: string;
   readonly chatThreadId: string;
@@ -96,6 +101,15 @@ export const persistChatThreadDraft$ = command(
               sql`${sql.param(draft.draftAttachments, chatThreadDrafts.draftAttachments)}::jsonb`
                 .mapWith(chatThreadDrafts.draftAttachments)
                 .as("draft_attachments"),
+            draftYdoc: sql`${draft.snapshot?.draftYdoc ?? null}::text`
+              .mapWith(chatThreadDrafts.draftYdoc)
+              .as("draft_ydoc"),
+            draftEpoch: sql`${draft.snapshot?.draftEpoch ?? 0}::integer`
+              .mapWith(chatThreadDrafts.draftEpoch)
+              .as("draft_epoch"),
+            draftRevision: sql`${draft.snapshot?.draftRevision ?? 0}::integer`
+              .mapWith(chatThreadDrafts.draftRevision)
+              .as("draft_revision"),
             createdAt: sql`now()`
               .mapWith(chatThreadDrafts.createdAt)
               .as("created_at"),
@@ -108,7 +122,18 @@ export const persistChatThreadDraft$ = command(
       )
       .onConflictDoUpdate({
         target: [chatThreadDrafts.chatThreadId, chatThreadDrafts.userId],
+        ...(draft.snapshot
+          ? {
+              setWhere: eq(
+                chatThreadDrafts.draftRevision,
+                draft.snapshot.draftRevision - 1,
+              ),
+            }
+          : {}),
         set: {
+          draftYdoc: draft.snapshot?.draftYdoc ?? null,
+          draftEpoch: draft.snapshot?.draftEpoch ?? 0,
+          draftRevision: draft.snapshot?.draftRevision ?? 0,
           draftUserMessage,
           draftAttachments: draft.draftAttachments,
           updatedAt: sql`now()`,

@@ -416,6 +416,9 @@ class CanonicalWorkspaceSession(
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)
 
+    override suspend fun commitDraft(target: ServerDraftTarget, document: JsonObject) =
+        api.commitDraft(target, document)
+
     override suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) =
         api.saveComposerDocument(target, document)
 

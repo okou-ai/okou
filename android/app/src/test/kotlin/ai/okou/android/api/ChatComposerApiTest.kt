@@ -129,6 +129,35 @@ class ChatComposerApiTest {
     }
 
     @Test
+    fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() = runTest {
+        ComposerApiFixture().use { fixture ->
+            val sync =
+                Json.parseToJsonElement(
+                        """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+                    )
+                    .jsonObject
+            val body =
+                JsonObject(
+                    ai.okou.android.chat.plainDraftDocument("hello") +
+                        mapOf("sync" to sync, "sent" to JsonPrimitive(false)),
+                )
+            val writes = CopyOnWriteArrayList<JsonObject>()
+            fixture.chats.commandResponse = { request ->
+                writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"sync":$sync,"refresh":true}""")
+            }
+            for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
+                val result = fixture.service.commitDraft(target, body)
+                assertEquals(sync, Json.encodeToJsonElement(result.sync))
+                assertTrue(result.refresh)
+                assertEquals(body, writes.last())
+            }
+        }
+    }
+
+    @Test
     fun sharedChatFixtureServesCanonicalDraftsAlongsideConversationHistory() = runTest {
         ChatListApiFixture().use { fixture ->
             for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {

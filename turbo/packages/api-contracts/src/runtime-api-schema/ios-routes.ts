@@ -135,6 +135,7 @@ export const iosClientContracts: readonly {
 }[] = [
   { id: "ios.instructionsContract.get", route: instructionsContract.get },
   { id: "ios.instructionsContract.update", route: instructionsContract.update },
+  { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },
   { id: "ios.composerDraftContract.get", route: composerDraftContract.get },
   { id: "ios.composerDraftContract.patch", route: composerDraftContract.patch },
   {
@@ -297,6 +298,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatThreadDraftContract.readComposer",
     route: chatThreadDraftContract.readComposer,
+  },
+  {
+    id: "ios.chatThreadDraftContract.syncComposer",
+    route: chatThreadDraftContract.syncComposer,
   },
   {
     id: "ios.chatThreadDraftContract.saveComposer",

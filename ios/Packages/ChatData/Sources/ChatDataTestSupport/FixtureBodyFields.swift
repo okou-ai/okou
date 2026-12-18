@@ -33,6 +33,7 @@ enum FixtureBodyFields {
         !(fields["cloudBrowserEnabled"] as? Bool == true && fields["computerUseHostId"] is String)
         && message(fields["userMessage"] as? Fields, sending: true)
     case ("PATCH", "/api/chat-drafts/composer"), ("PATCH", "/api/chat-threads/:id/composer-draft"),
+      ("PUT", "/api/chat-drafts/composer"), ("PUT", "/api/chat-threads/:id/composer-draft"),
       ("PATCH", "/api/chat-threads/:id"):
       return draft(fields)
     case ("POST", "/api/feed/items/:id/suggestion/consume"),

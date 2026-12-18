@@ -50,6 +50,7 @@ data class ChatChanges(
     val connectorSlugs: Set<String> = emptySet(),
     val connectorPermissions: Boolean = false,
     val billing: Boolean = false,
+    val draftTargets: Set<String> = emptySet(),
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -74,6 +75,7 @@ data class ChatChanges(
             connectorSlugs + other.connectorSlugs,
             connectorPermissions || other.connectorPermissions,
             billing || other.billing,
+            draftTargets + other.draftTargets,
         )
 }
 
@@ -101,6 +103,8 @@ internal fun chatChanges(topic: String?): ChatChanges? {
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")
+    if (name == "draftChanged" && (id == "new" || isChatId(id)))
+        return ChatChanges(draftTargets = setOf(id))
     if (!isChatId(id)) return null
     return when (name) {
         "chatThreadMessageCreated" -> ChatChanges(messageThreads = setOf(id))

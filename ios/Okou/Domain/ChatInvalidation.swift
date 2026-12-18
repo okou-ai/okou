@@ -9,6 +9,7 @@ enum ChatInvalidation: Hashable, Sendable {
   case realtimeGap
   case computerAccess
   case connectorAccounts
+  case draft(String)
   case mailDraft(id: String)
   case remoteDevices
   case runModels
@@ -51,6 +52,13 @@ enum ChatInvalidation: Hashable, Sendable {
     case "chatIndicatorsChanged": self = .indicators
     case "chatThreadReadCursorUpdated": self = .readCursor
     default:
+      let draftPrefix = "draftChanged:"
+      if notification.hasPrefix(draftPrefix) {
+        let id = String(notification.dropFirst(draftPrefix.count))
+        guard id == "new" || UUID(uuidString: id) != nil else { return nil }
+        self = .draft(id.lowercased())
+        return
+      }
       let mailPrefix = "mailDraftChanged:"
       if notification.hasPrefix(mailPrefix) {
         let id = String(notification.dropFirst(mailPrefix.count))

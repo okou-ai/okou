@@ -1,5 +1,15 @@
-import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
-import { command, computed, type Command } from "ccstate";
+import {
+  chatThreadDraftSchema,
+  type DraftSnapshot,
+} from "@okouai/api-contracts/validators/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import {
+  createRestoredAttachment,
+  type DraftSignals,
+} from "../okou-page/chat-draft.ts";
+import { userMessageDraftState } from "../okou-page/user-message-document-codec.ts";
+import { command, computed, state, type State, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
@@ -8,10 +18,19 @@ import {
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import type { ChatThreadDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
-import type { DraftSignals } from "../okou-page/chat-draft.ts";
+import type {
+  ChatThreadDraft,
+  ChatThreadDraftRequest,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
-import { debounceCommand, resetSignal } from "../utils.ts";
+import { waitForThreadCreation$ } from "./chat-thread-creation.ts";
+import {
+  createDeferredPromise,
+  debounceCommand,
+  resetSignal,
+  throttleCommand,
+  waitForToken,
+} from "../utils.ts";
 import { collectSuccessfulAttachmentInfos } from "./resolve-draft-attachments.ts";
 import type { ModelSettingsPatch } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { accept } from "../../lib/accept.ts";
@@ -23,6 +42,7 @@ import {
 } from "./model-selection-request.ts";
 import {
   setAblyInvalidationLoop$,
+  setAblyPayloadLoop$,
   setAblyLoop$,
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
@@ -249,17 +269,284 @@ export function createRemoteChatThreadDraft(threadId: string) {
   });
 }
 
-/** Each workspace or thread draft owns its own debounce and cancellation state. */
-export function createDraftSync(draft: DraftSignals, threadId: string | null) {
-  const reset$ = resetSignal();
+// A receipt may refer to the editing branch. Its canonical Ably snapshot
+// can have the same revision but include another device's edits.
+function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
+  return (
+    previous &&
+    (previous.revision > next.revision ||
+      (previous.revision === next.revision && previous.ydoc === next.ydoc))
+  );
+}
+
+function createDraftReader(draft: DraftSignals, threadId: string | null) {
+  const subscription$ = resetSignal();
+  const snapshot$ = state<DraftSnapshot | null>(null);
+  const dirty$ = state(false);
+  const changes$ = state(0);
+  const queuedRemote$ = state<ChatThreadDraft | null>(null);
   const creating$ =
     threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
+  const read$ = command(async ({ get }, signal: AbortSignal) => {
+    const api = get(apiClient$);
+
+    const result =
+      threadId === null
+        ? await accept(
+            api(composerDraftContract).get({ fetchOptions: { signal } }),
+            [200],
+            signal,
+          )
+        : await accept(
+            api(chatThreadDraftContract).get({
+              params: { id: threadId },
+              fetchOptions: { signal },
+            }),
+            [200],
+            signal,
+          );
+    return chatThreadDraftSchema.parse(result.body);
+  });
+  const receive$ = command(
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+      const remote = chatThreadDraftSchema.parse(payload);
+      signal.throwIfAborted();
+      if (!remote.sync) {
+        return false;
+      }
+      const previous = get(snapshot$);
+      if (alreadyApplied(previous, remote.sync)) {
+        return false;
+      }
+      if (get(dirty$) || get(draft.composerDraftHandoff$)) {
+        const queued = get(queuedRemote$)?.sync;
+        if (!queued || queued.revision < remote.sync.revision) {
+          set(queuedRemote$, remote);
+        }
+        if (!previous) {
+          set(snapshot$, remote.sync);
+        }
+        return false;
+      }
+      set(queuedRemote$, null);
+      set(snapshot$, remote.sync);
+      if (
+        previous?.epoch === remote.sync.epoch &&
+        previous.ydoc === remote.sync.ydoc
+      ) {
+        return false;
+      }
+      const restored = userMessageDraftState(remote);
+      if (restored) {
+        await set(
+          draft.seed$,
+          {
+            content: restored.content,
+            userMessage: restored.userMessage,
+            attachments: restored.attachments.map(createRestoredAttachment),
+            suggestionDirection: remote.suggestionPreset
+              ? { ...remote.suggestionPreset, direction_type: "preset" }
+              : undefined,
+          },
+          signal,
+        );
+      } else if (previous || get(draft.hasLocalInput$)) {
+        set(draft.clear$);
+      }
+      if (threadId) {
+        set(reloadSidebarDraftThreads$);
+      }
+      return false;
+    },
+  );
+
+  return {
+    read$,
+    receive$,
+    snapshot$,
+    queuedRemote$,
+    dirty$,
+    changes$,
+    subscription$,
+    creating$,
+  };
+}
+
+function createDraftOpen(
+  threadId: string | null,
+  { read$, receive$ }: ReturnType<typeof createDraftReader>,
+) {
+  return command(async ({ set }, signal: AbortSignal) => {
+    if (threadId) {
+      await set(waitForThreadCreation$, threadId, signal);
+      signal.throwIfAborted();
+    }
+    const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "credential",
+        topic: "draftChanged:" + (threadId ?? "new"),
+        loopCommand$: receive$,
+        options: {
+          onSubscribed: () => {
+            ready.resolve();
+          },
+          onError: (error: unknown) => {
+            if (ready.settled()) {
+              throw error;
+            }
+            ready.reject(error);
+          },
+        },
+      },
+      signal,
+    );
+    await ready.promise;
+    signal.throwIfAborted();
+    return set(read$, signal);
+  });
+}
+
+function createLiveDraft(draft: DraftSignals, threadId: string | null) {
+  const reader = createDraftReader(draft, threadId);
+  const {
+    read$,
+    receive$,
+    snapshot$,
+    queuedRemote$,
+    dirty$,
+    changes$,
+    subscription$,
+    creating$,
+  } = reader;
+  const opening$ = state<{
+    parent: AbortSignal;
+    signal: AbortSignal;
+    promise: Promise<ChatThreadDraft>;
+  } | null>(null);
+  const open$ = createDraftOpen(threadId, reader);
+  function withRealtime(
+    load$: Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]>,
+  ) {
+    return command(async ({ get, set }, signal: AbortSignal) => {
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!features[FeatureSwitchKey.RealtimeDrafts]) {
+        set(snapshot$, null);
+        return set(load$, undefined, signal);
+      }
+      const active = get(opening$);
+      if (
+        active?.parent === signal &&
+        !active.signal.aborted &&
+        !get(draft.composerDraftHandoff$)
+      ) {
+        await waitForToken(active.promise, signal);
+        return;
+      }
+      const owner = set(subscription$, signal);
+      const promise = set(open$, owner);
+      set(opening$, { parent: signal, signal: owner, promise });
+      const current = await promise;
+      signal.throwIfAborted();
+      owner.throwIfAborted();
+      if (get(draft.composerDraftHandoff$)) {
+        set(snapshot$, current.sync ?? null);
+        return set(load$, current, owner);
+      }
+      await set(receive$, current, owner);
+    });
+  }
+
+  const publish$ = command(
+    async (
+      { get, set },
+      body: ChatThreadDraftRequest,
+      action: "clear" | "save",
+      changes: number,
+      signal: AbortSignal,
+    ) => {
+      const opening = get(opening$);
+      if (!opening && threadId) {
+        await set(waitForThreadCreation$, threadId, signal);
+        signal.throwIfAborted();
+      }
+      const sync =
+        get(snapshot$) ??
+        (opening && !opening.signal.aborted
+          ? await waitForToken(opening.promise, signal)
+          : await set(read$, signal)
+        ).sync;
+      signal.throwIfAborted();
+      if (!sync) {
+        throw new Error("Realtime draft unavailable");
+      }
+      const direction =
+        threadId && body.draftUserMessage && get(draft.suggestionDirection$);
+      const request = {
+        ...body,
+        sync,
+        sent: action === "clear",
+        ...(direction && direction.direction_type === "preset"
+          ? { suggestionPreset: direction }
+          : {}),
+      };
+      const api = get(apiClient$);
+      const result =
+        threadId === null
+          ? await accept(
+              api(composerDraftContract).sync({
+                body: request,
+                fetchOptions: { signal },
+              }),
+              [200],
+              signal,
+            )
+          : await accept(
+              api(chatThreadDraftContract).sync({
+                params: { id: threadId },
+                body: request,
+                fetchOptions: { signal },
+              }),
+              [200],
+              signal,
+            );
+      signal.throwIfAborted();
+      // On a rejected write the matching projection arrives via Ably. Do not
+      // mark those bytes applied until the editor has consumed the projection.
+      const stale =
+        action === "clear"
+          ? result.body.refresh
+          : sync.epoch !== result.body.sync.epoch;
+      set(snapshot$, stale ? null : result.body.sync);
+      if (changes === get(changes$)) {
+        set(dirty$, false);
+        const queued = get(queuedRemote$);
+        set(queuedRemote$, null);
+        if (queued?.sync && queued.sync.revision >= result.body.sync.revision) {
+          await set(receive$, queued, signal);
+        }
+      }
+      if (threadId) {
+        set(reloadSidebarDraftThreads$);
+      }
+    },
+  );
+  return { withRealtime, publish$, changes$, dirty$, creating$ };
+}
+/** Each workspace or thread draft owns its own debounce and cancellation state. */
+export function createDraftSync(draft: DraftSignals, threadId: string | null) {
+  const sending$ = state(false);
+  const { withRealtime, publish$, changes$, dirty$, creating$ } =
+    createLiveDraft(draft, threadId);
   const write$ = command(
     async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
-      if (creating$ && get(creating$)) {
+      if (action === "save" && get(sending$)) {
         return;
       }
 
+      const changes = get(changes$);
       let body: ChatThreadDraftRequest;
       if (action === "clear") {
         body = { draftUserMessage: null, draftAttachments: null };
@@ -303,6 +590,18 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       }
 
       const fetchOptions = { signal };
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (features[FeatureSwitchKey.RealtimeDrafts]) {
+        if (action === "save" && (get(sending$) || changes !== get(changes$))) {
+          return;
+        }
+        await set(publish$, body, action, changes, signal);
+        return;
+      }
+      if (creating$ && get(creating$)) {
+        return;
+      }
       if (threadId === null) {
         const client = get(apiClient$)(composerDraftContract);
         await accept(client.patch({ body, fetchOptions }), [204], signal);
@@ -315,11 +614,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       }
       const client = get(apiClient$)(chatThreadByIdContract);
       const params = { id: threadId };
-      await accept(
-        client.patch({ params, body, fetchOptions }),
-        [200, 204],
-        signal,
-      );
+      await accept(client.patch({ params, body, fetchOptions }), [204], signal);
       signal.throwIfAborted();
       // Editing an already listed draft does not change the sidebar indicator.
       const listed = await get(sidebarDraftThreadIds$);
@@ -329,17 +624,91 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       }
     },
   );
-  const debouncedWrite$ = debounceCommand(write$, 500);
   return {
-    queueDraftSync$: command(({ set }, signal: AbortSignal) => {
+    withRealtime,
+    ...scheduleDraftWrites({ write$, changes$, dirty$, sending$ }),
+  };
+}
+
+function scheduleDraftWrites({
+  write$,
+  changes$,
+  dirty$,
+  sending$,
+}: {
+  write$: Command<Promise<void>, ["save" | "clear", AbortSignal]>;
+  changes$: State<number>;
+  dirty$: State<boolean>;
+  sending$: State<boolean>;
+}) {
+  const reset$ = resetSignal();
+  const debouncedWrite$ = debounceCommand(write$, 500);
+  const liveWrite$ = throttleCommand(write$, 150);
+  return {
+    queueDraftSync$: command(async ({ get, set }, signal: AbortSignal) => {
+      set(changes$, (v) => {
+        return v + 1;
+      });
+      if ((await get(featureSwitches$))[FeatureSwitchKey.RealtimeDrafts]) {
+        set(dirty$, true);
+        if (!get(sending$)) {
+          await set(liveWrite$, "save", signal);
+        }
+        return;
+      }
       return set(debouncedWrite$, "save", set(reset$, signal));
     }),
     cancelDraftSync$: command(({ set }) => {
+      set(changes$, (v) => {
+        return v + 1;
+      });
+      set(sending$, true);
+      set(dirty$, true);
       set(reset$);
     }),
-    flushDraftClear$: command(({ set }, signal: AbortSignal) => {
-      set(reset$);
-      return set(write$, "clear", signal);
-    }),
+    flushDraftClear$: command(
+      async ({ get, set }, sent: Promise<void>, signal: AbortSignal) => {
+        const boundary = get(changes$);
+        if (!(await get(featureSwitches$))[FeatureSwitchKey.RealtimeDrafts]) {
+          set(sending$, false);
+          set(dirty$, false);
+          set(reset$);
+          return set(write$, "clear", signal);
+        }
+        // Never coalesce a send receipt with a trailing keystroke. Text entered
+        // during delivery belongs to the next document if the send succeeded.
+        const [result] = await Promise.allSettled([sent]);
+        if (signal.aborted) {
+          set(sending$, false);
+          set(dirty$, false);
+          signal.throwIfAborted();
+        }
+        if (result.status === "fulfilled") {
+          const [reset] = await Promise.allSettled([
+            set(write$, "clear", signal),
+          ]);
+          if (signal.aborted) {
+            set(sending$, false);
+            set(dirty$, false);
+            signal.throwIfAborted();
+          }
+          set(sending$, false);
+          if (reset.status === "rejected") {
+            throw reset.reason;
+          }
+        } else {
+          set(sending$, false);
+          set(dirty$, false);
+        }
+        signal.throwIfAborted();
+        if (get(changes$) !== boundary) {
+          set(dirty$, true);
+          await set(liveWrite$, "save", signal);
+        }
+        if (result.status === "rejected") {
+          throw result.reason;
+        }
+      },
+    ),
   };
 }

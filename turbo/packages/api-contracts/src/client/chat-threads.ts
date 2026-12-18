@@ -197,6 +197,26 @@ export const chatThreadDraftContract: ClientDescriptor<
       404: true,
     },
   },
+  sync: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/draft",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      404: true,
+    },
+  },
+  syncComposer: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/composer-draft",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      404: true,
+    },
+  },
   saveComposer: {
     method: "PATCH",
     path: "/api/chat-threads/:id/composer-draft",

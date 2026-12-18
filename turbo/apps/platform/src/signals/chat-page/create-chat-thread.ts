@@ -2107,10 +2107,8 @@ function createThreadDraftPersistence(
   const sync = createDraftSync(draft, threadId);
   return {
     ...sync,
-    loadDraft$: createThreadDraftLoad(
-      threadDraft$,
-      draft,
-      sync.queueDraftSync$,
+    loadDraft$: sync.withRealtime(
+      createThreadDraftLoad(threadDraft$, draft, sync.queueDraftSync$),
     ),
   };
 }
@@ -2673,7 +2671,10 @@ interface MessageCommandsDeps {
   >;
   readonly draft: DraftSignals;
   readonly cancelDraftSync$: Command<void, []>;
-  readonly flushDraftClear$: Command<Promise<void>, [AbortSignal]>;
+  readonly flushDraftClear$: Command<
+    Promise<void>,
+    [Promise<void>, AbortSignal]
+  >;
   readonly sendEvent$: ChatEventSignals["sendEvent$"];
   readonly queuedEvents$: ChatEventSignals["queuedEvents$"];
   readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
@@ -2753,33 +2754,34 @@ function createThreadSubmitMessageSignal({
       const runOptions = runOptionsFromModelProviderSelection(
         modelSelection.selection,
       );
+      const sent = set(
+        sendEvent$,
+        {
+          kind: "input",
+          delivery: action === "queue" ? "queue" : "run",
+          suggestionDirection,
+          instant: preview,
+          prompt: result.prompt,
+          hasTextContent: result.hasTextContent,
+          userMessage,
+          selectedModel: modelSelection.selection.selectedModel,
+          ...(runOptions === undefined ? {} : { runOptions }),
+          ...(features[FeatureSwitchKey.RealAgentInPreview]
+            ? { realAgentInPreview: true }
+            : {}),
+          ...(onOptimisticSend
+            ? {
+                onOptimisticSend: () => {
+                  onOptimisticSend(submission);
+                },
+              }
+            : {}),
+        },
+        signal,
+      );
       await Promise.all([
-        set(flushDraftClear$, signal),
-        set(
-          sendEvent$,
-          {
-            kind: "input",
-            delivery: action === "queue" ? "queue" : "run",
-            suggestionDirection,
-            instant: preview,
-            prompt: result.prompt,
-            hasTextContent: result.hasTextContent,
-            userMessage,
-            selectedModel: modelSelection.selection.selectedModel,
-            ...(runOptions === undefined ? {} : { runOptions }),
-            ...(features[FeatureSwitchKey.RealAgentInPreview]
-              ? { realAgentInPreview: true }
-              : {}),
-            ...(onOptimisticSend
-              ? {
-                  onOptimisticSend: () => {
-                    onOptimisticSend(submission);
-                  },
-                }
-              : {}),
-          },
-          signal,
-        ),
+        sent,
+        set(flushDraftClear$, sent, signal),
         // sendEvent$ synchronously appends the optimistic user event before
         // this command can publish the first assistant fragment.
         instant && preview && set(instant.sent$, preview.clientEventId, signal),
@@ -2995,7 +2997,12 @@ function createThreadComposerSignalsWithContext(
       cancelDraftSync$: command(() => {
         return undefined;
       }),
-      flushDraftClear$: noOpComposerDraftAction$,
+      flushDraftClear$: command(
+        (_context, sent: Promise<void>, signal: AbortSignal) => {
+          signal.throwIfAborted();
+          return sent;
+        },
+      ),
       loadDraft$: noOpComposerDraftAction$,
     };
   const instant = context.inPlace

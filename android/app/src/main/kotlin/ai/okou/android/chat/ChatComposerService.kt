@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreatedThread
+import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import kotlinx.serialization.json.JsonObject
@@ -29,6 +30,9 @@ interface ChatComposerService {
     suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft
 
     suspend fun saveComposerDraft(target: ServerDraftTarget, text: String)
+
+    suspend fun commitDraft(target: ServerDraftTarget, document: JsonObject): DraftReceipt =
+        throw UnsupportedOperationException("Realtime composer drafts are unavailable")
 
     suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) {
         throw UnsupportedOperationException("Structured composer drafts are unavailable")

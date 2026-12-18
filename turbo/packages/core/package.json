@@ -44,6 +44,7 @@
     "@libp2p/utils": "7.4.7",
     "@libp2p/yamux": "8.0.12",
     "@okouai/api-contracts": "workspace:*",
+    "diff": "8.0.4",
     "entities": "7.0.1",
     "fflate": "^0.8.3",
     "fractional-indexing": "^3.4.0",
@@ -53,6 +54,7 @@
     "tar": "^8.0.5",
     "uint8arraylist": "3.0.2",
     "yaml": "^2.9.0",
+    "yjs": "13.6.33",
     "zod": "^4.3.6"
   }
 }

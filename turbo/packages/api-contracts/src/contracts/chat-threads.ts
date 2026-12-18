@@ -51,6 +51,8 @@ import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { hostedArtifactKindSchema } from "./host";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 import {
+  draftWriteFields,
+  draftReceiptSchema,
   CHAT_THREAD_USAGE_RUN_LIMIT,
   imageAnnotationMarkSchema,
   imageAnnotationSchema,
@@ -719,6 +721,7 @@ export const chatThreadByIdContract = c.router({
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
       suggestionPreset: suggestionPresetSchema.optional(),
+      ...draftWriteFields,
       draftUserMessage: userMessageInputDocumentSchema.nullable(),
       draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
     }).superRefine(requireUserMessageForDraftAttachments),
@@ -777,6 +780,34 @@ export const chatThreadDraftContract = c.router({
     },
     summary:
       "Read a private thread draft or report that the thread is unavailable",
+  },
+  sync: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/draft",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: chatThreadByIdContract.patch.body,
+    responses: {
+      200: draftReceiptSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Merge a signed draft snapshot",
+  },
+  syncComposer: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/composer-draft",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: chatThreadByIdContract.patch.body,
+    responses: {
+      200: draftReceiptSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Merge a signed composer-draft snapshot",
   },
   saveComposer: {
     method: "PATCH",

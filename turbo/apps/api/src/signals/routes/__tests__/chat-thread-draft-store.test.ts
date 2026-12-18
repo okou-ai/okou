@@ -1,3 +1,4 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import type { input } from "zod";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -286,4 +287,68 @@ describe("sends and drafts", () => {
     });
     await expect(draftThreadIds(owner)).resolves.not.toContain(threadId);
   });
+});
+
+function syncDraft(
+  member: Member,
+  threadId: string,
+  body: input<typeof chatThreadDraftContract.saveComposer.body>,
+) {
+  return threadsClient(member)(chatThreadDraftContract).syncComposer({
+    headers: sessionHeaders,
+    params: { id: threadId },
+    body,
+  });
+}
+
+test("concurrent thread edits retain inline references, attachment metadata and the private draft indicator", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  const other = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const initial = (await accept(readDraft(member, id), [200])).body;
+  const attachment = {
+    id: randomUUID(),
+    url: "https://cdn.example.test/one.pdf",
+    filename: "one.pdf",
+    size: 12,
+    contentType: "application/pdf",
+  };
+  const file = {
+    type: "file" as const,
+    fileId: attachment.id,
+    filenameSnapshot: attachment.filename,
+    contentType: attachment.contentType,
+  };
+  const reference = {
+    type: "chat_thread" as const,
+    threadId: other,
+    titleSnapshot: "Other",
+  };
+  const left = syncDraft(member, id, {
+    sync: initial.sync,
+    draftUserMessage: { version: 1, parts: [reference, file] },
+    draftAttachments: [attachment],
+  });
+  const right = syncDraft(member, id, {
+    sync: initial.sync,
+    draftUserMessage: textDocument("hello"),
+  });
+  await Promise.all([accept(left, [200]), accept(right, [200])]);
+  const view = (await accept(readDraft(member, id), [200])).body;
+  expect(view.draftUserMessage?.parts).toStrictEqual(
+    expect.arrayContaining([reference, file, { type: "text", text: "hello" }]),
+  );
+  expect(view.draftAttachments).toStrictEqual([attachment]);
+  await expect(draftThreadIds(member)).resolves.toContain(id);
+  await accept(
+    syncDraft(member, other, { sync: view.sync, draftUserMessage: null }),
+    [400],
+  );
+  await accept(
+    syncDraft(member, id, { sync: view.sync, draftUserMessage: null }),
+    [200],
+  );
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+  expect((await accept(readDraft(member, id), [200])).body.sync?.epoch).toBe(0);
 });

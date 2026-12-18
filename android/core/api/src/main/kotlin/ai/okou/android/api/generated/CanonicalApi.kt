@@ -196,12 +196,25 @@ interface CanonicalApi {
         @Body body: SaveWorkspaceDraft,
     ): Response<Unit>
 
+    @PUT("/api/chat-drafts/composer")
+    suspend fun `syncWorkspaceDraft`(
+        @Header("Authorization") token: String,
+        @Body body: SaveWorkspaceDraft,
+    ): Response<DraftReceipt>
+
     @PATCH("/api/chat-threads/{id}")
     suspend fun `saveThreadDraft`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
         @Body body: SaveThreadDraft,
     ): Response<Unit>
+
+    @PUT("/api/chat-threads/{id}/draft")
+    suspend fun `syncThreadDraft`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: SaveThreadDraft,
+    ): Response<DraftReceipt>
 
     @GET("/api/v2/models")
     suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>

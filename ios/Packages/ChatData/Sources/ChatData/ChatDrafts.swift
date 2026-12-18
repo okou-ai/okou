@@ -18,8 +18,22 @@ public enum ChatDraftTarget: Equatable, Sendable {
   }
 }
 
+public struct DraftSnapshot: Codable, Equatable, Sendable {
+  public let epoch: Int
+  public let revision: Int
+  public let ydoc: String
+  public let signature: String
+}
+
+public struct DraftReceipt: Decodable, Sendable {
+  public let sync: DraftSnapshot
+  public let refresh: Bool
+}
+
 public struct ComposerDraft: Codable, Equatable, Sendable {
-  private enum CodingKeys: String, CodingKey { case draftUserMessage, draftAttachments }
+  private enum CodingKeys: String, CodingKey { case draftUserMessage, draftAttachments, sync, sent }
+  public var sync: DraftSnapshot?
+  public var sent: Bool?
   public var draftUserMessage: ChatDraftDocument?
   public var draftAttachments: [DraftAttachment]?
 
@@ -49,12 +63,15 @@ public struct ComposerDraft: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    sync = try container.decodeIfPresent(DraftSnapshot.self, forKey: .sync)
     draftUserMessage = try container.decode(ChatDraftDocument?.self, forKey: .draftUserMessage)
     draftAttachments = try container.decode([DraftAttachment]?.self, forKey: .draftAttachments)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(sync, forKey: .sync)
+    try container.encodeIfPresent(sent, forKey: .sent)
     try container.encode(draftUserMessage, forKey: .draftUserMessage)
     try container.encode(draftAttachments, forKey: .draftAttachments)
   }
@@ -81,6 +98,25 @@ public struct ChatDraftRepository: Sendable {
       }
     }
   }
+  public func commit(
+    _ draft: ComposerDraft, to target: ChatDraftTarget, base: DraftSnapshot, sent: Bool
+  ) async throws -> DraftReceipt {
+    var request = draft
+    request.sync = base
+    request.sent = sent
+    let body = try JSONEncoder().encode(request)
+    switch target {
+    case .unassigned: throw ChatError.composerUnavailable
+    case .workspace:
+      return try await client.request("/api/chat-drafts/composer", method: "PUT", body: body)
+    case .thread(let id):
+      return try await withExistingChatThread(id, at: .composerDraft) {
+        try await client.request(
+          "/api/chat-threads/\(id)/composer-draft", method: "PUT", body: body)
+      }
+    }
+  }
+
   public func save(_ draft: ComposerDraft, to target: ChatDraftTarget) async throws {
     switch target {
     case .unassigned: throw ChatError.composerUnavailable
