@@ -36,11 +36,11 @@ deleted automatically when `IsolatedHomeSnapshot` drops.
 Each archive is a single zstd frame wrapping a POSIX ustar/PAX tar stream with
 deterministic entry ordering:
 
-| Position | Tar path | Type | Purpose |
-| -------- | -------- | ---- | ------- |
-| First (`#0`) | `meta/header.json` | Plain `Regular`, no PAX | Leading compatibility & predecessor identity checked before any payload writes |
+| Position         | Tar path               | Type                                                                | Purpose                                                                                                                     |
+| ---------------- | ---------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| First (`#0`)     | `meta/header.json`     | Plain `Regular`, no PAX                                             | Leading compatibility & predecessor identity checked before any payload writes                                              |
 | Middle (`#1..N`) | `home/<relative-path>` | `Directory`, `Regular`, PAX 1.0 sparse `Regular`, `Symlink`, `Link` | Sanitized live Home entries in deterministic lexicographical order (parents before children; primary file before hardlinks) |
-| Final | `meta/manifest.json` | Plain `Regular`, no PAX | Exact entry count, logical/stored byte totals, rolling `entriesSha256`, and offline Session proofs |
+| Final            | `meta/manifest.json`   | Plain `Regular`, no PAX                                             | Exact entry count, logical/stored byte totals, rolling `entriesSha256`, and offline Session proofs                          |
 
 ### Framing and decoder invariants
 
@@ -113,7 +113,7 @@ and never uses host `mount -o loop` or `debugfs -w`.
   in-Home hardlinks, relative symlinks staying within Home, absolute symlinks
   lexically contained inside `/home/user` (such as managed v4
   `.codex/memories -> /home/user/.agents/memory`), POSIX permissions (`0o1777`),
-  POSIX permissions (`0o1777`), UID/GID ownership matching `HomeOwnerPolicy`
+  UID/GID ownership matching `HomeOwnerPolicy`
   (`1000:1000` in production), and nanosecond modification times (archived via
   PAX `mtime` and restored to nanosecond precision in staged/clean directories;
   note `e2fsprogs 1.47` `mkfs.ext4 -d` stores whole-second precision on formatted
@@ -164,28 +164,32 @@ entries, trailer bytes, rolling `entriesSha256`, and Session proofs,
 and only then formats a sibling temporary ext4 image via unprivileged
 `mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`.
 Publication uses `fsync` + `renameat2(RENAME_NOREPLACE)` and commits
-`metadata.json` with empty `storageFingerprints`.
+`metadata.json` with empty `storageFingerprints`. Re-importing an already
+committed matching `sourceRunId` is idempotent; importing an older different
+generation fails closed with `HomeSnapshotError::NewerGenerationPresent`
+without touching the newer committed local Home.
 
 Any validation, formatting, or publication error deletes staging artifacts via
 RAII guards and leaves **no partial Home available for reuse**.
 
-| Error type / variant | Meaning | Side effects on target |
-| -------------------- | ------- | ---------------------- |
-| `HomeSnapshotError::EntryBusy` | Entry lock held by an active Run, handoff, promotion, or GC | None |
-| `HomeSnapshotError::NotFound` | Cache metadata or backing generation image absent | None |
-| `HomeSnapshotError::GenerationMismatch` | Cached `imageGeneration` does not match expected `sourceRunId` | None |
-| `HomeSnapshotError::IncompatibleFormat` | Cache `metadata.json` has `formatVersion != 4` | None |
-| `HomeSnapshotError::CloneUnsupported` | `CloneOnly` policy on a filesystem without `FICLONE` | Temp snapshot removed |
-| `HomeSnapshotError::CopyBudgetExceeded` / `CopyTimedOut` | Fallback sparse copy exceeded byte or time bound | Temp snapshot removed |
-| `HomeArchiveError::CorruptExt4` | Invalid ext4 superblock/CRC32C/features/structure | None |
-| `HomeArchiveError::DirtyExt4Journal` | Ext4 has `INCOMPAT_RECOVER` or JBD2 `s_start != 0` | None |
-| `HomeArchiveError::IncompatibleArchive` | Unsupported `archiveVersion`, `homeLayout`, or `homeFormatVersion` | Staging removed; target absent |
-| `HomeArchiveError::SourceRunMismatch` | Embedded `sourceRunId` != expected predecessor Run ID | Staging removed; target absent |
-| `HomeArchiveError::BackupKindMismatch` | Embedded `backupKind` != expected kind | Staging removed; target absent |
-| `HomeArchiveError::InvalidPath` / `ForbiddenPath` / `InvalidLink` | Traversal, duplicate, excluded managed path, or escaping/forbidden link | Staging removed; target absent |
-| `HomeArchiveError::OwnershipMismatch` | Entry UID/GID violates `HomeOwnerPolicy` | Staging removed; target absent |
-| `HomeArchiveError::UnsupportedEntry` | FIFO/device/socket, setuid/setgid, legacy `GNUSparse`, unknown PAX, unsupported ext4 inode | Staging removed; target absent |
-| `HomeArchiveError::CorruptArchive` | Bad zstd/tar framing, sparse map, digest/count mismatch, or trailing bytes | Staging removed; target absent |
-| `HomeArchiveError::SessionValidation` | Source-format check, `decodedBytes`, digest, sidecar, or stray-file check failed | Staging removed; target absent |
-| `HomeArchiveError::LimitExceeded` | Archive exceeded compressed, decompressed, logical, stored, or entry limits | Staging removed; target absent |
-| `HomeArchiveError::FormatTool` | `mkfs.ext4 -d` exited non-zero or timed out | Temp image & staging removed; target absent |
+| Error type / variant                                              | Meaning                                                                                    | Side effects on target                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `HomeSnapshotError::EntryBusy`                                    | Entry lock held by an active Run, handoff, promotion, or GC                                | None                                        |
+| `HomeSnapshotError::NotFound`                                     | Cache metadata or backing generation image absent                                          | None                                        |
+| `HomeSnapshotError::GenerationMismatch`                           | Cached `imageGeneration` does not match expected `sourceRunId`                             | None                                        |
+| `HomeSnapshotError::NewerGenerationPresent`                       | A newer (or equal-timestamp different) cached Home generation is already committed         | Staging removed; existing cache preserved   |
+| `HomeSnapshotError::IncompatibleFormat`                           | Cache `metadata.json` has `formatVersion != 4`                                             | None                                        |
+| `HomeSnapshotError::CloneUnsupported`                             | `CloneOnly` policy on a filesystem without `FICLONE`                                       | Temp snapshot removed                       |
+| `HomeSnapshotError::CopyBudgetExceeded` / `CopyTimedOut`          | Fallback sparse copy exceeded byte or time bound                                           | Temp snapshot removed                       |
+| `HomeArchiveError::CorruptExt4`                                   | Invalid ext4 superblock/CRC32C/features/structure                                          | None                                        |
+| `HomeArchiveError::DirtyExt4Journal`                              | Ext4 has `INCOMPAT_RECOVER` or JBD2 `s_start != 0`                                         | None                                        |
+| `HomeArchiveError::IncompatibleArchive`                           | Unsupported `archiveVersion`, `homeLayout`, or `homeFormatVersion`                         | Staging removed; target absent              |
+| `HomeArchiveError::SourceRunMismatch`                             | Embedded `sourceRunId` != expected predecessor Run ID                                      | Staging removed; target absent              |
+| `HomeArchiveError::BackupKindMismatch`                            | Embedded `backupKind` != expected kind                                                     | Staging removed; target absent              |
+| `HomeArchiveError::InvalidPath` / `ForbiddenPath` / `InvalidLink` | Traversal, duplicate, excluded managed path, or escaping/forbidden link                    | Staging removed; target absent              |
+| `HomeArchiveError::OwnershipMismatch`                             | Entry UID/GID violates `HomeOwnerPolicy`                                                   | Staging removed; target absent              |
+| `HomeArchiveError::UnsupportedEntry`                              | FIFO/device/socket, setuid/setgid, legacy `GNUSparse`, unknown PAX, unsupported ext4 inode | Staging removed; target absent              |
+| `HomeArchiveError::CorruptArchive`                                | Bad zstd/tar framing, sparse map, digest/count mismatch, or trailing bytes                 | Staging removed; target absent              |
+| `HomeArchiveError::SessionValidation`                             | Source-format check, `decodedBytes`, digest, sidecar, or stray-file check failed           | Staging removed; target absent              |
+| `HomeArchiveError::LimitExceeded`                                 | Archive exceeded compressed, decompressed, logical, stored, or entry limits                | Staging removed; target absent              |
+| `HomeArchiveError::FormatTool`                                    | `mkfs.ext4 -d` exited non-zero or timed out                                                | Temp image & staging removed; target absent |
