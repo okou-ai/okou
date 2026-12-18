@@ -5,6 +5,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 A = "{http://schemas.android.com/apk/res/android}"
+CONNECTOR_CALLBACK = "ai.okou.android.ConnectorAuthorizationCallbackActivity"
 SHARE = "ai.okou.android.ShareEntryActivity"
 SSO = "com.clerk.api.sso.SSOReceiverActivity"
 SHARED = "com.clerk.api.sharedsession.SharedSessionSyncProvider"
@@ -47,6 +48,7 @@ def audit(path, package):
     require(app.get(A + "allowBackup") == "false", "Credentials must not enter app backup")
     expected = {
         ("activity", "ai.okou.android.MainActivity"),
+        ("activity", CONNECTOR_CALLBACK),
         ("activity", SHARE),
         ("activity", SSO),
         ("receiver", PROFILE),
@@ -155,6 +157,44 @@ def audit(path, package):
         elif name == REVOCATION:
             require(component.get(A + "permission") == "com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION", "Revocation service permission changed")
             require(not component.findall("intent-filter"), "Unexpected revocation intent filters")
+        elif name == CONNECTOR_CALLBACK:
+            filters = component.findall("intent-filter")
+            require(len(component) == 2 and len(filters) == 2, "Unexpected connector callback filters")
+            https_found = False
+            scheme_found = False
+            for intent in filters:
+                require(len(intent) == 4, "Unexpected connector callback filter shape")
+                require(not any(len(child) for child in intent), "Unexpected nested connector callback filter elements")
+                require(
+                    [e.attrib for e in intent.findall("action")] == [{A + "name": "android.intent.action.VIEW"}],
+                    "Unexpected connector callback action",
+                )
+                require(
+                    {e.get(A + "name") for e in intent.findall("category")}
+                    == {
+                        "android.intent.category.DEFAULT",
+                        "android.intent.category.BROWSABLE",
+                    },
+                    "Unexpected connector callback categories",
+                )
+                data = intent.findall("data")
+                require(len(data) == 1, "Unexpected connector callback data filters")
+                if intent.attrib == {A + "autoVerify": "true"} and data[0].attrib == {
+                    A + "scheme": "https",
+                    A + "host": "app.okou.ai",
+                    A + "path": "/native/connector-authorization",
+                }:
+                    require(not https_found, "Duplicate connector callback HTTPS filter")
+                    https_found = True
+                elif not intent.attrib and data[0].attrib == {
+                    A + "scheme": "ai.okou.android",
+                    A + "host": "connector-authorization",
+                }:
+                    require(not scheme_found, "Duplicate connector callback scheme filter")
+                    scheme_found = True
+                else:
+                    raise ValueError("Unexpected connector callback route")
+            require(https_found and scheme_found, "Missing required connector callback filters")
         elif name == SHARE:
             filters = component.findall("intent-filter")
             require(len(filters) == 2, "Unexpected share entry filters")

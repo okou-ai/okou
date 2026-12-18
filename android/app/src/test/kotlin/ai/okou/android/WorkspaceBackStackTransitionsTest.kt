@@ -13,7 +13,9 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
 import ai.okou.android.state.SettingsDestination
@@ -197,8 +199,14 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun resolveSelectedHubDetailActiveKindAndConnectorBrowseFilter() {
-        assertEquals(HubDetailKind.Workflow, resolveSelectedHubDetail("wf-1", "github", "art-1"))
-        assertEquals(HubDetailKind.Connector, resolveSelectedHubDetail(null, "github", "art-1"))
+        assertEquals(
+            HubDetailKind.Workflow,
+            resolveSelectedHubDetail("wf-1", ConnectorTarget.Builtin("github"), "art-1"),
+        )
+        assertEquals(
+            HubDetailKind.Connector,
+            resolveSelectedHubDetail(null, ConnectorTarget.Builtin("github"), "art-1"),
+        )
         assertEquals(HubDetailKind.Artifact, resolveSelectedHubDetail(null, null, "art-1"))
         assertNull(resolveSelectedHubDetail(null, null, null))
 
@@ -232,7 +240,16 @@ internal class WorkspaceBackStackTransitionsTest {
         assertNull(connectorFilter(open = false, type = WorkspaceSearchType.Connectors))
         assertEquals(
             ConnectorBrowseFilter.of("", "dev"),
-            connectorFilter(type = WorkspaceSearchType.Connectors, connected = true),
+            connectorFilter(
+                type = WorkspaceSearchType.Connectors,
+                scope = ConnectorDirectoryScope.Connected,
+            ),
+        )
+        assertNull(
+            connectorFilter(
+                type = WorkspaceSearchType.Connectors,
+                scope = ConnectorDirectoryScope.Custom,
+            ),
         )
         assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
         assertNull(connectorFilter(keyword = ""))
@@ -579,8 +596,8 @@ internal class WorkspaceBackStackTransitionsTest {
         open: Boolean = true,
         type: WorkspaceSearchType = WorkspaceSearchType.All,
         keyword: String = "git",
-        connected: Boolean = false,
-    ) = resolveConnectorBrowseFilter(open, type, keyword, connected, "dev")
+        scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
+    ) = resolveConnectorBrowseFilter(open, type, keyword, scope, "dev")
 
     private fun outerScreen(
         visit: WorkflowConnectorVisit? = null,

@@ -148,19 +148,28 @@ only when original export is authorized (omitting export guidance when
 
 ### Archives
 
-Inspect `.zip`, `.tar`, `.tar.gz`, and `.tgz` archives on-device using the
-unified `Archive` type label (excluding plain single-file `.gz` payloads whose
-filename does not end with `.tar.gz` or `.tgz`). Enforce a `32 MiB` archive
+Inspect system-supported archives on-device using Android's built-in
+`java.util.zip` codecs and the unified `Archive` type label: `.zip` and
+ZIP-container packages (`.jar`, `.war`, `.ear`, `.aar`, `.whl`, `.egg`, `.cbz`,
+`.nupkg`, `.vsix`, `.xpi`, `.ipa`), `.tar`, `.tar.gz`, `.tgz`, and standalone
+`.gz` files (presented as a 1-entry archive list, or expanded automatically as
+TAR when the decompressed stream is a valid TAR archive). Explicitly exclude
+Android package installers (`.apk`, `.xapk`, `.apks`, `.apkm`) and office/ebook
+ZIP documents (`.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.epub`,
+`.pages`, `.numbers`, `.key` and macro/template variants) from archive
+unpacking even when served as `application/zip`. Enforce a `32 MiB` archive
 ceiling, entry count (`2,000`) and extracted-size safety limits (`128 MiB`
-total uncompressed TAR stream ceiling with gzip-bomb rejection—with `256 KiB`
-head-only truncated preview for oversized text entries while retaining full
-validated extraction for exports), safe path validation (normalizing leading
-`./` in TAR archives while rejecting traversal, absolute paths, and
-non-regular TAR links/devices), non-UTF-8 filename decoding with `GB18030`
-fallback, macOS metadata filtering (`__MACOSX/`, `.DS_Store`, `._*`), and ZIP
-encrypted-entry detection without failing the listing. TAR entries seek
-directly by recorded offset, while `.tar.gz`/`.tgz` entries stream on demand
-without caching an intermediate decoded `.tar` file on disk.
+total uncompressed GZIP/TAR stream ceiling with gzip-bomb rejection—with
+`256 KiB` head-only truncated preview for oversized text entries while
+retaining full validated extraction for exports), safe path validation
+(normalizing leading `./` in TAR archives, indexing POSIX `'7'` contiguous
+regular files, and rejecting traversal, absolute paths, and non-regular TAR
+links/devices), non-UTF-8 filename decoding with `GB18030` fallback, macOS
+metadata filtering (`__MACOSX/`, `.DS_Store`, `._*`), and ZIP encrypted-entry
+detection without failing the listing. TAR entries seek directly by recorded
+offset (including `.tar.gz`/`.tgz` payloads transparently decompressed by an
+upstream proxy into checksum-verified plain TAR), while `.tar.gz`/`.tgz`/`.gz`
+entries stream on demand without caching an intermediate decoded file on disk.
 
 - **Directory-grouped flat layout:** Centered reading frame with `folder_zip`
   header (`Archive` type label) and single-line `bodyMedium` `OnSurfaceVariant`
@@ -175,9 +184,9 @@ without caching an intermediate decoded `.tar` file on disk.
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers only
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
-  never parent link/source actions). Nested `.zip`, `.tar`, `.tar.gz`, and
-  `.tgz` entries push unbounded child archive layers across formats on demand,
-  extracting only the active settled entry and cleaning temporary files
+  never parent link/source actions). Nested archive entries (`.zip` and
+  ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
+  child archive layers across formats on demand, extracting only the active settled entry and cleaning temporary files
   immediately when swiping away, popping Back, closing, or losing
   access—restoring scroll position and row focus on Back.
 
@@ -224,15 +233,38 @@ access revocation) and the
   `Couldn’t load preview` on errors).
 - **Shared playback bar (video & audio):** Play/Pause (`play_arrow` / `pause`,
   replaying from start after completion), scrubbing progress slider (without
-  triggering pager swipes), and tabular elapsed/total time. Ring Play/Pause
-  with a circular spinner after `250ms` of buffering instead of swapping the
-  bar out.
+  triggering pager swipes), tabular elapsed/total time, playback speed selector,
+  and player-level mute (`volume_up` / `volume_off`). Ring Play/Pause with a
+  circular spinner after `250ms` of buffering instead of swapping the bar out.
+  - *Playback speed:* A `TextButton` (`labelLarge` with tabular digits, at least
+    `48 × 48dp` touch target) shows the active rate (`0.5x`, `0.75x`, `1x`,
+    `1.25x`, `1.5x`, `2x`) and opens the shared anchored action menu with
+    radio selection (`1x` labeled `Normal`, trailing `check`) while preserving
+    audio pitch. Uses `OnSurfaceVariant` at `1x` and `Primary` when a
+    non-default rate is active
+    ([color exceptions](../shared/foundations.md#color-exceptions)).
+  - *Mute:* A standard `IconButton` toggles player-level mute without changing
+    system media volume. Once media tracks resolve and no audio track is
+    present, keep the button in place as a disabled `volume_off` control
+    announcing `No audio track`.
+  - *Responsive layout:* Use a single-row bar when the width leaves at least
+    `160dp` for the progress slider (such as wide detail panes and short
+    landscape windows); use a two-row bar on portrait phones (full-width slider
+    above Play/Pause, time, speed, and mute); and place elapsed/total time on
+    its own row below the controls when narrow windows and large font scales
+    (such as `320dp` at `200%`) would crowd the action row. Measure layout mode
+    from reserved time and speed widths so mounting the player or showing the
+    buffering indicator never jumps the bar height.
 - **Playback lifecycle:** Inline/attachment video tiles start playing
   immediately on tap; catalog, search, resource, card, swiped-neighbor, and
   foreground-resumed videos open paused on the poster without fetching remote
-  video bytes until Play. Pause automatically on audio focus loss, headphone
+  video bytes until Play. Speed and mute controls stay visible and usable before
+  Play so users can pre-mute or pre-select speed without a layout shift when
+  playback starts. Pause automatically on audio focus loss, headphone
   disconnect, page swipe, or backgrounding; keep one active player on the
-  settled page and preserve visit position.
+  settled page and preserve per-item visit position, speed, and mute across
+  pager swipes, configuration changes, and URL renewal (resetting on a fresh
+  preview visit without leaking mute across items in a mixed sequence).
 
 ### PDF viewer
 
@@ -273,5 +305,8 @@ presentation).
   boundary gesture handoff, recursive archive (`.zip`/`.tar`/`.tar.gz`/`.tgz`)
   drill-down and cleanup, and Markdown single-level overlay chaining.
 - Verify image zoom/TalkBack custom actions, video paused-on-entry vs.
-  immediate inline Play, PDF password/link confirmation, presentation
-  isolation, and pulsing vs. reduced-motion media skeletons.
+  immediate inline Play, playback speed menu (`0.5x–2x`), player-level mute
+  (including pre-play toggle, per-item persistence across pager swipes, and
+  disabled `No audio track` state on audio-less videos), single-row vs.
+  two-row vs. `320dp`/`200%` control-bar reflow, PDF password/link confirmation,
+  presentation isolation, and pulsing vs. reduced-motion media skeletons.

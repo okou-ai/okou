@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "アクセス中のコンピュータ",
-      "connectors": "使用したコネクタ",
+      "computers": "デバイス",
+      "connectors": "コネクター",
+      "subagents": "サブエージェント",
       "tasks": "タスク",
       "title": "実行状況"
     },
@@ -2959,7 +2960,7 @@
     "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
     "team": "共有されたデバイス",
     "teamHint": "所有者が許可した範囲で共有デバイスを使えます。",
-    "title": "クラウドコンピュータとデバイス",
+    "title": "コンピュータ",
     "usage": "ワークスペースで {{active}} / {{limit}} 台を使用中",
     "view": "クラウドコンピュータとデバイスを表示",
     "waitHint": "すべて使用中です。空きができると新しいタスクが自動的に始まります。",
@@ -5080,7 +5081,6 @@
     "description": "関連するチャットをまとめます。",
     "empty": "No chats here yet",
     "expand": "展開",
-    "folderAlreadyLinked": "このフォルダはすでに「{{name}}」に関連付けられています。",
     "fromChat": "Create a Project from this chat",
     "hidePath": "パスを隠す",
     "localFolder": "ローカルフォルダ（任意）",
@@ -5095,7 +5095,6 @@
     "new": "新規プロジェクト",
     "noMatches": "プロジェクトが見つかりません",
     "noProject": "プロジェクトなし",
-    "openExistingProject": "プロジェクトを開く",
     "openHome": "{{name}} で新しいチャット",
     "options": "Options for {{name}}",
     "project": "Project",

@@ -33,9 +33,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Equipos activos",
-      "connectors": "Conectores utilizados",
-      "tasks": "Tareas",
+      "computers": "Dispositivo",
+      "connectors": "Conector",
+      "subagents": "Subagente",
+      "tasks": "Tarea",
       "title": "Actividad en curso"
     },
     "averageRate": "Velocidad media",
@@ -3028,7 +3029,7 @@
     "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
     "team": "Compartidos conmigo",
     "teamHint": "Usa los dispositivos compartidos contigo según los permisos del propietario.",
-    "title": "Ordenadores y dispositivos",
+    "title": "Ordenador",
     "usage": "{{active}} / {{limit}} activos en el espacio de trabajo",
     "view": "Ver ordenadores y dispositivos",
     "waitHint": "Todos los ordenadores en la nube están ocupados. Las tareas nuevas empiezan automáticamente cuando se libera uno.",
@@ -5166,7 +5167,6 @@
     "description": "Agrupa los chats relacionados.",
     "empty": "No chats here yet",
     "expand": "Expandir",
-    "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar ruta",
     "localFolder": "Carpeta local (opcional)",
@@ -5181,7 +5181,6 @@
     "new": "Nuevo proyecto",
     "noMatches": "No se encontraron proyectos",
     "noProject": "Sin proyecto",
-    "openExistingProject": "Abrir proyecto",
     "openHome": "Nuevo chat en {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",

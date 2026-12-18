@@ -15,6 +15,8 @@ import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
@@ -184,12 +186,12 @@ internal fun buildCloseWorkflowTransition(
 
 internal fun resolveSelectedHubDetail(
     hubSelectedWorkflowId: String?,
-    hubSelectedConnectorSlug: String?,
+    hubSelectedConnectorTarget: ConnectorTarget?,
     hubSelectedArtifactId: String?,
 ): HubDetailKind? =
     when {
         hubSelectedWorkflowId != null -> HubDetailKind.Workflow
-        hubSelectedConnectorSlug != null -> HubDetailKind.Connector
+        hubSelectedConnectorTarget != null -> HubDetailKind.Connector
         hubSelectedArtifactId != null -> HubDetailKind.Artifact
         else -> null
     }
@@ -213,16 +215,16 @@ internal fun resolveConnectorBrowseFilter(
     workspaceSearchOpen: Boolean,
     searchType: WorkspaceSearchType,
     keyword: String,
-    connectedOnly: Boolean,
+    scope: ConnectorDirectoryScope,
     category: String?,
 ): ConnectorBrowseFilter? =
     when {
         !workspaceSearchOpen -> null
         searchType == WorkspaceSearchType.Connectors ->
-            if (connectedOnly) {
-                ConnectorBrowseFilter.of("", category)
-            } else {
-                ConnectorBrowseFilter.of(keyword, category)
+            when (scope) {
+                ConnectorDirectoryScope.Custom -> null
+                ConnectorDirectoryScope.Connected -> ConnectorBrowseFilter.of("", category)
+                ConnectorDirectoryScope.All -> ConnectorBrowseFilter.of(keyword, category)
             }
         searchType == WorkspaceSearchType.All && keyword.isNotEmpty() ->
             ConnectorBrowseFilter.of(keyword, null)
@@ -1020,7 +1022,7 @@ internal data class WorkspaceHubVisibility(
     val searchConnectorsAvailable: Boolean,
     val hubSelectedArtifactId: String?,
     val hubSelectedWorkflowId: String?,
-    val hubSelectedConnectorSlug: String?,
+    val hubSelectedConnectorTarget: ConnectorTarget?,
     val selectedHubDetail: HubDetailKind?,
     val activeHubDetailKind: HubDetailKind?,
     val phoneHubDetailVisible: Boolean,
@@ -1032,9 +1034,10 @@ internal data class WorkspaceHubVisibility(
     val artifactsCatalogOpen: Boolean,
     val artifactsHubActive: Boolean,
     val connectorsCatalogOpen: Boolean,
+    val connectorsAllSearchOpen: Boolean,
     val connectorsHubOpen: Boolean,
     val connectorsOpen: Boolean,
-    val selectedConnector: String?,
+    val selectedConnector: ConnectorTarget?,
     val connectorDirectoryVisible: Boolean,
 )
 
@@ -1072,11 +1075,11 @@ internal fun computeWorkspaceHubVisibility(
                 workflowRoute.mode == WorkflowsMode.Directory &&
                 !opensWorkflowDirectly(workflowRoute, navigation.search.isOpen)
         }
-    val hubSelectedConnectorSlug = connectorDirectory.slug.takeIf { workspaceSearchOpen }
+    val hubSelectedConnectorTarget = connectorDirectory.target.takeIf { workspaceSearchOpen }
     val selectedHubDetail =
         resolveSelectedHubDetail(
             hubSelectedWorkflowId,
-            hubSelectedConnectorSlug,
+            hubSelectedConnectorTarget,
             hubSelectedArtifactId,
         )
     val activeHubDetailKind =
@@ -1102,7 +1105,7 @@ internal fun computeWorkspaceHubVisibility(
             workspaceSearchOpen = workspaceSearchOpen,
             searchType = activeHubSearchType,
             keyword = activeHubSearchKeyword,
-            connectedOnly = connectorDirectory.connected,
+            scope = connectorDirectory.scope,
             category = connectorDirectory.category,
         )
     val artifactsFromAllSearch = workspaceSearchOpen && navigation.artifacts?.searchResultId != null
@@ -1116,11 +1119,13 @@ internal fun computeWorkspaceHubVisibility(
             activeHubSearchKeyword.isNotEmpty()
     val connectorsHubOpen =
         searchActive &&
-            (connectorsCatalogOpen || connectorsAllSearchOpen || hubSelectedConnectorSlug != null)
+            (connectorsCatalogOpen || connectorsAllSearchOpen || hubSelectedConnectorTarget != null)
     val connectorsOpen = connectorsHubOpen || showingDirectConnector
-    val selectedConnector = directConnectorSlug ?: hubSelectedConnectorSlug.takeIf { searchActive }
+    val selectedConnector =
+        directConnectorSlug?.let(ConnectorTarget::Builtin)
+            ?: hubSelectedConnectorTarget.takeIf { searchActive }
     val connectorDirectoryVisible =
-        connectorsCatalogOpen && (wide || hubSelectedConnectorSlug == null)
+        connectorsCatalogOpen && (wide || hubSelectedConnectorTarget == null)
     return WorkspaceHubVisibility(
         artifactSource = artifactSource,
         showingDirectConnector = showingDirectConnector,
@@ -1134,7 +1139,7 @@ internal fun computeWorkspaceHubVisibility(
         searchConnectorsAvailable = hasConnectors || !hasListOwner,
         hubSelectedArtifactId = hubSelectedArtifactId,
         hubSelectedWorkflowId = hubSelectedWorkflowId,
-        hubSelectedConnectorSlug = hubSelectedConnectorSlug,
+        hubSelectedConnectorTarget = hubSelectedConnectorTarget,
         selectedHubDetail = selectedHubDetail,
         activeHubDetailKind = activeHubDetailKind,
         phoneHubDetailVisible = phoneHubDetailVisible,
@@ -1146,6 +1151,7 @@ internal fun computeWorkspaceHubVisibility(
         artifactsCatalogOpen = artifactsCatalogOpen,
         artifactsHubActive = artifactsHubActive,
         connectorsCatalogOpen = connectorsCatalogOpen,
+        connectorsAllSearchOpen = connectorsAllSearchOpen,
         connectorsHubOpen = connectorsHubOpen,
         connectorsOpen = connectorsOpen,
         selectedConnector = selectedConnector,

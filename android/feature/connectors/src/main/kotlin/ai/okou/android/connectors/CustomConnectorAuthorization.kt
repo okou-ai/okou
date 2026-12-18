@@ -60,6 +60,8 @@ data class CustomConnectorAuthorizationState(
     val accountLabel: String?,
     val missingRequiredFields: List<String>,
     val configuredFieldKeys: List<String>,
+    val addingAccount: Boolean = false,
+    val proactiveReconnect: Boolean = false,
     val busy: Boolean = false,
     val step: CustomConnectorAuthorizationStep? = null,
     val browserOpened: Boolean = false,
@@ -90,6 +92,7 @@ class CustomConnectorAuthorization(
     private var verificationFailures = 0
     private var verificationNotBefore: TimeMark? = null
     private var authorizationDeadline: TimeMark? = null
+    private var pendingNativeReturnAttemptId: String? = null
     private var foreground = true
 
     val canDismiss: Boolean
@@ -99,6 +102,8 @@ class CustomConnectorAuthorization(
         connector: CustomConnectorDefinition,
         account: CustomConnectorAccountReview?,
         connectionId: String?,
+        addingAccount: Boolean = false,
+        proactiveReconnect: Boolean = false,
     ) {
         clear()
         val missingRequired =
@@ -123,6 +128,8 @@ class CustomConnectorAuthorization(
                 accountLabel = account?.label,
                 missingRequiredFields = missingRequired,
                 configuredFieldKeys = configuredKeys,
+                addingAccount = addingAccount,
+                proactiveReconnect = proactiveReconnect,
             )
     }
 
@@ -134,6 +141,7 @@ class CustomConnectorAuthorization(
         verificationFailures = 0
         verificationNotBefore = null
         authorizationDeadline = null
+        pendingNativeReturnAttemptId = null
         mutable.value = null
     }
 
@@ -148,6 +156,25 @@ class CustomConnectorAuthorization(
         foreground = false
         verificationJob?.cancel()
         verificationJob = null
+    }
+
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        val current = mutable.value ?: return false
+        val step = current.step as? CustomConnectorAuthorizationStep.Browser ?: return false
+        if (!current.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
+            return false
+        }
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationNotBefore = null
+        verificationFailures = 0
+        if (actionJob?.isActive == true) {
+            pendingNativeReturnAttemptId = step.attemptId
+        } else {
+            pendingNativeReturnAttemptId = null
+            checkAuthorization()
+        }
+        return true
     }
 
     fun startOAuth() {
@@ -333,6 +360,7 @@ class CustomConnectorAuthorization(
         authorizationDeadline = null
         verificationFailures = 0
         verificationNotBefore = null
+        pendingNativeReturnAttemptId = null
         updateState {
             it.copy(
                 step = null,
@@ -392,7 +420,24 @@ class CustomConnectorAuthorization(
                 }
             } finally {
                 updateState { if (it.busy) it.copy(busy = false) else it }
-                scheduleVerification()
+                val pendingNativeReturn = pendingNativeReturnAttemptId
+                pendingNativeReturnAttemptId = null
+                val currentJob = coroutineContext.job
+                val current = mutable.value
+                val browser = current?.step as? CustomConnectorAuthorizationStep.Browser
+                if (
+                    currentJob.isActive &&
+                        current != null &&
+                        current.authorizedConnectionId == null &&
+                        current.browserOpened &&
+                        pendingNativeReturn != null &&
+                        browser?.attemptId == pendingNativeReturn
+                ) {
+                    if (actionJob === currentJob) actionJob = null
+                    checkAuthorization()
+                } else {
+                    scheduleVerification()
+                }
             }
         }
     }

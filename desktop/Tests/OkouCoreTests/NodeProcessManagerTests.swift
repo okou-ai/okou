@@ -54,7 +54,7 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     if tunnelV3 {
       onOutputLine(
         Data(
-          #"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true,"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+          #"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true,"tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
             .utf8))
       return
     }
@@ -189,6 +189,9 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertFalse(
       NodeControlMessage.isReady(
         Data(#"{"type":"ready","protocol":{"min":1,"max":1}}"#.utf8)))
+    XCTAssertTrue(
+      NodeControlMessage.isReady(
+        Data(#"{"type":"ready","tunnelV3Version":3}"#.utf8)))
     XCTAssertFalse(NodeControlMessage.isReady(Data("not json".utf8)))
   }
 
@@ -380,7 +383,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { !recorder.processes.isEmpty }
     let node = try XCTUnwrap(recorder.processes.first)
 
-    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
+    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
     _ = await starting.value
 
     // installationId is encoded in configure only when set.
@@ -428,7 +431,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { !recorder.processes.isEmpty }
     let node = try XCTUnwrap(recorder.processes.first)
 
-    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
+    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
     _ = await starting.value
 
     // Initial fresh irohTransport fires the observer once.

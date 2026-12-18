@@ -245,13 +245,13 @@ impl NodeContext {
             .child_token()
     }
     pub(super) fn disconnect_v2(&self) {
+        self.desktops.clear();
         let mut v2 = self.v2.lock().unwrap_or_else(|e| e.into_inner());
         v2.cancel();
         *v2 = self.shutdown.child_token();
     }
     pub fn revoke_all(&self) {
         self.disconnect_v2();
-        self.desktops.clear();
         self.terminals.clear();
         if let Ok(mut token) = self.revoke.lock() {
             token.cancel();

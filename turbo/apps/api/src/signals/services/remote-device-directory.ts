@@ -28,7 +28,8 @@ import {
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
-  NODE_TUNNEL_V3_CAPABILITY,
+  supportsTunnelV3,
+  supportsV3ServiceSessions,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
@@ -127,9 +128,7 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
-          ...(supportsServiceSessions(host.capabilities)
-            ? { serviceSessions: true }
-            : {}),
+          ...sessionFeatures(host.capabilities, tunnelV3Enabled),
           ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
           ...(!runActive
             ? browserFeatures(host.capabilities, tunnelV3Enabled)
@@ -148,9 +147,13 @@ const sharedDevices$ = command(
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop:
                 !runActive &&
-                host.capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+                supportsTransport(host.capabilities, tunnelV3Enabled) &&
                 host.capabilities.includes(NODE_SCREEN_CAPABILITY),
-              ...terminalFeatures(host.capabilities, runActive),
+              ...terminalFeatures(
+                host.capabilities,
+                runActive,
+                tunnelV3Enabled,
+              ),
               sshDependencyIds: [],
             },
           ],
@@ -161,12 +164,30 @@ const sharedDevices$ = command(
   },
 );
 
+function supportsTransport(capabilities: readonly string[], v3: boolean) {
+  return v3
+    ? supportsTunnelV3(capabilities)
+    : capabilities.includes(NODE_TUNNEL_CAPABILITY);
+}
+
+function sessionFeatures(capabilities: readonly string[], v3: boolean) {
+  if (v3) {
+    return {
+      tunnelV3Enabled: true,
+      supportsTunnelV3: supportsTunnelV3(capabilities),
+      serviceSessions: supportsV3ServiceSessions(capabilities),
+    };
+  }
+  return supportsServiceSessions(capabilities) ? { serviceSessions: true } : {};
+}
+
 function terminalFeatures(
   capabilities: readonly string[],
   runActive: SQL | undefined,
+  tunnelV3Enabled: boolean,
 ) {
   return !runActive &&
-    capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+    supportsTransport(capabilities, tunnelV3Enabled) &&
     capabilities.includes(NODE_TERMINAL_CAPABILITY)
     ? { supportsTerminal: true }
     : {};
@@ -177,12 +198,9 @@ function browserFeatures(
   tunnelV3Enabled: boolean,
 ): Pick<
   RemoteDeviceDirectoryItem,
-  | "ownerAccess"
-  | "desktopUpdateRequired"
-  | "supportsResources"
-  | "supportsTunnelV3"
+  "ownerAccess" | "desktopUpdateRequired" | "supportsResources"
 > {
-  if (!capabilities.includes(NODE_TUNNEL_CAPABILITY)) {
+  if (!supportsTransport(capabilities, tunnelV3Enabled)) {
     return {};
   }
   const outdatedScreen =
@@ -192,9 +210,6 @@ function browserFeatures(
     ownerAccess: true,
     ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
-    ...(tunnelV3Enabled && capabilities.includes(NODE_TUNNEL_V3_CAPABILITY)
-      ? { supportsTunnelV3: true }
-      : {}),
   };
 }
 
@@ -268,7 +283,7 @@ function directoryDevice(
     share: typeof remoteShares.$inferSelect | undefined;
   },
 ): RemoteDeviceDirectoryItem {
-  const supported = row.capabilities.includes(NODE_TUNNEL_CAPABILITY);
+  const supported = supportsTransport(row.capabilities, tunnelV3Enabled);
   const supportsRemoteDesktop =
     supported && row.capabilities.includes(NODE_SCREEN_CAPABILITY);
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
@@ -283,9 +298,7 @@ function directoryDevice(
   return {
     id: row.id,
     displayName: row.displayName,
-    ...(supportsServiceSessions(row.capabilities)
-      ? { serviceSessions: true }
-      : {}),
+    ...sessionFeatures(row.capabilities, tunnelV3Enabled),
     ...(!runActive ? features : {}),
     ...(includeDetails && includeSoftware
       ? softwareFields(
@@ -306,7 +319,7 @@ function directoryDevice(
         kind: "desktop",
         lastSeenAt: lastSeenAt.toISOString(),
         supportsRemoteDesktop,
-        ...terminalFeatures(row.capabilities, runActive),
+        ...terminalFeatures(row.capabilities, runActive, tunnelV3Enabled),
         sshDependencyIds: [],
       },
     ],

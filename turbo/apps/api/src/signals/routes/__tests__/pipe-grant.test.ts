@@ -35,6 +35,13 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const PIPE_GRANT_TTL_SECONDS = 60 * 60;
 
+function pipeGrant<T>(grant: T | undefined): T {
+  if (!grant) {
+    throw new Error("Expected a V2 Pipe grant");
+  }
+  return grant;
+}
+
 function orgActor(actor: ApiTestUser) {
   if (!actor.orgId) {
     throw new Error("Expected an organization member");
@@ -188,11 +195,13 @@ describe("Node tunnel grants", () => {
       scope: [target],
       aud: opened.body.authorization.nodeId,
     });
-    expect(opened.body.grant.pipeId).toBe(first.body.grant.pipeId);
+    expect(pipeGrant(opened.body.grant).pipeId).toBe(
+      pipeGrant(first.body.grant).pipeId,
+    );
     expect(opened.body.grant).not.toHaveProperty("hostSig");
     await accept(claim(b, a), [404]);
     await accept(
-      publish(a, target, first.body.nodeId, first.body.grant.pipeId),
+      publish(a, target, first.body.nodeId, pipeGrant(first.body.grant).pipeId),
       [200],
     );
     const second = await accept(publish(a, "tcp://127.0.0.1:8080"), [200]);
@@ -212,21 +221,25 @@ describe("Node tunnel grants", () => {
       }),
       [200],
     );
-    expect(ctx.body.grant.pipeId).toBe(contextOffer.body.grant.pipeId);
+    expect(pipeGrant(ctx.body.grant).pipeId).toBe(
+      pipeGrant(contextOffer.body.grant).pipeId,
+    );
     const next = await accept(
       publish(
         a,
         "svc:agent:context",
         contextOffer.body.nodeId,
-        contextOffer.body.grant.pipeId,
+        pipeGrant(contextOffer.body.grant).pipeId,
       ),
       [200],
     );
     const peerContext = await accept(agent(b, uppercaseA), [200]);
     expect(peerContext.body.authorization.nodeId).toBe(
-      `context:${a.runId}:${next.body.nodeId}:${next.body.grant.pipeId}`,
+      `context:${a.runId}:${next.body.nodeId}:${pipeGrant(next.body.grant).pipeId}`,
     );
-    expect(peerContext.body.grant.pipeId).toBe(next.body.grant.pipeId);
+    expect(pipeGrant(peerContext.body.grant).pipeId).toBe(
+      pipeGrant(next.body.grant).pipeId,
+    );
     await accept(agent(b, a), [404]);
     const manual = await accept(publish(b, "svc:agent"), [200]);
     await accept(
@@ -237,7 +250,9 @@ describe("Node tunnel grants", () => {
       [404],
     );
     const service = await accept(agent(a, b), [200]);
-    expect(service.body.grant.pipeId).toBe(manual.body.grant.pipeId);
+    expect(pipeGrant(service.body.grant).pipeId).toBe(
+      pipeGrant(manual.body.grant).pipeId,
+    );
     expect(service.body.authorization.nodeId).toBe(
       `sandbox:${b.runId}:${manual.body.nodeId}`,
     );
@@ -252,11 +267,16 @@ describe("Node tunnel grants", () => {
       aud: service.body.authorization.nodeId,
     });
     expect(service.body.authorization.ticketExp).toBeLessThanOrEqual(
-      service.body.grant.exp,
+      pipeGrant(service.body.grant).exp,
     );
     await accept(agent(a, b), [404]);
     await accept(
-      publish(b, "svc:agent", manual.body.nodeId, manual.body.grant.pipeId),
+      publish(
+        b,
+        "svc:agent",
+        manual.body.nodeId,
+        pipeGrant(manual.body.grant).pipeId,
+      ),
       [200],
     );
     await accept(publish(a, "tcp://127.0.0.1:8080"), [200]);
@@ -408,13 +428,15 @@ describe("Node tunnel grants", () => {
       }),
       [409],
     );
-    expect(offered.body.grant.hostSig).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pipeGrant(offered.body.grant).hostSig).toMatch(
+      /^[A-Za-z0-9_-]{43}$/,
+    );
     expect(offered.body.grant).not.toHaveProperty("clientSig");
 
     const replacement = {
       nodeId,
       targets,
-      previousPipeId: offered.body.grant.pipeId,
+      previousPipeId: pipeGrant(offered.body.grant).pipeId,
     };
     // Even the Run owner cannot take over or stop the publisher with user credentials.
     for (const token of ["clerk-session", cliToken.token]) {
@@ -426,7 +448,9 @@ describe("Node tunnel grants", () => {
       tunnel.offerSandbox({ headers: publisherHeaders, body: replacement }),
       [200],
     );
-    expect(rotated.body.grant.pipeId).not.toBe(offered.body.grant.pipeId);
+    expect(pipeGrant(rotated.body.grant).pipeId).not.toBe(
+      pipeGrant(offered.body.grant).pipeId,
+    );
     await accept(
       tunnel.offerSandbox({ headers: publisherHeaders, body: replacement }),
       [409],
@@ -454,11 +478,13 @@ describe("Node tunnel grants", () => {
     );
     const stream = await accept(openContext(), [200]);
     expect(stream.body.authorization.ticketExp).toBeLessThanOrEqual(
-      stream.body.grant.exp,
+      pipeGrant(stream.body.grant).exp,
     );
-    expect(stream.body.grant.pipeId).toBe(contextOffer.body.grant.pipeId);
+    expect(pipeGrant(stream.body.grant).pipeId).toBe(
+      pipeGrant(contextOffer.body.grant).pipeId,
+    );
     expect(stream.body.authorization.nodeId).toBe(
-      `context:${runId}:${nodeId}:${stream.body.grant.pipeId}`,
+      `context:${runId}:${nodeId}:${pipeGrant(stream.body.grant).pipeId}`,
     );
     expect(stream.body.grant).not.toHaveProperty("hostSig");
     await accept(openContext(), [404]);
@@ -482,7 +508,7 @@ describe("Node tunnel grants", () => {
           body: {
             nodeId: latest.body.nodeId,
             targets,
-            previousPipeId: latest.body.grant.pipeId,
+            previousPipeId: pipeGrant(latest.body.grant).pipeId,
           },
         }),
         [409],
@@ -1008,19 +1034,11 @@ describe("Node tunnel grants", () => {
       [200],
     );
 
-    // Default OFF: openAgentContext omits `v3` and `eid`.
-    const offContext = await accept(
+    expect(contextOffer.body.leaseId).toBeDefined();
+    await accept(
       tunnel.openAgentContext({ headers: sessionHeaders, body: { runId } }),
-      [200],
+      [404],
     );
-    expect(offContext.body.v3).toBeUndefined();
-    const offClaims: unknown = JSON.parse(
-      Buffer.from(
-        offContext.body.authorization.ticket.split(".")[1] ?? "",
-        "base64url",
-      ).toString("utf8"),
-    );
-    expect(offClaims).not.toHaveProperty("eid");
 
     // Opt in via FeatureSwitchKey.NodeTunnelV3: returns `v3` + `eid`-bound ticket.
     await accept(
@@ -1037,13 +1055,16 @@ describe("Node tunnel grants", () => {
         body: {
           nodeId,
           targets: ["svc:agent:context"],
-          previousPipeId: contextOffer.body.grant.pipeId,
+          previousLeaseId: contextOffer.body.leaseId,
           irohTransport: validTransport,
         },
       }),
       [200],
     );
 
+    if (!("irohRelays" in onContextOffer.body)) {
+      throw new Error("Expected a V3 lease");
+    }
     expect(onContextOffer.body.irohRelays).toStrictEqual([
       "https://wnam.relay.okou.site",
       "https://apac.relay.okou.site",
@@ -1055,7 +1076,7 @@ describe("Node tunnel grants", () => {
       [200],
     );
     expect(onContext.body.v3?.target).toMatchObject({
-      nodeId: `context:${runId}:${nodeId}:${onContextOffer.body.grant.pipeId}`,
+      nodeId: `context:${runId}:${nodeId}:${onContextOffer.body.leaseId}`,
       endpointId,
       relayUrls: [
         "https://wnam.relay.okou.site",
@@ -1091,6 +1112,7 @@ describe("Node tunnel grants", () => {
       [201],
     );
     const peerExec = await runs.nextReceivedExecution(group);
+    expect(peerExec.platformEnvironment.OKOU_TUNNEL_V3).toBe("1");
     const peerToken = peerExec.platformEnvironment.OKOU_TOKEN;
     if (!peerToken) {
       throw new Error("Expected peer OKOU_TOKEN");

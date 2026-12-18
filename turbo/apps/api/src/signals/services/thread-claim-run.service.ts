@@ -1,3 +1,4 @@
+import { isTunnelV3Enabled } from "./iroh-transport";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
@@ -3278,6 +3279,7 @@ function prepareRunnerLaunch(input: {
     debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
+    nodeTunnelV3: isTunnelV3Enabled(args.featureSwitchContext),
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
     ...(input.limitsPresentationSlides

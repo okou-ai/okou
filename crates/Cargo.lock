@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.32.0"
+version = "1.32.1"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -4077,6 +4077,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "tokio-websockets",
  "tracing",
  "tracing-subscriber",
  "url",
@@ -4094,6 +4095,7 @@ dependencies = [
  "futures-util",
  "iroh",
  "js-sys",
+ "tokio-util",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5023,7 +5025,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.276.6"
+version = "0.276.7"
 dependencies = [
  "api-contracts",
  "async-trait",

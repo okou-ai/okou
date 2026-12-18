@@ -16,6 +16,7 @@ const STRAVA_IOS_AUTHORIZATION_CONTEXT = JSON.stringify({
   iosConnectorAppAuthorization: "strava-v1",
 });
 const NATIVE_ATTEMPT_HEADER = "X-Okou-Native-Connector-Attempt";
+const NATIVE_PLATFORM_HEADER = "X-Okou-Native-Connector-Platform";
 const NATIVE_HTTPS_HOST_HEADER = "X-Okou-Native-Connector-Https-Host";
 
 type NativeAuthorizationResult = AuthUrlResult & {
@@ -174,6 +175,10 @@ export function nativeConnectorCallbackResponse(
     (state.connectorSlug !== null && isStravaIosAuthorization(state))
   ) {
     response.headers.set(NATIVE_ATTEMPT_HEADER, state.id);
+    response.headers.set(
+      NATIVE_PLATFORM_HEADER,
+      httpsReturn ? httpsReturn.platform : "ios",
+    );
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
   }
@@ -189,7 +194,7 @@ export function nativeConnectorReturn(
   const attemptId = response.headers.get(NATIVE_ATTEMPT_HEADER);
   return attemptId
     ? connectorNativeAppReturnSchema.parse({
-        platform: "ios",
+        platform: response.headers.get(NATIVE_PLATFORM_HEADER),
         attemptId,
         httpsHost: response.headers.get(NATIVE_HTTPS_HOST_HEADER) ?? undefined,
       })

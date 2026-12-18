@@ -89,7 +89,7 @@ selected messages in conversation order.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Copy link & Share link     | Use the confirmed server address for the resource and version; for private access explain that only the owner and invited people can open it.                                                                      |
 | Manage access              | Available only with management permission; shows object, confirmed scope, and supported role/audience options; updates effective scope and address on confirmation.                                                |
-| Open with                  | Verify original/export access and reject Android package installer payloads (`.apk`/`.xapk`/`.apkm`/`.apks`). Stage an authorized read-only copy with resolved MIME type (`Preparing to open…`), cancel/delete temp files on leave or error, and report `No app available to open this file.`, `Couldn’t open this file.`, or `Couldn’t prepare this file to open.` in the viewer Snackbar. |
+| Open with                  | Verify original/export access (excluding `Preview only`, revoked access, and unsafe/encrypted archives). For Android package installer payloads (`.apk`/`.xapk`/`.apkm`/`.apks` and `application/vnd.android.package-archive`), show a [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) naming the file (`Open app package?` / `Cancel` / `Open anyway`) before staging or launching `Intent.ACTION_VIEW`; cancelling aborts without leaving staged temp files. Non-package files open directly. Hand off a read-only `FileProvider` grant with resolved concrete MIME type and matching `ClipData` (`Preparing to open…`), cancel/delete temp files on leave or error, and report `No app available to open this file.`, `Couldn’t open this file.`, or `Couldn’t prepare this file to open.` in the viewer or sheet Snackbar. |
 | Share image & Share file   | Verify original/export access; hand off readable local draft original or authorized remote original via temporary read-only content grant to Android's share chooser.                                               |
 | Save image & Save file     | Confirm export access and save via Android's system file picker (`Saving file…`); show `File saved` once when still on that preview if no system confirmation is shown.                                            |
 
@@ -128,8 +128,10 @@ selected messages in conversation order.
   in-place `Link created` height transition, and child `Manage access` Back.
 - Verify Artifact link prefetching, audience + role transitions (`Invited
   people` ↔ `Workspace` ↔ `Anyone with the link`), uncertain-save
-  `Last confirmed access` recovery, `Open with` package-installer rejection,
-  and clipboard failure handling on Android 12L and Android 13+.
+  `Last confirmed access` recovery, `Open with` confirmation-gated Android
+  package handoff (cancel vs. confirm, non-package direct bypass, and
+  `Preview only` / unsafe suppression), and clipboard failure handling on
+  Android 12L and Android 13+.
 - Verify keyboard focus on selected audience, wrapping copy, and action
   reachability at `320dp` / `200%` font scale and compact height in light and
   dark themes.

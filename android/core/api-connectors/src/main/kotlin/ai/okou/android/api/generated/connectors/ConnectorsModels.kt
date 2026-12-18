@@ -15,6 +15,25 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
+enum class CustomConnectorKind {
+    @SerialName("http") HTTP,
+    @SerialName("mcp") MCP,
+}
+
+@Serializable
+enum class CustomConnectorAccessMode {
+    @SerialName("private") PRIVATE,
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class CustomConnectorAccess(
+    val `mode`: CustomConnectorAccessMode,
+    val `owner`: Boolean,
+)
+
+@Serializable
 enum class CustomConnectorAuthMode {
     @SerialName("none") NONE,
     @SerialName("manual") MANUAL,
@@ -38,6 +57,12 @@ data class CustomConnectorField(
 )
 
 @Serializable
+data class CustomConnectorHeaderInjection(
+    val `name`: String,
+    val `valueTemplate`: String,
+)
+
+@Serializable
 enum class CustomConnectorOauthConfigProviderAdapter {
     @SerialName("standard") STANDARD,
     @SerialName("feishu") FEISHU,
@@ -53,9 +78,14 @@ data class CustomConnector(
     val `id`: String,
     val `slug`: String,
     val `displayName`: String,
+    val `kind`: CustomConnectorKind,
+    val `endpoint`: String? = null,
+    val `prefixTemplates`: List<String>,
+    val `access`: CustomConnectorAccess? = null,
     val `iconDataUrl`: String? = null,
     val `authMode`: CustomConnectorAuthMode,
     val `fields`: List<CustomConnectorField>,
+    val `headerInjections`: List<CustomConnectorHeaderInjection>,
     val `oauthConfig`: CustomConnectorOauthConfig? = null,
     val `connected`: Boolean? = null,
     val `connectedAccountId`: String? = null,
@@ -360,9 +390,14 @@ data class CustomConnectorValues(
     val `id`: String,
     val `slug`: String,
     val `displayName`: String,
+    val `kind`: CustomConnectorKind,
+    val `endpoint`: String? = null,
+    val `prefixTemplates`: List<String>,
+    val `access`: CustomConnectorAccess? = null,
     val `iconDataUrl`: String? = null,
     val `authMode`: CustomConnectorAuthMode,
     val `fields`: List<CustomConnectorField>,
+    val `headerInjections`: List<CustomConnectorHeaderInjection>,
     val `oauthConfig`: CustomConnectorOauthConfig? = null,
     val `connected`: Boolean? = null,
     val `connectedAccountId`: String? = null,
@@ -2303,6 +2338,7 @@ enum class ConnectorOauthStartRequestCallbackTarget {
 @Serializable
 enum class ConnectorOauthStartRequestNativeCallback {
     @SerialName("ios-https") IOS_HTTPS,
+    @SerialName("android-https") ANDROID_HTTPS,
 }
 
 @Serializable
@@ -2499,6 +2535,7 @@ object ConnectorOpenIdStartRequestAccountSerializer :
 @Serializable
 enum class ConnectorOpenIdStartRequestNativeCallback {
     @SerialName("ios-https") IOS_HTTPS,
+    @SerialName("android-https") ANDROID_HTTPS,
 }
 
 @Serializable
@@ -2678,6 +2715,7 @@ object ConnectorAutomaticStartRequestAccountSerializer :
 @Serializable
 enum class ConnectorAutomaticStartRequestNativeCallback {
     @SerialName("ios-https") IOS_HTTPS,
+    @SerialName("android-https") ANDROID_HTTPS,
 }
 
 @Serializable

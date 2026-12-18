@@ -506,7 +506,7 @@ class CustomConnectorConversationCardTest {
                 if (providerAdapter != null) {
                     ""","connected":$connected,"connectedAccountId":null,"missingRequiredFields":[],"configuredFieldKeys":[]"""
                 } else ""
-            return """{"id":"$customId","slug":"_crm","displayName":"Internal CRM","iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson$managedFields$extraFields}"""
+            return """{"id":"$customId","slug":"_crm","displayName":"Internal CRM","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson,"headerInjections":[]$managedFields$extraFields}"""
         }
 
         @Synchronized
@@ -522,7 +522,7 @@ class CustomConnectorConversationCardTest {
                     val list =
                         if (includeSecondConnectorWithBadIcon) {
                             val second =
-                                """{"id":"$secondCustomId","slug":"_fallback","displayName":"Fallback CRM","iconDataUrl":"data:image/png;base64,not-a-png","authMode":"manual","fields":[]}"""
+                                """{"id":"$secondCustomId","slug":"_fallback","displayName":"Fallback CRM","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":"data:image/png;base64,not-a-png","authMode":"manual","fields":[],"headerInjections":[]}"""
                             "$first,$second"
                         } else first
                     json("""{"connectors":[$list]}""")

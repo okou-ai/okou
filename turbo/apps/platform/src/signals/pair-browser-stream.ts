@@ -24,6 +24,7 @@ export const pairBrowserStream$ = command(
             connectionId,
             operation,
             sessionId: session.welcome.sessionId,
+            transport: session.welcome.version === 3 ? "iroh" : undefined,
           },
           fetchOptions: { signal },
         }),

@@ -2352,9 +2352,10 @@ test("The Computers beta moves the directory out of Connectors", async () => {
   });
   await findFastControl("radio", "Discover");
   expect(queryFastControl("radio", "Remote access")).toBeNull();
-  await expect(
-    findFastControl("link", "Computers and devices"),
-  ).resolves.toHaveAttribute("href", "/computers");
+  await expect(findFastControl("link", "Computer")).resolves.toHaveAttribute(
+    "href",
+    "/computers",
+  );
 });
 
 async function openComputerChat() {

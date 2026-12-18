@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.ConnectorAuthorizationReturnInbox
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -22,6 +23,8 @@ import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
+import ai.okou.android.connectors.ConnectorRealtimeInvalidation
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
@@ -71,6 +74,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -298,6 +302,7 @@ class SessionModel(
     private val settingsCache: WorkspaceSettingsCache? = null,
     private val searchRecents: SearchRecentChatsStore? = null,
     private val incomingShares: IncomingShareInbox? = null,
+    private val connectorAuthorizationReturns: ConnectorAuthorizationReturnInbox? = null,
     private val pushRegistrar: AndroidPushRegistrar? = null,
     private val pushForeground: PushForegroundTracker? = null,
     private val notificationTaps: NotificationTapInbox? = null,
@@ -377,6 +382,18 @@ class SessionModel(
                 }
             }
         }
+        if (connectorAuthorizationReturns != null) {
+            viewModelScope.launch {
+                connectorAuthorizationReturns.pending.collect { pending ->
+                    if (pending == null) return@collect
+                    val consumed =
+                        connectorAuthorizationReturns.consume(pending.id) ?: return@collect
+                    val ready = mutable.value.ready ?: return@collect
+                    ready.entries.connectors?.onNativeAuthorizationReturn(consumed.attemptId)
+                    ready.actionCards?.onConnectorAuthorizationReturn(consumed.attemptId)
+                }
+            }
+        }
     }
 
     private fun retire(retainWorkspaceMemory: Boolean = true) {
@@ -396,6 +413,7 @@ class SessionModel(
             }
         }
         generation++
+        connectorAuthorizationReturns?.clear()
         pushForeground?.clearWorkspace(this)
         entrySelection = null
         workspaceSwitchJob?.cancel()
@@ -1079,9 +1097,9 @@ class SessionModel(
                             ConnectorModel(
                                 service,
                                 authorized = { current(ticket, snapshot) },
-                                onAccountChanged = { slug, connectionId ->
+                                onAccountChanged = { target, connectionId ->
                                     entries.connectors?.invalidateExternalChange(
-                                        slug,
+                                        target,
                                         connectionId,
                                     )
                                 },
@@ -1101,8 +1119,8 @@ class SessionModel(
                             entries.settings.defaultModel.evictCatalogOptions()
                             entries.settings.defaultModel.foreground(foreground.value)
                         },
-                        onConnectorChanged = { slug, connectionId ->
-                            entries.connectors?.invalidateExternalChange(slug, connectionId)
+                        onConnectorChanged = { target, connectionId ->
+                            entries.connectors?.invalidateExternalChange(target, connectionId)
                         },
                         recovery = recovery,
                         composer = composer,
@@ -1686,6 +1704,26 @@ class SessionModel(
                         service,
                         authorized = { current(ticket, snapshot) },
                         permissionInvalidations = chats.connectorPermissionInvalidations,
+                        realtimeInvalidations =
+                            chats.chatChanges.mapNotNull { changes ->
+                                val targets =
+                                    changes.connectorSlugs
+                                        .mapNotNull(ConnectorTarget::parseWireKey)
+                                        .toSet()
+                                if (
+                                    !changes.resync &&
+                                        !changes.connectorAccountAccess &&
+                                        targets.isEmpty()
+                                ) {
+                                    null
+                                } else {
+                                    ConnectorRealtimeInvalidation(
+                                        targets = targets,
+                                        accountAccessChanged = changes.connectorAccountAccess,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            },
                         onPermissionsSaved = {
                             chats.notifyConnectorPermissionsChanged(
                                 ConnectorPermissionInvalidation.EditorSaved,

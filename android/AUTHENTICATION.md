@@ -49,15 +49,22 @@ Passkeys and web-to-Android credential autofill require bidirectional Digital As
 Links associations for the actual package and signing certificate. `okou.ai` serves
 Clerk's `/.well-known/assetlinks.json` (proxied from `clerk.okou.ai`), and
 `app.okou.ai/.well-known/assetlinks.json` declares
-`delegate_permission/common.get_login_creds` only (omitting `handle_all_urls` so
-browser OAuth callbacks and web links stay in the browser). `AndroidManifest.xml`
-declares the matching `asset_statements` metadata (`@string/asset_statements`) for
-`https://okou.ai` and `https://app.okou.ai`. A debug certificate, a production
-certificate and successful iOS authentication are different evidence. Verify both
-`/.well-known/assetlinks.json` endpoints and an actual signed-device passkey and
-autofill flow. Production signing material remains in the existing GitHub
-`production` environment; this feature introduces no signing secrets or certificate
-files in source control.
+`delegate_permission/common.handle_all_urls` and
+`delegate_permission/common.get_login_creds` for `ai.okou.android`. Android restricts
+HTTPS App Link matching in `AndroidManifest.xml` strictly to the exact path
+`/native/connector-authorization` on `app.okou.ai` (`ConnectorAuthorizationCallbackActivity`),
+keeping all other `app.okou.ai` browser OAuth callbacks and web links in the browser.
+For Android-initiated Web-origin connector callbacks (`state` prefixed with
+`android-https-v1:`), `app-worker` returns a stateless HTTP `307` redirect to
+the matching API callback endpoint so the API completes the grant and redirects
+straight to `/native/connector-authorization` without booting the web SPA.
+`AndroidManifest.xml` also declares the matching `asset_statements` metadata
+(`@string/asset_statements`) for `https://okou.ai` and `https://app.okou.ai`. A debug
+certificate, a production certificate and successful iOS authentication are different
+evidence. Verify both `/.well-known/assetlinks.json` endpoints and an actual signed-device
+passkey, autofill, and connector OAuth return flow. Production signing material remains in
+the existing GitHub `production` environment; this feature introduces no signing secrets or
+certificate files in source control.
 
 Privileged workspace actions gated by `/api/org/reverification` use Clerk's prebuilt
 `Clerk.reverify(ReverificationConfig.Strict)` UI (`ReverificationActivity`,
@@ -65,13 +72,19 @@ Privileged workspace actions gated by `/api/org/reverification` use Clerk's preb
 verification factors without custom verification dialogs. Concurrent callers in the
 same workspace share one active reverification challenge via `SessionReverification`.
 
-The app does not receive tokens or credentials from Intent extras, and Intent extras
-never authorize an account or workspace. Notification tap extras delivered to
-`MainActivity` are treated strictly as untrusted navigation hints: they are ignored on
-Recents relaunches (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) and malformed inputs, matched
-against the active Clerk session's `userId`, gated on verified Clerk workspace
-membership before any workspace switch, and resolved through the authorized workspace's
-chat list before opening a conversation.
+The app does not receive tokens or credentials from Intent extras or deep-link URIs,
+and Intent data never authorizes an account or workspace. `ConnectorAuthorizationCallbackActivity`
+(`exported="true"`, `excludeFromRecents="true"`, `noHistory="true"`) accepts only
+`https://app.okou.ai/native/connector-authorization` (verified App Link) and
+`ai.okou.android://connector-authorization/<attemptId>` (custom-scheme recovery), validates
+strictly the opaque `attemptId` UUID (ignoring history launches and malformed or extra
+parameters), brings `MainActivity` to front with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP`
+to dismiss Chrome Custom Tabs, and wakes receipt verification (`GET /api/connector-accounts/oauth-completions/:attemptId`)
+only for a matching active attempt. Notification tap extras delivered to `MainActivity`
+are treated strictly as untrusted navigation hints: they are ignored on Recents relaunches
+(`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) and malformed inputs, matched against the active
+Clerk session's `userId`, gated on verified Clerk workspace membership before any workspace
+switch, and resolved through the authorized workspace's chat list before opening a conversation.
 The pinned SDK owns callback state, pending OAuth and authoritative Clerk receipts.
 If process death interrupts authentication, retain only SDK-restored session state
 and restart login when needed; an incoming URL or notification Intent alone never
@@ -79,10 +92,12 @@ authorizes a workspace. There are no general application links or durable cross-
 notification destinations.
 
 The existing source-manifest and JSON/SARIF guard exempts only the reviewed
-`MainActivity` (`MAIN`/`LAUNCHER`) and `ShareEntryActivity` (`SEND`/`SEND_MULTIPLE`)
+`MainActivity` (`MAIN`/`LAUNCHER`), `ConnectorAuthorizationCallbackActivity`
+(`https://app.okou.ai/native/connector-authorization` and `ai.okou.android://connector-authorization`),
+and `ShareEntryActivity` (`SEND`/`SEND_MULTIPLE`)
 entries. `check<Variant>AuthenticationManifest` also checks the actual merged
 dependency manifest during debug/release assembly: exact package-specific Clerk
-callback filters, permission-protected Google revocation, profile installer and
+callback filters, exact connector callback filters, permission-protected Google revocation, profile installer and
 FCM (`com.google.android.c2dm.permission.SEND`) entries, debug-only Compose test
 activity, no unknown public components, removal of `FirebaseInitProvider`,
 `SentryInitProvider` and `SentryPerformanceProvider`, a private

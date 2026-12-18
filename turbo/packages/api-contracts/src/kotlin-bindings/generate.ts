@@ -25,6 +25,7 @@ import {
   CLIENT_REQUEST_ID_HEADER,
 } from "../contracts/client-headers";
 import { webFilesContract } from "../contracts/web-files";
+import { connectorNativeCallbackSchema } from "../validators/connectors";
 import {
   kotlinRouteBindings,
   kotlinTypeBindings,
@@ -45,9 +46,11 @@ import {
   type SharedPrimitivesConfig,
 } from "./models";
 import {
+  headerBinding,
   pathBinding,
   queryBinding,
   successResponse,
+  type HeaderBinding,
   type QueryBinding,
 } from "./routes";
 import {
@@ -220,6 +223,8 @@ export function renderKotlinApiHeaders(
     VERSION_HEADER: CLIENT_VERSION_HEADER,
     SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
     REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
+    NATIVE_CONNECTOR_CALLBACK_ANDROID:
+      connectorNativeCallbackSchema.enum["android-https"],
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
   };
   return `${header}\nobject ApiHeaders {\n${Object.entries(constants)
@@ -233,6 +238,7 @@ export function renderKotlinApiHeaders(
 
 function collectRouteImports(
   routes: readonly KotlinRouteBinding[],
+  headers: readonly HeaderBinding[],
   queries: readonly QueryBinding[],
   helpers: readonly string[],
 ): string {
@@ -245,8 +251,8 @@ function collectRouteImports(
     imports.add("retrofit2.Response");
   }
   if (
-    routes.some(({ authenticated }) => {
-      return authenticated !== false;
+    routes.some(({ authenticated }, index) => {
+      return authenticated !== false || headers[index]!.parameters.length > 0;
     })
   ) {
     imports.add("retrofit2.http.Header");
@@ -315,6 +321,9 @@ export function renderKotlinFiles(
   } = config;
   const serviceName = typeName(interfaceName);
   const header = kotlinHeader(packageName);
+  const routeHeaders = routes.map(({ route }) => {
+    return headerBinding(route);
+  });
   const queries = routes.map(({ name, route }) => {
     return queryBinding(name, route);
   });
@@ -334,6 +343,7 @@ export function renderKotlinFiles(
     const { name, response, request, route, authenticated } = binding;
     const binary = validateRouteBinding(binding, types);
     const path = pathBinding(route);
+    const customHeaders = routeHeaders[index]!;
     const query = queries[index]!;
     const parameters = [
       ...(authenticated === false
@@ -342,6 +352,7 @@ export function renderKotlinFiles(
       ...path.parameters,
       ...(request ? [`@Body body: ${typeName(request)}`] : []),
       ...query.parameters,
+      ...customHeaders.parameters,
     ];
     if (query.type) {
       helpers.push(`suspend fun ${serviceName}.${identifier(name)}(${[
@@ -351,8 +362,9 @@ export function renderKotlinFiles(
         }),
         ...(request ? [`body: ${typeName(request)}`] : []),
         `query: ${typeName(query.type.name)}`,
+        ...customHeaders.helperParameters,
       ].join(", ")}): Response<${typeName(response)}> =
-    ${identifier(`${name}Wire`)}(${[...(authenticated === false ? [] : ["token"]), ...path.arguments, ...(request ? ["body"] : []), "query.toQueryParameters()"].join(", ")})`);
+    ${identifier(`${name}Wire`)}(${[...(authenticated === false ? [] : ["token"]), ...path.arguments, ...(request ? ["body"] : []), "query.toQueryParameters()", ...customHeaders.arguments].join(", ")})`);
       helpers.push(query.helper!);
     }
     const annotation = renderHttpAnnotation(
@@ -365,7 +377,12 @@ export function renderKotlinFiles(
     }
     return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
   });
-  const routeImports = collectRouteImports(routes, queries, helpers);
+  const routeImports = collectRouteImports(
+    routes,
+    routeHeaders,
+    queries,
+    helpers,
+  );
   const files = new Map<string, string>([
     [
       modelsFile,

@@ -60,6 +60,32 @@ internal fun ConnectorIcon(icon: ConnectorBrandIcon?) {
     }
 }
 
+@Composable
+internal fun ConnectorVisualIcon(visual: ConnectorVisual) {
+    Box(
+        Modifier.size(48.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        ConnectorVisualMark(visual, 24.dp)
+    }
+}
+
+@Composable
+fun ConnectorVisualMark(visual: ConnectorVisual, size: Dp, modifier: Modifier = Modifier) {
+    when (visual) {
+        is ConnectorVisual.Brand -> ConnectorMark(visual.icon, size, modifier)
+        is ConnectorVisual.Custom ->
+            CustomConnectorMark(
+                id = visual.id,
+                displayName = visual.displayName,
+                iconDataUrl = visual.iconDataUrl,
+                size = size,
+                modifier = modifier,
+            )
+    }
+}
+
 @OptIn(ExperimentalCoilApi::class)
 @Composable
 fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifier = Modifier) {

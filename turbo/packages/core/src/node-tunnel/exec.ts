@@ -8,7 +8,7 @@ import {
   MAX_EXEC_PAYLOAD_BYTES,
   encodeExecMessage,
 } from "./exec-codec";
-import { decodeJson } from "./frames";
+import { decodeJson } from "./protocol";
 import { encodeRequestHead, readResponseHead, requestHeaders } from "./http";
 import { NodeTunnelError, type NodeTunnelSession } from "./session";
 

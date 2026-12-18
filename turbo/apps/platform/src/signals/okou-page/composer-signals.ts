@@ -55,7 +55,7 @@ import {
   projectSkillsSignal,
   subscribeProjectSkillsRealtime$,
 } from "../projects/project-skills.ts";
-import { projects$ } from "../projects/projects.ts";
+import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
 import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
@@ -436,7 +436,7 @@ function composerWorkflowSignals(
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
       const project = get(localProject$);
-      if (!project) {
+      if (!project || get(unconfirmedProjectIds$).has(project.id)) {
         return null;
       }
       const skills = await get(projectSkillsSignal(project.id));

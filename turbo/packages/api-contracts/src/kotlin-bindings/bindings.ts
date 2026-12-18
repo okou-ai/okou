@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   discriminatedUnion,
+  enum as zEnum,
   literal,
   object,
   string,
@@ -131,13 +132,16 @@ import {
 } from "../contracts/connectors";
 import {
   customConnectorAuthModeSchema,
+  customConnectorByIdContract,
   customConnectorFieldSchema,
+  customConnectorHeaderInjectionSchema,
   customConnectorOAuth2Contract,
   customConnectorOAuthProviderAdapterSchema,
   customConnectorsContract,
   customConnectorValuesContract,
 } from "../contracts/custom-connectors";
 import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
+import { customConnectorAccessModeSchema } from "../validators/custom-connectors";
 
 export type KotlinApiDomain =
   "common" | "core" | "artifacts" | "connectors" | "push" | "remote-devices";
@@ -153,6 +157,7 @@ export interface KotlinRouteBinding {
     readonly path: string;
     readonly body?: ZodType | NoBodyMarker | TypeMarker<FormData>;
     readonly contentType?: string;
+    readonly headers?: unknown;
     readonly query?: ZodType;
     readonly pathParams?: ZodType;
     readonly responses: Readonly<
@@ -1121,6 +1126,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: customConnectorsContract.list,
   },
   {
+    name: "customConnectorGet",
+    domain: "connectors",
+    response: "CustomConnector",
+    route: customConnectorByIdContract.get,
+  },
+  {
     name: "customConnectorOauthStart",
     domain: "connectors",
     request: "CustomConnectorOauthStartRequest",
@@ -1203,6 +1214,13 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
   },
 );
 
+const customConnectorKindSchema = zEnum(["http", "mcp"]);
+
+const customConnectorAccessReadSchema = object({
+  mode: customConnectorAccessModeSchema,
+  owner: boolean(),
+});
+
 const customConnectorOauthConfigReadSchema = object({
   providerAdapter: customConnectorOAuthProviderAdapterSchema,
 });
@@ -1211,9 +1229,14 @@ const customConnectorReadSchema = object({
   id: uuid(),
   slug: string(),
   displayName: string(),
+  kind: customConnectorKindSchema,
+  endpoint: string().optional(),
+  prefixTemplates: array(string()),
+  access: customConnectorAccessReadSchema.optional(),
   iconDataUrl: customConnectorIconDataUrlSchema.nullable().optional(),
   authMode: customConnectorAuthModeSchema,
   fields: array(customConnectorFieldSchema),
+  headerInjections: array(customConnectorHeaderInjectionSchema),
   oauthConfig: customConnectorOauthConfigReadSchema.optional(),
   connected: boolean().optional(),
   connectedAccountId: uuid().optional(),
@@ -1222,6 +1245,27 @@ const customConnectorReadSchema = object({
 });
 
 const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "CustomConnectorKind",
+    domain: "connectors",
+    schema: customConnectorKindSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorAccessMode",
+    domain: "connectors",
+    schema: customConnectorAccessModeSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorAccess",
+    domain: "connectors",
+    schema: customConnectorAccessReadSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
   {
     name: "CustomConnectorAuthMode",
     domain: "connectors",
@@ -1237,6 +1281,13 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "CustomConnectorHeaderInjection",
+    domain: "connectors",
+    schema: customConnectorHeaderInjectionSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
     name: "CustomConnectorOauthConfig",
     domain: "connectors",
     schema: customConnectorOauthConfigReadSchema,
@@ -1246,7 +1297,8 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "CustomConnector",
     domain: "connectors",
-    schema: customConnectorReadSchema,
+    schema: customConnectorByIdContract.get.responses[200],
+    readSchema: customConnectorReadSchema,
     direction: "output",
     reusableOutput: true,
   },

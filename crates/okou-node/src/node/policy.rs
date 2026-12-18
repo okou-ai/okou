@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use crate::node::frame::ClientInfo;
 use crate::node::registry::{self, Target, parse_target};
-use crate::node::session::{LinkKind, PROTOCOL_VERSION};
+use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, TicketClaims};
 
 /// Lowest relay port reserved for per-member managed links (`relay:{sub}:{port}`).
@@ -72,9 +72,13 @@ pub(super) enum AuthorizedTarget<'a> {
 }
 
 /// Validates protocol version negotiation and client kind before async ticket verification.
-pub fn validate_hello(versions: [u32; 2], client: &ClientInfo) -> Result<(), PolicyError> {
+pub fn validate_hello(
+    versions: [u32; 2],
+    client: &ClientInfo,
+    version: u32,
+) -> Result<(), PolicyError> {
     let [min, max] = versions;
-    if !(min..=max).contains(&PROTOCOL_VERSION) {
+    if !(min..=max).contains(&version) {
         return Err(PolicyError::new(
             "unsupported_version",
             "No common protocol version",
@@ -93,16 +97,14 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
             !claims.loopback_only
                 && claims.managed_link.is_none()
                 && claims.sub == publication.subject()
-                && publication
-                    .endpoint_id()
-                    .is_none_or(|eid| claims.endpoint_id.as_deref() == Some(eid))
+                && publication.endpoint_id() == claims.endpoint_id.as_deref()
                 && matches!(
                     claims.scope.as_slice(),
                     [target] if publication.allows_target(target)
                 )
         }
         LinkKind::WebRtc { managed } | LinkKind::Relay { managed, .. } => {
-            !claims.loopback_only && claims.managed_link == *managed
+            !claims.loopback_only && claims.endpoint_id.is_none() && claims.managed_link == *managed
         }
         LinkKind::Iroh {
             managed,
@@ -202,7 +204,7 @@ impl SessionPolicy {
         claims: TicketClaims,
         client: ClientInfo,
     ) -> Result<Self, PolicyError> {
-        validate_hello(versions, &client)?;
+        validate_hello(versions, &client, link.control_version())?;
         if !link_accepts(&link, &claims) {
             return Err(PolicyError::new("ticket_invalid", LINK_ERROR));
         }
@@ -498,7 +500,11 @@ mod tests {
         ];
         for (versions, kind, expected) in cases {
             assert_eq!(
-                validate_hello(versions, &client(kind)),
+                validate_hello(
+                    versions,
+                    &client(kind),
+                    crate::node::session::PROTOCOL_VERSION
+                ),
                 expected,
                 "versions={versions:?} kind={kind}"
             );

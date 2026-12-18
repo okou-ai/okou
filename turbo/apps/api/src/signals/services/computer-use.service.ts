@@ -9,9 +9,11 @@ import { nodeRequest } from "./pipe-grant";
 import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
-  NODE_TUNNEL_V3_CAPABILITY,
-  NODE_V3_PRESENCE,
   supportsServiceSessions,
+  supportsTunnelV3,
+  v3HostCapabilities,
+  NODE_TUNNEL_CAPABILITY,
+  supportsV3ServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
   NODE_RENDEZVOUS_CAPABILITY,
@@ -310,6 +312,13 @@ export const computerUseHostAvailability$ = command(
     signal: AbortSignal,
     options?: { sessions?: ReadonlyMap<string, Date | null>; v3?: boolean },
   ): Promise<HostAvailability> => {
+    if (
+      options?.v3 &&
+      (host.livenessMode !== "presence-only" ||
+        !supportsTunnelV3(host.supportedCapabilities))
+    ) {
+      return { online: false };
+    }
     // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
     // registration/selection and its endpoint after a live presence-capable
     // Desktop release and enforced floor exclude old clients, retained hosts
@@ -341,12 +350,8 @@ export const computerUseHostAvailability$ = command(
       return { online: false };
     }
     if (
-      host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
-      !(
-        options?.v3 &&
-        host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY) &&
-        host.supportedCapabilities.includes(NODE_V3_PRESENCE)
-      )
+      !options?.v3 &&
+      host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)
     ) {
       // An unreachable rendezvous is unknown presence, not an offline host.
       const presence = await settle(nodeRequest(authority, signal), signal);
@@ -1050,17 +1055,22 @@ export const revokeNodeComputerUseHost$ = command(
   },
 );
 
-function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
+function hostTransport(
+  host: ComputerUseHostRow,
+  useV3: boolean,
+  delegatedOwner = false,
+) {
   const managed = Boolean(
     host.sessionId &&
     isNodeHostSessionId(host.sessionId) &&
     host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY),
   );
   const irohTransport = host.irohTransport ?? null;
-  const v3 = host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
   return {
     ownerId: host.userId,
-    serviceSessions: supportsServiceSessions(host.supportedCapabilities),
+    serviceSessions: useV3
+      ? supportsV3ServiceSessions(host.supportedCapabilities)
+      : supportsServiceSessions(host.supportedCapabilities),
     managed,
     rendezvous: host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY),
     trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
@@ -1069,8 +1079,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
         delegatedOwner ||
         host.supportedCapabilities.includes(NODE_MANAGED_RTC_CAPABILITY)) &&
       host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
-    v3,
-    v3Presence: v3 && host.supportedCapabilities.includes(NODE_V3_PRESENCE),
+    v3Presence: supportsTunnelV3(host.supportedCapabilities),
     irohTransport,
   };
 }
@@ -1213,7 +1222,6 @@ export const resolveGrantedNodeAccess$ = command(
         readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
-        readonly v3: boolean;
         readonly v3Presence: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
@@ -1236,6 +1244,7 @@ export const resolveGrantedNodeAccess$ = command(
       connectionGeneration: host.connectionGeneration,
       ...hostTransport(
         host,
+        params.v3Presence === true,
         params.requiredCapability === NODE_DELEGATE_CAPABILITY &&
           host.userId === params.userId,
       ),
@@ -1287,7 +1296,6 @@ export const resolveBrowserNodeAccess$ = command(
         readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
-        readonly v3: boolean;
         readonly v3Presence: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
       }
@@ -1311,7 +1319,7 @@ export const resolveBrowserNodeAccess$ = command(
       return { status: "not_found" };
     }
     signal.throwIfAborted();
-    const transport = hostTransport(host);
+    const transport = hostTransport(host, params.v3Presence === true);
     // Older managed nodes reject the user-session mask. This only affects
     // wire encoding, never whether an interactive request needs an agent grant.
     const ownerSession =
@@ -1372,8 +1380,12 @@ export const heartbeatComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
     const db = set(writeDb$);
-    const { displayName, appVersion, osVersion, supportedCapabilities } =
-      normalizeHostRegistration(params);
+    const {
+      displayName,
+      appVersion,
+      osVersion,
+      supportedCapabilities: advertised,
+    } = normalizeHostRegistration(params);
 
     const host = await set(resolveComputerUseHost$, params, signal);
     signal.throwIfAborted();
@@ -1381,6 +1393,11 @@ export const heartbeatComputerUseHost$ = command(
       return { status: "invalid_connection" };
     }
 
+    const supportedCapabilities =
+      supportsTunnelV3(host.supportedCapabilities) &&
+      !host.supportedCapabilities.includes(NODE_TUNNEL_CAPABILITY)
+        ? v3HostCapabilities(advertised)
+        : advertised;
     const now = nowDate();
     const verifiedIroh = verifyHostIrohTransport(
       params.irohTransport,
@@ -1582,16 +1599,14 @@ export const readComputerUseHost$ = command(
       signal,
       {
         sessions,
-        v3:
-          host.supportedCapabilities.includes(NODE_V3_PRESENCE) &&
-          isTunnelV3Enabled(
-            await set(
-              loadUserFeatureSwitchContext$,
-              params.orgId,
-              params.userId,
-              signal,
-            ),
+        v3: isTunnelV3Enabled(
+          await set(
+            loadUserFeatureSwitchContext$,
+            params.orgId,
+            params.userId,
+            signal,
           ),
+        ),
       },
     );
     signal.throwIfAborted();

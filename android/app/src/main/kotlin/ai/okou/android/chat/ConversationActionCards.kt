@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.ConnectorTarget
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -184,7 +185,7 @@ internal class ConnectorCardStores(
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,
-    onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
+    onConnectorChanged: (ConnectorTarget, String?) -> Unit = { _, _ -> },
     history: StateFlow<ConversationUiState>? = null,
     clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
@@ -215,7 +216,10 @@ internal class ConnectorCardStores(
             onAccepted,
             onSessionFailure,
             scope,
-            policy::refreshCustomMembers,
+            onCustomAuthorized = { connectorId ->
+                policy.refreshCustomMembers(connectorId)
+                onConnectorChanged(ConnectorTarget.Custom(connectorId), null)
+            },
             history,
             monotonicClock,
             claims,
@@ -464,6 +468,13 @@ private constructor(
         conversationId = id
     }
 
+    internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean {
+        val authorization = connectors?.authorization ?: return false
+        val builtin = authorization.authorization.onNativeAuthorizationReturn(attemptId)
+        val custom = authorization.customAuthorization.onNativeAuthorizationReturn(attemptId)
+        return builtin || custom
+    }
+
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
@@ -501,7 +512,7 @@ private constructor(
             connectorAuthorization: ConnectorModel?,
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
-            onConnectorChanged: (String, String?) -> Unit,
+            onConnectorChanged: (ConnectorTarget, String?) -> Unit,
             recovery: AssistantRecoveryModel? = null,
             composer: ChatComposerModel? = null,
             clock: Clock = Clock.System,

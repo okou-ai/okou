@@ -148,7 +148,7 @@ internal fun WorkspaceListPaneHost(
                             interactive &&
                                 hub.hubSelectedArtifactId == null &&
                                 frame.workflowRoute.id == null &&
-                                hub.hubSelectedConnectorSlug == null,
+                                hub.hubSelectedConnectorTarget == null,
                     )
                     .testTag("chat_search")
             } else modifier,
@@ -197,7 +197,7 @@ internal fun WorkspaceListPaneHost(
                 connectorPosition = chrome.connectorPosition,
                 connectorReturnFocus = frame.connectorReturnFocus,
                 connectorAnnouncements = chrome.connectorDirectoryAnnouncements,
-                connectorSelectedSlug = frame.connectorSelectedSlug,
+                connectorSelectedTarget = frame.connectorSelectedTarget,
                 searchInputFocus = chrome.searchInputFocus,
                 wide = listWidth != null,
                 workspaceReady = frame.workspaceReady,
@@ -244,7 +244,7 @@ internal fun WorkspaceListPaneHost(
                 onSelectWorkflowItem = actions::selectWorkflowItem,
                 onCreateWorkflow = actions::createWorkflow,
                 onWorkflowDraftFocusRestored = actions::clearWorkflowDraftFocus,
-                onSelectConnectorConnectedOnly = actions::selectConnectorConnectedOnly,
+                onSelectConnectorScope = actions::selectConnectorScope,
                 onSelectConnectorCategory = actions::selectConnectorCategory,
                 onSelectConnectorItem = actions::selectConnectorItem,
             )

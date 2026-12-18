@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "접속 중인 컴퓨터",
-      "connectors": "사용한 커넥터",
+      "computers": "기기",
+      "connectors": "커넥터",
+      "subagents": "하위 에이전트",
       "tasks": "작업",
       "title": "실행 현황"
     },
@@ -2959,7 +2960,7 @@
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
     "team": "나에게 공유된 기기",
     "teamHint": "소유자가 허용한 범위에서 공유받은 기기를 사용하세요.",
-    "title": "클라우드 컴퓨터 및 기기",
+    "title": "컴퓨터",
     "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
     "view": "클라우드 컴퓨터 및 기기 보기",
     "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
@@ -5080,7 +5081,6 @@
     "description": "관련 채팅을 한곳에 모으세요.",
     "empty": "No chats here yet",
     "expand": "펼치기",
-    "folderAlreadyLinked": "이 폴더는 이미 \"{{name}}\" 프로젝트에 연결되어 있습니다.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "경로 숨기기",
     "localFolder": "로컬 폴더(선택 사항)",
@@ -5095,7 +5095,6 @@
     "new": "새 프로젝트",
     "noMatches": "검색된 프로젝트가 없습니다",
     "noProject": "프로젝트 없음",
-    "openExistingProject": "프로젝트 열기",
     "openHome": "{{name}}에서 새 채팅",
     "options": "Options for {{name}}",
     "project": "Project",

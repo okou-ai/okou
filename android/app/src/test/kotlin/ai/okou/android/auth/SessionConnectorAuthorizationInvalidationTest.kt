@@ -9,6 +9,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.connectors.ConnectorTarget
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -54,17 +55,18 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                 assertNotSame(directory, transcript)
                 for ((index, authorization) in listOf(transcript, mail).withIndex()) {
                     val slug = if (index == 0) CONNECTOR_CALENDAR else "gmail"
+                    val target = ConnectorTarget.Builtin(slug)
                     val id =
                         if (index == 0) CONNECTOR_CALENDAR_SECONDARY else CONNECTOR_GMAIL_ACCOUNT
                     directory.setOpen(true, loadBrowse = false)
-                    directory.select(slug)
+                    directory.select(target)
                     directory.uiState.first {
                         it.slug == slug && it.accounts.data != null && it.connected.data != null
                     }
                     directory.setOpen(false)
                     assertNotNull(directory.uiState.value.accounts.data)
                     if (index == 0) {
-                        assertNotNull(directory.uiState.value.connected.data?.get(slug))
+                        assertNotNull(directory.uiState.value.connected.data?.get(target))
                     }
                     authorization.setOpen(true, loadBrowse = false)
                     authorization.selectAndAwaitBothReads(slug, fixture, accountsFirst)
@@ -86,7 +88,7 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                         }
                     assertEquals(id, authorized.action?.target?.connectionId)
                     assertNull(directory.uiState.value.accounts.data)
-                    assertNull(directory.uiState.value.connected.data?.get(slug))
+                    assertNull(directory.uiState.value.connected.data?.get(target))
                     authorization.setOpen(false)
                 }
             }
@@ -102,7 +104,7 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
         try {
             if (accountsFirst) fixture.detailReplyGate = releaseSecondReply
             else fixture.accountsReplyGate = releaseSecondReply
-            select(slug)
+            select(ConnectorTarget.Builtin(slug))
             if (accountsFirst) {
                 assertNull(uiState.first { it.accounts.data != null }.detail.data)
             } else {

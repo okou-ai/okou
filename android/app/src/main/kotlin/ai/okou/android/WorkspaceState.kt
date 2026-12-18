@@ -36,6 +36,7 @@ import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.PendingComposerEntry
@@ -48,6 +49,7 @@ import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchHost
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationFindHost
 import ai.okou.android.state.ConversationLinkReturn
@@ -195,11 +197,11 @@ internal class WorkspaceChatScopedState {
 }
 
 @Stable
-internal class WorkspaceConnectorScopedState(initialConnected: Boolean) {
+internal class WorkspaceConnectorScopedState(initialScope: ConnectorDirectoryScope) {
     val directoryAnnouncements = PaneReadAnnouncements()
     val detailAnnouncements = PaneReadAnnouncements()
     var enteredDirectory by mutableStateOf(false)
-    var enteredConnected by mutableStateOf(initialConnected)
+    var enteredScope by mutableStateOf(initialScope)
     var pendingPermissionExit by mutableStateOf<(() -> Unit)?>(null)
 }
 
@@ -240,7 +242,8 @@ internal class WorkspaceChromeState(
     var shareEpoch by mutableIntStateOf(0)
 
     var chatScoped by mutableStateOf(WorkspaceChatScopedState())
-    var connectorScoped by mutableStateOf(WorkspaceConnectorScopedState(false))
+    var connectorScoped by
+        mutableStateOf(WorkspaceConnectorScopedState(ConnectorDirectoryScope.All))
     var conversationScoped by mutableStateOf(WorkspaceConversationScopedState())
     var unavailableTriggerLinksState by mutableStateOf(mutableStateOf(emptySet<ConversationLink>()))
     var artifactRefreshAnnouncements by mutableStateOf(PaneReadAnnouncements())
@@ -303,10 +306,10 @@ internal class WorkspaceChromeState(
             connectorScoped.enteredDirectory = value
         }
 
-    var enteredConnectorConnected: Boolean
-        get() = connectorScoped.enteredConnected
+    var enteredConnectorScope: ConnectorDirectoryScope
+        get() = connectorScoped.enteredScope
         set(value) {
-            connectorScoped.enteredConnected = value
+            connectorScoped.enteredScope = value
         }
 
     var pendingPermissionExit: (() -> Unit)?
@@ -742,7 +745,7 @@ internal fun rememberWorkspaceState(
 
     val chatScoped = remember(models.chats) { WorkspaceChatScopedState() }
     val connectorScoped =
-        remember(models.connectors) { WorkspaceConnectorScopedState(connectorDirectory.connected) }
+        remember(models.connectors) { WorkspaceConnectorScopedState(connectorDirectory.scope) }
     val unavailableTriggerLinksState =
         remember(models.chats, models.workflows) { mutableStateOf(emptySet<ConversationLink>()) }
     val artifactRefreshAnnouncements = remember(models.artifacts) { PaneReadAnnouncements() }
@@ -896,14 +899,14 @@ internal fun WorkspaceDerivedStateHost(
         rememberDirectoryOpeningRow(activeHubSearch.keyword, workflowRoute.scope)
     state.chrome.connectorReturnFocus =
         rememberDirectoryReturnFocus(
-            connectorDirectory.connected,
+            connectorDirectory.scope,
             hub.connectorBrowseFilter?.keyword,
             hub.connectorBrowseFilter?.category,
             activeHubSearch.keyword,
         )
     state.chrome.connectorOpeningRowState =
         rememberDirectoryOpeningRow(
-            connectorDirectory.connected,
+            connectorDirectory.scope,
             hub.connectorBrowseFilter?.keyword,
             hub.connectorBrowseFilter?.category,
             activeHubSearch.keyword,
@@ -919,7 +922,7 @@ internal fun WorkspaceDerivedStateHost(
         remember(connectorNavigation, hub.selectedConnector) {
                 derivedStateOf(structuralEqualityPolicy()) {
                     connectorNavigation?.value?.let {
-                        it.slug == hub.selectedConnector && it.permissionsOpen
+                        it.target == hub.selectedConnector && it.permissionsOpen
                     } == true
                 }
             }
@@ -1013,8 +1016,8 @@ internal data class WorkspaceFrameSnapshot(
     val detailHubArtifactId: String?,
     val detailArtifactFromAllSearch: Boolean,
     val openingHubMode: ArtifactPreviewMode,
-    val connectorSelectedSlug: String?,
-    val connectorConnectedOnly: Boolean,
+    val connectorSelectedTarget: ConnectorTarget?,
+    val connectorScope: ConnectorDirectoryScope,
     val connectorNavigation: State<ConnectorUiState>?,
     val showWorkspaceBack: Boolean,
     val findVisit: ConversationFindVisit?,
@@ -1078,8 +1081,8 @@ internal fun snapshotWorkspaceFrame(
         detailHubArtifactId = state.detailHubArtifactId,
         detailArtifactFromAllSearch = state.detailArtifactFromAllSearch,
         openingHubMode = state.openingHubMode,
-        connectorSelectedSlug = state.connectorDirectory.slug,
-        connectorConnectedOnly = state.connectorDirectory.connected,
+        connectorSelectedTarget = state.connectorDirectory.target,
+        connectorScope = state.connectorDirectory.scope,
         connectorNavigation = state.connectorNavigation,
         showWorkspaceBack = state.showWorkspaceBack,
         findVisit = state.findVisit,

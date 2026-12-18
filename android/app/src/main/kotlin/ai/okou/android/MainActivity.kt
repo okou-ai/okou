@@ -128,6 +128,7 @@ class MainActivity : AppCompatActivity() {
                     searchRecents = app.searchRecents,
                     updatesRequired = app.updates.required,
                     incomingShares = app.incomingShares,
+                    connectorAuthorizationReturns = app.connectorAuthorizationReturns,
                     pushRegistrar = app.pushRegistrar,
                     pushForeground = app.pushForeground,
                     notificationTaps = app.notificationTaps,

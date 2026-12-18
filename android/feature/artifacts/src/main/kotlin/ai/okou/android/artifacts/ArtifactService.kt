@@ -1386,9 +1386,6 @@ private val mediaExtensionTypes =
         "flac" to "audio/flac",
         "opus" to "audio/opus",
         "pdf" to "application/pdf",
-        "zip" to "application/zip",
-        "tar" to "application/x-tar",
-        "tgz" to "application/gzip",
     )
 
 fun externalVideoMimeType(url: HttpUrl): String? {
@@ -1410,11 +1407,10 @@ private fun HttpUrl.filenameWithExtension(): String? =
 
 fun artifactFileTypeForFilename(contentType: String, filename: String): String {
     val normalizedType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
-    if (
-        (normalizedType == "application/octet-stream" || normalizedType.isEmpty()) &&
-            archiveFormatForFilename(filename) == ArchiveFormat.TarGz
-    ) {
-        return "application/gzip"
+    if (normalizedType == "application/octet-stream" || normalizedType.isEmpty()) {
+        archiveMimeTypeForFilename(filename)?.let {
+            return it
+        }
     }
     val extension = filename.fileExtension()
     val resolved = artifactFileType(contentType, extension)

@@ -1,4 +1,4 @@
-import { toJSONSchema } from "zod";
+import { toJSONSchema, type ZodType } from "zod";
 import { isNoBody } from "../contracts/trpc-contract";
 import type { KotlinRouteBinding, KotlinTypeBinding } from "./bindings";
 import {
@@ -84,6 +84,68 @@ export function pathBinding(route: KotlinRouteBinding["route"]): {
     }),
     arguments: pathArguments,
   };
+}
+
+export interface HeaderBinding {
+  readonly parameters: readonly string[];
+  readonly helperParameters: readonly string[];
+  readonly arguments: readonly string[];
+}
+
+export function headerBinding(
+  route: KotlinRouteBinding["route"],
+): HeaderBinding {
+  if (
+    !route.headers ||
+    typeof route.headers !== "object" ||
+    isNoBody(route.headers) ||
+    !("safeParse" in route.headers)
+  ) {
+    return { parameters: [], helperParameters: [], arguments: [] };
+  }
+  const schema = toJSONSchema(route.headers as ZodType, { io: "input" });
+  if (
+    !schemaObject(schema) ||
+    schema.type !== "object" ||
+    !schemaObject(schema.properties)
+  ) {
+    throw new Error("Unsupported Retrofit header schema");
+  }
+  const required = new Set(
+    Array.isArray(schema.required) ? schema.required : [],
+  );
+  const parameters: string[] = [];
+  const helperParameters: string[] = [];
+  const argumentsList: string[] = [];
+  const names = new Set<string>();
+  for (const [field, value] of Object.entries(schema.properties)) {
+    if (field.toLowerCase() === "authorization") {
+      continue;
+    }
+    if (
+      required.has(field) ||
+      !schemaObject(value) ||
+      value.type !== "string"
+    ) {
+      throw new Error(`Unsupported Retrofit header field: ${field}`);
+    }
+    const camel = field
+      .split(/[^A-Za-z0-9]+/u)
+      .filter(Boolean)
+      .map((part) => {
+        return `${part[0]!.toUpperCase()}${part.slice(1).toLowerCase()}`;
+      })
+      .join("");
+    const parameter = identifier(`header${camel}`);
+    if (names.has(parameter)) {
+      throw new Error("Duplicate Retrofit header parameter");
+    }
+    names.add(parameter);
+    parameters.push(`@Header(${quote(field)}) ${parameter}: String? = null`);
+    helperParameters.push(`${parameter}: String? = null`);
+    argumentsList.push(parameter);
+  }
+  return { parameters, helperParameters, arguments: argumentsList };
 }
 
 export interface QueryBinding {

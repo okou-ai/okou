@@ -115,8 +115,10 @@ impl Client {
                 Event::Message(_) if self.session().is_none() => continue,
                 Event::Message(message) if message.name.as_deref() == Some("accessChanged") => {}
                 Event::Message(message) => {
-                    if message.name.as_deref() == Some("workspacesChanged") {
-                        self.notify("workspacesChanged");
+                    match message.name.as_deref() {
+                        Some("workspacesChanged") => self.notify("workspacesChanged"),
+                        Some("updateRequested") => self.notify("updateRequested"),
+                        _ => {}
                     }
                     continue;
                 }

@@ -82,9 +82,10 @@ enum class ConnectorPermissionAccess {
 
 data class ConnectorUiState(
     val browse: ConnectorRead<ConnectorBrowse> = ConnectorRead(),
-    val connected: ConnectorRead<Map<String, ConnectedService>> = ConnectorRead(),
+    val connected: ConnectorRead<Map<ConnectorTarget, ConnectedService>> = ConnectorRead(),
+    val customConnectors: ConnectorRead<List<CustomConnectorDefinition>> = ConnectorRead(),
     val matches: ConnectorMatches? = null,
-    val slug: String? = null,
+    val target: ConnectorTarget? = null,
     val selectedPreview: ConnectorEntry? = null,
     val detail: ConnectorRead<ConnectorServiceDetail> = ConnectorRead(),
     val accounts: ConnectorRead<List<ConnectorSavedAccount>> = ConnectorRead(),
@@ -97,13 +98,40 @@ data class ConnectorUiState(
     val impact: ConnectorImpact? = null,
     val action: ConnectorAction? = null,
 ) {
+    val slug: String?
+        get() = (target as? ConnectorTarget.Builtin)?.slug
+
+    val userCustomConnectors: List<CustomConnectorDefinition>?
+        get() = customConnectors.data?.filterNot(CustomConnectorDefinition::integrationManaged)
+
+    val userCustomByTarget: Map<ConnectorTarget.Custom, CustomConnectorDefinition>?
+        get() = userCustomConnectors?.associateBy { it.target }
+
+    val visibleConnected: Map<ConnectorTarget, ConnectedService>?
+        get() {
+            val raw = connected.data ?: return null
+            val customByTarget = userCustomByTarget
+            return buildMap {
+                for ((key, service) in raw) {
+                    when (key) {
+                        is ConnectorTarget.Builtin -> put(key, service)
+                        is ConnectorTarget.Custom -> {
+                            val definition = customByTarget?.get(key) ?: continue
+                            put(key, service.copy(entry = definition.toConnectorEntry()))
+                        }
+                    }
+                }
+            }
+        }
+
     val canChangeAccounts: Boolean
         get() = accounts.data != null && action?.blocksOtherActions != true
 
     val permissionAccess: ConnectorPermissionAccess
         get() {
             if (
-                detail.failure == ConnectorReadFailure.Unavailable ||
+                target !is ConnectorTarget.Builtin ||
+                    detail.failure == ConnectorReadFailure.Unavailable ||
                     detail.data?.hasPermissions == false ||
                     permissionGrants.failure == ConnectorReadFailure.Unavailable
             ) {
@@ -140,7 +168,7 @@ data class ConnectorUiState(
 
     val selectedAccountContent: List<ConnectorSavedAccount>?
         get() {
-            val selected = slug ?: return null
+            val selected = target ?: return null
             accounts.data?.let {
                 return it
             }
@@ -158,13 +186,16 @@ data class ConnectorUiState(
             return if (overview != null) emptyList() else cached
         }
 
+    fun accountsFor(target: ConnectorTarget): List<ConnectorSavedAccount> =
+        if (this.target == target) selectedAccountContent.orEmpty()
+        else connected.data?.get(target)?.accounts.orEmpty()
+
     fun accountsFor(slug: String): List<ConnectorSavedAccount> =
-        if (this.slug == slug) selectedAccountContent.orEmpty()
-        else connected.data?.get(slug)?.accounts.orEmpty()
+        accountsFor(ConnectorTarget.Builtin(slug))
 }
 
 internal fun ConnectorUiState.currentAccount(id: String): ConnectorAccountTarget? {
-    val selected = slug ?: return null
+    val selected = target ?: return null
     return if (accounts.data.orEmpty().any { it.id == id }) ConnectorAccountTarget(selected, id)
     else null
 }
@@ -183,6 +214,12 @@ sealed interface ConnectorPermissionInvalidation {
 
     data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
 }
+
+data class ConnectorRealtimeInvalidation(
+    val targets: Set<ConnectorTarget> = emptySet(),
+    val accountAccessChanged: Boolean = false,
+    val resync: Boolean = false,
+)
 
 internal fun recommendedConnectors(entries: List<ConnectorEntry>): List<ConnectorEntry> =
     entries

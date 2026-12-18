@@ -3,7 +3,7 @@ import {
   LIVE_PROGRESS_REQUEST,
   RUN_ACTIVITY_REQUEST,
 } from "@okouai/core/node-tunnel/agent-context";
-import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
+import { localChannel } from "@okouai/core/node-tunnel/local-channel";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
 import { array, object, string, uuid } from "zod";

@@ -28,12 +28,13 @@ pub(super) async fn serve_tunnel<S>(
     ctx: Arc<NodeContext>,
     scope: &'static str,
     link: LinkKind,
+    peer: exec::Peer,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     http::serve_once(io, move |req, upgrade| async move {
-        route(req, upgrade, ctx, scope, link).await
+        route(req, upgrade, ctx, scope, link, peer).await
     })
     .await
 }
@@ -44,6 +45,7 @@ async fn route(
     ctx: Arc<NodeContext>,
     target_scope: &str,
     link: LinkKind,
+    peer: exec::Peer,
 ) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
@@ -61,10 +63,9 @@ async fn route(
             "Route is not served by this target",
         );
     }
-    let claims = match authorize(&ctx, req.headers(), &link, scope).await {
-        Ok(claims) => claims,
-        Err((status, code, message)) => return http::error_response(status, code, &message),
-    };
+    if let Err((status, code, message)) = authorize(&ctx, req.headers(), &link, scope).await {
+        return http::error_response(status, code, &message);
+    }
     let reason = http::header_lossy(req.headers(), "x-okou-reason");
     let thread_id = http::header_lossy(req.headers(), "x-okou-thread-id");
     let thread_title = http::header_lossy(req.headers(), "x-okou-thread-title");
@@ -88,13 +89,13 @@ async fn route(
             let stream = http::header(req.headers(), "accept") == Some("text/event-stream");
             Resources::handle(ctx, link, stream).await
         }
-        (&Method::GET, "/v1/meta") => meta(&ctx),
+        (&Method::GET, "/v1/meta") => meta(&ctx, &link),
         (&Method::PUT, "/v1/meta/workspaces") => put_workspaces(&ctx, req).await,
         (&Method::GET, "/v1/fs/list") => fs_list(&ctx, &req).await,
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
         (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
         (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,
-        (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, &claims, labels).await,
+        (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, peer, labels).await,
         _ => http::error_response(
             StatusCode::METHOD_NOT_ALLOWED,
             "bad_request",
@@ -128,11 +129,11 @@ async fn authorize(
     Ok(claims)
 }
 
-fn meta(ctx: &NodeContext) -> Response {
+fn meta(ctx: &NodeContext, link: &LinkKind) -> Response {
     let state = ctx.state();
     let body = json!({
         "nodeId": state.node_id,
-        "kind": ctx.kind.as_str(),
+        "kind": link.node_kind(ctx.kind),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "versions": { "node": ctx.node_version(), "desktop": ctx.desktop_version },

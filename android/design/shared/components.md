@@ -150,7 +150,8 @@ or override is recorded here or in
     side insets across all three panel layouts.
 - **Shared confirmation dialog:** Centered Material 3 dialog for delete,
   discard, disconnect, sign-out, usage reset, skipping unuploaded attachments,
-  install-source explanation, and bulk mail confirmation: `SurfaceContainerHigh`,
+  opening Android app packages, install-source explanation, and bulk mail
+  confirmation: `SurfaceContainerHigh`,
   `28dp` corners, `360dp` max width, `>= 24dp` outer margin, `24dp` padding,
   `headlineSmall` title (`16dp` to scrollable `bodyMedium` `OnSurfaceVariant`
   body stating object and impact, `24dp` to `TextButton` actions with `8dp`

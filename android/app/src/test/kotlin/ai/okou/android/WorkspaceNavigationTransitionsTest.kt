@@ -9,7 +9,9 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SearchRoute
@@ -556,7 +558,12 @@ internal class WorkspaceNavigationTransitionsTest {
 
     @Test
     fun computeWorkspaceHubVisibilityDerivesSearchHubAndDirectStates() {
-        val dir = ConnectorDirectoryState(slug = "github", category = "dev", connected = false)
+        val dir =
+            ConnectorDirectoryState(
+                target = ConnectorTarget.Builtin("github"),
+                category = "dev",
+                scope = ConnectorDirectoryScope.All,
+            )
         fun vis(
             nav: WorkspaceNavigation,
             wf: WorkflowsRoute = WorkflowsRoute(),
@@ -592,7 +599,7 @@ internal class WorkspaceNavigationTransitionsTest {
         assertTrue(hub.workspaceActive)
         assertTrue(hub.workspaceSearchOpen)
         assertTrue(hub.searchActive)
-        assertEquals("github", hub.hubSelectedConnectorSlug)
+        assertEquals(ConnectorTarget.Builtin("github"), hub.hubSelectedConnectorTarget)
         assertEquals(HubDetailKind.Connector, hub.selectedHubDetail)
         assertEquals(HubDetailKind.Connector, hub.activeHubDetailKind)
         assertTrue(hub.phoneHubDetailVisible)
@@ -619,7 +626,7 @@ internal class WorkspaceNavigationTransitionsTest {
         assertFalse(direct.workspaceActive)
         assertFalse(direct.workspaceSearchOpen)
         assertTrue(direct.connectorsOpen)
-        assertEquals("slack", direct.selectedConnector)
+        assertEquals(ConnectorTarget.Builtin("slack"), direct.selectedConnector)
     }
 
     private fun backStep(

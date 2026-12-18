@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
+import { localChannel } from "@okouai/core/node-tunnel/local-channel";
 import { http, HttpResponse } from "msw";
 import { it, expect, vi } from "vitest";
 import { agentContextFixture } from "../../../test/fixtures/agent-context";

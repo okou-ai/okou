@@ -4,6 +4,7 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -115,25 +116,26 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     @Test
     fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
         withModel("slack") { fixture, model ->
-            model.await { it.connected.data?.containsKey(CONNECTOR_CALENDAR) == true }
+            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            model.await { it.connected.data?.containsKey(calendarTarget) == true }
             val captured = CountDownLatch(1)
             val release = CountDownLatch(1)
             try {
                 fixture.overviewReplyStarted = captured
                 fixture.overviewReplyGate = release
-                model.enterDirectoryTab(connected = true)
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
                 captured.awaitAssert()
                 fixture.denyAccountReads = true
-                model.select(CONNECTOR_CALENDAR)
+                model.select(calendarTarget)
                 model.await {
                     it.slug == CONNECTOR_CALENDAR &&
                         it.accounts.failure == ConnectorReadFailure.Unavailable
                 }
-                assertNull(model.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
+                assertNull(model.uiState.value.connected.data?.get(calendarTarget))
                 release.countDown()
                 val overview = model.await { it.connected.startedAt == null }.connected.data
-                assertNull(overview?.get(CONNECTOR_CALENDAR))
-                assertNotNull(overview?.get("slack"))
+                assertNull(overview?.get(calendarTarget))
+                assertNotNull(overview?.get(ConnectorTarget.Builtin("slack")))
             } finally {
                 release.countDown()
             }
@@ -143,11 +145,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() {
         val clock = TestTimeSource()
         withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->
+            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            val slackTarget = ConnectorTarget.Builtin("slack")
             assertEquals(2, model.uiState.value.selectedAccountContent?.size)
             val policies = model.memberPolicies
 
             // Populate recentServices[CONNECTOR_CALENDAR] by switching to slack.
-            model.select("slack")
+            model.select(slackTarget)
             model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
 
             // Revoke overview access (403) while holding individual account reads and an in-flight
@@ -157,7 +161,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             try {
                 fixture.policyWriteReplyGate = policyGate
                 policies.savePolicy(
-                    CONNECTOR_CALENDAR,
+                    calendarTarget,
                     CONNECTOR_CALENDAR_PRIMARY,
                     ConnectorAccountPolicyChoice.Deny,
                 )
@@ -175,17 +179,17 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 assertTrue(policies.state.value.policyFailures.isEmpty())
 
                 // Re-selecting calendar must not surface revoked cachedAccounts while reloading.
-                model.select(CONNECTOR_CALENDAR)
+                model.select(calendarTarget)
                 assertNull(model.uiState.value.selectedAccountContent)
                 assertNull(model.uiState.value.cachedAccounts)
 
                 // Recovering overview access must not leave a sticky accounts Unavailable cache.
-                model.select("slack")
+                model.select(slackTarget)
                 fixture.rejectOverviewStatus = null
                 model.pause()
                 model.resume()
-                model.await { it.connected.data?.get(CONNECTOR_CALENDAR)?.accounts?.size == 2 }
-                model.select(CONNECTOR_CALENDAR)
+                model.await { it.connected.data?.get(calendarTarget)?.accounts?.size == 2 }
+                model.select(calendarTarget)
                 assertEquals(2, model.uiState.value.selectedAccountContent?.size)
             } finally {
                 fixture.policyWriteReplyGate = null
@@ -211,8 +215,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     firstSessionFailure.complete(it)
                 },
             ) { fixture, model ->
+                val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
                 model.setOpen(true)
-                model.select(CONNECTOR_CALENDAR)
+                model.select(calendarTarget)
                 model.setFilter(ConnectorBrowseFilter(null, "email"))
                 model.await {
                     it.browse.data != null &&
@@ -221,7 +226,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                         it.accounts.data != null &&
                         it.matches?.entries?.data != null
                 }
-                model.select("slack")
+                model.select(ConnectorTarget.Builtin("slack"))
                 model.await { it.detail.data?.entry?.slug == "slack" }
 
                 val policies = model.memberPolicies
@@ -247,7 +252,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.rejectOverviewStatus = null
                 isAuthorized = true
                 model.setOpen(true)
-                model.select(CONNECTOR_CALENDAR)
+                model.select(calendarTarget)
                 assertNull(model.uiState.value.detail.data)
                 model.resume()
                 model.await {
@@ -260,7 +265,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 try {
                     fixture.policyWriteReplyGate = policyGate
                     policies.savePolicy(
-                        CONNECTOR_CALENDAR,
+                        calendarTarget,
                         CONNECTOR_CALENDAR_PRIMARY,
                         ConnectorAccountPolicyChoice.Deny,
                     )
@@ -315,7 +320,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 },
             ) { fixture, model ->
                 model.setOpen(true)
-                model.select(CONNECTOR_CALENDAR)
+                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                 // The overview arrives before account inspection. With Calendar selected,
                 // only inspection can set Slack's status. Let it finish so the rename
                 // triggers the first session failure.

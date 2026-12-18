@@ -9,6 +9,7 @@ import {
   feedConsumeArtifactTransforms,
 } from "./artifact-mentions";
 import { chatThreadDetailTransforms } from "./chat-thread-detail";
+import { connectorSlugCallbackIosTransforms } from "./connector-slug-callback";
 import {
   customConnectorGetPublicOAuthIosTransforms,
   customConnectorListPublicOAuthIosTransforms,
@@ -32,6 +33,7 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...imageModelPreferenceTransforms,
   ...modelListImagePreferenceTransforms,
   ...chatThreadDetailTransforms,
+  ...connectorSlugCallbackIosTransforms,
   ...customConnectorListPublicOAuthIosTransforms,
   ...customConnectorGetPublicOAuthIosTransforms,
   ...customConnectorOAuthStartPublicOAuthIosTransforms,

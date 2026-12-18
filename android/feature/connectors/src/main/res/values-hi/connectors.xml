@@ -131,4 +131,17 @@
     <string name="connector_access_allow_day">24 घंटे के लिए अनुमति दें</string>
     <string name="connector_access_allow_week">7 दिनों के लिए अनुमति दें</string>
     <string name="connector_field_configured">कॉन्फ़िगर किया गया</string>
+    <string name="connector_custom">कस्टम</string>
+    <string name="connector_empty_custom">अभी कोई कस्टम कनेक्टर नहीं है</string>
+    <string name="connector_needs_setup">सेटअप अधूरा है</string>
+    <string name="connector_setup_unavailable">सेटअप उपलब्ध नहीं है</string>
+    <string name="connector_reconnect">फिर से कनेक्ट करें</string>
+    <string name="connector_custom_access_private">सिर्फ़ मैं</string>
+    <string name="connector_custom_access_viewer">वर्कस्पेस · देख सकते हैं</string>
+    <string name="connector_custom_access_editor">वर्कस्पेस · संपादित कर सकते हैं</string>
+    <string name="connector_basic_auth_toggle">उपयोगकर्ता नाम और पासवर्ड एन्कोड करें</string>
+    <string name="connector_basic_auth_description">HTTP Basic प्रमाणीकरण के लिए Base64 में एन्कोड करने हेतु क्रेडेंशियल दर्ज करें।</string>
+    <string name="connector_basic_auth_username">उपयोगकर्ता नाम</string>
+    <string name="connector_basic_auth_password">पासवर्ड</string>
+    <string name="connector_basic_auth_username_colon_error">उपयोगकर्ता नाम में कोलन (:) नहीं हो सकता।</string>
 </resources>

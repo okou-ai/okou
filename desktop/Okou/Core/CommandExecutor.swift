@@ -2,14 +2,17 @@ import Darwin
 import Foundation
 
 public actor CommandExecutor {
-  public static let capabilities = [
+  private static let legacyCapabilities = [
     NodeProcessManager.nodeTunnelCapability,
     "node.webrtc.v1",
     "node.webrtc.trickle.v1",
+  ]
+  private static let services = [
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",
   ]
+  public static let capabilities = legacyCapabilities + services
   public let directories: DirectoryBrowser
   public let node: NodeProcessManager
   private let permissionsProvider: DesktopPermissions
@@ -39,9 +42,10 @@ public actor CommandExecutor {
   }
 
   /// Device authorization grants every capability; there is no separate shell switch.
-  public func supportedCapabilities() async -> [String] {
+  public func supportedCapabilities(includeV2: Bool = true) async -> [String] {
     guard node.isAvailable, await node.isReady else { return [] }
-    var capabilities = Self.capabilities
+    let supportsV2 = await node.supportsTunnelV2
+    var capabilities = includeV2 && supportsV2 ? Self.capabilities : Self.services
     if await node.nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if await node.supportsTunnelV3, await node.irohTransport != nil {
       capabilities.append(NodeProcessManager.nodeTunnelV3Capability)

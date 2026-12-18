@@ -5,7 +5,7 @@
  * and commands in `./exec`.
  */
 import { openWebRtcLink, type AnswerNode, type WebRtcStage } from "./webrtc";
-import { RelayLink, type RelayLinkOptions } from "./links";
+import { yamuxSessionLink, RelayLink, type RelayLinkOptions } from "./links";
 import {
   startTunnelSession,
   type NodeTunnelClientInfo,
@@ -87,7 +87,10 @@ async function tryDirect(options: RelayTunnelOptions) {
   ]);
   try {
     const link = await openWebRtcLink(transport, signal, options.onStage);
-    return await startTunnelSession(link, { ...options, signal });
+    return await startTunnelSession(yamuxSessionLink(link), {
+      ...options,
+      signal,
+    });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.
     options.signal.throwIfAborted();
@@ -103,7 +106,7 @@ async function openPipe(options: TunnelOptions) {
     options.signal,
     options.relay,
   );
-  return startTunnelSession(link, options);
+  return startTunnelSession(yamuxSessionLink(link), options);
 }
 
 /** A session owns all operations until close. Never retry a stream on another link. */

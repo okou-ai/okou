@@ -117,7 +117,7 @@ function resultFromPath(
   searchParams: URLSearchParams,
 ): ConnectorOauthCallbackResult | null {
   const nativeReturn = connectorNativeAppReturnSchema.safeParse({
-    platform: "ios",
+    platform: searchParams.get("nativeAppPlatform") ?? "ios",
     attemptId: searchParams.get("nativeAppAttemptId"),
     httpsHost: searchParams.get("nativeAppHttpsHost") ?? undefined,
   });
@@ -282,6 +282,12 @@ const showConnectorCallbackResult$ = command(
         "nativeAppAttemptId",
         result.nativeAppReturn.attemptId,
       );
+      if (result.nativeAppReturn.platform !== "ios") {
+        resultSearchParams.set(
+          "nativeAppPlatform",
+          result.nativeAppReturn.platform,
+        );
+      }
       if (result.nativeAppReturn.httpsHost) {
         resultSearchParams.set(
           "nativeAppHttpsHost",

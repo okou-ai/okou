@@ -4,7 +4,10 @@ import {
   connectorHttpsReturn,
   connectorHttpsCallbackUrl,
 } from "./connector-native-return";
-import type { ConnectorNativeAppReturn } from "@okouai/api-contracts/validators/connectors";
+import type {
+  ConnectorNativeAppReturn,
+  ConnectorNativeCallback,
+} from "@okouai/api-contracts/validators/connectors";
 import {
   IssuerMismatchError,
   type OAuthClientMetadata,
@@ -437,7 +440,7 @@ const prepareBuiltinAutomaticAuthorization$ = command(
 );
 
 interface StartBuiltinAutomaticArgs {
-  readonly nativeCallback?: "ios-https";
+  readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
   readonly resolved: ResolvedConnectorActionMethod;

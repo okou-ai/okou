@@ -35,15 +35,15 @@ internal class ConnectorAuthorizationController(
     private val authorized: () -> Boolean,
     private val isOpen: () -> Boolean,
     private val isForeground: () -> Boolean,
-    private val onAccountChanged: ((slug: String, connectionId: String?) -> Unit)?,
+    private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)?,
     private val reportSessionFailure: (Exception, Job?) -> Unit,
-    private val readAccounts: suspend (String) -> List<ConnectorSavedAccount>,
-    private val publishAccounts: (String, List<ConnectorSavedAccount>) -> Unit,
+    private val readAccounts: suspend (ConnectorTarget) -> List<ConnectorSavedAccount>,
+    private val publishAccounts: (ConnectorTarget, List<ConnectorSavedAccount>) -> Unit,
     private val invalidateConnectionReads: () -> Unit,
     private val cancelAccountReads: () -> Unit,
     private val refreshDirectory: ConnectorDirectoryRefresher,
     private val refreshDetail: () -> Unit,
-    private val cancelPolicyAccount: (slug: String, connectionId: String) -> Unit,
+    private val cancelPolicyAccount: (target: ConnectorTarget, connectionId: String) -> Unit,
 ) {
     private var actionJob: Job? = null
     private var receiptAccountRead: Job? = null
@@ -53,6 +53,7 @@ internal class ConnectorAuthorizationController(
     private var verificationNotBefore: TimeMark? = null
     private var authorizationDeadline: TimeMark? = null
     private var pendingExternalCode: String? = null
+    private var pendingNativeReturnAttemptId: String? = null
 
     fun isCallerAction(callerJob: Job?): Boolean = callerJob != null && actionJob === callerJob
 
@@ -79,6 +80,25 @@ internal class ConnectorAuthorizationController(
         if (verificationNotBefore == null || !scheduleVerification()) checkAuthorization()
     }
 
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        val action = mutableState.value.action ?: return false
+        val step = action.authorization as? ConnectorAuthorization.Browser ?: return false
+        if (!action.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
+            return false
+        }
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationNotBefore = null
+        verificationFailures = 0
+        if (actionJob?.isActive == true) {
+            pendingNativeReturnAttemptId = step.attemptId
+        } else {
+            pendingNativeReturnAttemptId = null
+            checkAuthorization()
+        }
+        return true
+    }
+
     fun change(
         target: ConnectorAccountTarget,
         result: ConnectorResult,
@@ -91,7 +111,7 @@ internal class ConnectorAuthorizationController(
             } catch (error: ApiFailure) {
                 when {
                     error is ApiFailure.Http && error.status == 404 ->
-                        target.connectionId?.let { cancelPolicyAccount(target.slug, it) }
+                        target.connectionId?.let { cancelPolicyAccount(target.target, it) }
                     error.hasUncertainResponse() && !error.connectionFailed() ->
                         cancelPendingPolicy(target, result)
                 }
@@ -109,9 +129,10 @@ internal class ConnectorAuthorizationController(
     fun startAuthorization(id: String?, methodId: String, values: Map<String, String>) {
         val state = mutableState.value
         val detail = state.detail.data ?: return
+        val builtinTarget = detail.entry.target as? ConnectorTarget.Builtin ?: return
         val target =
-            if (id == null) ConnectorAccountTarget(detail.entry.slug, null)
-            else state.currentAccount(id) ?: return
+            if (id == null) ConnectorAccountTarget(builtinTarget, null)
+            else state.currentAccount(id)?.takeIf { it.target == builtinTarget } ?: return
         val method = detail.methods.firstOrNull { it.id == methodId } ?: return
         if (
             state.action?.target == target &&
@@ -120,7 +141,7 @@ internal class ConnectorAuthorizationController(
             return
         if (
             id != null &&
-                state.accountsFor(target.slug).find { it.id == id }?.authMethod != methodId
+                state.accountsFor(target.target).find { it.id == id }?.authMethod != methodId
         )
             return
         if (!canStart()) return
@@ -194,6 +215,7 @@ internal class ConnectorAuthorizationController(
         step: ConnectorAuthorization.Device,
         deadline: TimeMark,
     ) {
+        val slug = target.slug ?: return
         deviceJob?.cancel()
         reads.launchTracked({ deviceJob = it }) {
             val opened =
@@ -212,7 +234,7 @@ internal class ConnectorAuthorizationController(
                 delay(minOf(interval.coerceAtLeast(1.seconds), -deadline.elapsedNow()))
                 if (!authorized() || deadline.hasPassedNow()) break
                 try {
-                    when (val result = service.pollDevice(target.slug, step)) {
+                    when (val result = service.pollDevice(slug, step)) {
                         is ConnectorDeviceResult.Waiting -> interval = result.interval
                         is ConnectorDeviceResult.Complete -> {
                             val action = mutableState.value.action ?: return@launchTracked
@@ -296,11 +318,12 @@ internal class ConnectorAuthorizationController(
         step: ConnectorAuthorization.External,
         code: String,
     ) {
+        val slug = action.target.slug ?: return
         runAction(action) {
             pendingExternalCode = code
             val connectionId =
                 try {
-                    service.completeExternal(action.target.slug, step, code)
+                    service.completeExternal(slug, step, code)
                 } catch (error: ApiFailure.Http) {
                     if (!action.awaitingExternalReceipt || error.status != 400) throw error
                     // A 400 can also mean that the original exchange is still completing.
@@ -319,10 +342,11 @@ internal class ConnectorAuthorizationController(
             is ConnectorAuthorization.Receipt ->
                 runAction(action) { finishAuthorization(action.target, step.connectionId) }
             is ConnectorAuthorization.DeviceVerification -> {
+                val slug = action.target.slug ?: return
                 runAction(action) {
                     val result =
                         try {
-                            service.pollDevice(action.target.slug, step.attempt)
+                            service.pollDevice(slug, step.attempt)
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
                             reportSessionFailure(error, currentCoroutineContext()[Job])
@@ -348,11 +372,12 @@ internal class ConnectorAuthorizationController(
             }
             is ConnectorAuthorization.Browser -> {
                 if (!action.browserOpened) return
+                val slug = action.target.slug ?: return
                 runAction(action) {
-                    var receipt = service.oauthCompletion(action.target.slug, step.attemptId)
+                    var receipt = service.oauthCompletion(slug, step.attemptId)
                     if (receipt == null) {
                         delay(700)
-                        receipt = service.oauthCompletion(action.target.slug, step.attemptId)
+                        receipt = service.oauthCompletion(slug, step.attemptId)
                     }
                     if (receipt != null) finishAuthorization(action.target, receipt)
                     else
@@ -392,8 +417,9 @@ internal class ConnectorAuthorizationController(
                 }
             it.copy(authorization = authorization)
         }
-        val connected = service.accountIsConnected(target.slug, receipt)
-        val accounts = readReceiptAccounts(target.slug)
+        val slug = target.slug ?: return
+        val connected = service.accountIsConnected(slug, receipt)
+        val accounts = readReceiptAccounts(target.target)
         if (!authorized()) return
         if (
             !connected ||
@@ -405,22 +431,22 @@ internal class ConnectorAuthorizationController(
             return
         }
         invalidateConnectionReads()
-        publishAccounts(target.slug, accounts)
-        complete(ConnectorAccountTarget(target.slug, receipt), ConnectorResult.Authorized)
+        publishAccounts(target.target, accounts)
+        complete(ConnectorAccountTarget(target.target, receipt), ConnectorResult.Authorized)
         if (isOpen()) {
             refreshDirectory.refresh(browse = true)
             refreshDetail()
         }
     }
 
-    private suspend fun readReceiptAccounts(slug: String): List<ConnectorSavedAccount> {
+    private suspend fun readReceiptAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
         while (true) {
             try {
                 return coroutineScope {
                     val job = coroutineContext.job
                     receiptAccountRead = job
                     try {
-                        readAccounts(slug)
+                        readAccounts(target)
                     } finally {
                         if (receiptAccountRead === job) receiptAccountRead = null
                     }
@@ -432,9 +458,9 @@ internal class ConnectorAuthorizationController(
         }
     }
 
-    fun invalidateReceiptAccountRead(slug: String, callerJob: Job? = null) {
+    fun invalidateReceiptAccountRead(target: ConnectorTarget, callerJob: Job? = null) {
         val read = receiptAccountRead ?: return
-        if (read !== callerJob && mutableState.value.action?.target?.slug == slug) {
+        if (read !== callerJob && mutableState.value.action?.target?.target == target) {
             read.cancel(ReceiptAccountReadSuperseded())
         }
     }
@@ -458,6 +484,7 @@ internal class ConnectorAuthorizationController(
         verificationNotBefore = null
         authorizationDeadline = null
         pendingExternalCode = null
+        pendingNativeReturnAttemptId = null
         mutableState.update { it.copy(action = null) }
         if (action?.startsAuthorization == true && isOpen() && isForeground()) {
             // Complete reads deferred by authorization when the screen is still waiting for them.
@@ -465,7 +492,7 @@ internal class ConnectorAuthorizationController(
                 refreshDirectory.refresh(browse = false)
             }
             if (
-                state.slug == action.target.slug &&
+                state.target == action.target.target &&
                     state.accounts.data == null &&
                     state.accounts.failure == null
             ) {
@@ -535,9 +562,11 @@ internal class ConnectorAuthorizationController(
                     // The user can inspect the saved accounts after closing the form.
                     // A read started before the attempt cannot establish that list.
                     invalidateConnectionReads()
-                    action.target.connectionId?.let { cancelPolicyAccount(action.target.slug, it) }
+                    action.target.connectionId?.let {
+                        cancelPolicyAccount(action.target.target, it)
+                    }
                     mutableState.update { state ->
-                        if (state.slug != action.target.slug) state
+                        if (state.target != action.target.target) state
                         else
                             state.copy(
                                 accounts = ConnectorRead(),
@@ -563,7 +592,24 @@ internal class ConnectorAuthorizationController(
                     if (current?.busy == true) state.copy(action = current.copy(busy = false))
                     else state
                 }
-                scheduleVerification()
+                val pendingNativeReturn = pendingNativeReturnAttemptId
+                pendingNativeReturnAttemptId = null
+                val currentJob = coroutineContext.job
+                val current = mutableState.value.action
+                val browser = current?.authorization as? ConnectorAuthorization.Browser
+                if (
+                    currentJob.isActive &&
+                        isOpen() &&
+                        authorized() &&
+                        pendingNativeReturn != null &&
+                        current?.browserOpened == true &&
+                        browser?.attemptId == pendingNativeReturn
+                ) {
+                    if (actionJob === currentJob) actionJob = null
+                    checkAuthorization()
+                } else {
+                    scheduleVerification()
+                }
             }
         }
         return true
@@ -602,10 +648,11 @@ internal class ConnectorAuthorizationController(
         authorizationDeadline = null
         verificationFailures = 0
         verificationNotBefore = null
+        pendingNativeReturnAttemptId = null
         cancelPendingPolicy(target, result)
         mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
         if (result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected) {
-            onAccountChanged?.invoke(target.slug, target.connectionId)
+            onAccountChanged?.invoke(target.target, target.connectionId)
         }
     }
 
@@ -614,7 +661,7 @@ internal class ConnectorAuthorizationController(
             target.connectionId.takeIf {
                 result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected
             } ?: return
-        cancelPolicyAccount(target.slug, changedConnection)
+        cancelPolicyAccount(target.target, changedConnection)
     }
 
     private fun updateAction(update: (ConnectorAction) -> ConnectorAction) {
@@ -632,6 +679,7 @@ internal class ConnectorAuthorizationController(
         if (!keepCallerAction) {
             authorizationDeadline = null
             pendingExternalCode = null
+            pendingNativeReturnAttemptId = null
             verificationFailures = 0
             verificationNotBefore = null
         }
@@ -645,6 +693,7 @@ internal class ConnectorAuthorizationController(
         verificationJob = null
         authorizationDeadline = null
         pendingExternalCode = null
+        pendingNativeReturnAttemptId = null
         verificationFailures = 0
         verificationNotBefore = null
         mutableState.update { if (it.action == null) it else it.copy(action = null) }

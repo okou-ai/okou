@@ -131,4 +131,21 @@
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>
     <string name="connector_device_failed">Couldn’t complete device authorization.</string>
     <string name="connector_field_configured">Configured</string>
+    <string name="connector_custom">Custom</string>
+    <string name="connector_empty_custom">No custom connectors yet</string>
+    <string name="connector_needs_setup">Setup incomplete</string>
+    <string name="connector_setup_unavailable">Setup unavailable</string>
+    <string name="connector_reconnect">Reconnect</string>
+    <string name="connector_custom_kind_http" translatable="false">HTTP</string>
+    <string name="connector_custom_kind_mcp" translatable="false">MCP</string>
+    <string name="connector_custom_target_summary" translatable="false">%1$s · %2$s</string>
+    <string name="connector_custom_target_more" translatable="false">%1$s (+%2$d)</string>
+    <string name="connector_custom_access_private">Only me</string>
+    <string name="connector_custom_access_viewer">Workspace · Can view</string>
+    <string name="connector_custom_access_editor">Workspace · Can edit</string>
+    <string name="connector_basic_auth_toggle">Encode username and password</string>
+    <string name="connector_basic_auth_description">Enter credentials to encode them as Base64 for HTTP Basic authentication.</string>
+    <string name="connector_basic_auth_username">Username</string>
+    <string name="connector_basic_auth_password">Password</string>
+    <string name="connector_basic_auth_username_colon_error">Username cannot contain a colon (:).</string>
 </resources>

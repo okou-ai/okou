@@ -1,7 +1,9 @@
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
-import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
+import {
+  PROTOCOL_VERSION,
+  MAX_STREAMS,
+} from "@okouai/core/node-tunnel/protocol";
 import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { literal, number, object, string, tuple, enum as zEnum } from "zod";
 

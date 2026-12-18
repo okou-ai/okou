@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
 
@@ -34,6 +35,7 @@ private const val TYPE_CHAR_DEVICE: Byte = '3'.code.toByte()
 private const val TYPE_BLOCK_DEVICE: Byte = '4'.code.toByte()
 private const val TYPE_DIRECTORY: Byte = '5'.code.toByte()
 private const val TYPE_FIFO: Byte = '6'.code.toByte()
+private const val TYPE_CONTIGUOUS: Byte = '7'.code.toByte()
 private const val TYPE_GNU_LONGNAME: Byte = 'L'.code.toByte()
 private const val TYPE_GNU_LONGLINK: Byte = 'K'.code.toByte()
 private const val TYPE_PAX_HEADER: Byte = 'x'.code.toByte()
@@ -45,6 +47,10 @@ private const val MAX_TAR_BOMB_RATIO = 100L
 private const val STREAM_BUFFER_SIZE = 16 * 1024
 private const val GZIP_MAGIC_0 = 0x1F
 private const val GZIP_MAGIC_1 = 0x8B
+private const val GZIP_CM_DEFLATE = 0x08
+private const val GZIP_FLAG_FEXTRA = 0x04
+private const val GZIP_FLAG_FNAME = 0x08
+private const val MAX_GZIP_FNAME_BYTES = 1024
 
 internal object TarArchiveReader {
     private val ustarMagic =
@@ -88,7 +94,24 @@ internal object TarArchiveReader {
         if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
         val fileLength = file.length()
         if (fileLength <= 0L) return ZipInspectResult.Corrupt
-        if (gzip && !hasGzipMagic(file)) return ZipInspectResult.Corrupt
+        if (gzip && !hasGzipMagic(file)) {
+            val plainResult =
+                inspect(
+                    file = file,
+                    gzip = false,
+                    maxEntries = maxEntries,
+                    maxUncompressedStreamBytes = maxUncompressedStreamBytes,
+                    checkActive = checkActive,
+                )
+            return when (plainResult) {
+                is ZipInspectResult.Ready,
+                ZipInspectResult.TooManyEntries,
+                ZipInspectResult.Oversized,
+                ZipInspectResult.Unsafe -> plainResult
+                ZipInspectResult.Empty,
+                ZipInspectResult.Corrupt -> ZipInspectResult.Corrupt
+            }
+        }
         val format = if (gzip) ArchiveFormat.TarGz else ArchiveFormat.Tar
         val result =
             try {
@@ -130,6 +153,102 @@ internal object TarArchiveReader {
         }
     }
 
+    fun inspectGzipFile(
+        file: File,
+        archiveFilename: String,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxUncompressedStreamBytes: Long = MAX_TAR_UNCOMPRESSED_STREAM_BYTES,
+        checkActive: () -> Unit = {},
+    ): ZipInspectResult {
+        if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
+        val fileLength = file.length()
+        if (fileLength <= 0L || !hasGzipMagic(file)) return ZipInspectResult.Corrupt
+        var looksLikeTar = false
+        val totalUncompressedBytes =
+            try {
+                FileInputStream(file).use { raw ->
+                    val buffered = BufferedInputStream(raw, STREAM_BUFFER_SIZE)
+                    val counting = AvailableCountingInputStream(buffered)
+                    GZIPInputStream(counting, STREAM_BUFFER_SIZE).use { gzipStream ->
+                        val bounded =
+                            BoundedTarInputStream(
+                                delegate = gzipStream,
+                                countingSource = counting,
+                                maxUncompressedBytes = maxUncompressedStreamBytes,
+                                checkActive = checkActive,
+                            )
+                        val firstBlock = ByteArray(TAR_BLOCK_SIZE)
+                        var firstRead = 0
+                        while (firstRead < TAR_BLOCK_SIZE) {
+                            checkActive()
+                            val read =
+                                bounded.read(firstBlock, firstRead, TAR_BLOCK_SIZE - firstRead)
+                            if (read < 0) break
+                            firstRead += read
+                        }
+                        if (
+                            firstRead == TAR_BLOCK_SIZE &&
+                                !isAllZeroBlock(firstBlock) &&
+                                isValidHeaderChecksum(firstBlock)
+                        ) {
+                            looksLikeTar = true
+                            0L
+                        } else {
+                            var total = firstRead.toLong()
+                            val discard = ByteArray(STREAM_BUFFER_SIZE)
+                            while (true) {
+                                checkActive()
+                                val read = bounded.read(discard)
+                                if (read < 0) break
+                                total += read
+                            }
+                            total
+                        }
+                    }
+                }
+            } catch (_: TarStreamUnsafeException) {
+                return ZipInspectResult.Unsafe
+            } catch (_: TarStreamOversizedException) {
+                return ZipInspectResult.Oversized
+            } catch (_: ZipException) {
+                return ZipInspectResult.Corrupt
+            } catch (_: EOFException) {
+                return ZipInspectResult.Corrupt
+            } catch (_: IOException) {
+                return ZipInspectResult.Corrupt
+            } catch (_: SecurityException) {
+                return ZipInspectResult.Corrupt
+            } catch (_: IllegalArgumentException) {
+                return ZipInspectResult.Corrupt
+            }
+        if (looksLikeTar) {
+            val tarResult =
+                inspect(
+                    file = file,
+                    gzip = true,
+                    maxEntries = maxEntries,
+                    maxUncompressedStreamBytes = maxUncompressedStreamBytes,
+                    checkActive = checkActive,
+                )
+            if (tarResult !is ZipInspectResult.Corrupt && tarResult !is ZipInspectResult.Empty) {
+                return tarResult
+            }
+            return inspectSingleGzipStream(
+                file = file,
+                fileLength = fileLength,
+                archiveFilename = archiveFilename,
+                maxUncompressedStreamBytes = maxUncompressedStreamBytes,
+                checkActive = checkActive,
+            )
+        }
+        return buildSingleGzipIndex(
+            file = file,
+            fileLength = fileLength,
+            archiveFilename = archiveFilename,
+            totalUncompressedBytes = totalUncompressedBytes,
+        )
+    }
+
     fun extractEntryToStream(
         archiveFile: File,
         entry: ZipArchiveEntry,
@@ -137,6 +256,7 @@ internal object TarArchiveReader {
         maxBytes: Long,
         output: OutputStream,
         maxUncompressedStreamBytes: Long = MAX_TAR_UNCOMPRESSED_STREAM_BYTES,
+        verifyEof: Boolean = false,
         checkActive: () -> Unit = {},
     ): ZipStreamResult {
         if (entry.isEncrypted) return ZipStreamResult.Encrypted
@@ -154,6 +274,7 @@ internal object TarArchiveReader {
                     entry = entry,
                     maxUncompressedStreamBytes = maxUncompressedStreamBytes,
                     output = output,
+                    verifyEof = verifyEof,
                     checkActive = checkActive,
                 )
             } else {
@@ -438,7 +559,10 @@ internal object TarArchiveReader {
 
             // Index regular files only; skip directories, symlinks, hardlinks, devices, FIFOs,
             // and sparse records while still advancing past their payloads below.
-            val isRegular = typeflag == TYPE_REGULAR || typeflag == TYPE_REGULAR_OLD
+            val isRegular =
+                typeflag == TYPE_REGULAR ||
+                    typeflag == TYPE_REGULAR_OLD ||
+                    typeflag == TYPE_CONTIGUOUS
             if (isRegular) {
                 val effectiveGlobalPath = if (clearGlobalPaxPath) null else globalPaxPath
                 val utf8Name = pendingPaxPath ?: effectiveGlobalPath
@@ -579,6 +703,7 @@ internal object TarArchiveReader {
         entry: ZipArchiveEntry,
         maxUncompressedStreamBytes: Long,
         output: OutputStream,
+        verifyEof: Boolean,
         checkActive: () -> Unit,
     ): ZipStreamResult {
         val start = entry.localHeaderOffset
@@ -595,7 +720,7 @@ internal object TarArchiveReader {
                 else -> ZipStreamResult.TooLarge
             }
         }
-        if (expected == 0L) return ZipStreamResult.Ready(0L)
+        if (expected == 0L && !verifyEof) return ZipStreamResult.Ready(0L)
         FileInputStream(archiveFile).use { raw ->
             val buffered = BufferedInputStream(raw, STREAM_BUFFER_SIZE)
             val counting = AvailableCountingInputStream(buffered)
@@ -618,10 +743,180 @@ internal object TarArchiveReader {
                     output.write(buffer, 0, read)
                     remaining -= read
                 }
+                if (verifyEof) {
+                    checkActive()
+                    if (bounded.read() != -1) return ZipStreamResult.Failed
+                }
                 return ZipStreamResult.Ready(expected)
             }
         }
     }
+
+    private fun inspectSingleGzipStream(
+        file: File,
+        fileLength: Long,
+        archiveFilename: String,
+        maxUncompressedStreamBytes: Long,
+        checkActive: () -> Unit,
+    ): ZipInspectResult =
+        try {
+            val total =
+                FileInputStream(file).use { raw ->
+                    val buffered = BufferedInputStream(raw, STREAM_BUFFER_SIZE)
+                    val counting = AvailableCountingInputStream(buffered)
+                    GZIPInputStream(counting, STREAM_BUFFER_SIZE).use { gzipStream ->
+                        val bounded =
+                            BoundedTarInputStream(
+                                delegate = gzipStream,
+                                countingSource = counting,
+                                maxUncompressedBytes = maxUncompressedStreamBytes,
+                                checkActive = checkActive,
+                            )
+                        var sum = 0L
+                        val discard = ByteArray(STREAM_BUFFER_SIZE)
+                        while (true) {
+                            checkActive()
+                            val read = bounded.read(discard)
+                            if (read < 0) break
+                            sum += read
+                        }
+                        sum
+                    }
+                }
+            buildSingleGzipIndex(
+                file = file,
+                fileLength = fileLength,
+                archiveFilename = archiveFilename,
+                totalUncompressedBytes = total,
+            )
+        } catch (_: TarStreamUnsafeException) {
+            ZipInspectResult.Unsafe
+        } catch (_: TarStreamOversizedException) {
+            ZipInspectResult.Oversized
+        } catch (_: ZipException) {
+            ZipInspectResult.Corrupt
+        } catch (_: EOFException) {
+            ZipInspectResult.Corrupt
+        } catch (_: IOException) {
+            ZipInspectResult.Corrupt
+        } catch (_: SecurityException) {
+            ZipInspectResult.Corrupt
+        } catch (_: IllegalArgumentException) {
+            ZipInspectResult.Corrupt
+        }
+
+    private fun buildSingleGzipIndex(
+        file: File,
+        fileLength: Long,
+        archiveFilename: String,
+        totalUncompressedBytes: Long,
+    ): ZipInspectResult.Ready {
+        val headerFilename = readGzipHeaderFilename(file)
+        val innerFilename = resolveGzipEntryFilename(archiveFilename, headerFilename)
+        val entry =
+            ZipArchiveEntry(
+                index = 0,
+                zipEntryName = innerFilename,
+                normalizedPath = innerFilename,
+                directoryPath = "",
+                filename = innerFilename,
+                uncompressedSize = totalUncompressedBytes,
+                compressedSize = fileLength,
+                isEncrypted = false,
+                compressionMethod = 0,
+                kind = ZipArchiveReader.classifyEntry(innerFilename),
+                mimeType = ZipArchiveReader.mimeTypeForEntry(innerFilename),
+                crc32 = 0L,
+                localHeaderOffset = 0L,
+            )
+        return ZipInspectResult.Ready(
+            ZipArchiveReader.buildArchiveIndex(
+                entries = listOf(entry),
+                charsetName = Charsets.UTF_8.name(),
+                format = ArchiveFormat.Gzip,
+            ),
+        )
+    }
+
+    internal fun resolveGzipEntryFilename(
+        archiveFilename: String,
+        headerFilename: String?,
+    ): String {
+        val base = archiveFilename.substringAfterLast('/').substringAfterLast('\\').trim()
+        val stripped =
+            if (base.lowercase(Locale.ROOT).endsWith(".gz") && base.length > ".gz".length) {
+                sanitizeSingleFilename(base.dropLast(3))
+            } else {
+                null
+            }
+        val header = headerFilename?.let(::sanitizeSingleFilename)
+        val strippedHasExt =
+            stripped != null &&
+                stripped.lastIndexOf('.').let { dot -> dot > 0 && dot < stripped.lastIndex }
+        return when {
+            strippedHasExt -> stripped
+            header != null -> header
+            stripped != null -> stripped
+            else -> sanitizeSingleFilename(base) ?: "file"
+        }
+    }
+
+    private fun sanitizeSingleFilename(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") return null
+        if ('/' in trimmed || '\\' in trimmed) return null
+        return if (ZipArchiveReader.normalizeZipPath(trimmed) == trimmed) trimmed else null
+    }
+
+    private fun readGzipHeaderFilename(file: File): String? =
+        try {
+            FileInputStream(file).use { fileStream ->
+                val raw = BufferedInputStream(fileStream, MAX_GZIP_FNAME_BYTES)
+                val header = ByteArray(10)
+                var headerRead = 0
+                while (headerRead < header.size) {
+                    val read = raw.read(header, headerRead, header.size - headerRead)
+                    if (read < 0) return null
+                    headerRead += read
+                }
+                if (
+                    (header[0].toInt() and 0xFF) != GZIP_MAGIC_0 ||
+                        (header[1].toInt() and 0xFF) != GZIP_MAGIC_1 ||
+                        (header[2].toInt() and 0xFF) != GZIP_CM_DEFLATE
+                ) {
+                    return null
+                }
+                val flags = header[3].toInt() and 0xFF
+                if ((flags and GZIP_FLAG_FNAME) == 0) return null
+                if ((flags and GZIP_FLAG_FEXTRA) != 0) {
+                    val lo = raw.read()
+                    val hi = raw.read()
+                    if (lo < 0 || hi < 0) return null
+                    val xlen = (lo and 0xFF) or ((hi and 0xFF) shl 8)
+                    if (!skipStreamFully(raw, xlen.toLong()) {}) return null
+                }
+                val nameOut = ByteArrayOutputStream()
+                var count = 0
+                while (count < MAX_GZIP_FNAME_BYTES) {
+                    val b = raw.read()
+                    if (b < 0) return null
+                    if (b == 0) break
+                    nameOut.write(b)
+                    count++
+                }
+                if (count >= MAX_GZIP_FNAME_BYTES) return null
+                val rawBytes = nameOut.toByteArray()
+                if (rawBytes.isEmpty()) return null
+                val charset =
+                    if (ZipArchiveReader.isValidStrictUtf8(rawBytes)) Charsets.UTF_8
+                    else Charsets.ISO_8859_1
+                String(rawBytes, charset)
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
 
     private fun extractTextPrefixFromPlainTar(
         archiveFile: File,

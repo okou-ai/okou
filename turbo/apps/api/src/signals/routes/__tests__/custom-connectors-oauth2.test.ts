@@ -81,15 +81,21 @@ function oauthClient() {
 async function startAuthorization(
   owner: ApiTestUser,
   connectorId: string,
-  native = false,
+  native: boolean | "ios-https" | "android-https" = false,
 ) {
+  const nativeCallback =
+    native === true
+      ? ("ios-https" as const)
+      : native === false
+        ? undefined
+        : native;
   const response = await accept(
     oauthClient().start({
       params: { id: connectorId },
       headers: {
         ...signIn(owner),
-        ...(native
-          ? { "x-okou-native-connector-callback": "ios-https" as const }
+        ...(nativeCallback
+          ? { "x-okou-native-connector-callback": nativeCallback }
           : {}),
       },
       body: { account: { intent: "add" } },
@@ -205,6 +211,63 @@ describe("Custom connector OAuth callbacks", () => {
     expect(result.searchParams.get("nativeAppAttemptId")).toBe(
       started.oauthAttemptId,
     );
+  });
+
+  it("returns Android custom connector metadata and redirects direct callbacks to the App Link URL", async () => {
+    useHostedOrigins();
+    const owner = bdd.user();
+    const provider = mockCustomConnectorOAuth2Provider(context, {
+      initialScope: "read",
+    });
+    const connector = await createStaticOAuthConnector(owner, provider);
+
+    const jsonStarted = await startAuthorization(
+      owner,
+      connector.id,
+      "android-https",
+    );
+    expect(jsonStarted.nativeCallbackUrl).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${jsonStarted.oauthAttemptId}&platform=android`,
+    );
+    const jsonCallback =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(jsonStarted.authorizationUrl),
+        code: `code-${randomUUID()}`,
+      });
+    expect(jsonCallback.body).toMatchObject({
+      status: "success",
+      customConnectorId: connector.id,
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: jsonStarted.oauthAttemptId,
+        httpsHost: "app.okou.ai",
+      },
+    });
+
+    const directStarted = await startAuthorization(
+      owner,
+      connector.id,
+      "android-https",
+    );
+    const directCallback =
+      await connectors.completeCustomConnectorOAuth2Callback({
+        state: stateOf(directStarted.authorizationUrl),
+        code: "android-direct-code",
+      });
+    expect(directCallback.headers.get("location")).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${directStarted.oauthAttemptId}&platform=android`,
+    );
+    expect(directCallback.headers.get("cache-control")).toBe("no-store");
+    expect(directCallback.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(
+      directCallback.headers.get("x-okou-native-connector-attempt"),
+    ).toBeNull();
+    expect(
+      directCallback.headers.get("x-okou-native-connector-platform"),
+    ).toBeNull();
+    expect(
+      directCallback.headers.get("x-okou-native-connector-https-host"),
+    ).toBeNull();
   });
 
   it("custom-connectors-oauth2-004 uses the Okou App callback for authorization and token exchange", async () => {

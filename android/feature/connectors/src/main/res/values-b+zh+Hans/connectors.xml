@@ -127,4 +127,17 @@
     <string name="connector_access_allow_day">允许 24 小时</string>
     <string name="connector_access_allow_week">允许 7 天</string>
     <string name="connector_field_configured">已配置</string>
+    <string name="connector_custom">自定义</string>
+    <string name="connector_empty_custom">暂无自定义连接器</string>
+    <string name="connector_needs_setup">配置不完整</string>
+    <string name="connector_setup_unavailable">配置不可用</string>
+    <string name="connector_reconnect">重新连接</string>
+    <string name="connector_custom_access_private">仅自己</string>
+    <string name="connector_custom_access_viewer">工作区 · 可查看</string>
+    <string name="connector_custom_access_editor">工作区 · 可编辑</string>
+    <string name="connector_basic_auth_toggle">编码用户名和密码</string>
+    <string name="connector_basic_auth_description">输入凭据，自动编码为 Base64 用于 HTTP Basic 认证。</string>
+    <string name="connector_basic_auth_username">用户名</string>
+    <string name="connector_basic_auth_password">密码</string>
+    <string name="connector_basic_auth_username_colon_error">用户名不能包含冒号 (:)。</string>
 </resources>

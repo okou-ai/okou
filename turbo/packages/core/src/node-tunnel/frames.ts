@@ -2,19 +2,9 @@ import type { Stream } from "@libp2p/interface";
 import { byteStream, UnexpectedEOFError, type ByteStream } from "@libp2p/utils";
 import type { NodeTunnelStream } from "./session";
 
-export const PROTOCOL_VERSION = 2;
+import { decodeJson } from "./protocol";
 const MAX_HEADER_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-export function decodeJson(payload: Uint8Array): unknown {
-  try {
-    return JSON.parse(decoder.decode(payload));
-  } catch {
-    return null;
-  }
-}
-
 export class Channel {
   private readonly bytes: ByteStream<Stream>;
   private failure?: Error;

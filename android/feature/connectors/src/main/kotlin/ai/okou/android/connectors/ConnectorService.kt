@@ -2,23 +2,34 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.connectors.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectQuery
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItem
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItemTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItemTargetVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItemTargetVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItemTargetVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1ConnectionStatus
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1ReconnectReason
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1TargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionResultsItemVariant1TargetVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountPoliciesQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequestTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequestTargetVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequestTargetVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountPolicyRequestTargetVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant1Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant2
@@ -26,13 +37,19 @@ import ai.okou.android.api.generated.connectors.ConnectorAccountQueryVariant2Kin
 import ai.okou.android.api.generated.connectors.ConnectorAccountRenameRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountRenameRequestTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountRenameRequestTargetVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountRenameRequestTargetVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountRenameRequestTargetVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountTargetRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountTargetRequestTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountTargetRequestTargetVariant1Kind
+import ai.okou.android.api.generated.connectors.ConnectorAccountTargetRequestTargetVariant2
+import ai.okou.android.api.generated.connectors.ConnectorAccountTargetRequestTargetVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountTargetVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountsConnectionsItemConnectionStatus
+import ai.okou.android.api.generated.connectors.ConnectorAccountsConnectionsItemReconnectReason
 import ai.okou.android.api.generated.connectors.ConnectorAccountsConnectionsItemTargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorAccountsConnectionsItemTargetVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountsDefaultConnectionConnectionStatus
 import ai.okou.android.api.generated.connectors.ConnectorAccountsDefaultConnectionTargetVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountsDefaultConnectionTargetVariant2
@@ -46,6 +63,7 @@ import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAc
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartRequestNativeCallback
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAutomaticStartVariant2
 import ai.okou.android.api.generated.connectors.ConnectorDetailConnectorAuthMethodsItem
@@ -88,17 +106,22 @@ import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccoun
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestNativeCallback
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequest
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant1
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestAccountVariant2Intent
+import ai.okou.android.api.generated.connectors.ConnectorOpenIdStartRequestNativeCallback
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItem
 import ai.okou.android.api.generated.connectors.ConnectorOverviewItemTargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorOverviewItemTargetVariant2
 import ai.okou.android.api.generated.connectors.ConnectorsApi
 import ai.okou.android.api.generated.connectors.CustomConnector
+import ai.okou.android.api.generated.connectors.CustomConnectorAccessMode as WireCustomConnectorAccessMode
 import ai.okou.android.api.generated.connectors.CustomConnectorAuthMode as WireCustomConnectorAuthMode
 import ai.okou.android.api.generated.connectors.CustomConnectorFieldKind as WireCustomConnectorFieldKind
+import ai.okou.android.api.generated.connectors.CustomConnectorKind as WireCustomConnectorKind
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthConfigProviderAdapter
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequestAccountVariant1
@@ -128,6 +151,37 @@ import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+enum class CustomConnectorKind {
+    Http,
+    Mcp,
+}
+
+enum class CustomConnectorAccessMode {
+    Private,
+    Viewer,
+    Editor,
+}
+
+data class CustomConnectorAccess(
+    val mode: CustomConnectorAccessMode,
+    val owner: Boolean,
+)
+
+data class CustomConnectorHeaderInjection(
+    val name: String,
+    val valueTemplate: String,
+)
+
+sealed interface ConnectorVisual {
+    data class Brand(val icon: ConnectorBrandIcon?) : ConnectorVisual
+
+    data class Custom(
+        val id: String,
+        val displayName: String,
+        val iconDataUrl: String?,
+    ) : ConnectorVisual
+}
+
 data class ConnectorEntry(
     val slug: String,
     val name: String,
@@ -135,9 +189,33 @@ data class ConnectorEntry(
     val category: String?,
     val rank: Long?,
     val icon: ConnectorBrandIcon?,
+    val target: ConnectorTarget = ConnectorTarget.Builtin(slug),
+    val customIconDataUrl: String? = null,
+    val customKind: CustomConnectorKind? = null,
+    val customTargets: List<String> = emptyList(),
+    val customAccess: CustomConnectorAccess? = null,
 ) {
+    val isCustom: Boolean
+        get() = target is ConnectorTarget.Custom
+
+    val visual: ConnectorVisual
+        get() =
+            when (val current = target) {
+                is ConnectorTarget.Builtin -> ConnectorVisual.Brand(icon)
+                is ConnectorTarget.Custom ->
+                    ConnectorVisual.Custom(current.id, name, customIconDataUrl)
+            }
+
+    val primaryCustomTarget: String?
+        get() = customTargets.firstOrNull()
+
+    val additionalCustomTargetCount: Int
+        get() = (customTargets.size - 1).coerceAtLeast(0)
+
     fun matches(query: String): Boolean =
-        name.contains(query, ignoreCase = true) || slug.contains(query, ignoreCase = true)
+        name.contains(query, ignoreCase = true) ||
+            slug.contains(query, ignoreCase = true) ||
+            customTargets.any { it.contains(query, ignoreCase = true) }
 }
 
 data class ConnectorBrandIcon(
@@ -150,6 +228,8 @@ enum class ConnectorAccountStatus {
     Connected,
     Reauthorize,
     UpdatePermissions,
+    SetupIncomplete,
+    SetupUnavailable,
     Unknown,
 }
 
@@ -160,6 +240,8 @@ data class ConnectorSavedAccount(
     private val identities: List<String>,
     val status: ConnectorAccountStatus,
     val policy: ConnectorMemberPolicy? = null,
+    val missingRequiredFields: List<String> = emptyList(),
+    val configuredFieldKeys: List<String> = emptyList(),
 ) {
     val identity: String? = identities.firstOrNull()
 
@@ -265,6 +347,7 @@ data class ConnectorServiceDetail(
     val methods: List<ConnectorAuthMethod>,
     val googleSecurityWarning: Boolean,
     val hasPermissions: Boolean,
+    val customDefinition: CustomConnectorDefinition? = null,
 )
 
 data class ConnectorConnectionReview(
@@ -290,7 +373,22 @@ data class CustomConnectorDefinition(
     val fields: List<CustomConnectorField>,
     val integrationManaged: Boolean,
     val managedStatus: CustomConnectorManagedStatus?,
+    val kind: CustomConnectorKind = CustomConnectorKind.Http,
+    val endpoint: String? = null,
+    val prefixTemplates: List<String> = emptyList(),
+    val access: CustomConnectorAccess? = null,
+    val headerInjections: List<CustomConnectorHeaderInjection> = emptyList(),
 ) {
+    val target: ConnectorTarget.Custom
+        get() = ConnectorTarget.Custom(id)
+
+    val customTargets: List<String>
+        get() =
+            when (kind) {
+                CustomConnectorKind.Mcp -> listOfNotNull(endpoint?.takeIf(String::isNotBlank))
+                CustomConnectorKind.Http -> prefixTemplates.filter(String::isNotBlank)
+            }
+
     fun requireManagedStatus(): CustomConnectorManagedStatus =
         managedStatus ?: throw ApiFailure.IncompatibleResponse()
 }
@@ -324,7 +422,10 @@ data class CustomConnectorBranding(
 
 data class ConnectorPermission(val name: String, val description: String?)
 
-data class ConnectorAccountTarget(val slug: String, val connectionId: String?)
+data class ConnectorAccountTarget(val target: ConnectorTarget, val connectionId: String?) {
+    val slug: String?
+        get() = (target as? ConnectorTarget.Builtin)?.slug
+}
 
 sealed interface ConnectorAuthorization {
     data class Receipt(
@@ -385,15 +486,23 @@ class ConnectorService(
         )
     }
 
-    suspend fun connected(): Map<String, ConnectedService> =
+    suspend fun connected(): Map<ConnectorTarget, ConnectedService> =
         transport
             .read(service) { memberConnectorOverview(it) }
             .mapNotNull { entry ->
-                val target = entry.target as? ConnectorOverviewItemTargetVariant1
-                if (target == null || entry.accounts.isEmpty()) return@mapNotNull null
-                target.connectorSlug to
+                if (entry.accounts.isEmpty()) return@mapNotNull null
+                val (key, directoryEntry) =
+                    when (val target = entry.target) {
+                        is ConnectorOverviewItemTargetVariant1 ->
+                            ConnectorTarget.Builtin(target.connectorSlug) to
+                                entry.directoryEntry(target.connectorSlug)
+                        is ConnectorOverviewItemTargetVariant2 ->
+                            ConnectorTarget.Custom(target.customConnectorId) to
+                                entry.customDirectoryEntry(target.customConnectorId)
+                    }
+                key to
                     ConnectedService(
-                        entry.directoryEntry(target.connectorSlug),
+                        directoryEntry,
                         entry.accounts.map { account ->
                             ConnectorSavedAccount(
                                 account.connectionId,
@@ -412,23 +521,34 @@ class ConnectorService(
             .toMap()
 
     suspend fun inspect(
-        connected: Map<String, ConnectedService>,
+        connected: Map<ConnectorTarget, ConnectedService>,
     ): Map<String, ConnectorAccountStatus> {
-        val selections = connected.flatMap { (slug, service) ->
+        val selections = connected.flatMap { (target, service) ->
+            val wireTarget =
+                when (target) {
+                    is ConnectorTarget.Builtin ->
+                        ConnectorAccountInspectionRequestSelectionsItemTargetVariant1(
+                            ConnectorAccountInspectionRequestSelectionsItemTargetVariant1Kind
+                                .BUILTIN,
+                            target.slug,
+                        )
+                    is ConnectorTarget.Custom ->
+                        ConnectorAccountInspectionRequestSelectionsItemTargetVariant2(
+                            ConnectorAccountInspectionRequestSelectionsItemTargetVariant2Kind
+                                .CUSTOM,
+                            target.id,
+                        )
+                }
             service.accounts.map { account ->
-                ConnectorAccountInspectionRequestSelectionsItem(
-                    account.id,
-                    ConnectorAccountInspectionRequestSelectionsItemTargetVariant1(
-                        ConnectorAccountInspectionRequestSelectionsItemTargetVariant1Kind.BUILTIN,
-                        slug,
-                    ),
-                )
+                ConnectorAccountInspectionRequestSelectionsItem(account.id, wireTarget)
             }
         }
-        val slugs = selections.associate { selection ->
-            selection.connectionId to
-                (selection.target as ConnectorAccountInspectionRequestSelectionsItemTargetVariant1)
-                    .connectorSlug
+        val expectedTargets = buildMap {
+            for ((target, service) in connected) {
+                for (account in service.accounts) {
+                    put(account.id, target)
+                }
+            }
         }
         return buildMap {
             for (batch in selections.chunked(256)) {
@@ -444,23 +564,42 @@ class ConnectorService(
                     response.results.filterIsInstance<
                         ConnectorAccountInspectionResultsItemVariant1,
                     >()) {
-                    val target =
-                        item.target as? ConnectorAccountInspectionResultsItemVariant1TargetVariant1
-                    if (target?.connectorSlug != slugs[item.connectionId] || target == null)
-                        continue
+                    val itemTarget =
+                        when (val target = item.target) {
+                            is ConnectorAccountInspectionResultsItemVariant1TargetVariant1 ->
+                                ConnectorTarget.Builtin(target.connectorSlug)
+                            is ConnectorAccountInspectionResultsItemVariant1TargetVariant2 ->
+                                ConnectorTarget.Custom(target.customConnectorId)
+                        }
+                    if (itemTarget != expectedTargets[item.connectionId]) continue
                     put(
                         item.connectionId,
                         status(
-                            item.connectionStatus ==
-                                ConnectorAccountInspectionResultsItemVariant1ConnectionStatus
-                                    .RECONNECT_REQUIRED,
-                            false,
+                            reconnect =
+                                item.connectionStatus ==
+                                    ConnectorAccountInspectionResultsItemVariant1ConnectionStatus
+                                        .RECONNECT_REQUIRED,
+                            scopeMismatch = false,
+                            configurationIncomplete =
+                                item.reconnectReason ==
+                                    ConnectorAccountInspectionResultsItemVariant1ReconnectReason
+                                        .CONFIGURATION_INCOMPLETE,
+                            configurationInvalid =
+                                item.reconnectReason ==
+                                    ConnectorAccountInspectionResultsItemVariant1ReconnectReason
+                                        .CONFIGURATION_INVALID,
                         ),
                     )
                 }
             }
         }
     }
+
+    suspend fun detail(target: ConnectorTarget): ConnectorServiceDetail =
+        when (target) {
+            is ConnectorTarget.Builtin -> detail(target.slug)
+            is ConnectorTarget.Custom -> customDetail(target.id)
+        }
 
     suspend fun detail(slug: String): ConnectorServiceDetail {
         val connector = transport.read(service) { connectorDetail(it, slug) }.connector
@@ -486,46 +625,80 @@ class ConnectorService(
         )
     }
 
+    suspend fun customDetail(id: String): ConnectorServiceDetail {
+        val definition = transport.read(service) { customConnectorGet(it, id) }.toDefinition()
+        if (!definition.id.equals(id, ignoreCase = true)) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        if (definition.integrationManaged) {
+            throw ApiFailure.Http(404, null, null, null)
+        }
+        return ConnectorServiceDetail(
+            entry = definition.toConnectorEntry(),
+            methods = emptyList(),
+            googleSecurityWarning = false,
+            hasPermissions = false,
+            customDefinition = definition,
+        )
+    }
+
     suspend fun accounts(
         slug: String,
+        onPoliciesUnavailable: () -> Unit = {},
+    ): List<ConnectorSavedAccount> = accounts(ConnectorTarget.Builtin(slug), onPoliciesUnavailable)
+
+    suspend fun accounts(
+        target: ConnectorTarget,
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
         val policies =
             try {
-                accountPolicies(slug)
+                accountPolicies(target)
             } catch (error: ApiFailure.Http) {
                 if (error.status !in 403..404) throw error
                 currentCoroutineContext().ensureActive()
                 onPoliciesUnavailable()
                 emptyMap()
             }
-        return accounts(slug, policies)
+        return accounts(target, policies)
     }
 
     private suspend fun accounts(
-        slug: String,
+        target: ConnectorTarget,
         policies: Map<String, ConnectorMemberPolicy>,
     ): List<ConnectorSavedAccount> {
         return buildList {
             var cursor: String? = null
             val visited = mutableSetOf<String>()
             do {
-                val page =
-                    transport.read(service) {
-                        connectorAccounts(
-                            it,
+                val query =
+                    when (target) {
+                        is ConnectorTarget.Builtin ->
                             ConnectorAccountsQueryVariant1(
                                 ConnectorAccountsQueryVariant1Kind.BUILTIN,
-                                slug,
+                                target.slug,
                                 ConnectorAccountsQueryVariant1IncludeScopeMismatch.TRUE,
                                 cursor,
                                 limit = 100,
-                            ),
-                        )
+                            )
+                        is ConnectorTarget.Custom ->
+                            ConnectorAccountsQueryVariant2(
+                                ConnectorAccountsQueryVariant2Kind.CUSTOM,
+                                target.id,
+                                cursor,
+                                limit = 100,
+                            )
                     }
+                val page = transport.read(service) { connectorAccounts(it, query) }
                 for (account in page.connections) {
-                    val target = account.target as? ConnectorAccountsConnectionsItemTargetVariant1
-                    if (target?.connectorSlug != slug) throw ApiFailure.IncompatibleResponse()
+                    val itemTarget =
+                        when (val wireTarget = account.target) {
+                            is ConnectorAccountsConnectionsItemTargetVariant1 ->
+                                ConnectorTarget.Builtin(wireTarget.connectorSlug)
+                            is ConnectorAccountsConnectionsItemTargetVariant2 ->
+                                ConnectorTarget.Custom(wireTarget.customConnectorId)
+                        }
+                    if (itemTarget != target) throw ApiFailure.IncompatibleResponse()
                     add(
                         ConnectorSavedAccount(
                             account.id,
@@ -537,12 +710,23 @@ class ConnectorService(
                                 account.externalId,
                             ),
                             status(
-                                account.connectionStatus ==
-                                    ConnectorAccountsConnectionsItemConnectionStatus
-                                        .RECONNECT_REQUIRED,
-                                account.scopeMismatch == true,
+                                reconnect =
+                                    account.connectionStatus ==
+                                        ConnectorAccountsConnectionsItemConnectionStatus
+                                            .RECONNECT_REQUIRED,
+                                scopeMismatch = account.scopeMismatch == true,
+                                configurationIncomplete =
+                                    account.reconnectReason ==
+                                        ConnectorAccountsConnectionsItemReconnectReason
+                                            .CONFIGURATION_INCOMPLETE,
+                                configurationInvalid =
+                                    account.reconnectReason ==
+                                        ConnectorAccountsConnectionsItemReconnectReason
+                                            .CONFIGURATION_INVALID,
                             ),
                             policy = policies[account.id],
+                            missingRequiredFields = account.missingRequiredFields,
+                            configuredFieldKeys = account.configuredFieldKeys,
                         ),
                     )
                 }
@@ -552,15 +736,25 @@ class ConnectorService(
         }
     }
 
-    internal suspend fun accountPolicies(slug: String): Map<String, ConnectorMemberPolicy> =
+    internal suspend fun accountPolicies(
+        target: ConnectorTarget,
+    ): Map<String, ConnectorMemberPolicy> =
         transport
             .read(service) {
                 connectorAccountPolicies(
                     it,
-                    ConnectorAccountPoliciesQueryVariant1(
-                        ConnectorAccountPoliciesQueryVariant1Kind.BUILTIN,
-                        slug,
-                    ),
+                    when (target) {
+                        is ConnectorTarget.Builtin ->
+                            ConnectorAccountPoliciesQueryVariant1(
+                                ConnectorAccountPoliciesQueryVariant1Kind.BUILTIN,
+                                target.slug,
+                            )
+                        is ConnectorTarget.Custom ->
+                            ConnectorAccountPoliciesQueryVariant2(
+                                ConnectorAccountPoliciesQueryVariant2Kind.CUSTOM,
+                                target.id,
+                            )
+                    },
                 )
             }
             .associate { it.connectionId to memberPolicy(it.allowed, it.enabled, it.expiresAt) }
@@ -569,20 +763,33 @@ class ConnectorService(
         slug: String,
         id: String,
         choice: ConnectorAccountPolicyChoice,
+    ): ConnectorMemberPolicy = setAccountPolicy(ConnectorTarget.Builtin(slug), id, choice)
+
+    suspend fun setAccountPolicy(
+        target: ConnectorTarget,
+        id: String,
+        choice: ConnectorAccountPolicyChoice,
     ): ConnectorMemberPolicy {
         if (choice != ConnectorAccountPolicyChoice.Deny) reverify()
+        val wireTarget =
+            when (target) {
+                is ConnectorTarget.Builtin ->
+                    ConnectorAccountPolicyRequestTargetVariant1(
+                        ConnectorAccountPolicyRequestTargetVariant1Kind.BUILTIN,
+                        target.slug,
+                    )
+                is ConnectorTarget.Custom ->
+                    ConnectorAccountPolicyRequestTargetVariant2(
+                        ConnectorAccountPolicyRequestTargetVariant2Kind.CUSTOM,
+                        target.id,
+                    )
+            }
         val result =
             transport.write(service) {
                 connectorAccountPolicyUpdate(
                     it,
                     id,
-                    ConnectorAccountPolicyRequest(
-                        ConnectorAccountPolicyRequestTargetVariant1(
-                            ConnectorAccountPolicyRequestTargetVariant1Kind.BUILTIN,
-                            slug,
-                        ),
-                        choice.toWire(),
-                    ),
+                    ConnectorAccountPolicyRequest(wireTarget, choice.toWire()),
                 )
             }
         if (result.connectionId != id) throw ApiFailure.IncompatibleResponse()
@@ -649,59 +856,78 @@ class ConnectorService(
     internal suspend fun accountIsConnected(slug: String, id: String): Boolean =
         connection(slug, id)?.connected == true
 
-    internal suspend fun impact(slug: String, id: String): Long {
+    internal suspend fun impact(target: ConnectorTarget, id: String): Long {
         val response =
             transport.read(service) {
                 connectorAccountImpact(
                     it,
                     id,
-                    ConnectorAccountImpactQueryVariant1(
-                        ConnectorAccountImpactQueryVariant1Kind.BUILTIN,
-                        slug,
-                    ),
+                    when (target) {
+                        is ConnectorTarget.Builtin ->
+                            ConnectorAccountImpactQueryVariant1(
+                                ConnectorAccountImpactQueryVariant1Kind.BUILTIN,
+                                target.slug,
+                            )
+                        is ConnectorTarget.Custom ->
+                            ConnectorAccountImpactQueryVariant2(
+                                ConnectorAccountImpactQueryVariant2Kind.CUSTOM,
+                                target.id,
+                            )
+                    },
                 )
             }
         if (response.connectionId != id) throw ApiFailure.IncompatibleResponse()
         return response.explicitSelectionCount
     }
 
-    internal suspend fun rename(slug: String, id: String, label: String): String? {
+    internal suspend fun rename(target: ConnectorTarget, id: String, label: String): String? {
+        val wireTarget =
+            when (target) {
+                is ConnectorTarget.Builtin ->
+                    ConnectorAccountRenameRequestTargetVariant1(
+                        ConnectorAccountRenameRequestTargetVariant1Kind.BUILTIN,
+                        target.slug,
+                    )
+                is ConnectorTarget.Custom ->
+                    ConnectorAccountRenameRequestTargetVariant2(
+                        ConnectorAccountRenameRequestTargetVariant2Kind.CUSTOM,
+                        target.id,
+                    )
+            }
         val result =
             transport.write(service) {
-                connectorAccountRename(
-                    it,
-                    id,
-                    ConnectorAccountRenameRequest(
-                        ConnectorAccountRenameRequestTargetVariant1(
-                            ConnectorAccountRenameRequestTargetVariant1Kind.BUILTIN,
-                            slug,
-                        ),
-                        label,
-                    ),
-                )
+                connectorAccountRename(it, id, ConnectorAccountRenameRequest(wireTarget, label))
             }
-        if (
-            (result.target as? ConnectorAccountTargetVariant1)?.connectorSlug != slug ||
-                result.id != id
-        ) {
+        val responseTarget =
+            when (val returnedTarget = result.target) {
+                is ConnectorAccountTargetVariant1 ->
+                    ConnectorTarget.Builtin(returnedTarget.connectorSlug)
+                is ConnectorAccountTargetVariant2 ->
+                    ConnectorTarget.Custom(returnedTarget.customConnectorId)
+            }
+        if (responseTarget != target || result.id != id) {
             throw ApiFailure.IncompatibleResponse()
         }
         return result.displayName
     }
 
-    internal suspend fun disconnect(slug: String, id: String) {
+    internal suspend fun disconnect(target: ConnectorTarget, id: String) {
+        val wireTarget =
+            when (target) {
+                is ConnectorTarget.Builtin ->
+                    ConnectorAccountTargetRequestTargetVariant1(
+                        ConnectorAccountTargetRequestTargetVariant1Kind.BUILTIN,
+                        target.slug,
+                    )
+                is ConnectorTarget.Custom ->
+                    ConnectorAccountTargetRequestTargetVariant2(
+                        ConnectorAccountTargetRequestTargetVariant2Kind.CUSTOM,
+                        target.id,
+                    )
+            }
         val result =
             transport.write(service) {
-                connectorAccountDelete(
-                    it,
-                    id,
-                    ConnectorAccountTargetRequest(
-                        ConnectorAccountTargetRequestTargetVariant1(
-                            ConnectorAccountTargetRequestTargetVariant1Kind.BUILTIN,
-                            slug,
-                        ),
-                    ),
-                )
+                connectorAccountDelete(it, id, ConnectorAccountTargetRequest(wireTarget))
             }
         if (result.deletedConnectionId != id) throw ApiFailure.IncompatibleResponse()
     }
@@ -712,7 +938,9 @@ class ConnectorService(
         values: Map<String, String>,
     ): ConnectorAuthorization {
         reverify()
-        val (slug, id) = target
+        val slug =
+            target.slug ?: throw IllegalArgumentException("Built-in connector target required")
+        val id = target.connectionId
         return when (method.grantKind) {
             ConnectorAuthGrantKind.AuthCode -> {
                 val account =
@@ -730,7 +958,12 @@ class ConnectorService(
                         connectorOauthStart(
                             it,
                             slug,
-                            ConnectorOauthStartRequest(method.id, account = account),
+                            ConnectorOauthStartRequest(
+                                method.id,
+                                nativeCallback =
+                                    ConnectorOauthStartRequestNativeCallback.ANDROID_HTTPS,
+                                account = account,
+                            ),
                         )
                     }
                 ConnectorAuthorization.Browser(
@@ -754,7 +987,12 @@ class ConnectorService(
                         connectorOpenIdStart(
                             it,
                             slug,
-                            ConnectorOpenIdStartRequest(method.id, account),
+                            ConnectorOpenIdStartRequest(
+                                method.id,
+                                account,
+                                nativeCallback =
+                                    ConnectorOpenIdStartRequestNativeCallback.ANDROID_HTTPS,
+                            ),
                         )
                     }
                 ConnectorAuthorization.Browser(
@@ -778,7 +1016,12 @@ class ConnectorService(
                         connectorAutomaticStart(
                             it,
                             slug,
-                            ConnectorAutomaticStartRequest(method.id, account),
+                            ConnectorAutomaticStartRequest(
+                                method.id,
+                                account,
+                                nativeCallback =
+                                    ConnectorAutomaticStartRequestNativeCallback.ANDROID_HTTPS,
+                            ),
                         )
                     }
                 when (response) {
@@ -1013,6 +1256,8 @@ class ConnectorService(
                         it,
                         customConnectorId,
                         CustomConnectorOauthStartRequest(account),
+                        headerXOkouNativeConnectorCallback =
+                            ApiHeaders.NATIVE_CONNECTOR_CALLBACK_ANDROID,
                     )
                 }
         ) {
@@ -1158,6 +1403,32 @@ private fun ConnectorOverviewItem.directoryEntry(slug: String) =
         icon?.let { brandIcon(it.url, it.invertInDarkMode, it.scale) },
     )
 
+private fun ConnectorOverviewItem.customDirectoryEntry(id: String) =
+    ConnectorEntry(
+        slug = id,
+        name = label,
+        description = "",
+        category = null,
+        rank = null,
+        icon = null,
+        target = ConnectorTarget.Custom(id),
+    )
+
+fun CustomConnectorDefinition.toConnectorEntry(): ConnectorEntry =
+    ConnectorEntry(
+        slug = slug,
+        name = displayName,
+        description = "",
+        category = null,
+        rank = null,
+        icon = null,
+        target = target,
+        customIconDataUrl = iconDataUrl,
+        customKind = kind,
+        customTargets = customTargets,
+        customAccess = access,
+    )
+
 private fun ConnectorDiscoveryConnectorsItem.entry() =
     ConnectorEntry(
         slug,
@@ -1180,8 +1451,15 @@ internal fun brandIcon(
 private fun accountIdentities(vararg values: String?): List<String> =
     values.filterNotNull().filter(String::isNotBlank)
 
-private fun status(reconnect: Boolean, scopeMismatch: Boolean) =
+private fun status(
+    reconnect: Boolean,
+    scopeMismatch: Boolean,
+    configurationIncomplete: Boolean = false,
+    configurationInvalid: Boolean = false,
+) =
     when {
+        reconnect && configurationInvalid -> ConnectorAccountStatus.SetupUnavailable
+        reconnect && configurationIncomplete -> ConnectorAccountStatus.SetupIncomplete
         reconnect -> ConnectorAccountStatus.Reauthorize
         scopeMismatch -> ConnectorAccountStatus.UpdatePermissions
         else -> ConnectorAccountStatus.Connected
@@ -1298,5 +1576,29 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
             },
         integrationManaged = integrationManaged,
         managedStatus = managedStatus,
+        kind =
+            when (kind) {
+                WireCustomConnectorKind.HTTP -> CustomConnectorKind.Http
+                WireCustomConnectorKind.MCP -> CustomConnectorKind.Mcp
+            },
+        endpoint = endpoint,
+        prefixTemplates = prefixTemplates,
+        access =
+            access?.let { wireAccess ->
+                CustomConnectorAccess(
+                    mode =
+                        when (wireAccess.mode) {
+                            WireCustomConnectorAccessMode.PRIVATE ->
+                                CustomConnectorAccessMode.Private
+                            WireCustomConnectorAccessMode.VIEWER -> CustomConnectorAccessMode.Viewer
+                            WireCustomConnectorAccessMode.EDITOR -> CustomConnectorAccessMode.Editor
+                        },
+                    owner = wireAccess.owner,
+                )
+            },
+        headerInjections =
+            headerInjections.map { injection ->
+                CustomConnectorHeaderInjection(injection.name, injection.valueTemplate)
+            },
     )
 }

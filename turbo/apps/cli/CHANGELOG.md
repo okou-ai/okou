@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.44.1](https://github.com/okou-ai/okou/compare/cli-v11.44.0...cli-v11.44.1) (2026-12-18)
+
+
+### Refactoring
+
+* **node:** decouple tunnel v3 from pipe and yamux ([#57627](https://github.com/okou-ai/okou/issues/57627)) ([8f32be3](https://github.com/okou-ai/okou/commit/8f32be354493e67bea3b78d2df3ce0a635824ae4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.75.0
+    * @okouai/core bumped to 8.1000.0
+    * @okouai/pi-agent-runtime bumped to 1.58.15
+
 ## [11.44.0](https://github.com/okou-ai/okou/compare/cli-v11.43.2...cli-v11.44.0) (2026-12-18)
 
 
