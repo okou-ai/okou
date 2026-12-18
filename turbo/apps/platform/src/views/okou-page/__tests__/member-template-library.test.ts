@@ -15,6 +15,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
+import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createTemplateGalleryHelpers,
@@ -61,6 +62,7 @@ async function library(
     fail?: "list" | "edit" | (() => boolean);
   } = {},
 ) {
+  mockSmallTemplateCatalog(context);
   let rows = options.entries ?? [board, brand, quiet, next];
   const chat = createTemplateGalleryHelpers(context).mockTemplateChat();
   const failed = {
@@ -145,6 +147,7 @@ test("Custom shows only my documents and returns to All after I delete the last 
     entries: [{ ...brand, visibility: "organization" }, shared, board],
   });
   const shelf = within(picker);
+  await button(picker, "Use template Itemized invoice");
   click(await shelf.findByText("Custom", { selector: '[role="tab"]' }));
   await shelf.findByLabelText("Use template " + brand.title);
   expect(
