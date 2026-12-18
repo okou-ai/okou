@@ -33,6 +33,12 @@ const expectedBindings = [
     rustConstName: "GET",
   },
   {
+    method: "POST",
+    path: "/api/runs/current/secondary-context",
+    rustModulePath: ["runs", "current", "secondary_context"],
+    rustConstName: "GENERATE",
+  },
+  {
     method: "GET",
     path: "/api/runners/runs/:runId/steerable-inputs/next",
     rustModulePath: [

@@ -905,6 +905,49 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
 }
 
 #[tokio::test]
+async fn antigravity_secondary_context_steers_without_a_chat_event()
+-> Result<(), Box<dyn std::error::Error>> {
+    use httpmock::prelude::*;
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let server = MockServer::start();
+    let selector = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/runs/current/secondary-context");
+        then.status(200)
+            .json_body(serde_json::json!({"prompt": "Steer to the new answer."}));
+    });
+    let declarations = server.mock(|when, then| {
+        when.method(POST).path_includes("steerable-inputs");
+        then.status(200);
+    });
+    server.mock(|when, then| {
+        when.method(POST).path_prefix("/api/webhooks/");
+        then.status(200);
+    });
+    let mut runtime = runtime(root.path(), &server.base_url(), "steer", None)?;
+    runtime
+        .config
+        .feature_flags
+        .insert("onDemandConnectorSkills".into(), true);
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
+    )
+    .await??;
+    assert_eq!(result.exit_code, common::CLEAN_EXIT);
+    assert_eq!(
+        result.jsonl_result.unwrap().status,
+        JsonlResultStatus::Success
+    );
+    selector.assert_calls(1);
+    declarations.assert_calls(0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn antigravity_acp_steers_active_input_into_active_turn()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;

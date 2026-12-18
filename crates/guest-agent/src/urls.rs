@@ -39,6 +39,10 @@ pub(crate) fn storage_commit_url(base_url: &str) -> String {
     routes::webhooks::run::storages::commit::COMMIT.url(base_url)
 }
 
+pub(crate) fn secondary_context_url(base_url: &str) -> String {
+    routes::runs::current::secondary_context::GENERATE.url(base_url)
+}
+
 pub(crate) fn steered_input_url(base_url: &str, run_id: &str, event_id: &str) -> String {
     routes::runners::runs::by_run_id::steerable_inputs::by_event_id::steered::route(
         routes::runners::runs::by_run_id::steerable_inputs::by_event_id::steered::Params {

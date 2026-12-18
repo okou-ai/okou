@@ -366,6 +366,22 @@ pub mod runners {
     }
 }
 
+/// Generated route bindings under `runs`.
+pub mod runs {
+    /// Generated route bindings under `runs::current`.
+    pub mod current {
+        /// Generated route bindings under `runs::current::secondary_context`.
+        pub mod secondary_context {
+            /// Suggest connected skills for the active Run.
+            /// Route contract: `POST /api/runs/current/secondary-context`.
+            pub const GENERATE: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/runs/current/secondary-context",
+            };
+        }
+    }
+}
+
 /// Generated route bindings under `webhooks`.
 pub mod webhooks {
     /// Generated route bindings under `webhooks::run`.

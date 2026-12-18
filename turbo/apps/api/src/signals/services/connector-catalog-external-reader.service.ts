@@ -3,7 +3,12 @@ import {
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
+import { connectorScorer, type SearchableConnector } from "./connector-search";
+import {
+  CONNECTOR_SEARCH_LIMIT,
+  type BuiltinConnectorSearchItem,
+  type BuiltinConnectorSearchResponse,
+} from "@okouai/api-contracts/contracts/connectors";
 import {
   isOneClickConnectorGrantKind,
   type PublicConnectorCatalogAuthMethodDetail,
@@ -51,7 +56,6 @@ import type { ConnectorFeatureStates } from "./connector-catalog-feature-states"
 import { connectorAuthMethodFeatureSwitch } from "./connector-auth-method-feature-switches";
 import {
   CONNECTOR_DISCOVERY_PER_CATEGORY,
-  CONNECTOR_SEARCH_LIMIT,
   compareConnectorPopularity,
   connectorPopularityRank,
   createConnectorPopularityIndex,
@@ -142,6 +146,9 @@ interface ExternalCatalogConnectorReadArgs<
 
 interface CatalogSearchSnapshotArgs {
   readonly catalog: AcceptedSearchCatalogSnapshot;
+  readonly custom: readonly SearchableConnector[];
+  readonly limit: number | undefined;
+  readonly skillSlugs: ReadonlySet<string> | null;
   readonly featureStates: ConnectorFeatureStates;
   readonly keyword: string | undefined;
 }
@@ -797,23 +804,77 @@ function discoveryEffectiveConnectors(
 
 export function connectorCatalogSearchFromSnapshot(
   args: CatalogSearchSnapshotArgs,
-): BuiltinConnectorSearchItem[] {
-  const catalog = args.catalog;
+): BuiltinConnectorSearchResponse {
   const effective = effectiveConnectors({
-    catalog: catalogSource(catalog),
+    catalog: catalogSource(args.catalog),
     featureStates: args.featureStates,
   });
-  return searchEffectiveConnectors(effective, args.keyword).map((entry) => {
-    const connector = entry.connector;
+  const { skillSlugs } = args;
+  if (skillSlugs === null) {
     return {
+      connectors: searchEffectiveConnectors(effective, args.keyword).map(
+        ({ connector, authMethods }) => {
+          return {
+            slug: connector.slug,
+            label: connector.label,
+            description: connector.description,
+            authMethods: authMethods.map((method) => {
+              return method.id;
+            }),
+          };
+        },
+      ),
+    };
+  }
+  const keyword = args.keyword?.trim();
+  const relevance = keyword ? connectorScorer(keyword) : null;
+  const hits: BuiltinConnectorSearchItem[] = [];
+  const limit = args.limit ?? CONNECTOR_SEARCH_LIMIT;
+  const collect = (connector: SearchableConnector) => {
+    const score = relevance ? relevance(connector) : 0;
+    if (keyword && score === 0) {
+      return;
+    }
+    hits.push({
       slug: connector.slug,
       label: connector.label,
       description: connector.description,
-      authMethods: entry.authMethods.map((method) => {
+      authMethods: connector.authMethods.map((method) => {
         return method.id;
       }),
-    };
-  });
+      ...(connector.custom ? { custom: connector.custom } : {}),
+      skillAvailable: skillSlugs.has(connector.slug),
+      score,
+    });
+  };
+  for (const { connector, authMethods } of keyword
+    ? effective
+    : sortedByPopularity(effective)) {
+    if (!keyword && hits.length === limit) {
+      break;
+    }
+    collect({ ...connector, authMethods });
+  }
+  for (const connector of args.custom) {
+    if (!keyword && hits.length === limit) {
+      break;
+    }
+    collect(connector);
+  }
+  if (keyword) {
+    const popularity = createConnectorPopularityIndex();
+    hits.sort((a, b) => {
+      return (
+        b.score - a.score ||
+        compareConnectorPopularity(popularity, a, b) ||
+        a.slug.localeCompare(b.slug)
+      );
+    });
+  }
+  return {
+    connectors: hits.slice(0, limit),
+    total: keyword ? hits.length : effective.length + args.custom.length,
+  };
 }
 
 export function publicConnectorCatalogStatusFromSource(

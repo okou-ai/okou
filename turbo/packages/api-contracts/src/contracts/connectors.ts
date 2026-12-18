@@ -1,10 +1,17 @@
+import { contentBundleDownloadSchema } from "./content-bundle";
+import { customConnectorSlugSchema } from "../validators/custom-connectors";
 import {
   array,
+  boolean,
+  coerce,
+  number,
+  enum as zEnum,
   literal,
   object,
   record,
   string,
   uuid,
+  union,
   type infer as zInfer,
 } from "zod";
 
@@ -277,16 +284,62 @@ export const builtinConnectorExternalCodeSessionContract = c.router({
   },
 });
 
+export const connectorSkillSlugSchema = connectorSlugSchema.or(
+  customConnectorSlugSchema,
+);
+
+export const connectorSkillContract = c.router({
+  download: {
+    method: "GET",
+    path: "/api/connectors/skill",
+    headers: authHeadersSchema,
+    query: object({ slug: connectorSkillSlugSchema }).strict(),
+    responses: {
+      200: contentBundleDownloadSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary:
+      "Download the current skill for a connected account in this workspace",
+  },
+});
+
+export const CONNECTOR_SEARCH_LIMIT = 100;
 const builtinConnectorSearchItemSchema = object({
-  slug: connectorSlugSchema,
+  slug: connectorSkillSlugSchema,
+  score: number().int().nonnegative(),
+  skillAvailable: boolean(),
+  custom: object({
+    id: uuid(),
+    kind: zEnum(["http", "mcp"]),
+    integrationManaged: boolean(),
+  }).optional(),
   label: string(),
   description: string(),
   authMethods: array(connectorAuthMethodIdSchema),
 });
 
-const builtinConnectorSearchResponseSchema = object({
+const rankedSearchResponseSchema = object({
   connectors: array(builtinConnectorSearchItemSchema),
+  total: number().int().nonnegative(),
 });
+
+// Both search modes are live. Only ranked results carry skill availability.
+const builtinConnectorSearchResponseSchema = union([
+  rankedSearchResponseSchema,
+  object({
+    connectors: array(
+      object({
+        slug: connectorSlugSchema,
+        label: string(),
+        description: string(),
+        authMethods: array(connectorAuthMethodIdSchema),
+      }).strict(),
+    ),
+  }).strict(),
+]);
 
 export type BuiltinConnectorSearchItem = zInfer<
   typeof builtinConnectorSearchItemSchema
@@ -297,21 +350,32 @@ export type BuiltinConnectorSearchResponse = zInfer<
 
 /**
  * Contract for GET /api/connectors/search
- * Returns up to 100 featured connectors or slug/label search results.
+ * Returns featured connectors or ranked matches. Workspace definitions are opt-in.
  */
 export const builtinConnectorsSearchContract = c.router({
   search: {
     method: "GET",
     path: "/api/connectors/search",
     headers: authHeadersSchema,
-    query: object({ keyword: string().optional() }),
+    query: object({
+      keyword: string().optional(),
+      limit: coerce
+        .number()
+        .int()
+        .positive()
+        .max(CONNECTOR_SEARCH_LIMIT)
+        .optional(),
+      includeCustom: literal("true").optional(),
+    }),
     responses: {
       200: builtinConnectorSearchResponseSchema,
+      400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       503: apiErrorSchema,
     },
-    summary: "Search available connectors by slug or label",
+    summary:
+      "Search visible connectors by name, description, category, or tags",
   },
 });
 

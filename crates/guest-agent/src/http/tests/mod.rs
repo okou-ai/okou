@@ -297,3 +297,31 @@ async fn sized_body_errors_when_file_is_truncated_before_first_read() {
     assert_eq!(body.size_hint().exact(), Some(0));
     assert!(body.is_end_stream());
 }
+
+#[tokio::test]
+async fn secondary_context_skips_empty_hints_and_never_retries_provider_failures() {
+    use httpmock::prelude::*;
+    let server = MockServer::start();
+    let client =
+        HttpClient::with_api_config(server.base_url(), "test-token", "run", Duration::ZERO)
+            .expect("configured guest client");
+    for (status, body) in [
+        (200, r#"{"prompt":null}"#),
+        (200, r#"{"prompt":"  "}"#),
+        (503, "{}"),
+    ] {
+        let mut request = server.mock(|when, then| {
+            when.method(POST)
+                .path("/api/runs/current/secondary-context");
+            then.status(status).body(body);
+        });
+        let result = client.secondary_context().await;
+        if status == 200 {
+            assert_eq!(result.unwrap(), None);
+        } else {
+            assert!(result.is_err());
+        }
+        request.assert_calls(1);
+        request.delete();
+    }
+}

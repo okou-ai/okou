@@ -38,20 +38,21 @@ const surfaces = [
   "proactive",
 ];
 const frameworks = ["claude-code", "codex", "pi", "antigravity"];
-function measure(surface, framework, limited, folder) {
+function measure(surface, framework, limited, folder, onDemandConnectorSkills) {
   const channel = ["imessage", "whatsapp", "sms", "mms"].includes(surface)
     ? "agentphone"
     : surface === "lark"
       ? "feishu"
       : surface;
   const interactive = channel !== "automation" && channel !== "proactive";
-  // These switches only add text. Use the maximal enabled set on every path.
+  // The MCP section and on-demand discovery instructions are mutually exclusive.
   const variables = {
     ...agentInstructions(
       {
         disabledPaidTools: [],
         dataRouterEnabled: channel !== "proactive",
         bankingEnabled: true,
+        onDemandConnectorSkills,
         larkEnabled: true,
         larkOfficialEnabled: true,
         wechatEnabled: true,
@@ -68,7 +69,7 @@ function measure(surface, framework, limited, folder) {
     ),
     computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
     threadWorkspaceContext: interactive && folder ? workspace : "",
-    connectors: MCP_INSTRUCTION,
+    connectors: onDemandConnectorSkills ? "" : MCP_INSTRUCTION,
     codexImageUpload:
       (framework === "codex" || framework === "pi") &&
       (channel === "web" || channel === "agent_run")
@@ -115,6 +116,7 @@ function measure(surface, framework, limited, folder) {
     framework,
     limited,
     folder,
+    onDemandConnectorSkills,
     variables: {
       ...variables,
       surfaceInstructions: surfaceInstructions(channel, surface),
@@ -124,7 +126,9 @@ function measure(surface, framework, limited, folder) {
 function deviceCases(surface, framework, limited) {
   const cases = [];
   for (const folder of [false, true]) {
-    cases.push(measure(surface, framework, limited, folder));
+    for (const onDemand of [false, true]) {
+      cases.push(measure(surface, framework, limited, folder, onDemand));
+    }
   }
   return cases;
 }

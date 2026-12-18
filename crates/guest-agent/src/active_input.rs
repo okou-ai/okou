@@ -9,6 +9,7 @@ use guest_contracts::active_input::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use crate::error::AgentError;
@@ -18,10 +19,12 @@ use crate::steered_inputs::SteeredInputDeclarations;
 const ACTIVE_INPUT_QUEUE_CAPACITY: usize = 8;
 const ACTIVE_INPUT_EVENT_ID_CAPACITY: usize = 1_024;
 
-/// Accepted follow-up user input waiting for the CLI follow-up sink.
+/// A user follow-up or a one-shot internal hint for the running CLI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveInputFrame {
-    /// Source chat-event ID used as the CLI frame UUID.
+    /// A local hint has no source chat event, declaration or delivery obligation.
+    pub(crate) secondary_context: bool,
+    /// Source chat-event ID or a local frame UUID for a secondary hint.
     pub uuid: String,
     /// Follow-up user text to deliver to the running CLI process.
     pub text: String,
@@ -30,7 +33,7 @@ pub struct ActiveInputFrame {
 }
 
 impl ActiveInputFrame {
-    /// Return the source chat-event identity.
+    /// Return the frame identity. Only tracked inputs have a source chat event.
     pub fn event_id(&self) -> &str {
         &self.uuid
     }
@@ -121,6 +124,7 @@ struct Delivery {
 struct ActiveInputState {
     lifecycle: Lifecycle,
     initial_prompt_replay_seen: bool,
+    secondary_echo: Option<(String, String)>,
     observed_result: bool,
     pending_uuid_order: VecDeque<String>,
     pending_by_uuid: HashMap<String, PendingInput>,
@@ -132,6 +136,7 @@ impl Default for ActiveInputState {
         Self {
             lifecycle: Lifecycle::Open,
             initial_prompt_replay_seen: false,
+            secondary_echo: None,
             observed_result: false,
             pending_uuid_order: VecDeque::new(),
             pending_by_uuid: HashMap::new(),
@@ -287,6 +292,7 @@ pub struct ActiveInputWriter {
     controller: ActiveInputController,
     rx: mpsc::Receiver<ActiveInputFrame>,
     close_rx: watch::Receiver<bool>,
+    secondary_context: Option<AbortOnDropHandle<Option<String>>>,
 }
 
 /// Paired active-input state for one guest-agent run.
@@ -446,6 +452,7 @@ impl ActiveInputRuntime {
             controller: controller.clone(),
             rx,
             close_rx,
+            secondary_context: None,
         };
         Self { controller, writer }
     }
@@ -549,6 +556,7 @@ impl ActiveInputController {
 
         let uuid = event_id.clone();
         let frame = ActiveInputFrame {
+            secondary_context: false,
             uuid: uuid.clone(),
             text: text.clone(),
             voice,
@@ -608,6 +616,9 @@ impl ActiveInputController {
         frame: &ActiveInputFrame,
         expects_replay: bool,
     ) -> Result<(), AgentError> {
+        if frame.secondary_context {
+            return Ok(());
+        }
         let event_id = frame.event_id();
 
         let mut state = self
@@ -637,6 +648,9 @@ impl ActiveInputController {
     }
 
     fn mark_backend_failed(&self, frame: &ActiveInputFrame) {
+        if frame.secondary_context {
+            return;
+        }
         let event_id = frame.event_id();
         let mut state = self
             .inner
@@ -858,7 +872,12 @@ impl ActiveInputController {
             }
 
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            if state.remove_replayable_pending_by_uuid(uuid) {
+            if state
+                .secondary_echo
+                .as_ref()
+                .is_some_and(|(id, _)| id == uuid)
+                || state.remove_replayable_pending_by_uuid(uuid)
+            {
                 return ReplayUserEventAction::InternalActiveInput;
             }
         }
@@ -867,7 +886,12 @@ impl ActiveInputController {
             PromptUserContent::Text(text) => {
                 let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 if event_uuid == ReplayEventUuid::Missing {
-                    if state.remove_replayable_pending_by_text(&text) {
+                    if state.remove_replayable_pending_by_text(&text)
+                        || state
+                            .secondary_echo
+                            .as_ref()
+                            .is_some_and(|(_, hint)| hint == &text)
+                    {
                         return ReplayUserEventAction::InternalActiveInput;
                     }
                     if !state.observed_result && text == self.inner.initial_prompt_text {
@@ -891,6 +915,38 @@ impl ActiveInputWriter {
         self.controller.clone()
     }
 
+    // Start concurrently with CLI launch. Dropping the writer cancels the HTTP
+    // task; it never holds open a turn or consumes a user input queue slot.
+    pub(crate) fn start_secondary_context(&mut self, http: HttpClient) {
+        self.secondary_context = Some(AbortOnDropHandle::new(tokio::spawn(async move {
+            http.secondary_context().await.ok().flatten()
+        })));
+    }
+
+    fn secondary_frame(&self, text: String) -> Option<ActiveInputFrame> {
+        let mut state = self
+            .controller
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.lifecycle != Lifecycle::Open || state.observed_result {
+            return None;
+        }
+        // Claude may echo stdin before the writer observes acceptance.
+        // Keep replay filtering separate from tracked user deliveries.
+        let uuid = Uuid::new_v4().to_string();
+        state.secondary_echo = Some((uuid.clone(), text.clone()));
+        Some(ActiveInputFrame {
+            secondary_context: true,
+            uuid,
+            text,
+            voice: None,
+        })
+    }
+
+    // Terminal drains may deliver accepted user input but must never start
+    // another prompt for a late recommendation.
     pub(crate) fn try_next_frame(&mut self) -> Option<ActiveInputFrame> {
         if *self.close_rx.borrow() {
             return None;
@@ -916,6 +972,13 @@ impl ActiveInputWriter {
                     }
                 }
                 frame = self.rx.recv() => return frame,
+                hint = async { self.secondary_context.as_mut()?.await.ok().flatten() },
+                    if self.secondary_context.is_some() => {
+                    self.secondary_context = None;
+                    if let Some(frame) = hint.and_then(|text| self.secondary_frame(text)) {
+                        return Some(frame);
+                    }
+                }
             }
         }
     }
@@ -944,6 +1007,9 @@ impl ActiveInputWriter {
     /// After an explicit steer rejection, let the current run finish or close
     /// immediately if its result already reached the controller.
     pub(super) fn mark_steer_rejected(&self, frame: &ActiveInputFrame) {
+        if frame.secondary_context {
+            return;
+        }
         self.controller.mark_backend_failed(frame);
         self.controller.close_if_result_observed();
     }

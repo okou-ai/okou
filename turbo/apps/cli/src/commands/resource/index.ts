@@ -1,3 +1,4 @@
+import { downloadArchive } from "../../lib/download-archive";
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -66,14 +67,6 @@ function isSafeTarPath(entryPath: string): boolean {
       return segment === "..";
     })
   );
-}
-
-async function downloadArchive(url: string): Promise<Buffer> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Resource archive download failed: ${response.status}`);
-  }
-  return Buffer.from(await response.arrayBuffer());
 }
 
 function verifyArchive(buffer: Buffer, expectedSha256: string): void {

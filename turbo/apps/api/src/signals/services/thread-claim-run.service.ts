@@ -2020,12 +2020,14 @@ export function createThreadClaimRunObjects(
         packagePlan,
         disabledPaidTools,
         presentationPlan,
+        onDemandConnectorSkills,
         { preferences },
       ] = await Promise.all([
         get(okouTokenInput$),
         get(runnerPackages$),
         get(bootstrap.disabledPaidTools$),
         get(bootstrap.plan$),
+        get(bootstrap.onDemandConnectorSkills$),
         get(bootstrap.memberMetadata$),
       ]);
       signal.throwIfAborted();
@@ -2035,6 +2037,7 @@ export function createThreadClaimRunObjects(
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
       return prepareRunnerLaunch({
         args,
+        onDemandConnectorSkills,
         debugRun: (preferences?.debugRunUntil?.getTime() ?? 0) > now(),
         nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
@@ -3256,6 +3259,7 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
+  readonly onDemandConnectorSkills: boolean;
   readonly debugRun: boolean;
   readonly nodeAccess: boolean;
   readonly okouToken: string;
@@ -3286,6 +3290,7 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.OnDemandConnectorSkills]: input.onDemandConnectorSkills,
       agentLiveProgress: isFeatureEnabled(
         FeatureSwitchKey.ChatRunActivity,
         args.featureSwitchContext,

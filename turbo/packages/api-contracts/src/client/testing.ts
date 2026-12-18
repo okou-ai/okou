@@ -215,6 +215,7 @@ import {
   builtinConnectorOpenIdStartContract as OriginalBuiltinConnectorOpenIdStartContract,
   builtinConnectorsMainContract as OriginalBuiltinConnectorsMainContract,
   builtinConnectorsSearchContract as OriginalBuiltinConnectorsSearchContract,
+  connectorSkillContract as OriginalConnectorSkillContract,
 } from "../contracts/connectors";
 import {
   builtinConnectorAutomaticContract,
@@ -226,6 +227,7 @@ import {
   builtinConnectorOpenIdStartContract,
   builtinConnectorsMainContract,
   builtinConnectorsSearchContract,
+  connectorSkillContract,
 } from "./connectors";
 import { cronCleanupXResourceReadsContract as OriginalCronCleanupXResourceReadsContract } from "../contracts/cron-cleanup-x-resource-reads";
 import { cronCleanupXResourceReadsContract } from "./cron-cleanup-x-resource-reads";
@@ -630,6 +632,7 @@ import { runnerHomeBackupsContract } from "./runner-home-backups";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
 import {
+  runSecondaryContextContract as OriginalRunSecondaryContextContract,
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
@@ -637,6 +640,7 @@ import {
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import {
+  runSecondaryContextContract,
   runnersBuiltinFirewallCatalogContract,
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
@@ -948,6 +952,7 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [builtinConnectorsMainContract, OriginalBuiltinConnectorsMainContract],
   [builtinConnectorsSearchContract, OriginalBuiltinConnectorsSearchContract],
+  [connectorSkillContract, OriginalConnectorSkillContract],
   [
     cronCleanupXResourceReadsContract,
     OriginalCronCleanupXResourceReadsContract,
@@ -1278,6 +1283,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnerBrowserContract, OriginalRunnerBrowserContract],
   [runnerHomeBackupsContract, OriginalRunnerHomeBackupsContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
+  [runSecondaryContextContract, OriginalRunSecondaryContextContract],
   [
     runnersBuiltinFirewallCatalogContract,
     OriginalRunnersBuiltinFirewallCatalogContract,

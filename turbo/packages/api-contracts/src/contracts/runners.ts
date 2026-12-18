@@ -927,6 +927,24 @@ export const runnerSteeredInputResponseSchema = object({
   outcome: literal("steered"),
 });
 
+/** The authenticated sandbox identifies the Run and its original task. */
+export const runSecondaryContextContract = c.router({
+  generate: {
+    method: "POST",
+    path: "/api/runs/current/secondary-context",
+    headers: authHeadersSchema,
+    body: object({}).strict(),
+    responses: {
+      200: object({ prompt: string().nullable() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Suggest connected skills for the active Run",
+  },
+});
+
 /**
  * Read the next steerable prompt or `input.budget` targeting the running run,
  * then declare it steered. The replacement retains the source event type and
