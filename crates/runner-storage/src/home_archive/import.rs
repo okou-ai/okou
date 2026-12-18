@@ -120,9 +120,14 @@ pub fn import_home_archive_to_ext4_image<R: Read>(
             request.expected_image_size_bytes
         )));
     }
-    let parent_path = target_image.parent().ok_or_else(|| {
-        HomeArchiveError::InvalidInput("target ext4 image path must have a parent directory".into())
-    })?;
+    let parent_path = target_image
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| {
+            HomeArchiveError::InvalidInput(
+                "target ext4 image path must have a parent directory".into(),
+            )
+        })?;
     let target_name = target_image.file_name().ok_or_else(|| {
         HomeArchiveError::InvalidInput("target ext4 image path must have a filename".into())
     })?;

@@ -238,11 +238,14 @@ pub(crate) fn extract_selected_session_from_ext4(
                 ));
             }
             let rel = PathBuf::from(ANTIGRAVITY_CONVERSATIONS_REL).join(format!("{id}.db"));
-            dump_verified_ext4_session_file(ext4_img, &rel, dest_root, true)?;
+            verify_ext4_ancestors_are_dirs(ext4_img, &rel)?;
+            dump_verified_ext4_session_file_checked_ancestors(ext4_img, &rel, dest_root, true)?;
             for suffix in ["-wal", "-journal"] {
                 let sidecar =
                     PathBuf::from(ANTIGRAVITY_CONVERSATIONS_REL).join(format!("{id}.db{suffix}"));
-                dump_verified_ext4_session_file(ext4_img, &sidecar, dest_root, false)?;
+                dump_verified_ext4_session_file_checked_ancestors(
+                    ext4_img, &sidecar, dest_root, false,
+                )?;
             }
         }
         SessionSource::Codex(id) => {
@@ -346,6 +349,15 @@ fn dump_verified_ext4_session_file(
     required: bool,
 ) -> Result<(), HomeArchiveError> {
     verify_ext4_ancestors_are_dirs(ext4_img, rel)?;
+    dump_verified_ext4_session_file_checked_ancestors(ext4_img, rel, dest_root, required)
+}
+
+fn dump_verified_ext4_session_file_checked_ancestors(
+    ext4_img: &Path,
+    rel: &Path,
+    dest_root: &Path,
+    required: bool,
+) -> Result<(), HomeArchiveError> {
     match debugfs_stat(ext4_img, rel)? {
         None if !required => return Ok(()),
         None => {

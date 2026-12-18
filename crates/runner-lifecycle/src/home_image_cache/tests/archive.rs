@@ -622,3 +622,153 @@ async fn cache_export_import_round_trip_supports_full_and_session_transparently_
         source_run.to_string()
     );
 }
+
+#[tokio::test]
+async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_orphan_image() {
+    let source_fixture = Fixture::new().await;
+    let reuse = "thread-import-guards";
+    let source_run = promote_real_ext4(&source_fixture, reuse, b"import-guard-payload").await;
+
+    let staging_dir = source_fixture.dir.path().join("snap");
+    let scratch_dir = source_fixture.dir.path().join("scratch");
+    fs::create_dir_all(&staging_dir).unwrap();
+    fs::create_dir_all(&scratch_dir).unwrap();
+
+    let (_, archive_bytes) = source_fixture
+        .cache
+        .export_home_archive(
+            &snapshot_target(
+                reuse,
+                Some(source_run),
+                &staging_dir,
+                HomeSnapshotPolicy::default(),
+            ),
+            HomeExportRequest {
+                source_run_id: source_run,
+                backup_kind: HomeBackupKind::Full,
+                selected_session: None,
+                owner_policy: owner(),
+                encoding: ArchiveEncoding::default(),
+                logical_image_size_bytes: None,
+                scratch_dir: scratch_dir.clone(),
+            },
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    // 1. Existing higher formatVersion (v5) local cache entry must fail closed without clobbering.
+    let v5_dest = Fixture::new().await;
+    let v5_key = v5_dest.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
+    let v5_paths = v5_dest.cache.entry_paths(&v5_key);
+    fs::create_dir_all(v5_paths.entry_dir()).unwrap();
+    let v5_meta_bytes = serde_json::to_vec(&json!({
+        "formatVersion": CACHE_FORMAT_VERSION + 1,
+        "cacheScope": "v5-scope",
+        "profileName": PROFILE,
+        "reuseKey": reuse,
+        "imageGeneration": RunId::new_v4().to_string(),
+        "lastCompletedAt": "2026-12-18T02:00:00Z",
+        "currentImage": { "dev": 1, "ino": 1, "len": EXT4_SIZE, "modifiedSeconds": 1, "modifiedNanoseconds": 0 }
+    }))
+    .unwrap();
+    fs::write(v5_paths.metadata(), &v5_meta_bytes).unwrap();
+
+    let err = v5_dest
+        .cache
+        .import_home_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+            HomeImportRequest {
+                expected_source_run_id: source_run,
+                expected_image_size_bytes: EXT4_SIZE,
+                limits: HomeImportLimits::default(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        HomeSnapshotError::IncompatibleFormat {
+            expected: CACHE_FORMAT_VERSION,
+            actual,
+        } if actual == CACHE_FORMAT_VERSION + 1
+    ));
+    assert_eq!(fs::read(v5_paths.metadata()).unwrap(), v5_meta_bytes);
+
+    // 2. Unreadable/non-regular metadata.json (for example directory -> EISDIR) must fail closed.
+    let bad_meta_dest = Fixture::new().await;
+    let bad_key = bad_meta_dest
+        .cache
+        .scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
+    let bad_paths = bad_meta_dest.cache.entry_paths(&bad_key);
+    fs::create_dir_all(bad_paths.metadata()).unwrap();
+    let err = bad_meta_dest
+        .cache
+        .import_home_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+            HomeImportRequest {
+                expected_source_run_id: source_run,
+                expected_image_size_bytes: EXT4_SIZE,
+                limits: HomeImportLimits::default(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, HomeSnapshotError::Lifecycle(_)));
+    assert!(bad_paths.metadata().is_dir());
+
+    // 3. Uncommitted orphan image-{source_run}.ext4 (left by an interrupted prior import without
+    // metadata.json) must not permanently wedge retries on EEXIST.
+    let orphan_dest = Fixture::new().await;
+    let orphan_key = orphan_dest
+        .cache
+        .scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
+    let orphan_paths = orphan_dest.cache.entry_paths(&orphan_key);
+    fs::create_dir_all(orphan_paths.entry_dir()).unwrap();
+    let orphan_img = orphan_paths.image(&source_run.to_string()).unwrap();
+    fs::write(&orphan_img, b"stale-uncommitted-orphan").unwrap();
+
+    let imported = orphan_dest
+        .cache
+        .import_home_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                scratch_dir,
+            },
+            Cursor::new(archive_bytes),
+            HomeImportRequest {
+                expected_source_run_id: source_run,
+                expected_image_size_bytes: EXT4_SIZE,
+                limits: HomeImportLimits::default(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(imported.source_run_id, source_run);
+    assert_eq!(fs::metadata(&orphan_img).unwrap().len(), EXT4_SIZE);
+    assert!(
+        orphan_dest
+            .cache
+            .read_valid_metadata(&orphan_paths.metadata(), PROFILE, reuse, EXT4_SIZE)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

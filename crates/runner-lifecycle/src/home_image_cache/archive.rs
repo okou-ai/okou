@@ -273,21 +273,10 @@ impl HomeImageCache {
                 return Err(HomeSnapshotError::NotFound);
             }
             Err(err) => {
-                // Check whether failure was caused by an incompatible formatVersion using the
-                // same bounded, no-follow state-file reader (never follow symlinks or read unbounded bytes).
-                if let Ok(raw_bytes) = runner_host::state_file::read_to_bytes_required(
-                    &metadata_path,
-                    runner_host::state_file::HOME_METADATA_MAX_BYTES,
-                    runner_host::state_file::OwnerCheck::None,
-                )
-                .await
-                    && let Ok(raw_val) = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
-                    && let Some(ver) = raw_val.get("formatVersion").and_then(|v| v.as_u64())
-                    && ver != u64::from(CACHE_FORMAT_VERSION)
-                {
+                if let Some(actual) = detect_incompatible_metadata_format(&metadata_path).await {
                     return Err(HomeSnapshotError::IncompatibleFormat {
                         expected: CACHE_FORMAT_VERSION,
-                        actual: u32::try_from(ver).unwrap_or(u32::MAX),
+                        actual,
                     });
                 }
                 return Err(HomeSnapshotError::Lifecycle(err));
@@ -460,7 +449,7 @@ impl HomeImageCache {
             ))
         })?;
 
-        let previous = self
+        let previous = match self
             .read_valid_metadata(
                 &paths.metadata(),
                 &target.profile_name,
@@ -468,8 +457,47 @@ impl HomeImageCache {
                 target.image_size_bytes,
             )
             .await
-            .ok()
-            .flatten();
+        {
+            Ok(prev) => prev,
+            Err(LifecycleError::Io(io_err)) => {
+                // Fail closed on non-NotFound I/O errors (for example stat/metadata failures)
+                // so an unreadable local cache entry is never silently overwritten.
+                return Err(HomeSnapshotError::Lifecycle(LifecycleError::Io(io_err)));
+            }
+            Err(_) => {
+                // Re-read metadata through the bounded no-follow state-file reader to distinguish
+                // unreadable/host-error metadata and higher `formatVersion` entries from disposable
+                // corrupt or obsolete metadata.
+                match runner_host::state_file::read_to_bytes_required(
+                    &paths.metadata(),
+                    runner_host::state_file::HOME_METADATA_MAX_BYTES,
+                    runner_host::state_file::OwnerCheck::None,
+                )
+                .await
+                {
+                    Ok(raw_bytes) => {
+                        if let Ok(raw_val) = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
+                            && let Some(ver) = raw_val.get("formatVersion").and_then(|v| v.as_u64())
+                            && ver > u64::from(CACHE_FORMAT_VERSION)
+                        {
+                            return Err(HomeSnapshotError::IncompatibleFormat {
+                                expected: CACHE_FORMAT_VERSION,
+                                actual: u32::try_from(ver).unwrap_or(u32::MAX),
+                            });
+                        }
+                        None
+                    }
+                    Err(runner_host::HostError::Io(err))
+                        if err.kind() == io::ErrorKind::NotFound =>
+                    {
+                        None
+                    }
+                    Err(read_err) => {
+                        return Err(HomeSnapshotError::Lifecycle(LifecycleError::from(read_err)));
+                    }
+                }
+            }
+        };
 
         if let Some(prev) = &previous {
             // Exact same generation already validly committed on disk: treat import as idempotent.
@@ -487,6 +515,25 @@ impl HomeImageCache {
 
         self.ensure_home_cache_entry_dir(&cache_key).await?;
         sync_directory(self.home_image_cache_dir()).await?;
+
+        // Under the exclusive entry lock, we have verified `metadata.json` does not commit
+        // `generation` (nor a newer generation/formatVersion). Clear any uncommitted regular
+        // orphan image left by an interrupted or ambiguous prior import of this same generation
+        // so retries do not wedge on `EEXIST`.
+        if let Ok(existing_meta) = tokio::fs::symlink_metadata(&candidate_path).await
+            && existing_meta.file_type().is_file()
+        {
+            match tokio::fs::remove_file(&candidate_path).await {
+                Ok(()) => {}
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => {
+                    return Err(HomeSnapshotError::Io(format!(
+                        "remove uncommitted orphan home image {}: {err}",
+                        candidate_path.display()
+                    )));
+                }
+            }
+        }
 
         // Atomically move verified ext4 image into the immutable generation path without overwriting.
         // If scratch_dir is on a different filesystem (EXDEV), sparse-copy into a lock-protected
@@ -609,6 +656,21 @@ impl HomeImageCache {
 
         Ok(header)
     }
+}
+
+/// Inspect `metadata.json` through the bounded, no-follow state-file reader to detect
+/// an incompatible `formatVersion` without following symlinks or reading unbounded bytes.
+async fn detect_incompatible_metadata_format(metadata_path: &Path) -> Option<u32> {
+    let raw_bytes = runner_host::state_file::read_to_bytes_required(
+        metadata_path,
+        runner_host::state_file::HOME_METADATA_MAX_BYTES,
+        runner_host::state_file::OwnerCheck::None,
+    )
+    .await
+    .ok()?;
+    let raw_val = serde_json::from_slice::<serde_json::Value>(&raw_bytes).ok()?;
+    let ver = raw_val.get("formatVersion")?.as_u64()?;
+    (ver != u64::from(CACHE_FORMAT_VERSION)).then(|| u32::try_from(ver).unwrap_or(u32::MAX))
 }
 
 fn isolate_pinned_image_blocking(

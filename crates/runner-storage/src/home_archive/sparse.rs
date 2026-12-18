@@ -40,7 +40,7 @@ pub(crate) fn encode_pax_sparse_map(
     segments: &[SparseSegment],
 ) -> Result<(Vec<u8>, u64), HomeArchiveError> {
     if segments.len() > MAX_SPARSE_SEGMENTS {
-        return Err(HomeArchiveError::CorruptArchive(
+        return Err(HomeArchiveError::LimitExceeded(
             "sparse file exceeds maximum segment count".into(),
         ));
     }
