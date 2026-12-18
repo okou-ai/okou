@@ -1,6 +1,6 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable

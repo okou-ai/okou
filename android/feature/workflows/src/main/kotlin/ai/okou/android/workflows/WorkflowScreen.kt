@@ -25,11 +25,9 @@ import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
@@ -176,7 +174,7 @@ fun WorkflowDetailHost(
     detailReadAnnouncements: PaneReadAnnouncements,
     detailPaneFeedback: @Composable (List<PaneFeedbackError>, SnackbarHostState) -> Unit,
     onBack: () -> Unit,
-    onUse: (WorkflowDetail, Boolean) -> Unit,
+    onUse: (WorkflowUseTarget, Boolean) -> Unit,
     onDraftFocusRestored: () -> Unit,
     onViewConnection: ((slug: String, ruleId: String?) -> Unit)?,
     connectionReturn: WorkflowConnectorVisit?,
@@ -434,7 +432,9 @@ fun WorkflowDetailHost(
                         handoffPending = handoffPending,
                         actionsEnabled = actionsEnabled,
                         useError = useError,
-                        onUse = { focused -> onUse(detail, focused) },
+                        onUse = { focused ->
+                            onUse(WorkflowUseTarget(detail.id, detail.name), focused)
+                        },
                         restoreUseFocus =
                             !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
                         keepUseFocus =
@@ -515,8 +515,8 @@ private fun WorkflowCatalogHeaderRow(
 }
 
 internal fun workflowReturnRowPosition(
-    privateRows: List<WorkflowSummary>,
-    sharedRows: List<WorkflowSummary>,
+    privateRows: List<WorkflowCatalogItem>,
+    sharedRows: List<WorkflowCatalogItem>,
     scope: WorkflowScope,
     hasCreateError: Boolean,
     hasAccessFeedback: Boolean,
@@ -612,11 +612,11 @@ fun WorkflowCatalogBody(
         }
     val privateRows =
         remember(rows) {
-            rows.filter { it.visibility == WorkflowSummaryVisibility.PRIVATE }
+            rows.filter { it.visibility == WorkflowVisibility.Private }
         }
     val sharedRows =
         remember(rows) {
-            rows.filter { it.visibility == WorkflowSummaryVisibility.PUBLIC }
+            rows.filter { it.visibility == WorkflowVisibility.Public }
         }
     val leadingHeading =
         when (scope) {
@@ -925,12 +925,12 @@ fun WorkflowCatalogBody(
     }
 }
 
-fun WorkflowSummary.matches(scope: WorkflowScope, query: String): Boolean {
+fun WorkflowCatalogItem.matches(scope: WorkflowScope, query: String): Boolean {
     val visible =
         when (scope) {
             WorkflowScope.All -> true
-            WorkflowScope.Private -> visibility == WorkflowSummaryVisibility.PRIVATE
-            WorkflowScope.Shared -> visibility == WorkflowSummaryVisibility.PUBLIC
+            WorkflowScope.Private -> visibility == WorkflowVisibility.Private
+            WorkflowScope.Shared -> visibility == WorkflowVisibility.Public
         }
     return visible &&
         (displayName?.contains(query, ignoreCase = true) == true ||
@@ -997,7 +997,7 @@ private fun WorkflowEmpty(
 
 @Composable
 private fun WorkflowRow(
-    item: WorkflowSummary,
+    item: WorkflowCatalogItem,
     rules: List<WorkflowAutomation>?,
     connections: Set<String>?,
     selected: Boolean,
@@ -1012,7 +1012,7 @@ private fun WorkflowRow(
     val glyph = sources.singleOrNull()?.icon ?: UiR.drawable.okou_ic_account_tree
     val scope =
         stringResource(
-            if (item.visibility == WorkflowSummaryVisibility.PRIVATE) R.string.workflow_private
+            if (item.visibility == WorkflowVisibility.Private) R.string.workflow_private
             else R.string.workflow_shared,
         )
     val trigger =

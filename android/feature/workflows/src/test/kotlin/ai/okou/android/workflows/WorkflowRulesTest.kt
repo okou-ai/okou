@@ -1,15 +1,15 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.WorkflowAutomationVariant11
-import ai.okou.android.api.generated.WorkflowAutomationVariant11EventConfig
-import ai.okou.android.api.generated.WorkflowAutomationVariant11EventConfigEvent
-import ai.okou.android.api.generated.WorkflowAutomationVariant11EventConfigProvider
-import ai.okou.android.api.generated.WorkflowAutomationVariant11EventType
-import ai.okou.android.api.generated.WorkflowAutomationVariant11Kind
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.WorkflowDetailVisibility
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventConfig
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventConfigEvent
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventConfigProvider
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventType
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11Kind
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.encodeToJsonElement

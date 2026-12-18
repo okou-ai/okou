@@ -4,13 +4,10 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.WorkflowDetailShadowedBy
-import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryShadowedBy
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -37,31 +34,145 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-data class WorkflowState(
-    val catalog: List<WorkflowSummary>? = null,
-    val catalogStartedAt: TimeMark? = null,
-    val rules: Map<String, List<WorkflowAutomation>>? = null,
-    val connections: Set<String>? = null,
-    val detail: WorkflowDetail? = null,
-    val detailReadStart: WorkflowReadStart? = null,
-    val catalogFailure: WorkflowReadFailure? = null,
-    val rulesFailure: WorkflowReadFailure? = null,
-    val connectionsFailure: WorkflowReadFailure? = null,
-    val detailFailure: WorkflowReadFailure? = null,
-    val writing: Boolean = false,
-    val toggles: Map<String, WorkflowToggle> = emptyMap(),
-    val issue: WorkflowWriteIssue? = null,
-    val editing: WorkflowEditSession? = null,
-    val savedRuleId: String? = null,
+class WorkflowState
+internal constructor(
+    val catalog: List<WorkflowCatalogItem>?,
+    val catalogStartedAt: TimeMark?,
+    internal val rules: Map<String, List<WorkflowAutomation>>?,
+    val connections: Set<String>?,
+    internal val detail: WorkflowDetail?,
+    internal val detailReadStart: WorkflowReadStart?,
+    val catalogFailure: WorkflowReadFailure?,
+    val rulesFailure: WorkflowReadFailure?,
+    val connectionsFailure: WorkflowReadFailure?,
+    val detailFailure: WorkflowReadFailure?,
+    val writing: Boolean,
+    internal val toggles: Map<String, WorkflowToggle>,
+    internal val issue: WorkflowWriteIssue?,
+    internal val editing: WorkflowEditSession?,
+    val savedRuleId: String?,
 ) {
+    constructor(
+        catalog: List<WorkflowCatalogItem>? = null,
+        catalogStartedAt: TimeMark? = null,
+        catalogFailure: WorkflowReadFailure? = null,
+    ) : this(
+        catalog = catalog,
+        catalogStartedAt = catalogStartedAt,
+        rules = null,
+        connections = null,
+        detail = null,
+        detailReadStart = null,
+        catalogFailure = catalogFailure,
+        rulesFailure = null,
+        connectionsFailure = null,
+        detailFailure = null,
+        writing = false,
+        toggles = emptyMap(),
+        issue = null,
+        editing = null,
+        savedRuleId = null,
+    )
+
     val catalogRefreshing: Boolean
         get() = catalogStartedAt != null
 
-    val editor: WorkflowEdit?
+    val hasDetail: Boolean
+        get() = detail != null
+
+    val isEditing: Boolean
+        get() = editing != null
+
+    val hasUnsavedEdits: Boolean
+        get() = editing?.draft?.changed == true
+
+    internal val editor: WorkflowEdit?
         get() = editing?.draft
+
+    internal fun copy(
+        catalog: List<WorkflowCatalogItem>? = this.catalog,
+        catalogStartedAt: TimeMark? = this.catalogStartedAt,
+        rules: Map<String, List<WorkflowAutomation>>? = this.rules,
+        connections: Set<String>? = this.connections,
+        detail: WorkflowDetail? = this.detail,
+        detailReadStart: WorkflowReadStart? = this.detailReadStart,
+        catalogFailure: WorkflowReadFailure? = this.catalogFailure,
+        rulesFailure: WorkflowReadFailure? = this.rulesFailure,
+        connectionsFailure: WorkflowReadFailure? = this.connectionsFailure,
+        detailFailure: WorkflowReadFailure? = this.detailFailure,
+        writing: Boolean = this.writing,
+        toggles: Map<String, WorkflowToggle> = this.toggles,
+        issue: WorkflowWriteIssue? = this.issue,
+        editing: WorkflowEditSession? = this.editing,
+        savedRuleId: String? = this.savedRuleId,
+    ): WorkflowState =
+        WorkflowState(
+            catalog = catalog,
+            catalogStartedAt = catalogStartedAt,
+            rules = rules,
+            connections = connections,
+            detail = detail,
+            detailReadStart = detailReadStart,
+            catalogFailure = catalogFailure,
+            rulesFailure = rulesFailure,
+            connectionsFailure = connectionsFailure,
+            detailFailure = detailFailure,
+            writing = writing,
+            toggles = toggles,
+            issue = issue,
+            editing = editing,
+            savedRuleId = savedRuleId,
+        )
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is WorkflowState) return false
+        return catalog == other.catalog &&
+            catalogStartedAt == other.catalogStartedAt &&
+            rules == other.rules &&
+            connections == other.connections &&
+            detail == other.detail &&
+            detailReadStart == other.detailReadStart &&
+            catalogFailure == other.catalogFailure &&
+            rulesFailure == other.rulesFailure &&
+            connectionsFailure == other.connectionsFailure &&
+            detailFailure == other.detailFailure &&
+            writing == other.writing &&
+            toggles == other.toggles &&
+            issue == other.issue &&
+            editing == other.editing &&
+            savedRuleId == other.savedRuleId
+    }
+
+    override fun hashCode(): Int {
+        var result = catalog?.hashCode() ?: 0
+        result = 31 * result + (catalogStartedAt?.hashCode() ?: 0)
+        result = 31 * result + (rules?.hashCode() ?: 0)
+        result = 31 * result + (connections?.hashCode() ?: 0)
+        result = 31 * result + (detail?.hashCode() ?: 0)
+        result = 31 * result + (detailReadStart?.hashCode() ?: 0)
+        result = 31 * result + (catalogFailure?.hashCode() ?: 0)
+        result = 31 * result + (rulesFailure?.hashCode() ?: 0)
+        result = 31 * result + (connectionsFailure?.hashCode() ?: 0)
+        result = 31 * result + (detailFailure?.hashCode() ?: 0)
+        result = 31 * result + writing.hashCode()
+        result = 31 * result + toggles.hashCode()
+        result = 31 * result + (issue?.hashCode() ?: 0)
+        result = 31 * result + (editing?.hashCode() ?: 0)
+        result = 31 * result + (savedRuleId?.hashCode() ?: 0)
+        return result
+    }
+
+    override fun toString(): String =
+        "WorkflowState(catalog=$catalog, catalogStartedAt=$catalogStartedAt, rules=$rules, " +
+            "connections=$connections, detail=$detail, detailReadStart=$detailReadStart, " +
+            "catalogFailure=$catalogFailure, rulesFailure=$rulesFailure, " +
+            "connectionsFailure=$connectionsFailure, detailFailure=$detailFailure, " +
+            "writing=$writing, toggles=$toggles, issue=$issue, editing=$editing, " +
+            "savedRuleId=$savedRuleId)"
 }
 
-data class WorkflowReadStart(val workflowId: String, val startedAt: TimeMark)
+internal data class WorkflowReadStart(val workflowId: String, val startedAt: TimeMark)
 
 enum class WorkflowDraftOutcome {
     Pending,
@@ -85,7 +196,7 @@ private fun WorkflowState.editingFor(detail: WorkflowDetail?): WorkflowEditSessi
     if (writing || session.receiveConfirmed(it)) session else null
 }
 
-enum class WorkflowTogglePhase {
+internal enum class WorkflowTogglePhase {
     Submitting,
     Checking,
     Unconfirmed,
@@ -95,7 +206,7 @@ enum class WorkflowTogglePhase {
         get() = this == Checking || this == Unconfirmed
 }
 
-data class WorkflowToggle(val enabled: Boolean, val phase: WorkflowTogglePhase)
+internal data class WorkflowToggle(val enabled: Boolean, val phase: WorkflowTogglePhase)
 
 sealed interface WorkflowReadFailure {
     data object Unavailable : WorkflowReadFailure
@@ -111,14 +222,14 @@ private fun WorkflowReadFailure?.whileReading(hasContent: Boolean): WorkflowRead
         !hasContent && it is WorkflowReadFailure.Failed
     }
 
-enum class WorkflowWriteFailure {
+internal enum class WorkflowWriteFailure {
     Failed,
     Network,
     Conflict,
     UncertainCreate,
 }
 
-data class WorkflowWriteIssue(
+internal data class WorkflowWriteIssue(
     val failure: WorkflowWriteFailure,
     val ruleId: String? = null,
     val rejectedDraft: WorkflowEdit? = null,
@@ -126,11 +237,12 @@ data class WorkflowWriteIssue(
 
 /** Confirmed data belongs to the authorized workspace and survives leaving the destination. */
 class WorkflowModel(
-    private val service: WorkflowService,
+    service: WorkflowService,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
+    private val operations = service.operations
     private val mutable = MutableStateFlow(WorkflowState())
     val state = mutable.asStateFlow()
     private val mutableDraftHandoff = MutableStateFlow<WorkflowDraftHandoff?>(null)
@@ -364,7 +476,11 @@ class WorkflowModel(
                             current.catalogFailure.whileReading(current.catalog != null),
                     )
             },
-            fetch = { service.workflows().filter { it.official == null } },
+            fetch = {
+                operations.workflows().mapNotNull {
+                    if (it.official == null) it.toCatalogItem() else null
+                }
+            },
             receive = ::publishCatalog,
             denied = ::clearAccess,
             failure = {
@@ -382,7 +498,7 @@ class WorkflowModel(
         refreshRange(
             rulesRead,
             fetch = {
-                service.workflowAutomations().groupBy({ it.workflow.id }, { it.automation })
+                operations.workflowAutomations().groupBy({ it.workflow.id }, { it.automation })
             },
             receive = ::publishDirectoryRules,
             denied = {
@@ -396,7 +512,7 @@ class WorkflowModel(
     private fun loadConnections() {
         refreshRange(
             connectionsRead,
-            fetch = service::workflowConnections,
+            fetch = operations::workflowConnections,
             receive = { connections, _ ->
                 mutable.value =
                     mutable.value.copy(connections = connections, connectionsFailure = null)
@@ -461,7 +577,7 @@ class WorkflowModel(
     }
 
     private fun publishCatalog(
-        directory: List<WorkflowSummary>,
+        directory: List<WorkflowCatalogItem>,
         updates: Map<String, WorkflowDirectoryUpdate?>,
     ) {
         val rows =
@@ -470,7 +586,7 @@ class WorkflowModel(
                 directory.mapNotNull { row ->
                     if (row.id in updates) updates[row.id]?.applyTo(row) else row
                 }
-        val summaries = rows.associateBy(WorkflowSummary::id)
+        val summaries = rows.associateBy(WorkflowCatalogItem::id)
         val current = mutable.value
         val previouslyKnown = current.catalog.orEmpty().mapTo(mutableSetOf()) { it.id }
         previouslyKnown.addAll(details.keys)
@@ -580,7 +696,7 @@ class WorkflowModel(
                 retryReads(::publishDetailFailure) {
                     val sequence = ++readSequence
                     val response = read {
-                        service.workflow(id).also {
+                        operations.workflow(id).also {
                             if (it.id != id) throw ApiFailure.IncompatibleResponse()
                         }
                     }
@@ -642,7 +758,9 @@ class WorkflowModel(
         publishFailure(WorkflowReadFailure.Failed(++readSequence))
     }
 
-    fun edit(value: WorkflowEdit?) {
+    fun clearEdit() = edit(null)
+
+    internal fun edit(value: WorkflowEdit?) {
         val state = mutable.value
         if (!authorized() || state.writing) return
         val editor = value?.let {
@@ -716,7 +834,7 @@ class WorkflowModel(
                 },
             ) {
                 try {
-                    service.setAutomationEnabled(rule.id, enabled)
+                    operations.setAutomationEnabled(rule.id, enabled)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -742,7 +860,7 @@ class WorkflowModel(
         when (editor) {
             is WorkflowEdit.Instructions ->
                 mutate { before ->
-                    val confirmed = service.updateWorkflow(before.id, editor.updateRequest())
+                    val confirmed = operations.updateWorkflow(before.id, editor.updateRequest())
                     if (confirmed.id != before.id) throw ApiFailure.IncompatibleResponse()
                     publishDetail(confirmed)
                 }
@@ -756,12 +874,12 @@ class WorkflowModel(
         val id = editor.id
         if (id == null) {
             mutate(creating = true) { detail ->
-                val added = service.createAutomation(detail.id, editor.value.createRequest())
+                val added = operations.createAutomation(detail.id, editor.value.createRequest())
                 publishRules(detail, detail.automations + added, added.id)
             }
         } else {
             changeRule(id, restoreRuleFocus = true) {
-                service.updateAutomation(id, editor.value.updateRequest())
+                operations.updateAutomation(id, editor.value.updateRequest())
             }
         }
     }
@@ -1092,15 +1210,15 @@ private class WorkflowDirectoryUpdate(detail: WorkflowDetail) {
     private val description = detail.description
     private val canManage = detail.canManage
     private val shadowedBy =
-        detail.shadowedBy?.let { WorkflowSummaryShadowedBy(it.id, it.name, it.displayName) }
+        detail.shadowedBy?.let { WorkflowShadow(it.id, it.name, it.displayName) }
     private val visibility =
         when (detail.visibility) {
-            WorkflowDetailVisibility.PUBLIC -> WorkflowSummaryVisibility.PUBLIC
-            WorkflowDetailVisibility.PRIVATE -> WorkflowSummaryVisibility.PRIVATE
+            WorkflowDetailVisibility.PUBLIC -> WorkflowVisibility.Public
+            WorkflowDetailVisibility.PRIVATE -> WorkflowVisibility.Private
         }
     val automations = detail.automations
 
-    fun applyTo(row: WorkflowSummary): WorkflowSummary =
+    fun applyTo(row: WorkflowCatalogItem): WorkflowCatalogItem =
         row.copy(
             name = name,
             displayName = displayName,
@@ -1111,7 +1229,7 @@ private class WorkflowDirectoryUpdate(detail: WorkflowDetail) {
         )
 }
 
-private fun WorkflowDetail.withSummary(summary: WorkflowSummary): WorkflowDetail =
+private fun WorkflowDetail.withSummary(summary: WorkflowCatalogItem): WorkflowDetail =
     copy(
         name = summary.name,
         displayName = summary.displayName,
@@ -1119,8 +1237,8 @@ private fun WorkflowDetail.withSummary(summary: WorkflowSummary): WorkflowDetail
         canManage = summary.canManage,
         visibility =
             when (summary.visibility) {
-                WorkflowSummaryVisibility.PUBLIC -> WorkflowDetailVisibility.PUBLIC
-                WorkflowSummaryVisibility.PRIVATE -> WorkflowDetailVisibility.PRIVATE
+                WorkflowVisibility.Public -> WorkflowDetailVisibility.PUBLIC
+                WorkflowVisibility.Private -> WorkflowDetailVisibility.PRIVATE
             },
         shadowedBy =
             summary.shadowedBy?.let { WorkflowDetailShadowedBy(it.id, it.name, it.displayName) },

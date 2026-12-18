@@ -353,7 +353,7 @@ class NativeChatListTest {
         val gate = CountDownLatch(1)
         fixture.beforeResponse = { gate.await() }
         app.chatService = fixture.service
-        app.workflows = fixture.service
+        app.workflows = fixture.service.workflowService
         app.connectorService = fixture.service.connectors
         app.searchService = fixture.service
         auth.state.value = testAuthenticationState(user = "project-list-${UUID.randomUUID()}")

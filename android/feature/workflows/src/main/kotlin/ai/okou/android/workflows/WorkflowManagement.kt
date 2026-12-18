@@ -18,11 +18,11 @@ import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
+import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
@@ -355,7 +355,7 @@ private fun workflowTimestamp(time: String, timezone: String): String {
 }
 
 @Composable
-fun WorkflowEditor(
+internal fun WorkflowEditor(
     detail: WorkflowDetail,
     editing: WorkflowEditSession,
     state: WorkflowState,
@@ -875,7 +875,7 @@ private val RuleFrequency.label: Int
             RuleFrequency.Monthly -> R.string.workflow_monthly
         }
 
-enum class TriggerMode {
+internal enum class TriggerMode {
     Schedule,
     Event,
 }

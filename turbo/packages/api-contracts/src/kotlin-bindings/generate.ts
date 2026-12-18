@@ -75,6 +75,8 @@ export const generatedKotlinPushRelativeDirectory =
   "android/core/api-push/src/main/kotlin/ai/okou/android/api/generated/push";
 export const generatedKotlinRemoteDevicesRelativeDirectory =
   "android/core/api-remote-devices/src/main/kotlin/ai/okou/android/api/generated/remotedevices";
+export const generatedKotlinWorkflowsRelativeDirectory =
+  "android/core/api-workflows/src/main/kotlin/ai/okou/android/api/generated/workflows";
 
 export interface KotlinDomainModuleConfig {
   readonly domain: Exclude<KotlinApiDomain, "common">;
@@ -125,6 +127,14 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "RemoteDevicesModels.kt",
     apiFile: "RemoteDevicesApi.kt",
     interfaceName: "RemoteDevicesApi",
+  },
+  {
+    domain: "workflows",
+    directory: generatedKotlinWorkflowsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.workflows`,
+    modelsFile: "WorkflowsModels.kt",
+    apiFile: "WorkflowsApi.kt",
+    interfaceName: "WorkflowsApi",
   },
 ];
 

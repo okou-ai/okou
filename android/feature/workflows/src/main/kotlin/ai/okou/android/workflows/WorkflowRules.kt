@@ -1,86 +1,86 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant1
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11EventConfig
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11EventConfigEvent
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11EventConfigProvider
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11EventType
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant11Kind
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventConfig
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventConfigEvent
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventConfigProvider
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12EventType
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant12Kind
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventConfig
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventConfigEvent
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventConfigProvider
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13EventType
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant13Kind
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3EventConfig
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3EventConfigEvent
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3EventConfigMatch
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3EventConfigMatchSubject
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3EventConfigProvider
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3EventType
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequestVariant3Kind
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant1
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant2
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Event
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Match
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1MatchSubject
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Provider
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Event
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Provider
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Event
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Provider
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Event
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Provider
-import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant10
-import ai.okou.android.api.generated.WorkflowAutomationVariant11
-import ai.okou.android.api.generated.WorkflowAutomationVariant12
-import ai.okou.android.api.generated.WorkflowAutomationVariant13
-import ai.okou.android.api.generated.WorkflowAutomationVariant14
-import ai.okou.android.api.generated.WorkflowAutomationVariant15
-import ai.okou.android.api.generated.WorkflowAutomationVariant16
-import ai.okou.android.api.generated.WorkflowAutomationVariant17
-import ai.okou.android.api.generated.WorkflowAutomationVariant18
-import ai.okou.android.api.generated.WorkflowAutomationVariant19
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant2
-import ai.okou.android.api.generated.WorkflowAutomationVariant3
-import ai.okou.android.api.generated.WorkflowAutomationVariant4
-import ai.okou.android.api.generated.WorkflowAutomationVariant5
-import ai.okou.android.api.generated.WorkflowAutomationVariant6
-import ai.okou.android.api.generated.WorkflowAutomationVariant7
-import ai.okou.android.api.generated.WorkflowAutomationVariant8
-import ai.okou.android.api.generated.WorkflowAutomationVariant9
-import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant11
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant11EventConfig
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant11EventConfigEvent
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant11EventConfigProvider
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant11EventType
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant11Kind
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant12
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant12EventConfig
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant12EventConfigEvent
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant12EventConfigProvider
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant12EventType
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant12Kind
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13EventConfig
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13EventConfigEvent
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13EventConfigProvider
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13EventType
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13Kind
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfig
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigEvent
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigMatch
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigMatchSubject
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigProvider
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventType
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3Kind
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Event
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Match
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1MatchSubject
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Provider
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Event
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1Provider
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Event
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant2Provider
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Event
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant3Provider
+import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant10
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant12
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant13
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant14
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant15
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant16
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant17
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant18
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant19
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant2
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant4
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant5
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant6
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant7
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9
+import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import java.util.Locale
 
-enum class RuleSource(
+internal enum class RuleSource(
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
     val connector: String? = null,
@@ -175,7 +175,7 @@ internal fun WorkflowDetail.canEdit(editor: WorkflowEdit): Boolean =
         is WorkflowEdit.Rule -> editor.id?.let(::canManageAutomation) ?: canAddAutomation
     }
 
-sealed interface WorkflowEdit {
+internal sealed interface WorkflowEdit {
     val changed: Boolean
     val canSave: Boolean
 
@@ -266,7 +266,7 @@ internal const val WORKFLOW_PURPOSE_LIMIT = 1024
 internal const val WORKFLOW_INSTRUCTION_LIMIT = 5 * 1024 * 1024
 internal const val WORKFLOW_CALENDAR_ID_LIMIT = 1024
 
-data class InstructionsFields(
+internal data class InstructionsFields(
     val title: String,
     val purpose: String,
     val instruction: String,
@@ -300,7 +300,7 @@ internal fun WorkflowDetail.editableInstructions() =
         suggestedTitle = name.takeIf { displayName.isNullOrBlank() },
     )
 
-enum class EditableTrigger(val source: RuleSource) {
+internal enum class EditableTrigger(val source: RuleSource) {
     Schedule(RuleSource.Schedule),
     Calendar(RuleSource.Calendar),
     CalendarUpdated(RuleSource.Calendar),
@@ -308,14 +308,14 @@ enum class EditableTrigger(val source: RuleSource) {
     Gmail(RuleSource.Gmail),
 }
 
-enum class RuleFrequency {
+internal enum class RuleFrequency {
     Weekdays,
     Daily,
     Weekly,
     Monthly,
 }
 
-data class RuleFields(
+internal data class RuleFields(
     val trigger: EditableTrigger = EditableTrigger.Schedule,
     val frequency: RuleFrequency = RuleFrequency.Weekdays,
     // Use Monday-first weekday numbers, with Sunday as 7.

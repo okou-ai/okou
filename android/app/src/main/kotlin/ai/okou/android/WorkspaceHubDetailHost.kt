@@ -50,7 +50,7 @@ internal fun WorkspaceDirectWorkflowHost(
     val linkedWorkflowId = route.id.takeIf { route.triggerSource != null }
     if (linkedWorkflowId != null) {
         val workflowState = input ?: WorkflowState()
-        val failure = workflowState.detailFailure.takeIf { workflowState.detail == null }
+        val failure = workflowState.detailFailure.takeIf { !workflowState.hasDetail }
         LaunchedWhenInteractive(linkedWorkflowId, failure) {
             if (failure != null) {
                 if (failure == WorkflowReadFailure.Unavailable) {

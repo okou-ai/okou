@@ -14,6 +14,7 @@ import {
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
+  generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinDomainFiles,
   renderKotlinFiles,
   renderKotlinProductionFiles,
@@ -228,7 +229,7 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("splits production Kotlin bindings into common, artifacts, connectors, push, remote-devices, and core domains without duplication", () => {
+  it("splits production Kotlin bindings into common, artifacts, connectors, push, remote-devices, workflows, and core domains without duplication", () => {
     const files = renderKotlinProductionFiles();
     const commonModels = files.get(
       `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
@@ -259,6 +260,12 @@ describe("selected Kotlin wire generation", () => {
     )!;
     const remoteModels = files.get(
       `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesModels.kt`,
+    )!;
+    const workflowsApi = files.get(
+      `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,
+    )!;
+    const workflowsModels = files.get(
+      `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsModels.kt`,
     )!;
     const coreApi = files.get(
       `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
@@ -355,8 +362,48 @@ describe("selected Kotlin wire generation", () => {
     expect(remoteModels).toContain("data class RemoteDeviceDirectory(");
     expect(remoteModels).not.toContain("data object CanonicalTrue");
 
-    expect(coreApi).toContain('@GET("/api/connectors/connected")');
+    expect(workflowsApi).toContain(
+      "package ai.okou.android.api.generated.workflows",
+    );
+    expect(workflowsApi).toContain("interface WorkflowsApi {");
+    expect(workflowsApi).toContain('@GET("/api/connectors/connected")');
+    expect(workflowsApi).toContain('@GET("/api/workflows")');
+    expect(workflowsApi).toContain('@PATCH("/api/workflows/{workflowId}")');
+    expect(workflowsApi).toContain('@GET("/api/workflow-automations")');
+    expect(workflowsApi).toContain('@GET("/api/workflow-automations/{id}")');
+    expect(workflowsApi).toContain(
+      '@POST("/api/workflows/{workflowId}/automations")',
+    );
+    expect(workflowsApi).toContain('@PATCH("/api/workflow-automations/{id}")');
+    expect(workflowsApi).toContain(
+      '@POST("/api/workflow-automations/{id}/enable")',
+    );
+    expect(workflowsApi).toContain(
+      '@POST("/api/workflow-automations/{id}/disable")',
+    );
+    expect(workflowsModels).toContain(
+      "package ai.okou.android.api.generated.workflows",
+    );
+    expect(workflowsModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalOptional",
+    );
+    expect(workflowsModels).toContain("data class ConnectedConnectors(");
+    expect(workflowsModels).toContain("data class WorkflowSummary(");
+    expect(workflowsModels).toContain("sealed interface WorkflowAutomation");
+    expect(workflowsModels).toContain("data class WorkflowDetail(");
+    expect(workflowsModels).not.toContain("data object CanonicalTrue");
+    expect(workflowsModels).not.toContain(
+      "sealed interface CanonicalOptional<out T>",
+    );
+
+    expect(coreApi).toContain('@GET("/api/workflows/for-composer")');
+    expect(coreApi).toContain('@GET("/api/workflows/recent")');
+    expect(coreApi).toContain('@POST("/api/workflows/recent/use")');
     expect(coreApi).toContain('@GET("/api/web/file-url")');
+    expect(coreApi).not.toContain("/api/connectors/connected");
+    expect(coreApi).not.toContain('@GET("/api/workflows")');
+    expect(coreApi).not.toContain("/api/workflows/{workflowId}");
+    expect(coreApi).not.toContain("/api/workflow-automations");
     expect(coreApi).not.toContain("/api/artifacts/catalog");
     expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
     expect(coreApi).not.toContain("/api/artifact-references");
@@ -370,8 +417,12 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
     expect(coreApi).not.toContain("/remote-connection-approval");
-    expect(coreModels).toContain("data class ConnectedConnectors(");
+    expect(coreModels).toContain("typealias ComposerWorkflows =");
     expect(coreModels).toContain("data class ChatUploadedFile(");
+    expect(coreModels).not.toContain("data class ConnectedConnectors(");
+    expect(coreModels).not.toContain("data class WorkflowSummary(");
+    expect(coreModels).not.toContain("sealed interface WorkflowAutomation");
+    expect(coreModels).not.toContain("data class WorkflowDetail(");
     expect(coreModels).not.toContain("data class ApiError(");
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
     expect(coreModels).not.toContain("data object CanonicalTrue");

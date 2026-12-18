@@ -1,21 +1,21 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant11
-import ai.okou.android.api.generated.WorkflowAutomationVariant12
-import ai.okou.android.api.generated.WorkflowAutomationVariant13
-import ai.okou.android.api.generated.WorkflowAutomationVariant14
-import ai.okou.android.api.generated.WorkflowAutomationVariant16
-import ai.okou.android.api.generated.WorkflowAutomationVariant17
-import ai.okou.android.api.generated.WorkflowAutomationVariant18
-import ai.okou.android.api.generated.WorkflowAutomationVariant18EventConfigScopeVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant18EventConfigScopeVariant2
-import ai.okou.android.api.generated.WorkflowAutomationVariant19
-import ai.okou.android.api.generated.WorkflowAutomationVariant2
-import ai.okou.android.api.generated.WorkflowAutomationVariant2EventConfigRunStatusesItem as RunStatus
-import ai.okou.android.api.generated.WorkflowAutomationVariant3
-import ai.okou.android.api.generated.WorkflowAutomationVariant4
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant12
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant13
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant14
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant16
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant17
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant18
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant18EventConfigScopeVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant18EventConfigScopeVariant2
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant19
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant2
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant2EventConfigRunStatusesItem as RunStatus
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant4
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable

@@ -3,7 +3,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.state.WorkflowTab
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
@@ -110,7 +110,7 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
                 viewModelFactory {
                     initializer {
                         WorkflowModel(
-                            service,
+                            WorkflowService(service),
                             { auth.authorized },
                             {
                                 auth.authorized = false
@@ -302,7 +302,7 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.visibilityChanged(false)
             auth.authorized = true
             model.visibilityChanged(true)
-            assertEquals(listOf(service.summary), model.ui.catalog)
+            assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
         }
     }
 
