@@ -1,5 +1,5 @@
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
@@ -108,6 +108,36 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
   click(railLink("Okou"));
   await waitFor(() => {
     expect(window.location.pathname).toBe("/");
+  });
+});
+
+test("Cmd+Shift+O restores the split chat and filter from Workflows, then returns to the inbox", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  const splitChat = `/chats/${release.id}?sidebar=${incident.id}`;
+  await openChatWorkspace([release, incident, archived], splitChat);
+  click(await findFastControl("button", "Open chat list menu"));
+  click(await menuChoice("All"));
+  await waitFor(() => {
+    expect(sidebarThreadTitles()).toContain("Archived context");
+  });
+
+  await goToWorkflows();
+  const shortcut = { key: "O", code: "KeyO", metaKey: true, shiftKey: true };
+  fireEvent.keyDown(document, shortcut);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe(splitChat);
+    expect(sidebarThreadTitles()).toContain("Archived context");
+  });
+
+  fireEvent.keyDown(document, { ...shortcut, repeat: true });
+  expect(location.pathname + location.search).toBe(splitChat);
+  fireEvent.keyDown(document, shortcut);
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe("/");
+    expect(sidebarThreadTitles()).toStrictEqual([
+      "Release plan",
+      "Incident notes",
+    ]);
   });
 });
 

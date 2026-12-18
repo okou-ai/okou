@@ -26,7 +26,7 @@ import { IN_VITEST } from "../env.ts";
 import { setupProjectActionShortcuts$ } from "../signals/projects/project-action-shortcuts.ts";
 import { projects$ } from "../signals/projects/projects.ts";
 import { projectReorderEnabled$ } from "../signals/projects/project-order.ts";
-import { setupGlobalKeyboardShortcuts$ } from "../signals/okou-page/nav.ts";
+import { setupGlobalKeyboardShortcuts$ } from "../signals/okou-page/global-keyboard-shortcuts.ts";
 import { setupProjectFoldShortcuts$ } from "../signals/projects/project-fold-shortcuts.ts";
 import { setupProjectOrderShortcuts$ } from "../signals/projects/project-order-shortcuts.ts";
 import "./css/index.css";
