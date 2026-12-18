@@ -4,6 +4,7 @@ import type {
   DeleteObjectsCommandInput,
   GetObjectCommandInput,
   HeadObjectCommandInput,
+  ListObjectsV2CommandInput,
   PutObjectCommandInput,
   UploadPartCommandInput,
   S3Client as RealS3Client,
@@ -208,6 +209,7 @@ export interface ApiTestMocks {
     readonly send: AsyncMock;
     readonly useRealGetObject: Mock<() => boolean>;
     readonly useRealHeadAndDelete: Mock<() => boolean>;
+    readonly useRealListObjects: Mock<() => boolean>;
     readonly useRealUploads: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
     readonly clientConfig: SyncMock;
@@ -641,6 +643,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       useRealGetObject: vi.fn<() => boolean>(),
       useRealHeadAndDelete: vi.fn<() => boolean>(),
+      useRealListObjects: vi.fn<() => boolean>(),
       useRealUploads: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       clientConfig: vi.fn<(...args: unknown[]) => void>(),
@@ -878,9 +881,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class ListObjectsV2Command {
-    readonly input: unknown;
+    readonly input: ListObjectsV2CommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: ListObjectsV2CommandInput) {
       this.input = input;
     }
   }
@@ -957,6 +960,12 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         return this.#sendStorageHttp(command, options);
       }
       if (
+        command instanceof ListObjectsV2Command &&
+        apiTestMocks.s3.useRealListObjects()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
+      if (
         (command instanceof PutObjectCommand ||
           command instanceof CreateMultipartUploadCommand ||
           command instanceof UploadPartCommand ||
@@ -973,6 +982,7 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         | GetObjectCommand
         | HeadObjectCommand
         | DeleteObjectsCommand
+        | ListObjectsV2Command
         | PutObjectCommand
         | CreateMultipartUploadCommand
         | UploadPartCommand
@@ -991,6 +1001,12 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
       if (command instanceof HeadObjectCommand) {
         return await this.#httpClient.send(
           new actual.HeadObjectCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof ListObjectsV2Command) {
+        return await this.#httpClient.send(
+          new actual.ListObjectsV2Command(command.input),
           options,
         );
       }
@@ -1816,6 +1832,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.s3.send.mockReset();
   apiTestMocks.s3.useRealGetObject.mockReset().mockReturnValue(false);
   apiTestMocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
+  apiTestMocks.s3.useRealListObjects.mockReset().mockReturnValue(false);
   apiTestMocks.s3.useRealUploads.mockReset().mockReturnValue(false);
   apiTestMocks.s3.getSignedUrl.mockReset();
   apiTestMocks.s3.getSignedUrl.mockImplementation(
