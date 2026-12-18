@@ -115,6 +115,13 @@ impl Default for NodeConfig {
 
 impl NodeConfig {
     pub fn load_or_default(path: &Path) -> io::Result<Self> {
+        // Status and a service under the old updater can still read the
+        // pre-migration file. Validate the same descriptor we deserialize.
+        if path.ends_with("gateway.json") && env_non_empty("OKOU_NODE_CONFIG").is_none() {
+            return Ok(open_private_config(path)?
+                .map(|(_, config)| config)
+                .unwrap_or_default());
+        }
         match fs::read_to_string(path) {
             Ok(raw) => serde_json::from_str(&raw).map_err(|err| {
                 io::Error::new(
@@ -221,6 +228,8 @@ fn resolve_config_path(migrate: bool) -> io::Result<PathBuf> {
     }
     .join("okou");
     let current = dir.join("node.json");
+    // Persisted enrollments can outlive the binary that wrote them. Retire
+    // this migration only once supported upgrades cannot start with the old file alone.
     let previous = dir.join("gateway.json");
     if current.try_exists()? || !previous.try_exists()? {
         return Ok(current);

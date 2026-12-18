@@ -29,6 +29,19 @@ fn enrolled(home: &Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn status_rejects_redirected_legacy_enrollment() {
+    let home = tempfile::tempdir().unwrap();
+    let path = enrolled(home.path());
+    let other = home.path().join("other.json");
+    fs::rename(&path, &other).unwrap();
+    std::os::unix::fs::symlink(&other, path.with_file_name("gateway.json")).unwrap();
+
+    let status = cli(home.path()).arg("status").output().unwrap();
+    assert!(!status.status.success(), "{status:?}");
+    assert!(!String::from_utf8_lossy(&status.stdout).contains("local-test"));
+}
+
+#[test]
 fn upgrade_moves_enrollment_once_and_logout_clears_the_migrated_credential() {
     use std::os::unix::fs::PermissionsExt;
 
