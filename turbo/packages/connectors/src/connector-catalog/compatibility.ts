@@ -66,52 +66,26 @@ const CONFIGURATION_NAMES: readonly string[] = Object.freeze(
   ].sort(compareStrings),
 );
 
-const MAX_CAPABILITY_STATE_CACHE_ENTRIES = 64;
-const capabilityStateCache = new Map<string, ExecutableCapabilityState>();
-
 export function connectorCatalogExecutableCapabilityState(args: {
   readonly isConfigured: (name: string) => boolean;
 }): ExecutableCapabilityState {
-  let cacheKey = "";
-  const presentFlags: boolean[] = [];
-  for (const name of CONFIGURATION_NAMES) {
-    const present = args.isConfigured(name);
-    presentFlags.push(present);
-    cacheKey += present ? "1" : "0";
-  }
-  const cached = capabilityStateCache.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
   const configuration: ExecutableCapabilityConfiguration[] = [];
   const configuredNames = new Set<string>();
-  for (let index = 0; index < CONFIGURATION_NAMES.length; index += 1) {
-    const name = CONFIGURATION_NAMES[index];
-    const present = presentFlags[index] === true;
-    if (name === undefined) {
-      continue;
-    }
+  for (const name of CONFIGURATION_NAMES) {
+    const present = args.isConfigured(name);
     configuration.push({ name, present });
     if (present) {
       configuredNames.add(name);
     }
   }
-  const state: ExecutableCapabilityState = Object.freeze({
+  return {
     digest: executableCapabilityDigest({
       registrations: REGISTRATION_CAPABILITIES,
       configuration,
     }),
     configuredNames,
     registrations: REGISTRATION_CAPABILITIES,
-  });
-  if (capabilityStateCache.size >= MAX_CAPABILITY_STATE_CACHE_ENTRIES) {
-    const oldestKey = capabilityStateCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      capabilityStateCache.delete(oldestKey);
-    }
-  }
-  capabilityStateCache.set(cacheKey, state);
-  return state;
+  };
 }
 
 function methodClientContract(

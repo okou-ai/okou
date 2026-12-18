@@ -295,7 +295,9 @@ export function createCatalogPublicationFixture(context: TestContext) {
             },
           });
         }
-        return missingObject();
+        throw new Error(
+          `Unhandled catalog R2 HTTP request: ${request.method} ${request.url}`,
+        );
       }
       throw new Error(
         `Unexpected catalog R2 HTTP method: ${request.method} ${request.url}`,

@@ -1,4 +1,4 @@
-import { optionalEnv } from "../../lib/env";
+import { envSingleton, optionalEnv } from "../../lib/env";
 import {
   connectorCatalogExecutableCapabilityState as buildConnectorCatalogExecutableCapabilityState,
   evaluateConnectorCatalogCompatibility,
@@ -10,10 +10,16 @@ import {
 export { evaluateConnectorCatalogCompatibility };
 export type { ExecutableCapabilityState };
 
+const cachedExecutableCapabilityState = envSingleton(
+  (): ExecutableCapabilityState => {
+    return buildConnectorCatalogExecutableCapabilityState({
+      isConfigured: (name) => {
+        return optionalEnv(name) !== undefined;
+      },
+    });
+  },
+);
+
 export function connectorCatalogExecutableCapabilityState(): ExecutableCapabilityState {
-  return buildConnectorCatalogExecutableCapabilityState({
-    isConfigured: (name) => {
-      return optionalEnv(name) !== undefined;
-    },
-  });
+  return cachedExecutableCapabilityState();
 }

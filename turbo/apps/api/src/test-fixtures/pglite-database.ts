@@ -468,8 +468,11 @@ function caseDatabasePoolConfig(
 ): { readonly connectionString: string; readonly options: string } {
   const url = new URL(connectionString);
   url.pathname = `/${name}`;
+  const urlOptions = url.searchParams.get("options");
   const inheritedOptions =
-    url.searchParams.get("options") ?? optionalEnv("PGOPTIONS");
+    urlOptions !== null && urlOptions !== ""
+      ? urlOptions
+      : optionalEnv("PGOPTIONS");
   url.searchParams.delete("options");
   // Each isolated case database is dropped after its case. Keep per-commit
   // disk WAL flushes out of test deadlines while preserving full transaction
