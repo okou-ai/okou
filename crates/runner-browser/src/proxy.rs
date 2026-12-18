@@ -14,8 +14,8 @@ use crate::extension::ExtensionClient;
 use crate::scope::WindowScope;
 use crate::wire::ControlWire;
 use crate::{
-    BrowserPolicy, ProxyExit, ProxyExitReason, ProxyLimits, ProxyStartupError, TimedProxyExit,
-    peer, upgrade,
+    BrowserPolicy, ExtensionStartupDiagnostic, ExtensionStartupStage, ProxyExit, ProxyExitReason,
+    ProxyLimits, ProxyStartupError, TimedProxyExit, peer, upgrade,
 };
 
 /// The provider connection supplied by the Runner.
@@ -144,6 +144,7 @@ impl WindowProxy {
             }),
         )
         .await?;
+        native.set_stage(ExtensionStartupStage::WindowScope);
         scope
             .start(native)
             .await
@@ -248,14 +249,17 @@ fn startup_error_for_lifecycle(
     if owner_cancel.is_cancelled() {
         return ProxyStartupError::Cancelled;
     }
-    match lifecycle.lock().exit.as_ref().map(|exit| exit.reason) {
+    let state = lifecycle.lock();
+    if let Some(diagnostic) = state.extension_abort {
+        return ProxyStartupError::ExtensionUnavailable(diagnostic);
+    }
+    match state.exit.as_ref().map(|exit| exit.reason) {
         Some(ProxyExitReason::OwnerCancelled) => ProxyStartupError::Cancelled,
         Some(
             ProxyExitReason::UpstreamSocketClosed
             | ProxyExitReason::UpstreamSocketError
             | ProxyExitReason::ControlTransportRetired,
         ) => ProxyStartupError::UpstreamUnavailable,
-        Some(ProxyExitReason::NativeClientAborted) => ProxyStartupError::ExtensionUnavailable,
         _ => ProxyStartupError::WindowUnavailable,
     }
 }
@@ -271,6 +275,7 @@ impl Drop for StartupGuard {
 #[derive(Default)]
 struct State {
     exit: Option<TimedProxyExit>,
+    extension_abort: Option<ExtensionStartupDiagnostic>,
     active: usize,
     deadline: Option<Instant>,
 }
@@ -308,6 +313,14 @@ impl Lifecycle {
 
     pub(crate) fn stop(&self, exit: ProxyExit) {
         self.stop_locked(&mut self.lock(), exit);
+    }
+
+    pub(crate) fn abort_extension(&self, diagnostic: ExtensionStartupDiagnostic) {
+        let mut state = self.lock();
+        if state.exit.is_none() {
+            state.extension_abort = Some(diagnostic);
+            self.stop_locked(&mut state, ProxyExitReason::NativeClientAborted.into());
+        }
     }
 
     fn stop_locked(&self, state: &mut State, exit: ProxyExit) {

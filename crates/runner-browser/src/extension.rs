@@ -7,7 +7,10 @@ use tokio::sync::Notify;
 
 use crate::proxy::Lifecycle;
 use crate::wire::ControlWire;
-use crate::{Object, ProtocolError, ProxyExitReason, ProxyStartupError, TargetInfo, text_field};
+use crate::{
+    ExtensionFailureReason, ExtensionStartupDiagnostic, ExtensionStartupStage, Object,
+    ProtocolError, ProxyStartupError, TargetInfo, text_field,
+};
 
 const EVENT_BINDING: &str = "__okouBrowserEvent";
 const READINESS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -54,14 +57,30 @@ struct Readiness {
     lost: bool,
 }
 
-#[derive(Default)]
 struct State {
+    stage: ExtensionStartupStage,
     browser: Option<String>,
     observer: Option<Readiness>,
     worker: Option<String>,
     worker_target: Option<String>,
     sequence: Option<(String, u64)>,
     bootstrap: Vec<NativeEvent>,
+    hello_failure: Option<ExtensionFailureReason>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            stage: ExtensionStartupStage::AttachBrowser,
+            browser: None,
+            observer: None,
+            worker: None,
+            worker_target: None,
+            sequence: None,
+            bootstrap: Vec::new(),
+            hello_failure: None,
+        }
+    }
 }
 
 type NativeObserver = Arc<dyn Fn(&NativeEvent) + Send + Sync>;
@@ -96,13 +115,21 @@ impl ExtensionClient {
                 client.event(event);
             }
         }));
-        if client.initialize().await.is_err() {
+        if let Err(diagnostic) = client.initialize().await {
             // Close the native root during failed startup. The outer lifecycle
             // also retires the transport, including any late/cancelled attachment.
             client.cleanup().await;
-            return Err(ProxyStartupError::ExtensionUnavailable);
+            return Err(ProxyStartupError::ExtensionUnavailable(diagnostic));
         }
         Ok(client)
+    }
+
+    pub(crate) fn set_stage(&self, stage: ExtensionStartupStage) {
+        self.lock().stage = stage;
+    }
+
+    fn current_stage(&self) -> ExtensionStartupStage {
+        self.lock().stage
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -111,31 +138,59 @@ impl ExtensionClient {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    async fn initialize(self: &Arc<Self>) -> Result<(), ProtocolError> {
-        let browser = self.attach(Attach::Browser, None, None).await?;
+    async fn initialize(self: &Arc<Self>) -> Result<(), ExtensionStartupDiagnostic> {
+        self.set_stage(ExtensionStartupStage::AttachBrowser);
+        let browser = self
+            .attach(Attach::Browser, None, None)
+            .await
+            .map_err(|error| cdp_diagnostic(ExtensionStartupStage::AttachBrowser, &error))?;
+        self.set_stage(ExtensionStartupStage::DiscoverTargets);
         self.wire
             .request(
                 "Target.setDiscoverTargets",
                 json!({ "discover": true, "filter": [{}] }),
                 Some(&browser),
             )
-            .await?;
-        let inventory = self.inventory(&browser).await?;
+            .await
+            .map_err(|error| cdp_diagnostic(ExtensionStartupStage::DiscoverTargets, &error))?;
+        self.set_stage(ExtensionStartupStage::ListTargets);
+        let inventory = self
+            .inventory(&browser)
+            .await
+            .map_err(|error| cdp_diagnostic(ExtensionStartupStage::ListTargets, &error))?;
         let worker =
             tokio::time::timeout(READINESS_TIMEOUT, self.ready_worker(&browser, inventory))
                 .await
-                .map_err(|_| ProtocolError::unconfirmed())??;
+                .map_err(|_| ExtensionStartupDiagnostic {
+                    stage: self.current_stage(),
+                    reason: ExtensionFailureReason::ReadinessTimeout,
+                })??;
+        self.set_stage(ExtensionStartupStage::EnableRuntime);
         self.wire
             .request("Runtime.enable", json!({}), Some(&worker))
-            .await?;
+            .await
+            .map_err(|error| cdp_diagnostic(ExtensionStartupStage::EnableRuntime, &error))?;
+        self.set_stage(ExtensionStartupStage::BindEvents);
         self.wire
             .request(
                 "Runtime.addBinding",
                 json!({ "name": EVENT_BINDING }),
                 Some(&worker),
             )
-            .await?;
-        self.call("hello", Object::new()).await?;
+            .await
+            .map_err(|error| cdp_diagnostic(ExtensionStartupStage::BindEvents, &error))?;
+        self.set_stage(ExtensionStartupStage::Hello);
+        if let Err(error) = self.call("hello", Object::new()).await {
+            let reason = self
+                .lock()
+                .hello_failure
+                .take()
+                .unwrap_or_else(|| cdp_failure_reason(&error));
+            return Err(ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::Hello,
+                reason,
+            });
+        }
         Ok(())
     }
 
@@ -152,6 +207,9 @@ impl ExtensionClient {
             ),
             None => ("Target.attachToBrowserTarget", json!({})),
         };
+        let target_id = target.map(str::to_owned);
+        let stale_worker = Arc::new(Mutex::new(None::<String>));
+        let stale_capture = Arc::clone(&stale_worker);
         let client = Arc::downgrade(self);
         let reply = self
             .wire
@@ -166,7 +224,18 @@ impl ExtensionClient {
                         let mut state = client.lock();
                         match kind {
                             Attach::Browser => state.browser = Some(id.into()),
-                            Attach::Worker => state.worker = Some(id.into()),
+                            Attach::Worker => {
+                                if state.worker_target.as_deref() != target_id.as_deref() {
+                                    // Never publish a rejected session into `state.worker`;
+                                    // subsequent wire events for it must not abort startup.
+                                    *stale_capture
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                        Some(id.into());
+                                    return Err(ProtocolError::unconfirmed());
+                                }
+                                state.worker = Some(id.into());
+                            }
                             Attach::Observer => {
                                 if let Some(observer) = state.observer.as_mut() {
                                     observer.session = Some(id.into());
@@ -177,8 +246,20 @@ impl ExtensionClient {
                     Ok(reply)
                 })),
             )
-            .await?;
-        Ok(session_id(&reply)?.into())
+            .await;
+        match reply {
+            Ok(reply) => Ok(session_id(&reply)?.into()),
+            Err(error) => {
+                let stale = stale_worker
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                if let Some(session) = stale {
+                    self.detach_best_effort(&session, parent).await;
+                }
+                Err(error)
+            }
+        }
     }
 
     async fn inventory(&self, browser: &str) -> Result<Vec<TargetInfo>, ProtocolError> {
@@ -197,28 +278,42 @@ impl ExtensionClient {
         self: &Arc<Self>,
         browser: &str,
         mut targets: Vec<TargetInfo>,
-    ) -> Result<String, ProtocolError> {
+    ) -> Result<String, ExtensionStartupDiagnostic> {
         let mut wake_sent = false;
         let mut observed = false;
+        let mut worker_recovered = false;
         loop {
             let page = targets.iter().find(|target| target.target_type() == "page");
             if observed && page.is_none() {
-                return Err(ProtocolError::unconfirmed());
+                return Err(ExtensionStartupDiagnostic {
+                    stage: ExtensionStartupStage::ObserveReadiness,
+                    reason: ExtensionFailureReason::WorkerUnobserved,
+                });
             }
             if let Some(page) = page {
                 observed = true;
-                self.lock().worker_target = None;
-                self.lock().observer = Some(Readiness {
-                    target: page.target_id().into(),
-                    session: None,
-                    lost: false,
-                });
+                self.set_stage(ExtensionStartupStage::ObserveReadiness);
+                {
+                    let mut state = self.lock();
+                    state.worker_target = None;
+                    state.observer = Some(Readiness {
+                        target: page.target_id().into(),
+                        session: None,
+                        lost: false,
+                    });
+                }
                 if let Err(error) = self.enable_readiness(browser, page.target_id()).await {
-                    let confirmed = self.inventory(browser).await?;
+                    let confirmed = self
+                        .inventory(browser)
+                        .await
+                        .map_err(|err| cdp_diagnostic(ExtensionStartupStage::ListTargets, &err))?;
                     if !self.observer_lost()
                         && confirmed.iter().any(|t| t.target_id() == page.target_id())
                     {
-                        return Err(error);
+                        return Err(cdp_diagnostic(
+                            ExtensionStartupStage::ObserveReadiness,
+                            &error,
+                        ));
                     }
                     {
                         let mut state = self.lock();
@@ -238,52 +333,124 @@ impl ExtensionClient {
                 }
             }
 
-            if !self.observer_lost()
-                && !wake_sent
-                && let Some(tab) = targets.iter().find(|target| target.target_type() == "tab")
-            {
-                let result = self
-                    .wire
-                    .request(
-                        "Extensions.triggerAction",
-                        json!({
-                            "id": self.runtime_id, "targetId": tab.target_id()
-                        }),
-                        Some(browser),
-                    )
-                    .await;
-                if result.is_err() && !self.observer_lost() {
-                    result?;
-                } else {
-                    wake_sent = result.is_ok();
-                }
-            }
-            let worker = loop {
-                {
-                    let state = self.lock();
-                    if state
-                        .observer
-                        .as_ref()
-                        .is_some_and(|observer| observer.lost)
+            let wait = loop {
+                self.set_stage(ExtensionStartupStage::WaitWorker);
+                let outcome = loop {
                     {
-                        break None;
+                        let state = self.lock();
+                        if state
+                            .observer
+                            .as_ref()
+                            .is_some_and(|observer| observer.lost)
+                        {
+                            break WaitOutcome::ObserverLost;
+                        }
+                        if let Some(worker) = state.worker_target.as_ref() {
+                            break WaitOutcome::Worker(worker.clone());
+                        }
+                        if !wake_sent {
+                            if let Some(tab) =
+                                targets.iter().find(|target| target.target_type() == "tab")
+                            {
+                                break WaitOutcome::NeedWake(tab.target_id().to_owned());
+                            }
+                            if state.observer.is_none() {
+                                return Err(ExtensionStartupDiagnostic {
+                                    stage: ExtensionStartupStage::WaitWorker,
+                                    reason: ExtensionFailureReason::WorkerUnobserved,
+                                });
+                            }
+                        }
                     }
-                    if let Some(worker) = state.worker_target.as_ref() {
-                        break Some(worker.clone());
+                    self.changed.notified().await;
+                };
+                match outcome {
+                    WaitOutcome::NeedWake(tab_id) => {
+                        self.set_stage(ExtensionStartupStage::WakeExtension);
+                        let result = self
+                            .wire
+                            .request(
+                                "Extensions.triggerAction",
+                                json!({
+                                    "id": self.runtime_id, "targetId": tab_id
+                                }),
+                                Some(browser),
+                            )
+                            .await;
+                        match result {
+                            Ok(_) => wake_sent = true,
+                            Err(error) if !self.observer_lost() => {
+                                let confirmed = self.inventory(browser).await.map_err(|err| {
+                                    cdp_diagnostic(ExtensionStartupStage::ListTargets, &err)
+                                })?;
+                                if !self.observer_lost()
+                                    && confirmed.iter().any(|t| t.target_id() == tab_id)
+                                {
+                                    return Err(cdp_diagnostic(
+                                        ExtensionStartupStage::WakeExtension,
+                                        &error,
+                                    ));
+                                }
+                                break WaitExit::Refresh(confirmed);
+                            }
+                            Err(_) => break WaitExit::ObserverLost,
+                        }
                     }
-                    if !wake_sent && state.observer.is_none() {
-                        return Err(ProtocolError::unconfirmed());
+                    WaitOutcome::ObserverLost => break WaitExit::ObserverLost,
+                    WaitOutcome::Worker(worker) => break WaitExit::Worker(worker),
+                }
+            };
+
+            match wait {
+                WaitExit::Worker(worker) => {
+                    self.set_stage(ExtensionStartupStage::AttachWorker);
+                    match self
+                        .attach(Attach::Worker, Some(&worker), Some(browser))
+                        .await
+                    {
+                        Ok(session) => {
+                            self.retire_observer(browser).await;
+                            return Ok(session);
+                        }
+                        Err(error) => {
+                            let confirmed = self.inventory(browser).await.map_err(|err| {
+                                cdp_diagnostic(ExtensionStartupStage::ListTargets, &err)
+                            })?;
+                            let still_present = confirmed.iter().any(|t| t.target_id() == worker);
+                            let invalidated =
+                                self.lock().worker_target.as_deref() != Some(worker.as_str());
+                            if worker_recovered || (still_present && !invalidated) {
+                                self.retire_observer(browser).await;
+                                return Err(cdp_diagnostic(
+                                    ExtensionStartupStage::AttachWorker,
+                                    &error,
+                                ));
+                            }
+                            worker_recovered = true;
+                            wake_sent = false;
+                            {
+                                let mut state = self.lock();
+                                if state.worker_target.as_deref() == Some(worker.as_str()) {
+                                    state.worker_target = None;
+                                }
+                            }
+                            self.retire_observer(browser).await;
+                            targets = confirmed;
+                        }
                     }
                 }
-                self.changed.notified().await;
-            };
-            self.retire_observer(browser).await;
-            if let Some(worker) = worker {
-                return self
-                    .attach(Attach::Worker, Some(&worker), Some(browser))
-                    .await;
+                WaitExit::Refresh(confirmed) => {
+                    self.retire_observer(browser).await;
+                    targets = confirmed;
+                }
+                WaitExit::ObserverLost => {
+                    self.retire_observer(browser).await;
+                    targets = self
+                        .inventory(browser)
+                        .await
+                        .map_err(|err| cdp_diagnostic(ExtensionStartupStage::ListTargets, &err))?;
+                }
             }
-            targets = self.inventory(browser).await?;
         }
     }
 
@@ -310,20 +477,24 @@ impl ExtensionClient {
             .is_some_and(|observer| observer.lost)
     }
 
+    async fn detach_best_effort(&self, session: &str, parent: Option<&str>) {
+        let _ = self
+            .wire
+            .request(
+                "Target.detachFromTarget",
+                json!({ "sessionId": session }),
+                parent,
+            )
+            .await;
+    }
+
     async fn retire_observer(&self, browser: &str) {
         let observer = self.lock().observer.take();
         if let Some(observer) = observer
             && let Some(id) = observer.session
         {
             // A temporary observer page can disappear concurrently with detach.
-            let _ = self
-                .wire
-                .request(
-                    "Target.detachFromTarget",
-                    json!({ "sessionId": id }),
-                    Some(browser),
-                )
-                .await;
+            self.detach_best_effort(&id, Some(browser)).await;
         }
     }
 
@@ -348,7 +519,9 @@ impl ExtensionClient {
             .browser
             .as_deref()
             .is_some_and(|id| channel == Some(id));
-        if let Some(observer) = state.observer.as_mut() {
+        if state.worker.is_none()
+            && let Some(observer) = state.observer.as_mut()
+        {
             let detached = method == Some("Target.detachedFromTarget")
                 && observer
                     .session
@@ -358,7 +531,6 @@ impl ExtensionClient {
                 && text_field(params, "targetId") == Some(&observer.target);
             if browser_event && (detached || destroyed) {
                 observer.lost = true;
-                state.worker_target = None;
                 self.changed.notify_one();
             } else if !observer.lost
                 && observer
@@ -392,33 +564,52 @@ impl ExtensionClient {
             .worker
             .as_deref()
             .is_some_and(|id| channel == Some(id));
-        if (method == Some("Target.detachedFromTarget")
-            && text_field(params, "sessionId").is_some_and(|id| {
-                (channel.is_none() && state.browser.as_deref() == Some(id))
-                    || (browser_event && state.worker.as_deref() == Some(id))
-            }))
-            || (browser_event
-                && method == Some("Target.targetDestroyed")
-                && state
-                    .worker_target
-                    .as_deref()
-                    .is_some_and(|id| text_field(params, "targetId") == Some(id)))
-            || (worker_event
-                && matches!(
-                    method,
-                    Some(
-                        "Inspector.targetCrashed"
-                            | "Inspector.detached"
-                            | "Runtime.executionContextsCleared"
-                    )
-                ))
+        let abort_reason = if method == Some("Target.detachedFromTarget")
+            && channel.is_none()
+            && text_field(params, "sessionId")
+                .is_some_and(|id| state.browser.as_deref() == Some(id))
         {
+            Some(ExtensionFailureReason::BrowserSessionDetached)
+        } else if browser_event
+            && method == Some("Target.detachedFromTarget")
+            && text_field(params, "sessionId").is_some_and(|id| state.worker.as_deref() == Some(id))
+        {
+            Some(ExtensionFailureReason::WorkerSessionDetached)
+        } else if browser_event
+            && method == Some("Target.targetDestroyed")
+            && state
+                .worker_target
+                .as_deref()
+                .is_some_and(|id| text_field(params, "targetId") == Some(id))
+        {
+            if state.worker.is_some() {
+                Some(ExtensionFailureReason::WorkerTargetDestroyed)
+            } else {
+                // Before attaching to a worker, target turnover stays inside the
+                // bounded readiness phase so we can observe/wake a fresh worker.
+                state.worker_target = None;
+                self.changed.notify_one();
+                None
+            }
+        } else if worker_event {
+            match method {
+                Some("Inspector.targetCrashed") => Some(ExtensionFailureReason::WorkerCrashed),
+                Some("Inspector.detached") => Some(ExtensionFailureReason::WorkerDetached),
+                Some("Runtime.executionContextsCleared") => {
+                    Some(ExtensionFailureReason::WorkerContextCleared)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(reason) = abort_reason {
+            let stage = state.stage;
             drop(state);
-            self.invalidate();
+            self.invalidate(stage, reason);
             return;
         }
         if browser_event
-            && state.observer.is_none()
             && method == Some("Target.targetCreated")
             && let Some(info) = params
                 .get("targetInfo")
@@ -426,17 +617,20 @@ impl ExtensionClient {
                 .and_then(TargetInfo::parse)
             && self.is_worker(&info)
         {
-            if state.worker.is_some() && state.worker_target.as_deref() != Some(info.target_id()) {
-                drop(state);
-                self.invalidate();
-                return;
-            } else {
+            if state.worker.is_some() {
+                if state.worker_target.as_deref() != Some(info.target_id()) {
+                    let stage = state.stage;
+                    drop(state);
+                    self.invalidate(stage, ExtensionFailureReason::WorkerTargetReplaced);
+                    return;
+                }
+            } else if state.observer.is_none() {
                 state.worker_target = Some(info.target_id().into());
                 self.changed.notify_one();
             }
         }
         let mut accepted = None;
-        let mut invalid = false;
+        let mut invalid = None;
         if worker_event
             && method == Some("Runtime.bindingCalled")
             && text_field(params, "name") == Some(EVENT_BINDING)
@@ -449,20 +643,21 @@ impl ExtensionClient {
                         match self.accept_event(&mut state, event) {
                             EventOutcome::Emit(event) => accepted = Some(event),
                             EventOutcome::Ignore => {}
-                            EventOutcome::Invalid => invalid = true,
+                            EventOutcome::Invalid(reason) => invalid = Some(reason),
                         }
                     } else if state.bootstrap.len() < MAX_BOOTSTRAP_EVENTS {
                         state.bootstrap.push(event);
                     } else {
-                        invalid = true;
+                        invalid = Some(ExtensionFailureReason::BootstrapEventOverflow);
                     }
                 }
-                _ => invalid = true,
+                _ => invalid = Some(ExtensionFailureReason::BindingMalformed),
             }
         }
+        let stage = state.stage;
         drop(state);
-        if invalid {
-            self.invalidate();
+        if let Some(reason) = invalid {
+            self.invalidate(stage, reason);
         } else if let Some(event) = accepted
             && !self.lifecycle.cancel.is_cancelled()
         {
@@ -472,8 +667,11 @@ impl ExtensionClient {
 
     fn accept_event(&self, state: &mut State, event: NativeEvent) -> EventOutcome {
         if let Some((epoch, sequence)) = state.sequence.as_mut() {
-            if event.epoch != *epoch || event.sequence > sequence.saturating_add(1) {
-                return EventOutcome::Invalid;
+            if event.epoch != *epoch {
+                return EventOutcome::Invalid(ExtensionFailureReason::EpochChanged);
+            }
+            if event.sequence > sequence.saturating_add(1) {
+                return EventOutcome::Invalid(ExtensionFailureReason::SequenceGap);
             }
             if event.sequence > *sequence {
                 *sequence = event.sequence;
@@ -483,9 +681,16 @@ impl ExtensionClient {
         EventOutcome::Ignore
     }
 
-    fn invalidate(&self) {
+    fn invalidate(&self, stage: ExtensionStartupStage, reason: ExtensionFailureReason) {
         self.lifecycle
-            .stop(ProxyExitReason::NativeClientAborted.into());
+            .abort_extension(ExtensionStartupDiagnostic { stage, reason });
+    }
+
+    fn record_hello_failure(&self, method: &str, reason: ExtensionFailureReason) -> ProtocolError {
+        if method == "hello" {
+            self.lock().hello_failure = Some(reason);
+        }
+        ProtocolError::unconfirmed()
     }
 
     async fn call(
@@ -518,42 +723,55 @@ impl ExtensionClient {
 
     fn accept_reply(&self, method: &str, mut reply: Value) -> Result<Value, ProtocolError> {
         if reply.get("exceptionDetails").is_some() {
-            return Err(ProtocolError::unconfirmed());
+            return Err(self.record_hello_failure(method, ExtensionFailureReason::NativeException));
         }
-        let mut observation = reply
-            .get_mut("result")
-            .and_then(|result| result.get_mut("value"))
-            .map(Value::take)
-            .ok_or_else(ProtocolError::unconfirmed)?;
+        let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut) else {
+            return Err(self.record_hello_failure(method, ExtensionFailureReason::InvalidResponse));
+        };
+        if method == "hello" && result.get("type").and_then(Value::as_str) == Some("undefined") {
+            return Err(self.record_hello_failure(method, ExtensionFailureReason::BridgeMissing));
+        }
+        let Some(mut observation) = result.get_mut("value").map(Value::take) else {
+            return Err(self.record_hello_failure(method, ExtensionFailureReason::InvalidResponse));
+        };
         // Keep a JSON null native value distinct from an omitted value.
         let native_value = observation
             .as_object_mut()
             .and_then(|value| value.remove("value"));
-        let observed: Observation =
-            serde_json::from_value(observation).map_err(|_| ProtocolError::unconfirmed())?;
+        let Ok(observed) = serde_json::from_value::<Observation>(observation) else {
+            return Err(self.record_hello_failure(method, ExtensionFailureReason::InvalidResponse));
+        };
         if observed.epoch.is_empty() || observed.started_sequence > observed.sequence {
-            return Err(ProtocolError::unconfirmed());
+            return Err(self.record_hello_failure(method, ExtensionFailureReason::InvalidResponse));
         }
         let mut emit = Vec::new();
-        let mut invalid = false;
+        let mut invalid = None;
+        let stage;
         {
             let mut state = self.lock();
+            stage = state.stage;
             if let Some((epoch, sequence)) = state.sequence.as_ref() {
-                if *epoch != observed.epoch || observed.sequence > *sequence {
-                    invalid = true;
+                if *epoch != observed.epoch {
+                    invalid = Some(ExtensionFailureReason::EpochChanged);
+                } else if observed.sequence > *sequence {
+                    invalid = Some(ExtensionFailureReason::ResponseSequenceAhead);
                 }
             } else if method == "hello" && observed.ok {
                 let Some(value) = native_value.as_ref() else {
+                    state.hello_failure = Some(ExtensionFailureReason::InvalidResponse);
                     return Err(ProtocolError::unconfirmed());
                 };
+                if value.get("protocol").and_then(Value::as_u64) != Some(1) {
+                    state.hello_failure = Some(ExtensionFailureReason::ProtocolMismatch);
+                    return Err(ProtocolError::unconfirmed());
+                }
                 let capabilities = value.get("capabilities").and_then(Value::as_array);
-                if value.get("protocol").and_then(Value::as_u64) != Some(1)
-                    || !["windows", "tabs", "events"].iter().all(|capability| {
-                        capabilities.is_some_and(|list| {
-                            list.iter().any(|item| item.as_str() == Some(capability))
-                        })
+                if !["windows", "tabs", "events"].iter().all(|capability| {
+                    capabilities.is_some_and(|list| {
+                        list.iter().any(|item| item.as_str() == Some(capability))
                     })
-                {
+                }) {
+                    state.hello_failure = Some(ExtensionFailureReason::CapabilityMissing);
                     return Err(ProtocolError::unconfirmed());
                 }
                 state.sequence = Some((observed.epoch, observed.sequence));
@@ -561,18 +779,21 @@ impl ExtensionClient {
                     match self.accept_event(&mut state, event) {
                         EventOutcome::Emit(event) => emit.push(event),
                         EventOutcome::Ignore => {}
-                        EventOutcome::Invalid => {
-                            invalid = true;
+                        EventOutcome::Invalid(reason) => {
+                            invalid = Some(reason);
                             break;
                         }
                     }
                 }
+            } else if method == "hello" {
+                state.hello_failure = Some(ExtensionFailureReason::NativeOperationFailed);
+                return Err(ProtocolError::unconfirmed());
             } else {
                 return Err(ProtocolError::unconfirmed());
             }
         }
-        if invalid {
-            self.invalidate();
+        if let Some(reason) = invalid {
+            self.invalidate(stage, reason);
             return Err(ProtocolError::unconfirmed());
         }
         for event in emit {
@@ -582,9 +803,13 @@ impl ExtensionClient {
             (self.notify)(&event);
         }
         if !observed.ok || self.lifecycle.cancel.is_cancelled() {
-            return Err(ProtocolError::unconfirmed());
+            return Err(
+                self.record_hello_failure(method, ExtensionFailureReason::NativeOperationFailed)
+            );
         }
-        native_value.ok_or_else(ProtocolError::unconfirmed)
+        native_value.ok_or_else(|| {
+            self.record_hello_failure(method, ExtensionFailureReason::InvalidResponse)
+        })
     }
 
     pub(crate) async fn window(
@@ -637,45 +862,52 @@ impl ExtensionClient {
                 )
                 .await;
             if let Some(browser) = browser.as_deref() {
-                let _ = self
-                    .wire
-                    .request(
-                        "Target.detachFromTarget",
-                        json!({ "sessionId": worker }),
-                        Some(browser),
-                    )
-                    .await;
+                self.detach_best_effort(&worker, Some(browser)).await;
             }
         }
         if let Some(observer) = observer
             && let Some(browser) = browser.as_deref()
         {
-            let _ = self
-                .wire
-                .request(
-                    "Target.detachFromTarget",
-                    json!({ "sessionId": observer }),
-                    Some(browser),
-                )
-                .await;
+            self.detach_best_effort(&observer, Some(browser)).await;
         }
         if let Some(browser) = browser {
-            let _ = self
-                .wire
-                .request(
-                    "Target.detachFromTarget",
-                    json!({ "sessionId": browser }),
-                    None,
-                )
-                .await;
+            self.detach_best_effort(&browser, None).await;
         }
     }
+}
+
+enum WaitOutcome {
+    Worker(String),
+    ObserverLost,
+    NeedWake(String),
+}
+
+enum WaitExit {
+    Worker(String),
+    ObserverLost,
+    Refresh(Vec<TargetInfo>),
 }
 
 enum EventOutcome {
     Emit(NativeEvent),
     Ignore,
-    Invalid,
+    Invalid(ExtensionFailureReason),
+}
+
+fn cdp_failure_reason(error: &ProtocolError) -> ExtensionFailureReason {
+    ExtensionFailureReason::CdpRequestFailed {
+        code: error.provider_code(),
+    }
+}
+
+fn cdp_diagnostic(
+    stage: ExtensionStartupStage,
+    error: &ProtocolError,
+) -> ExtensionStartupDiagnostic {
+    ExtensionStartupDiagnostic {
+        stage,
+        reason: cdp_failure_reason(error),
+    }
 }
 
 fn session_id(value: &Value) -> Result<&str, ProtocolError> {

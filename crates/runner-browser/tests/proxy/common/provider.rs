@@ -232,6 +232,8 @@ pub struct Browser {
     pub bootstrap_events: usize,
     pub ready: bool,
     pub wake: bool,
+    pub worker_id: String,
+    pub bridge_missing: bool,
     pub emit_after_attach: Option<(String, Value)>,
 }
 
@@ -259,6 +261,8 @@ impl Browser {
             bootstrap_events: 0,
             ready: true,
             wake: true,
+            worker_id: "WORKER".into(),
+            bridge_missing: false,
             emit_after_attach: None,
         };
         browser.put("BROWSER", "browser", "", -1, -1, None);
@@ -556,7 +560,7 @@ impl Browser {
         let bindings: Vec<_> = self
             .sessions
             .iter()
-            .filter(|(_, session)| session.target == "WORKER")
+            .filter(|(_, session)| session.target == self.worker_id)
             .map(|(id, _)| id.clone())
             .collect();
         for session in bindings {
@@ -820,8 +824,19 @@ impl Browser {
                 self.reply(&command, json!({}));
             }
             "Extensions.triggerAction" => {
+                if let Some(target_id) = params["targetId"].as_str()
+                    && !self.targets.contains_key(target_id)
+                {
+                    self.error(&command, -32000, "No target with given id", Value::Null);
+                    return;
+                }
                 if self.wake {
                     self.ready = true;
+                    if !self.targets.contains_key(&self.worker_id) {
+                        let id = self.worker_id.clone();
+                        let url = format!("chrome-extension://{RUNTIME_ID}/background.js");
+                        self.put(&id, "service_worker", &url, -1, -1, None);
+                    }
                     for session in self.readiness.clone() {
                         self.readiness_event(&session, true);
                     }
@@ -984,7 +999,7 @@ impl Browser {
             {
                 "scriptURL": format!("chrome-extension://{RUNTIME_ID}/background.js"),
                 "runningStatus": if ready {"running"} else {"stopped"},
-                "targetId": "WORKER"
+                "targetId": self.worker_id
             }
         ]}), Some(session.into()));
     }
@@ -996,7 +1011,7 @@ impl Browser {
                 .strip_prefix("globalThis.__okouBrowser?.invoke(")?
                 .strip_suffix(')')
         });
-        let Some(request) = request.filter(|_| target == "WORKER") else {
+        let Some(request) = request.filter(|_| target == self.worker_id) else {
             self.reply(
                 command,
                 json!({"result": {"type": "string", "value": expression}}),
@@ -1004,6 +1019,10 @@ impl Browser {
             return;
         };
         let request: Value = serde_json::from_str(request).unwrap();
+        if self.bridge_missing && request["method"].as_str() == Some("hello") {
+            self.reply(command, json!({"result": {"type": "undefined"}}));
+            return;
+        }
         let value = match request["method"].as_str().unwrap() {
             "hello" => {
                 for _ in 0..self.bootstrap_events {

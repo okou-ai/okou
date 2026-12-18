@@ -10,12 +10,12 @@ mod tests;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use runner_browser::{
-    AllowAllPolicy, ProxyConfig, ProxyExitReason, ProxyLimits, TimedProxyExit, UpstreamConnector,
-    WindowProxy,
+    AllowAllPolicy, ProxyConfig, ProxyExitReason, ProxyLimits, ProxyStartupError, TimedProxyExit,
+    UpstreamConnector, WindowProxy,
 };
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_provider::HttpClient;
@@ -277,6 +277,7 @@ impl Run {
             policy: Arc::new(AllowAllPolicy),
         };
         let proxy = {
+            let started_at = Instant::now();
             let start = WindowProxy::start(
                 &binding.cdp_url,
                 config,
@@ -288,12 +289,31 @@ impl Run {
                 Ok(Ok(proxy)) => Arc::new(proxy),
                 Ok(Err(error)) => {
                     admission.check(budget)?;
-                    tracing::warn!(
-                        run_id = %self.id,
-                        instance_id = %binding.instance_id,
-                        reason = ?error,
-                        "Browser proxy startup failed",
-                    );
+                    let elapsed_ms =
+                        u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    match error {
+                        ProxyStartupError::ExtensionUnavailable(diagnostic) => {
+                            tracing::warn!(
+                                run_id = %self.id,
+                                instance_id = %binding.instance_id,
+                                reason = "ExtensionUnavailable",
+                                stage = diagnostic.stage.as_str(),
+                                detail = diagnostic.reason.as_str(),
+                                cdp_code = diagnostic.reason.cdp_code(),
+                                elapsed_ms,
+                                "Browser proxy startup failed",
+                            );
+                        }
+                        other => {
+                            tracing::warn!(
+                                run_id = %self.id,
+                                instance_id = %binding.instance_id,
+                                reason = ?other,
+                                elapsed_ms,
+                                "Browser proxy startup failed",
+                            );
+                        }
+                    }
                     return Err(unavailable());
                 }
                 Err(error) => {
