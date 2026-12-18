@@ -218,6 +218,36 @@ test.each([
     title: "Carbon Fiber",
     slug: "carbon-fiber",
   },
+  {
+    category: "Product & Material",
+    title: "Natural Wood",
+    slug: "natural-wood",
+  },
+  {
+    category: "Product & Material",
+    title: "Grained Leather",
+    slug: "grained-leather",
+  },
+  {
+    category: "Product & Material",
+    title: "Frosted Glass",
+    slug: "frosted-glass",
+  },
+  {
+    category: "Product & Material",
+    title: "Silk Satin",
+    slug: "silk-satin",
+  },
+  {
+    category: "Product & Material",
+    title: "Pearlescent Finish",
+    slug: "pearlescent-finish",
+  },
+  {
+    category: "Product & Material",
+    title: "Embossed Paper",
+    slug: "embossed-paper",
+  },
 ])(
   "$category sends $title with the original brief",
   async ({ category, title, slug }) => {
@@ -251,15 +281,14 @@ test.each([
   },
 );
 
-test("Product & Material shows the twelve styles in order", async () => {
+test("Product & Material shows the eighteen styles in order", async () => {
   await setupImagePage();
   const panel = await openCreateTab("Image");
   const picker = within(panel);
   const allTitles = picker.getAllByLabelText(/^Use template /u).map((card) => {
     return card.textContent;
   });
-  const expectedBatchTitles = [
-    "Screen Print",
+  const productMaterialOrder = [
     "Precision Minimalism",
     "Functional Design",
     "Glassmorphism",
@@ -272,7 +301,14 @@ test("Product & Material shows the twelve styles in order", async () => {
     "Fluted Glass",
     "Soft Textile",
     "Carbon Fiber",
+    "Natural Wood",
+    "Grained Leather",
+    "Frosted Glass",
+    "Silk Satin",
+    "Pearlescent Finish",
+    "Embossed Paper",
   ];
+  const expectedBatchTitles = ["Screen Print", ...productMaterialOrder];
   expect(
     expectedBatchTitles.map((title) => {
       return [
@@ -287,6 +323,9 @@ test("Product & Material shows the twelve styles in order", async () => {
       return [title, 1];
     }),
   );
+  expect(allTitles.slice(-productMaterialOrder.length)).toStrictEqual(
+    productMaterialOrder,
+  );
   const tabs = await picker.findByRole("tablist", {
     name: "Filter by category",
   });
@@ -298,20 +337,7 @@ test("Product & Material shows the twelve styles in order", async () => {
     productMaterial.getAllByLabelText(/^Use template /u).map((card) => {
       return card.textContent;
     }),
-  ).toStrictEqual([
-    "Precision Minimalism",
-    "Functional Design",
-    "Glassmorphism",
-    "Cyber Minimalism",
-    "Liquid Metal",
-    "Anodized Aluminium",
-    "Brushed Metal",
-    "Glazed Ceramic",
-    "Translucent Resin",
-    "Fluted Glass",
-    "Soft Textile",
-    "Carbon Fiber",
-  ]);
+  ).toStrictEqual(productMaterialOrder);
   expect(
     productMaterial.queryByLabelText("Use template Screen Print"),
   ).not.toBeInTheDocument();

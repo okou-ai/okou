@@ -582,6 +582,18 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/64ec6066-218d-4091-9199-27967539ad23/template-card-illustration-soft-textile-512.jpg",
   "carbon-fiber":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c27a752b-cc93-4a1e-9100-b1bc0abd60c2/template-card-illustration-carbon-fiber-512.jpg",
+  "natural-wood":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/e1e347fe-86c6-47ac-8b5e-161a7081c57b/template-card-illustration-natural-wood-512.jpg",
+  "grained-leather":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/14229547-e047-42c5-a804-bd200cbdd657/template-card-illustration-grained-leather-512.jpg",
+  "frosted-glass":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c0605354-cde1-46f9-bf65-9c53f164375f/template-card-illustration-frosted-glass-512.jpg",
+  "silk-satin":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/1cfd3e5a-6fc2-4022-82c9-dc515096e9b7/template-card-illustration-silk-satin-512.jpg",
+  "pearlescent-finish":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b32c95d9-05ea-4401-9eb3-ba323d91e47f/template-card-illustration-pearlescent-finish-512.jpg",
+  "embossed-paper":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/dafff7e5-a444-4531-90f2-57456011caa3/template-card-illustration-embossed-paper-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -873,6 +885,42 @@ export const PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplat
       "carbon-fiber",
       "Carbon Fiber",
       "carbon-fiber.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "natural-wood",
+      "Natural Wood",
+      "ref-natural-wood-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "grained-leather",
+      "Grained Leather",
+      "ref-grained-leather-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "frosted-glass",
+      "Frosted Glass",
+      "ref-frosted-glass-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "silk-satin",
+      "Silk Satin",
+      "ref-silk-satin-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "pearlescent-finish",
+      "Pearlescent Finish",
+      "ref-pearlescent-finish-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "embossed-paper",
+      "Embossed Paper",
+      "ref-embossed-paper-cube.png",
       PRODUCT_MATERIAL_IMAGE_SIZE,
     ),
   ];
