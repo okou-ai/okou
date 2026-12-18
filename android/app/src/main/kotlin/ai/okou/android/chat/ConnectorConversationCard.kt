@@ -8,6 +8,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Policy
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -266,7 +267,7 @@ internal fun ConnectorCardFooter(
     val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
     val sendingFollowup = followup == FollowupState.Sending
     val actionLabel =
-        if (retryFollowup || sendingFollowup) R.string.conversation_action_continue else button
+        if (retryFollowup || sendingFollowup) UiR.string.conversation_action_continue else button
     val showButton =
         actionLabel != null &&
             (retryFollowup ||
@@ -285,9 +286,9 @@ internal fun ConnectorCardFooter(
         )
             ?: when (phase) {
                 Phase.Reading ->
-                    if (hasDetails) ActionStatusNote(R.string.conversation_action_checking)
+                    if (hasDetails) ActionStatusNote(UiR.string.conversation_action_checking)
                     else null
-                Phase.ReadFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
+                Phase.ReadFailed -> ActionStatusNote(UiR.string.conversation_action_check_failed)
                 Phase.ApplyFailed ->
                     ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
                 Phase.Applied -> ActionStatusNote(applied)
@@ -307,8 +308,8 @@ internal fun ConnectorCardFooter(
     if (showButton) {
         val idleLabel = stringResource(actionLabel)
         val savingLabel = stringResource(R.string.chat_connector_saving)
-        val continueLabel = stringResource(R.string.conversation_action_continue)
-        val sendingLabel = stringResource(R.string.composer_sending)
+        val continueLabel = stringResource(UiR.string.conversation_action_continue)
+        val sendingLabel = stringResource(UiR.string.composer_sending)
         val displayedLabel =
             when {
                 sendingFollowup -> sendingLabel
@@ -317,7 +318,7 @@ internal fun ConnectorCardFooter(
             }
         val layoutLabels =
             when {
-                actionLabel == R.string.conversation_action_continue ->
+                actionLabel == UiR.string.conversation_action_continue ->
                     listOf(continueLabel, sendingLabel)
                 appliesInline -> listOf(idleLabel, savingLabel, continueLabel, sendingLabel)
                 else -> emptyList()

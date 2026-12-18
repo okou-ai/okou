@@ -38,7 +38,7 @@ final class MailDraftCardTests: XCTestCase {
   }
 
   func testExplicitSendPublishesTheProviderResultAndReadRefreshDoesNotResend() async throws {
-    for status in ["sending", "sent", "deleted"] {
+    for status in ["queued", "sending", "sent", "deleted"] {
       let fixture = MailDraftHTTPFixture()
       fixture.state.withLock {
         $0.sendResult = status

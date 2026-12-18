@@ -160,6 +160,7 @@ class HostedPresentation(val url: HttpUrl, val remainingRetries: Int)
 data class ViewerPageChrome(
     val saveResult: ArtifactSaveResult? = null,
     val sharing: Boolean = false,
+    val opening: Boolean = false,
     val shareSnackbar: SnackbarHostState? = null,
     val startupLoading: Boolean? = null,
     val edgeOverlay: (@Composable BoxScope.() -> Unit)? = null,

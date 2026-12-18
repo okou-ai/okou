@@ -79,7 +79,15 @@ impl Harness {
     }
 
     pub async fn recover(provider: Provider) -> Self {
-        let previous = provider.join().await;
+        Self::recover_with(provider, |_| {}).await
+    }
+
+    pub async fn recover_with(
+        provider: Provider,
+        edit: impl FnOnce(&mut provider::Browser),
+    ) -> Self {
+        let mut previous = provider.join().await;
+        edit(&mut previous);
         let (local, upstream) = tokio::io::duplex(64 * 1024);
         let provider = Provider::resume(upstream, previous);
         let connector = Connector(Mutex::new(Some(local)));

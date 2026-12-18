@@ -4,6 +4,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.chat.CodexResetModel.Phase
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -56,7 +57,7 @@ internal fun CodexResetCard(
                 accountStatus
                     ?: if (account == null) R.string.conversation_reset_unsupported else null
             Phase.Reading -> accountStatus
-            Phase.ReadFailed -> R.string.conversation_action_check_failed
+            Phase.ReadFailed -> UiR.string.conversation_action_check_failed
             Phase.Applying -> null
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->

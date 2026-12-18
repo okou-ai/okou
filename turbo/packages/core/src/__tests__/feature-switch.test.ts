@@ -21,6 +21,7 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.EnterprisePlanCard,

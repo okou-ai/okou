@@ -1,6 +1,5 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
-import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
 import { db$, writeDb$, type Db } from "../external/db";
 import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
@@ -21,7 +20,6 @@ import {
   validateNotionEventConfigForConnector$,
 } from "./notion-automation-preparation.service";
 import { builtInWorkflow, builtinCronBindings } from "./builtin-workflows";
-import { waitUntil } from "../context/wait-until";
 import {
   workflowAutomationSnapshot,
   workflowAutomationSnapshotColumns,
@@ -3418,14 +3416,11 @@ export const deleteWorkflowAutomation$ = command(
       .delete(workflowAutomations)
       .where(eq(workflowAutomations.id, owned.automation.id));
     signal.throwIfAborted();
-    const revokedPublications = await set(
+    await set(
       revokeDeletedWorkflowAutomationInputs$,
       { orgId: args.orgId, automationId: owned.automation.id },
       signal,
     );
-    for (const publication of revokedPublications) {
-      waitUntil(set(projectCommittedChatThreadSearch$, publication, signal));
-    }
     signal.throwIfAborted();
     await set(
       reconcileAutomationEventWatches$,

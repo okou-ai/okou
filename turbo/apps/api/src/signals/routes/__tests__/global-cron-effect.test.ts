@@ -4457,16 +4457,26 @@ describe("archived thread sharing", () => {
   it("shares a selected message from archived history with an anonymous reader", async () => {
     const operator = await setupApp({
       context,
-      routes: cronSnapshotChatEventsRoutes,
+      routes: [
+        ...cronProjectChatEventSearchRoutes,
+        ...cronSnapshotChatEventsRoutes,
+      ],
       isolatePg: true,
     });
     setupVisibilityStorage();
     const owner = createBddApi(context).user();
     const { threadId, eventId, content } = await threadWithMessage(owner);
     await flushWaitUntilForTest();
+    const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+    await accept(
+      operator(cronProjectChatEventSearchContract).project({
+        headers: cronHeaders,
+      }),
+      [200],
+    );
     const archived = await accept(
       operator(cronSnapshotChatEventsContract).snapshot({
-        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        headers: cronHeaders,
       }),
       [200],
     );
@@ -4939,6 +4949,7 @@ describe("Morning Brief dispatch", () => {
         context,
         routes: [
           ...cronProactiveRoutes,
+          ...cronProjectChatEventSearchRoutes,
           ...cronCompactChatThreadSnapshotsRoutes,
         ],
         isolatePg: true,
@@ -4959,6 +4970,12 @@ describe("Morning Brief dispatch", () => {
       const removed = await chats.createThread(actor, { model: null });
       await expect(compact()).resolves.toMatchObject({ scopes: 1 });
       await dispatchMorningBrief();
+      await accept(
+        operator(cronProjectChatEventSearchContract).project({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
       createRouteMocks(context).clerk.session(
         member.userId,
         member.orgId,

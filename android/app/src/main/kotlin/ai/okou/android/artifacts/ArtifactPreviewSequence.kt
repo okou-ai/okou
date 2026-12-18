@@ -340,9 +340,11 @@ private fun ArtifactPreviewSequenceContent(
     }
     val toolbarSave = if (presentation) null else original?.let { { export.save(it) } }
     val toolbarShare = if (presentation) null else export.share
+    val toolbarOpenWith = if (presentation) null else export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
     val hasMediaActions =
         toolbarSource != null ||
+            toolbarOpenWith != null ||
             toolbarShare != null ||
             toolbarSave != null ||
             linkSource != null ||
@@ -369,7 +371,10 @@ private fun ArtifactPreviewSequenceContent(
                     ) { links ->
                         ImageViewerToolbar(
                             backLabel,
-                            onBack,
+                            onBack = {
+                                export.leavePreview()
+                                onBack()
+                            },
                             wide,
                             expanded,
                             toggle,
@@ -388,6 +393,7 @@ private fun ArtifactPreviewSequenceContent(
                             wideDetailInset = !fullViewport,
                             startupBackFocus = standalone?.startupBackFocus,
                             onOpenInBrowser = onOpenInBrowser,
+                            onOpenWith = toolbarOpenWith,
                         )
                     }
                 },
@@ -413,6 +419,7 @@ private fun ArtifactPreviewSequenceContent(
                     ViewerPageChrome(
                         saveResult = export.result.takeIf { active },
                         sharing = active && export.sharing,
+                        opening = active && export.opening,
                         shareSnackbar = export.snackbar.takeIf { active },
                         startupLoading = standalone?.startupLoading?.takeIf { active },
                         edgeOverlay =
@@ -637,6 +644,8 @@ private fun ArtifactPreviewSequenceContent(
                                         model.previewStore.consumeZipReturnFocus(pendingZipReturn)
                                     }
                                 },
+                                onOpenWith = toolbarOpenWith.takeIf { active },
+                                openWithEnabled = export.enabled,
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {

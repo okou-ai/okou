@@ -28,6 +28,12 @@ include(":core:database")
 
 include(":core:api")
 
+include(":core:api-common")
+
+include(":core:api-push")
+
+include(":core:api-remote-devices")
+
 include(":core:auth")
 
 include(":core:markdown")
@@ -43,6 +49,8 @@ include(":core:ui")
 include(":feature:artifacts")
 
 include(":feature:connectors")
+
+include(":feature:remote-devices")
 
 include(":feature:settings")
 

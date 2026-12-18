@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">नई चैट</string>
+    <string name="shortcut_new_chat_long">नई चैट शुरू करें</string>
+    <string name="shortcut_voice_short">वॉइस इनपुट</string>
+    <string name="shortcut_voice_long">वॉइस इनपुट शुरू करें</string>
+    <string name="shortcut_camera_short">फ़ोटो लें</string>
+    <string name="shortcut_camera_long">Okou के लिए फ़ोटो लें</string>
+    <string name="shortcut_disabled_message">यह शॉर्टकट उपलब्ध नहीं है</string>
+    <string name="qs_tile_new_chat_label">Okou चैट</string>
+    <string name="qs_tile_new_chat_subtitle">नई चैट</string>
+    <string name="qs_tile_voice_label">Okou वॉइस</string>
+    <string name="qs_tile_voice_subtitle">वॉइस इनपुट</string>
+    <string name="widget_quick_capture_label">त्वरित कैप्चर</string>
+    <string name="widget_quick_capture_description">होम या लॉक स्क्रीन से नई चैट शुरू करें, आवाज़ रिकॉर्ड करें, फ़ोटो लें या खोजें।</string>
+    <string name="widget_status_chats_label">स्थिति और चैट</string>
+    <string name="widget_status_chats_description">अपठित परिणाम, चल रही चैट देखें और हाल की बातचीत पर तुरंत लौटें।</string>
+    <string name="widget_prompt_placeholder">मैं क्या मदद कर सकता हूँ?</string>
+    <string name="widget_action_voice">वॉइस</string>
+    <string name="widget_action_camera">कैमरा</string>
+    <string name="widget_action_photos">फ़ोटो</string>
+    <string name="widget_action_files">फ़ाइलें</string>
+    <string name="widget_action_search">खोजें</string>
+    <string name="widget_nothing_running">कुछ भी चल नहीं रहा</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d अपठित</item>
+        <item quantity="other">%d अपठित</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d चल रहा</item>
+        <item quantity="other">%d चल रहे</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
+    <string name="widget_updated_at">अपडेट: %1$s</string>
+    <string name="widget_empty_chats">यहाँ अपडेट देखने के लिए चैट शुरू करें</string>
+    <string name="widget_signed_out_title">Okou में साइन इन करें</string>
+    <string name="widget_signed_out_subtitle">आपकी चैट यहाँ दिखाई देंगी</string>
+    <string name="widget_open_okou">Okou खोलें</string>
+    <string name="widget_status_unread_row">अपठित</string>
+    <string name="widget_status_working_row">चल रहा है</string>
+</resources>

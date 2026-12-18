@@ -172,15 +172,13 @@ impl NodeConfig {
     }
 
     pub fn resolved_credential(&self) -> Option<String> {
-        env_non_empty("OKOU_NODE_TOKEN")
-            .or_else(|| env_non_empty("OKOU_GATEWAY_TOKEN"))
-            .or_else(|| {
-                self.host_credential
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    .map(str::to_string)
-            })
+        env_non_empty("OKOU_NODE_TOKEN").or_else(|| {
+            self.host_credential
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
     }
 
     pub fn resolved_client_id(
@@ -192,10 +190,7 @@ impl NodeConfig {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string)
-            .or_else(|| {
-                env_non_empty("OKOU_NODE_CLIENT_ID")
-                    .or_else(|| env_non_empty("OKOU_GATEWAY_CLIENT_ID"))
-            })
+            .or_else(|| env_non_empty("OKOU_NODE_CLIENT_ID"))
             .or_else(|| default_client_id_for_issuer(issuer).map(str::to_string))
     }
 
@@ -206,9 +201,7 @@ impl NodeConfig {
 }
 
 pub fn config_path() -> io::Result<PathBuf> {
-    if let Some(override_path) =
-        env_non_empty("OKOU_NODE_CONFIG").or_else(|| env_non_empty("OKOU_GATEWAY_CONFIG"))
-    {
+    if let Some(override_path) = env_non_empty("OKOU_NODE_CONFIG") {
         return Ok(PathBuf::from(override_path));
     }
     let dir = match env_non_empty("XDG_CONFIG_HOME") {
@@ -216,13 +209,7 @@ pub fn config_path() -> io::Result<PathBuf> {
         None => home_dir()?.join(".config"),
     }
     .join("okou");
-    // Reuse the existing enrollment and installation ID on upgrade.
-    let path = dir.join("node.json");
-    let previous = dir.join("gateway.json");
-    if !path.try_exists()? && previous.try_exists()? {
-        return Ok(previous);
-    }
-    Ok(path)
+    Ok(dir.join("node.json"))
 }
 
 pub fn config_dir() -> io::Result<PathBuf> {

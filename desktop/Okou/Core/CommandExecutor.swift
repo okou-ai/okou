@@ -5,6 +5,7 @@ public actor CommandExecutor {
   public static let capabilities = [
     NodeProcessManager.nodeTunnelCapability,
     "node.webrtc.v1",
+    "node.webrtc.trickle.v1",
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",
@@ -42,7 +43,6 @@ public actor CommandExecutor {
     guard node.isAvailable, await node.isReady else { return [] }
     var capabilities = Self.capabilities
     if await node.nativeScreenEnabled { capabilities.append("node.screen.v2") }
-    if await node.supportsTrickle { capabilities.append("node.webrtc.trickle.v1") }
     if await node.supportsTunnelV3, await node.irohTransport != nil {
       capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
     }

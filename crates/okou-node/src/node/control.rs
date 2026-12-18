@@ -22,7 +22,7 @@ use crate::node::iroh::server::{IrohServerHandle, spawn_server};
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::WakeDispatcher;
-use crate::runtime::{NodeIrohOptions, build_iroh_registration, resolve_iroh_relay_urls};
+use crate::runtime::build_iroh_registration;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -35,8 +35,6 @@ pub struct NodeCommandOptions {
     pub home: PathBuf,
     /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
     pub installation_id: Option<String>,
-    /// Tunnel v3 (`iroh` QUIC) configuration.
-    pub iroh: NodeIrohOptions,
     /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
     pub dev_node_id: Option<String>,
     /// Development/interop only: `{"keys":[...]}` file instead of fetching from the API.
@@ -53,8 +51,6 @@ enum ControlMessage {
         installation_id: Option<String>,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
-        #[serde(default)]
-        native_screen: bool,
         #[serde(default)]
         iroh_relays: Vec<String>,
         #[serde(default)]
@@ -96,7 +92,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         endpoint: iroh::Endpoint,
         relay_urls: Vec<String>,
         relay_token: Option<String>,
-        relay_only: bool,
         server: IrohServerHandle,
         shutdown: CancellationToken,
         relay_watch_task: tokio::task::JoinHandle<()>,
@@ -138,7 +133,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 &IrohEndpointConfig {
                     relay_urls: relay_urls.clone(),
                     relay_auth_token: relay_token.clone(),
-                    relay_only: self.relay_only,
+                    relay_only: false,
                     bind_addr: None,
                     accept_inbound: true,
                 },
@@ -168,7 +163,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     }
 
     let mut iroh_runtime = {
-        let relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
         let identity_path = options.home.join(".okou").join("iroh-identity.key");
         let identity = IrohIdentity::load_or_create(&identity_path)
             .map_err(|err| format!("Failed to initialize desktop iroh identity: {err}"))?;
@@ -177,9 +171,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         let endpoint = build_endpoint(
             &identity,
             &IrohEndpointConfig {
-                relay_urls: relay_urls.clone(),
+                relay_urls: Vec::new(),
                 relay_auth_token: None,
-                relay_only: options.iroh.relay_only,
+                relay_only: false,
                 bind_addr: None,
                 accept_inbound: true,
             },
@@ -195,9 +189,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         DesktopIrohRuntime {
             identity,
             endpoint,
-            relay_urls,
+            relay_urls: Vec::new(),
             relay_token: None,
-            relay_only: options.iroh.relay_only,
             server,
             shutdown,
             relay_watch_task,
@@ -214,8 +207,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let ready = serde_json::json!({
         "type": "ready",
-        "trickle": true,
-        "rendezvous": true,
         "tunnelV3": true,
         "endpointId": iroh_runtime.identity.endpoint_id_hex(),
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
@@ -335,12 +326,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 installation_id: configured_install_id,
                 workspaces,
                 permissions,
-                native_screen,
                 iroh_relays,
                 iroh_relay_token,
             } => {
                 let enabled =
-                    native_screen && permissions.screen_recording && permissions.accessibility;
+                    host_id.is_some() && permissions.screen_recording && permissions.accessibility;
                 ctx.native_screen.send_if_modified(|active| {
                     let changed = *active != enabled;
                     *active = enabled;

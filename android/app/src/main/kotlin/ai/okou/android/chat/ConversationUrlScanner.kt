@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
-import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.connectors.PermissionDuration
 import java.nio.ByteBuffer

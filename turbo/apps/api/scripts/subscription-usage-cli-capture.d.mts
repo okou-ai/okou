@@ -1,0 +1,56 @@
+export interface CapturedWireRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly pathname: string;
+  readonly host: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly rawBody: string;
+}
+
+export interface NormalizedWireRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}
+
+export const DUMMY_CODEX_ACCESS_TOKEN: string;
+export const DUMMY_CODEX_ACCOUNT_ID: string;
+export const DUMMY_CODEX_IDEMPOTENCY_KEY: string;
+export const DUMMY_CLAUDE_ACCESS_TOKEN: string;
+export const DUMMY_AGY_ACCESS_TOKEN: string;
+export const DUMMY_AGY_PROJECT: string;
+
+export const PARITY_STATIC_RESPONSES: ReadonlyMap<
+  string,
+  Record<string, unknown>
+>;
+
+export function syntheticCodexIdToken(): string;
+
+export function createCodexUsageBody(
+  nowSeconds?: number,
+): Record<string, unknown>;
+
+export function readCliVersions(): Promise<{
+  readonly pinned: {
+    readonly claudeCodeVersion: string;
+    readonly codexCliVersion: string;
+    readonly agyVersion: string;
+  };
+  readonly installed: {
+    readonly codex: string;
+    readonly claude: string;
+    readonly agy: string;
+  };
+}>;
+
+export function captureShippedCliUsageRequests(signal: AbortSignal): Promise<{
+  readonly codexCliRaw: readonly CapturedWireRequest[];
+  readonly claudeCliRaw: readonly CapturedWireRequest[];
+  readonly agyCliRaw: readonly CapturedWireRequest[];
+}>;
+
+export function normalizeWireRequest(
+  record: CapturedWireRequest,
+): NormalizedWireRequest;

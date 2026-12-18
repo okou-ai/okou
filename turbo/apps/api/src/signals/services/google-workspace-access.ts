@@ -12,6 +12,7 @@ export function workspaceMcpOnly(context: FeatureSwitchContext) {
 // needs catalog, account and tool authorization at MCP admission.
 const servers = {
   gmail: "gmail",
+  "google-gmail-mcp": "gmail",
   "google-drive": "drive",
   "google-docs": "docs",
   "google-sheets": "sheets",

@@ -1,6 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import android.content.Context
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -16,7 +15,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class FirebasePushConfig(
     val applicationId: String,
-    val apiApplicationId: RegisterAndroidPushRequestApplicationId,
+    val apiApplicationId: PushApplicationId,
     val firebaseAppId: String,
     val apiKey: String,
     val projectId: String,
@@ -37,7 +36,7 @@ object FirebasePushConfigs {
             "ai.okou.android" ->
                 FirebasePushConfig(
                     applicationId = applicationId,
-                    apiApplicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                    apiApplicationId = PushApplicationId.AI_OKOU_ANDROID,
                     firebaseAppId = "1:662642595011:android:ebbda5d6953a70cad33e76",
                     apiKey = PUBLIC_CLIENT_KEY,
                     projectId = PROJECT_ID,
@@ -47,8 +46,7 @@ object FirebasePushConfigs {
             "ai.okou.android.debug" ->
                 FirebasePushConfig(
                     applicationId = applicationId,
-                    apiApplicationId =
-                        RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    apiApplicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
                     firebaseAppId = "1:662642595011:android:927751588203112cd33e76",
                     apiKey = PUBLIC_CLIENT_KEY,
                     projectId = PROJECT_ID,

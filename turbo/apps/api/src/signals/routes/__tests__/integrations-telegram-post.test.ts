@@ -872,6 +872,75 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
   );
 
   it.each([
+    { rejectedChunk: 1, accepted: true },
+    { rejectedChunk: 1, accepted: false },
+    { rejectedChunk: 2, accepted: true },
+  ])(
+    "sends one Okou task link after Telegram rejects chunk $rejectedChunk (notice accepted: $accepted)",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ rejectedChunk, accepted }) => {
+      const actor = await setupLinkedTelegramRunActor(700, {
+        skipPersonalModel: true,
+      });
+      mockEnv("APP_URL", APP_URL);
+      await postOfficialTelegramWebhook(
+        groupTelegramMessage({
+          senderId: actor.senderId,
+          chatId: -77_201,
+          messageId: 2201,
+          messageThreadId: 9201,
+          text: "@official_okou_bot Compare A & <B>",
+          mention: true,
+        }),
+      );
+      const execution = await actor.nextExecution();
+      const requests: unknown[] = [];
+      server.use(
+        http.post(
+          "https://api.telegram.org/:bot/sendMessage",
+          async ({ request }) => {
+            requests.push(await request.json());
+            if (
+              requests.length < rejectedChunk ||
+              (accepted && requests.length === rejectedChunk + 1)
+            ) {
+              return HttpResponse.json({
+                ok: true,
+                result: {
+                  message_id: 700 + requests.length,
+                  chat: { id: -77_201 },
+                },
+              });
+            }
+            return HttpResponse.json(
+              {
+                ok: false,
+                error_code: 400,
+                description: "Bad Request: can't parse entities",
+              },
+              { status: 400 },
+            );
+          },
+        ),
+      );
+      await actor.completeRun(execution, "a".repeat(4097));
+      await actor.completeRun(execution);
+      expect(requests).toHaveLength(rejectedChunk + 1);
+      expect(requests[0]).toMatchObject({ text: "a".repeat(4096) });
+      if (rejectedChunk === 2) {
+        expect(requests[1]).toMatchObject({ text: "a" });
+      }
+      expect(requests[rejectedChunk]).toMatchObject({
+        chat_id: "-77201",
+        message_thread_id: 9201,
+        parse_mode: "HTML",
+        text: `Telegram couldn’t display the full reply. View the result in Okou:\n<a href="${APP_URL}/chats/${threadIdFromExecution(execution)}">@official_okou_bot Compare A &amp; &lt;B&gt;</a>`,
+      });
+      expect(requests[rejectedChunk]).not.toHaveProperty("reply_parameters");
+    },
+  );
+
+  it.each([
     {
       name: "lost response",
       respond: () => {

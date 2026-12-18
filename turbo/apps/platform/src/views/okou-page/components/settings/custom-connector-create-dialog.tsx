@@ -35,6 +35,7 @@ import {
   closeCustomConnectorDialog$,
   createCustomConnector$,
   customConnectorCreateForm$,
+  customConnectorInvalidPrefix$,
   customConnectorEditConfirmation$,
   openCustomConnectorEditConfirmationDialog$,
   setCustomConnectorCreateField$,
@@ -110,6 +111,7 @@ function ConnectorField({
   placeholder,
   type,
   multiline = false,
+  error,
 }: CreateFormFieldProps & {
   readonly id: string;
   readonly field: CreateField;
@@ -118,6 +120,7 @@ function ConnectorField({
   readonly placeholder?: string;
   readonly type?: string;
   readonly multiline?: boolean;
+  readonly error?: string;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -130,6 +133,8 @@ function ConnectorField({
       {multiline ? (
         <Textarea
           id={id}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           value={form[field]}
           onChange={(event) => {
             setField(field, event.target.value);
@@ -148,6 +153,11 @@ function ConnectorField({
           }}
           placeholder={placeholder}
         />
+      )}
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
       )}
     </div>
   );
@@ -222,6 +232,7 @@ function BaseFields({
   readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
 }) {
   const { t } = useTranslation();
+  const invalidPrefix = useGet(customConnectorInvalidPrefix$);
   const connectorTypeLabel = t(($) => {
     return $.connectors.custom.create.connectorType;
   });
@@ -259,6 +270,13 @@ function BaseFields({
         <ConnectorField
           id="cc-prefixes"
           field="prefixesRaw"
+          error={
+            invalidPrefix
+              ? t(($) => {
+                  return $.connectors.custom.create.invalidPrefix;
+                })
+              : undefined
+          }
           form={form}
           setField={setField}
           label={t(($) => {

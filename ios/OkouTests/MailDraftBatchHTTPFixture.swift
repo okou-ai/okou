@@ -23,6 +23,12 @@ final class MailDraftBatchHTTPFixture: Sendable {
   }
   private static let allIDs = ids + extraIDs + [outsideID] + readBudgetIDs
 
+  struct Bounce: Sendable {
+    var recipient: String
+    var reason = "address_not_found"
+    var bouncedAt = "2026-12-18T00:00:00Z"
+  }
+
   struct Draft: Sendable {
     var subject: String
     var to = ["recipient@example.invalid"]
@@ -34,12 +40,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var sendResult = "sent"
     var sendErrorOnce: Int?
     var sendErrorCodeOnce: String?
+    var batchSendOutcomeOnce: String?
+    var batchSendMessageOnce: String?
+    var reviewFailedOnce = false
+    var bounces: [Bounce] = []
   }
 
   struct Batch: Sendable {
     var title = "Batch email"
     var ids: [String]
     var readStatus = 200
+    var reviewStatus = 200
   }
 
   struct State: Sendable {
@@ -48,6 +59,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
         (id, Draft(subject: "Email \(index + 1)", provider: index == 3 ? "outlook" : "gmail"))
       })
     var batches = [MailDraftBatchHTTPFixture.batchID: Batch(ids: MailDraftBatchHTTPFixture.ids)]
+    var batchSendErrorOnce: Int?
+    var batchSendErrorCodeOnce: String?
+    var batchSendPayloads: [[String]] = []
     var requests: [URLRequest] = []
   }
 
@@ -75,9 +89,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
     self.state = state
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let response = try state.withLock { value in
+        if let id = Self.requestedBatchReviewID(request) {
+          value.requests.append(request)
+          return Self.batchReviewResponse(id: id, &value)
+        }
         if let id = Self.requestedBatchID(request) {
           value.requests.append(request)
           return Self.batchResponse(id: id, value)
+        }
+        if matchesChatRequest(request, method: "POST", path: Self.batchSendPath) {
+          value.requests.append(request)
+          return try Self.batchSendResponse(request: request, state: &value)
         }
         guard let path = request.url?.path,
           let id = Self.allIDs.first(where: {
@@ -112,10 +134,16 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   var postedIDs: [String] {
     state.withLock { value in
-      value.requests.filter { $0.httpMethod == "POST" }.compactMap {
+      value.requests.filter {
+        $0.httpMethod == "POST" && $0.url?.path != Self.batchSendPath
+      }.compactMap {
         $0.url?.deletingLastPathComponent().lastPathComponent
       }
     }
+  }
+
+  var batchSendPayloads: [[String]] {
+    state.withLock { $0.batchSendPayloads }
   }
 
   func readCount(_ id: String) -> Int {
@@ -130,6 +158,12 @@ final class MailDraftBatchHTTPFixture: Sendable {
     }
   }
 
+  func batchReviewCount(_ id: String = MailDraftBatchHTTPFixture.batchID) -> Int {
+    state.withLock { value in
+      value.requests.filter { Self.requestedBatchReviewID($0) == id.lowercased() }.count
+    }
+  }
+
   private static func requestedBatchID(_ request: URLRequest) -> String? {
     guard let id = request.url?.lastPathComponent, isAPIUUID(id),
       matchesChatRequest(request, method: "GET", path: batchPath(id))
@@ -137,9 +171,23 @@ final class MailDraftBatchHTTPFixture: Sendable {
     return id.lowercased()
   }
 
+  private static func requestedBatchReviewID(_ request: URLRequest) -> String? {
+    guard request.httpMethod == "GET", let url = request.url,
+      url.lastPathComponent == "review"
+    else { return nil }
+    let id = url.deletingLastPathComponent().lastPathComponent
+    guard isAPIUUID(id), matchesChatRequest(request, method: "GET", path: batchReviewPath(id))
+    else { return nil }
+    return id.lowercased()
+  }
+
+  static let batchSendPath = "/api/mail/drafts/send"
+
   static func path(_ id: String) -> String { "/api/mail/drafts/" + id }
 
   static func batchPath(_ id: String) -> String { "/api/mail/batches/" + id }
+
+  static func batchReviewPath(_ id: String) -> String { "/api/mail/batches/" + id + "/review" }
 
   static func link(batch: String = MailDraftBatchHTTPFixture.batchID) -> String {
     "/mail/drafts/batch?batch=" + batch
@@ -162,11 +210,112 @@ final class MailDraftBatchHTTPFixture: Sendable {
       guard let draft = state.drafts[draftID] else {
         return ["mailDraftId": draftID, "provider": NSNull(), "status": NSNull()]
       }
-      return ["mailDraftId": draftID, "provider": draft.provider, "status": draft.status]
+      var row: [String: Any] = [
+        "mailDraftId": draftID, "provider": draft.provider, "status": draft.status
+      ]
+      if !draft.bounces.isEmpty { row["bounced"] = true }
+      return row
     }
     let data = try! JSONSerialization.data(withJSONObject: [
       "title": batch.title, "drafts": drafts
     ])
+    return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
+  }
+
+  private static func batchReviewResponse(id: String, _ state: inout State) -> ChatHTTPResponse {
+    guard let batch = state.batches[id] else { return failure(404) }
+    guard batch.reviewStatus == 200 else { return failure(batch.reviewStatus) }
+    var lines: [String] = []
+    for draftID in batch.ids {
+      var item: [String: Any] = ["mailDraftId": draftID]
+      if var draft = state.drafts[draftID] {
+        if draft.reviewFailedOnce {
+          draft.reviewFailedOnce = false
+          state.drafts[draftID] = draft
+          item["draft"] = NSNull()
+          item["failed"] = true
+        } else {
+          var summary: [String: Any] = [
+            "provider": draft.provider, "to": draft.to, "cc": draft.cc, "bcc": draft.bcc,
+            "subject": draft.subject, "accessStatus": "ready", "status": draft.status,
+            "detailAvailable": true
+          ]
+          if !draft.bounces.isEmpty {
+            summary["bounces"] = draft.bounces.map {
+              ["recipient": $0.recipient, "reason": $0.reason, "bouncedAt": $0.bouncedAt]
+            }
+          }
+          item["draft"] = summary
+        }
+      } else {
+        item["draft"] = NSNull()
+      }
+      let data = try! JSONSerialization.data(withJSONObject: item)
+      lines.append(String(data: data, encoding: .utf8)!)
+    }
+    return ChatHTTPResponse(
+      body: lines.joined(separator: "\n") + "\n",
+      headers: ["Content-Type": "application/x-ndjson"])
+  }
+
+  private static func batchSendResponse(
+    request: URLRequest, state: inout State
+  ) throws -> ChatHTTPResponse {
+    struct Payload: Decodable { let mailDraftIds: [String] }
+    let payload = try JSONDecoder().decode(Payload.self, from: chatRequestBody(request))
+    state.batchSendPayloads.append(payload.mailDraftIds)
+    if let status = state.batchSendErrorOnce {
+      let code = state.batchSendErrorCodeOnce
+      state.batchSendErrorOnce = nil
+      state.batchSendErrorCodeOnce = nil
+      return failure(status, code: code)
+    }
+    var sentImmediateGmail = false
+    var results: [[String: Any]] = []
+    for rawID in payload.mailDraftIds {
+      let id = rawID.lowercased()
+      guard var draft = state.drafts[id], draft.status == "draft" else {
+        results.append(["mailDraftId": id, "outcome": "skipped"])
+        continue
+      }
+      if let forced = draft.batchSendOutcomeOnce {
+        let message = draft.batchSendMessageOnce
+        draft.batchSendOutcomeOnce = nil
+        draft.batchSendMessageOnce = nil
+        if forced == "sent" || forced == "queued" || forced == "sending" || forced == "deleted" {
+          draft.status = forced
+        }
+        state.drafts[id] = draft
+        var item: [String: Any] = ["mailDraftId": id, "outcome": forced]
+        if let message { item["message"] = message }
+        if forced == "sent" || forced == "sending" || forced == "deleted" {
+          item["mailDraft"] = mailObject(id: id, draft: draft)
+        }
+        results.append(item)
+        continue
+      }
+      if draft.provider == "outlook" {
+        draft.status = draft.sendResult
+        state.drafts[id] = draft
+        results.append([
+          "mailDraftId": id, "outcome": draft.status,
+          "mailDraft": mailObject(id: id, draft: draft)
+        ])
+      } else if !sentImmediateGmail {
+        sentImmediateGmail = true
+        draft.status = draft.sendResult
+        state.drafts[id] = draft
+        results.append([
+          "mailDraftId": id, "outcome": draft.status,
+          "mailDraft": mailObject(id: id, draft: draft)
+        ])
+      } else {
+        draft.status = "queued"
+        state.drafts[id] = draft
+        results.append(["mailDraftId": id, "outcome": "queued"])
+      }
+    }
+    let data = try! JSONSerialization.data(withJSONObject: ["results": results])
     return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
   }
 
@@ -177,7 +326,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
     return ChatHTTPResponse(status: status, body: String(data: data, encoding: .utf8)!)
   }
 
-  private static func response(id: String, draft: Draft) -> ChatHTTPResponse {
+  private static func mailObject(id: String, draft: Draft) -> [String: Any] {
     var mail: [String: Any] = [
       "version": 3, "provider": draft.provider, "from": "sender@example.invalid",
       "to": draft.to, "cc": draft.cc, "bcc": draft.bcc, "references": [],
@@ -185,6 +334,11 @@ final class MailDraftBatchHTTPFixture: Sendable {
       "status": draft.status, "detailAvailable": true, "accessStatus": "ready", "attachments": [],
       "createdAt": "2026-11-11T00:00:00Z", "updatedAt": "2026-11-11T00:00:00Z"
     ]
+    if !draft.bounces.isEmpty {
+      mail["bounces"] = draft.bounces.map {
+        ["recipient": $0.recipient, "reason": $0.reason, "bouncedAt": $0.bouncedAt]
+      }
+    }
     if draft.provider == "outlook" {
       mail["outlookMessageId"] = "provider-" + id
       mail["outlookConversationId"] = "thread-" + id
@@ -194,9 +348,13 @@ final class MailDraftBatchHTTPFixture: Sendable {
       mail["gmailMessageId"] = "message-" + id
       mail["gmailThreadId"] = "thread-" + id
     }
+    return mail
+  }
+
+  private static func response(id: String, draft: Draft) -> ChatHTTPResponse {
     let data = try! JSONSerialization.data(withJSONObject: [
       "mailDraftId": id, "mailDraftUrl": "https://app.example.invalid/mail/drafts/" + id,
-      "mailDraft": mail
+      "mailDraft": mailObject(id: id, draft: draft)
     ])
     return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
   }

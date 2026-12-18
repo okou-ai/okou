@@ -950,6 +950,7 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   authCodeRefreshProviderEntry("figma", "oauth", figmaProvider),
   authCodeTokenRevokeProviderEntry("github", "oauth", githubProvider),
   authCodeRefreshProviderEntry("gmail", "oauth", gmailProvider),
+  authCodeRefreshProviderEntry("google-gmail-mcp", "oauth", gmailProvider),
   authCodeRefreshProviderEntry("google-ads", "oauth", googleAdsProvider),
   authCodeRefreshProviderEntry(
     "google-analytics",

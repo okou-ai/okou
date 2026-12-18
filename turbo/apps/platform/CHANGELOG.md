@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1322.0](https://github.com/okou-ai/okou/compare/app-v0.1321.0...app-v0.1322.0) (2026-12-18)
+
+
+### Features
+
+* enable mail batch send and bounce status by default for all workspaces ([#57381](https://github.com/okou-ai/okou/issues/57381)) ([5b9da70](https://github.com/okou-ai/okou/commit/5b9da7045b01caf60b1ce80e98c03c10b5dc756c))
+
+
+### Refactoring
+
+* **app:** migrate mail frontend to async computed and loadable state ([#57457](https://github.com/okou-ai/okou/issues/57457)) ([243547a](https://github.com/okou-ai/okou/commit/243547aea42d1a75c7804a03bad6a4b4c9a43434))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.993.0
+    * @okouai/ui bumped to 1.32.5
+
 ## [0.1321.0](https://github.com/okou-ai/okou/compare/app-v0.1320.0...app-v0.1321.0) (2026-12-18)
 
 

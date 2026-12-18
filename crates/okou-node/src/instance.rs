@@ -38,12 +38,11 @@ impl Identity {
     }
 }
 
-// The original record was just Identity. Old readers ignore the added field.
 #[derive(Serialize, Deserialize)]
 struct Runtime {
     #[serde(flatten)]
     identity: Identity,
-    version: Option<String>,
+    version: String,
 }
 
 pub struct Status {
@@ -51,7 +50,7 @@ pub struct Status {
     // when a service manager launches several short-lived processes.
     _record: File,
     pub generation: u64,
-    pub version: Option<String>,
+    pub version: String,
     pub identity: Identity,
     pub instance: Instance,
     pub connected: bool,
@@ -94,7 +93,7 @@ impl RunningNode {
             &mut pending,
             &Runtime {
                 identity: identity.clone(),
-                version: Some(crate::config::NODE_VERSION.to_owned()),
+                version: crate::config::NODE_VERSION.to_owned(),
             },
         )?;
         pending.as_file().try_lock().map_err(io::Error::from)?;
@@ -175,10 +174,10 @@ pub async fn wait_connected(
                     "Unexpected node identity after service restart",
                 ));
             }
-            if s.version.as_deref() != Some(version) {
+            if s.version != version {
                 return Err(io::Error::other(format!(
                     "Expected service version {version}, found {}",
-                    s.version.as_deref().unwrap_or("unknown")
+                    s.version
                 )));
             }
             if s.connected {

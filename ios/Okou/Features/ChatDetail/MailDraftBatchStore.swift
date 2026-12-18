@@ -1,6 +1,7 @@
 import CCState
 import ChatData
 import Foundation
+import Synchronization
 
 /// The stored batch a review link names: its title, members, and their recorded statuses. Each
 /// activation reads it again. It never reads a member draft, so a batch card costs one request
@@ -116,17 +117,19 @@ final class MailDraftBatchLinkStore {
   isolated deinit { readTask?.cancel() }
 }
 
-/// Conversation-owned bounded-concurrency composition of the existing per-ID mail operations.
+/// Conversation-owned batch review stream and server-side batch send owner.
 /// Selection and expansion belong to the sheet; only a confirmed ID snapshot enters this owner.
 @MainActor
 final class MailDraftBatchStore {
-  private static let maxConcurrentSends = 2
-
   struct Item: Equatable, Identifiable {
     let id: String
     let draft: ChatMailDraft?
+    let summary: ChatMailReviewDraft?
     let attempt: MailDraftCardStore.Attempt
     let isReady: Bool
+    let isDiscardable: Bool
+    let reviewFailed: Bool
+    let reviewUnavailable: Bool
   }
 
   let action: ChatMailDraftBatchAction
@@ -135,35 +138,56 @@ final class MailDraftBatchStore {
   let stateStore: CCState.Store
   let items: Computed<[Item]>
   let workingValue: Computed<Bool>
+  let reviewLoadingValue: Computed<Bool>
+  let resultValue: Computed<MailDraftBatchResult?>
   let activationValue: Computed<[Int]>
   private let working = CCState.State(false)
+  private let reviewLoading = CCState.State(false)
+  private let result = CCState.State<MailDraftBatchResult?>(nil)
+  private let client: APIClient
   private let enabled: Computed<Bool>
+  private let didFail: @MainActor (Error) -> Void
   private let didBeginOperation: @MainActor (MailDraftBatchStore) -> Void
   private let didEndOperation: @MainActor () -> Void
+  private let didChangeBatch: @MainActor () -> Void
+  private let cardByID: [String: MailDraftCardStore]
+  private var reviewTask: Task<Void, Never>?
+  private var reviewStreamID: UUID?
   private var operation: Task<Void, Never>?
   private var operationID: UUID?
-  private var stoppedOperationID: UUID?
   private var active = false
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
+  var isReviewLoading: Bool { snapshot(reviewLoadingValue) }
+  var lastResult: MailDraftBatchResult? { snapshot(resultValue) }
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
     action: ChatMailDraftBatchAction, title: String, cards: [MailDraftCardStore],
-    graph: CCState.Store, enabled: Computed<Bool>,
+    client: APIClient, graph: CCState.Store, enabled: Computed<Bool>,
+    didFail: @escaping @MainActor (Error) -> Void,
     didBeginOperation: @escaping @MainActor (MailDraftBatchStore) -> Void,
-    didEndOperation: @escaping @MainActor () -> Void
+    didEndOperation: @escaping @MainActor () -> Void,
+    didChangeBatch: @escaping @MainActor () -> Void = {}
   ) {
     self.action = action
     self.title = title
     self.cards = cards
+    self.client = client
     stateStore = graph
     self.enabled = enabled
+    self.didFail = didFail
     self.didBeginOperation = didBeginOperation
     self.didEndOperation = didEndOperation
+    self.didChangeBatch = didChangeBatch
+    cardByID = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
     let working = working
     workingValue = Computed { try $0(working) }
+    let reviewLoading = reviewLoading
+    reviewLoadingValue = Computed { try $0(reviewLoading) }
+    let result = result
+    resultValue = Computed { try $0(result) }
     activationValue = Computed { get in
       try cards.map { card in
         let presentation = try get(card.presentation)
@@ -174,112 +198,137 @@ final class MailDraftBatchStore {
       try cards.map { card in
         let review = try get(card.review)
         return Item(
-          id: card.id, draft: review.draft, attempt: review.attempt, isReady: review.isReady)
+          id: card.id, draft: review.draft, summary: review.effectiveSummary,
+          attempt: review.attempt, isReady: review.isReady, isDiscardable: review.isDiscardable,
+          reviewFailed: review.reviewFailed, reviewUnavailable: review.reviewUnavailable)
       }
     }
   }
 
   func load() async {
-    await readCards { await $0.load() }
+    let needsReview = cards.contains { card in
+      let review = snapshot(card.review)
+      return !review.isCurrent && !review.reviewUnavailable
+    }
+    guard needsReview else { return }
+    await streamReview(refreshAll: false)
   }
 
   func refresh() async {
-    await readCards { await $0.refresh() }
+    await streamReview(refreshAll: true)
   }
 
-  private func readCards(_ read: @escaping @MainActor @Sendable (MailDraftCardStore) async -> Void)
-    async
-  {
-    await withTaskGroup(of: Void.self) { group in
-      for (index, card) in cards.enumerated() {
-        if index >= 8 { _ = await group.next() }
-        guard active, !closed, snapshot(enabled), !Task.isCancelled else {
-          group.cancelAll()
-          break
+  private func streamReview(refreshAll: Bool) async {
+    guard active, !closed, snapshot(enabled), !Task.isCancelled else { return }
+    reviewTask?.cancel()
+    reviewTask = nil
+    if refreshAll {
+      for card in cards { card.beginReviewRefresh() }
+    }
+    let streamID = UUID()
+    reviewStreamID = streamID
+    setReviewLoading(true)
+    let delivered = Mutex(Set<String>())
+    let batchID = action.batchID
+    let task = Task { @MainActor [weak self] in
+      guard let self else { return }
+      defer {
+        if self.reviewStreamID == streamID {
+          self.reviewStreamID = nil
+          self.reviewTask = nil
+          self.setReviewLoading(false)
         }
-        group.addTask { await read(card) }
+      }
+      do {
+        try await client.reviewMailDraftBatch(id: batchID) { [weak self] item in
+          try Task.checkCancellation()
+          let id = item.mailDraftId.lowercased()
+          delivered.withLock { _ = $0.insert(id) }
+          await MainActor.run { [weak self] in
+            guard let self, self.active, !self.closed, self.reviewStreamID == streamID,
+              self.snapshot(self.enabled), !Task.isCancelled
+            else { return }
+            self.cardByID[id]?.applyStreamedReview(item)
+          }
+        }
+        guard active, !closed, self.reviewStreamID == streamID, !Task.isCancelled else { return }
+        let received = delivered.withLock { $0 }
+        for card in cards where !received.contains(card.id) {
+          card.markStreamedReviewFailed()
+        }
+      } catch is CancellationError {
+      } catch {
+        guard active, !closed, self.reviewStreamID == streamID, !Task.isCancelled else { return }
+        let received = delivered.withLock { $0 }
+        for card in cards where !received.contains(card.id) {
+          card.markStreamedReviewFailed()
+        }
+        didFail(error)
       }
     }
+    reviewTask = task
+    await task.value
+  }
+
+  func loadDetails(id: String) async {
+    guard active, !closed, snapshot(enabled), !Task.isCancelled,
+      let card = cardByID[id.lowercased()]
+    else { return }
+    await card.load()
   }
 
   func refresh(id: String) async {
     guard active, !closed, snapshot(enabled), !Task.isCancelled,
-      let card = cards.first(where: { $0.id == id })
+      let card = cardByID[id.lowercased()]
     else { return }
     await card.refresh()
   }
 
   func discard(id: String) async {
     guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled,
-      let card = cards.first(where: { $0.id == id })
+      let card = cardByID[id.lowercased()]
     else { return }
+    setResult(nil)
     await card.discard { [weak self] in
       guard let self else { return false }
       return active && !closed && snapshot(enabled)
     }
+    guard active, !closed, !Task.isCancelled else { return }
+    didChangeBatch()
   }
 
-  private func canDispatch(operationID: UUID) -> Bool {
-    active && !closed && self.operationID == operationID && stoppedOperationID != operationID
-      && snapshot(enabled) && !Task.isCancelled
+  func clearResult() {
+    setResult(nil)
   }
 
-  private func stopIfNeeded(after error: Error, operationID: UUID, isRead: Bool) {
-    guard active, !closed, self.operationID == operationID, !Task.isCancelled,
-      let failure = error as? APIClientError
-    else { return }
-    let status = failure.statusCode
-    if [401, 403, 426].contains(status ?? 0)
-      || failure.serverCode == MailDraftCardStore.rateLimitedCode
-      || (isRead && status == 429)
-    {
-      stoppedOperationID = operationID
+  private static func isConfirmedBatchRejection(_ error: Error) -> Bool {
+    guard let failure = error as? APIClientError, let status = failure.statusCode else {
+      return false
     }
-  }
-
-  private func sendMember(_ card: MailDraftCardStore, operationID: UUID) async {
-    guard canDispatch(operationID: operationID) else { return }
-    do {
-      // Catch edits, external sends, and failed authorization immediately before each turn.
-      _ = try await card.readFresh()
-      guard canDispatch(operationID: operationID) else { return }
-      guard try stateStore.get(card.review).isReady else { return }
-      await card.send(
-        onFailure: { [weak self] error in
-          self?.stopIfNeeded(after: error, operationID: operationID, isRead: false)
-        },
-        admission: { [weak self] in self?.canDispatch(operationID: operationID) == true })
-    } catch {
-      stopIfNeeded(after: error, operationID: operationID, isRead: true)
-    }
-  }
-
-  private func sendCards(_ selected: [MailDraftCardStore], operationID: UUID) async {
-    let limit = Self.maxConcurrentSends
-    await withTaskGroup(of: Void.self) { group in
-      var inFlight = 0
-      for card in selected {
-        while inFlight >= limit {
-          _ = await group.next()
-          inFlight -= 1
-        }
-        guard canDispatch(operationID: operationID) else { break }
-        inFlight += 1
-        group.addTask { await self.sendMember(card, operationID: operationID) }
-      }
-    }
+    return [400, 401, 403, 409, 426].contains(status)
   }
 
   /// The caller has shown native confirmation for this exact selected/all-ready snapshot.
+  /// Submits one server-side `POST /api/mail/drafts/send` request (immediate first Gmail + queue).
   func send(ids: [String]) async {
     guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled else { return }
     let requested = Set(ids.map { $0.lowercased() })
     let ready = Set(snapshot(items).filter(\.isReady).map(\.id))
     let selected = cards.filter { requested.contains($0.id) && ready.contains($0.id) }
     guard !selected.isEmpty else { return }
+    var counters = MailDraftBatchResult()
+    let activeCards = selected.filter { card in
+      if card.beginBatchSend() { return true }
+      counters.skipped += 1
+      return false
+    }
+    if activeCards.isEmpty {
+      setResult(counters)
+      return
+    }
+    setResult(nil)
     let operationID = UUID()
     self.operationID = operationID
-    stoppedOperationID = nil
     setWorking(true)
     didBeginOperation(self)
     let task = Task { @MainActor [weak self] in
@@ -288,19 +337,60 @@ final class MailDraftBatchStore {
         setWorking(false)
         operation = nil
         self.operationID = nil
-        if stoppedOperationID == operationID { stoppedOperationID = nil }
         didEndOperation()
       }
-      await sendCards(selected, operationID: operationID)
+      await performServerBatchSend(
+        activeCards: activeCards, initialCounters: counters, operationID: operationID)
     }
     operation = task
     await task.value
   }
 
-  /// Dismissal stops future queued sends; it cannot roll back or replay a submitted per-ID write.
-  func cancelSending() {
-    operationID = nil
-    operation?.cancel()
+  private func performServerBatchSend(
+    activeCards: [MailDraftCardStore], initialCounters: MailDraftBatchResult, operationID: UUID
+  ) async {
+    var counters = initialCounters
+    do {
+      let results = try await client.sendMailDrafts(ids: activeCards.map(\.id))
+      guard active, !closed, self.operationID == operationID, !Task.isCancelled else {
+        for card in activeCards { card.markBatchSendInterrupted() }
+        return
+      }
+      let byID = Dictionary(
+        results.map { ($0.mailDraftId.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+      var stoppedByRateLimit = false
+      for card in activeCards {
+        let item =
+          byID[card.id]
+          ?? ChatMailDraftBatchSendItem(
+            mailDraftId: card.id, outcome: .skipped, mailDraft: nil, message: nil)
+        card.applyBatchSendItem(item)
+        counters.record(item.outcome)
+        if item.outcome == .rateLimited { stoppedByRateLimit = true }
+      }
+      setResult(counters)
+      // Queued drafts refresh from the API via realtime `mailDraftChanged`.
+      if !stoppedByRateLimit, counters.queued == 0 {
+        didChangeBatch()
+      }
+    } catch is CancellationError {
+      for card in activeCards { card.markBatchSendInterrupted() }
+    } catch {
+      guard active, !closed, self.operationID == operationID, !Task.isCancelled else {
+        for card in activeCards { card.markBatchSendInterrupted() }
+        return
+      }
+      didFail(error)
+      let message = ChatRequestFailure.message(for: error)
+      if Self.isConfirmedBatchRejection(error) {
+        for card in activeCards { card.applyBatchSendRejection(message: message) }
+        counters.failed += activeCards.count
+      } else {
+        for card in activeCards { card.markBatchSendInterrupted(message: message) }
+        counters.awaitingConfirmation += activeCards.count
+      }
+      setResult(counters)
+    }
   }
 
   func activate() {
@@ -310,7 +400,12 @@ final class MailDraftBatchStore {
 
   func deactivate() {
     active = false
-    cancelSending()
+    reviewStreamID = nil
+    reviewTask?.cancel()
+    reviewTask = nil
+    operationID = nil
+    operation?.cancel()
+    operation = nil
   }
 
   func close() {
@@ -330,5 +425,20 @@ final class MailDraftBatchStore {
     }
   }
 
-  isolated deinit { operation?.cancel() }
+  private func setReviewLoading(_ value: Bool) {
+    do { try stateStore.set(reviewLoading, value) } catch {
+      preconditionFailure("Cannot update the mail batch review state: \(error)")
+    }
+  }
+
+  private func setResult(_ value: MailDraftBatchResult?) {
+    do { try stateStore.set(result, value) } catch {
+      preconditionFailure("Cannot update the mail batch result: \(error)")
+    }
+  }
+
+  isolated deinit {
+    reviewTask?.cancel()
+    operation?.cancel()
+  }
 }

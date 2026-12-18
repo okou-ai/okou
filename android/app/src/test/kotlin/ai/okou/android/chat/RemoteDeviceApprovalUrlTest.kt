@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.RemoteDeviceService
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

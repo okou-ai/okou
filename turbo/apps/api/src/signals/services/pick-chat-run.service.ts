@@ -1,6 +1,5 @@
 import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
 import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
-import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { computed, command, state, type Computed } from "ccstate";
 import {
@@ -50,12 +49,7 @@ import {
   createThreadClaimRunObjects,
   type ThreadClaim,
 } from "./thread-claim-run.service";
-import {
-  createDeferredPromise,
-  joinAllInOrder,
-  settle,
-  settleIncludingAbort,
-} from "../utils";
+import { joinAllInOrder, settle, settleIncludingAbort } from "../utils";
 
 export interface OrgPickCursor {
   readonly queuedAt: Date;
@@ -519,7 +513,6 @@ function createPickObjects() {
       preparation: Awaited<
         ReturnType<(typeof prepareDirectRunDispatch$)["write"]>
       >,
-      resolveFirstPostHandoff: (() => void) | undefined,
       signal: AbortSignal,
     ) => {
       let dispatched: DirectRunDispatchResult;
@@ -533,7 +526,7 @@ function createPickObjects() {
         );
         dispatched = await set(
           dispatchPreparedRun$,
-          { ...preparation.delivery, resolveFirstPostHandoff },
+          preparation.delivery,
           signal,
         );
         signal.throwIfAborted();
@@ -550,39 +543,10 @@ function createPickObjects() {
     },
   );
 
-  const scheduleClaimEffects$ = command(
-    (
-      { set },
-      claim: LeasedThreadClaim,
-      searchAtDispatch: boolean,
-      getStartedTaskEventId: string | null | undefined,
-      signal: AbortSignal,
-    ) => {
-      // A standalone pick publishes its own committed claim or rejection.
-      if (!searchAtDispatch) {
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: claim.userId,
-              orgId: claim.orgId,
-              threadId: claim.chatThreadId,
-            },
-            signal,
-          ),
-        );
-      }
-      if (getStartedTaskEventId) {
-        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
-      }
-    },
-  );
-
-  const pickOnce$ = command(
+  const pick$ = command(
     async (
       { get, set },
       input: PickInput,
-      resolveFirstPostHandoff: (() => void) | undefined,
       signal: AbortSignal,
     ): Promise<PickIteration> => {
       signal.throwIfAborted();
@@ -647,13 +611,11 @@ function createPickObjects() {
       if (pending?.kind === "org-full") {
         return await set(releaseFullClaim$, claim, cursor, signal);
       }
-      set(
-        scheduleClaimEffects$,
-        claim,
-        resolveFirstPostHandoff !== undefined,
-        pending?.getStartedTaskEventId,
-        signal,
-      );
+      if (pending?.getStartedTaskEventId) {
+        waitUntil(
+          set(refreshGetStartedTask$, pending.getStartedTaskEventId, signal),
+        );
+      }
       if (!admitted || !pending) {
         await set(releaseUncommittedClaim$, claim, admitted !== null, signal);
         return { result: { kind: "none" }, cursor };
@@ -683,7 +645,6 @@ function createPickObjects() {
       const dispatched = await set(
         deliverPickedRun$,
         dispatchPreparation,
-        resolveFirstPostHandoff,
         signal,
       );
       await set(claimed.finishPendingRun$, pending, dispatched, signal);
@@ -691,48 +652,6 @@ function createPickObjects() {
         result: { kind: "launched", runId: pending.admittedLaunch.run.id },
         cursor,
       };
-    },
-  );
-
-  const pick$ = command(
-    (
-      { set },
-      input: PickInput,
-      signal: AbortSignal,
-    ): Promise<PickIteration> => {
-      const enqueued = input.requestInput;
-      const resolveFirstPostHandoff = (() => {
-        if (!enqueued || signal.aborted) {
-          return undefined;
-        }
-        // This pick can publish both its initiating enqueue and the claim.
-        const handoff = createDeferredPromise<void>(signal);
-        waitUntil(
-          (async () => {
-            await handoff.promise;
-            signal.throwIfAborted();
-            await set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: enqueued.userId,
-                orgId: enqueued.orgId,
-                threadId: enqueued.chatThreadId,
-              },
-              signal,
-            );
-          })(),
-        );
-        return () => {
-          if (!handoff.settled()) {
-            handoff.resolve(undefined);
-          }
-        };
-      })();
-      const picked = set(pickOnce$, input, resolveFirstPostHandoff, signal);
-      // Release the same job when the pick exits before a POST.
-      return resolveFirstPostHandoff
-        ? picked.finally(resolveFirstPostHandoff)
-        : picked;
     },
   );
   return { pick$ };

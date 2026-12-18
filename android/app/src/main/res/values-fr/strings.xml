@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">Ce projet est indisponible. Choisissez une autre destination.</string>
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
     <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
-    <string name="composer_sending">Envoi en cours…</string>
     <string name="composer_retry">Réessayer le même message</string>
     <string name="updates_title">Mises à jour de l’application</string>
     <string name="updates_installed">Version actuelle\u00A0: %1$s</string>
@@ -97,28 +96,6 @@
         <item quantity="one">%1$d pièce jointe sera retirée du brouillon avant l’envoi :</item>
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">Action indisponible</string>
-    <string name="conversation_action_unavailable_description">Cette action n’appartient pas à cette discussion ou n’est plus valide.</string>
-    <string name="chat_remote_access">Accès à un appareil distant</string>
-    <string name="chat_remote_service_control">Contrôler cet ordinateur</string>
-    <string name="chat_remote_service_exec">Exécuter des commandes</string>
-    <string name="chat_remote_service_fs">Accéder aux fichiers</string>
-    <string name="chat_remote_service_forward">Rediriger tout port TCP accessible</string>
-    <string name="chat_remote_service_desktop">Bureau à distance</string>
-    <string name="chat_remote_service_resources">Ressources</string>
-    <string name="chat_remote_mac_access_scope">Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.</string>
-    <string name="chat_remote_authorization_unavailable">Ce lien d’accès à distance n’est plus valide. Demandez à Okou de solliciter l’accès à l’appareil distant.</string>
-    <string name="conversation_action_allow_hour">Autoriser pendant 1 heure</string>
-    <string name="conversation_action_checking">Vérification de la demande…</string>
-    <string name="conversation_action_check_failed">Impossible de vérifier cette demande.</string>
-    <string name="chat_remote_approving">Autorisation en cours…</string>
-    <string name="chat_remote_approval_failed">Impossible d’autoriser l’accès.</string>
-    <string name="chat_remote_allowed">Accès autorisé</string>
-    <string name="conversation_action_access_followup_failed">Accès autorisé. Impossible d’envoyer le message de suivi.</string>
-    <string name="conversation_action_followup_sent">Message de suivi envoyé</string>
-    <string name="chat_followup_rejected">Message de suivi refusé</string>
-    <string name="chat_followup_revoked">Message de suivi retiré</string>
-    <string name="conversation_action_cancelled">Demande annulée</string>
     <string name="conversation_browser_session_title">Navigateur cloud</string>
     <string name="conversation_browser_session_live">En direct</string>
     <string name="conversation_browser_session_stopped">Arrêté</string>
@@ -128,7 +105,6 @@
     <string name="banking_title">Accès bancaire personnel</string>
     <string name="banking_scope">Lecture seule · Automatisations désactivées</string>
     <string name="conversation_action_check_status">Vérifier le statut</string>
-    <string name="conversation_action_continue">Continuer</string>
     <string name="banking_connect">Connecter une banque</string>
     <string name="banking_review">Choisir les comptes</string>
     <string name="banking_manage">Gérer</string>

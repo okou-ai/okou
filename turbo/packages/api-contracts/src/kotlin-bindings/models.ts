@@ -447,11 +447,63 @@ function objectUnionVariants(variants: readonly unknown[]): JsonObject[] {
   });
 }
 
+export interface CanonicalPrimitiveUsage {
+  emptyArray: boolean;
+  zero: boolean;
+  optionalJson: boolean;
+  optionalInput: boolean;
+  readonly integerLiterals: Set<number>;
+  readonly booleanLiterals: Set<boolean>;
+}
+
+export function createCanonicalPrimitiveUsage(): CanonicalPrimitiveUsage {
+  return {
+    emptyArray: false,
+    zero: false,
+    optionalJson: false,
+    optionalInput: false,
+    integerLiterals: new Set<number>(),
+    booleanLiterals: new Set<boolean>(),
+  };
+}
+
+export interface SharedPrimitivesConfig {
+  readonly packageName: string;
+  readonly mode: "reference" | "emit";
+  readonly usage: CanonicalPrimitiveUsage;
+}
+
+function emitSharedPrimitives(
+  usage: CanonicalPrimitiveUsage,
+  emitters: {
+    readonly optionalInput: () => void;
+    readonly optionalJson: () => void;
+    readonly emptyArray: () => string;
+    readonly literalZero: () => string;
+    readonly literalInteger: (value: number) => string;
+    readonly literalBoolean: (value: boolean) => string;
+  },
+) {
+  if (usage.optionalInput) emitters.optionalInput();
+  if (usage.optionalJson) emitters.optionalJson();
+  if (usage.emptyArray) emitters.emptyArray();
+  if (usage.zero) emitters.literalZero();
+  for (const value of [...usage.integerLiterals].sort((a, b) => {
+    return a - b;
+  })) {
+    emitters.literalInteger(value);
+  }
+  for (const value of [false, true]) {
+    if (usage.booleanLiterals.has(value)) emitters.literalBoolean(value);
+  }
+}
+
 /** Emits selected typed shapes and explicitly raw transport/cache envelopes. */
 export function renderKotlinModels(
   bindings: readonly KotlinTypeBinding[],
   packageName = defaultKotlinPackage,
   requestTypes: ReadonlySet<string> = new Set(),
+  sharedPrimitives?: SharedPrimitivesConfig,
 ): string {
   const declarations: string[] = [];
   const rawObjects = new Set<object>(
@@ -477,36 +529,49 @@ export function renderKotlinModels(
   let preserveOptionalNullable: readonly string[] = [];
   const integerLiterals = new Set<number>();
   const booleanLiterals = new Set<boolean>();
-  const imports = new Set([
-    "kotlinx.serialization.SerialName",
-    "kotlinx.serialization.Serializable",
-  ]);
+  const imports = new Set(["kotlinx.serialization.Serializable"]);
+  const referenceSharedPrimitive = (name: string) => {
+    if (sharedPrimitives && packageName !== sharedPrimitives.packageName) {
+      imports.add(`${sharedPrimitives.packageName}.${name}`);
+    }
+    return name;
+  };
   const reserve = (name: string) => {
     kotlinTypeName(name);
     if (names.has(name))
       throw new Error(`Duplicate Kotlin declaration: ${name}`);
     names.add(name);
   };
-  const serializerImports = () => {
+  const serializerImports = ({
+    jsonDecoder = false,
+    jsonEncoder = false,
+    jsonPrimitive = false,
+  } = {}) => {
     for (const item of [
       "KSerializer",
       "SerializationException",
-      "descriptors.buildClassSerialDescriptor",
       "encoding.Decoder",
       "encoding.Encoder",
-      "json.JsonDecoder",
-      "json.JsonEncoder",
-      "json.JsonObject",
-      "json.JsonPrimitive",
+      ...(jsonDecoder ? ["json.JsonDecoder"] : []),
+      ...(jsonEncoder ? ["json.JsonEncoder"] : []),
+      ...(jsonPrimitive ? ["json.JsonPrimitive"] : []),
     ])
       imports.add(`kotlinx.serialization.${item}`);
   };
   const literalZero = () => {
+    if (sharedPrimitives?.mode === "reference") {
+      sharedPrimitives.usage.zero = true;
+      return referenceSharedPrimitive("CanonicalZero");
+    }
     if (hasZero) return "CanonicalZero";
     reserve("CanonicalZero");
     reserve("CanonicalZeroSerializer");
     hasZero = true;
-    serializerImports();
+    serializerImports({
+      jsonDecoder: true,
+      jsonEncoder: true,
+      jsonPrimitive: true,
+    });
     imports.add("kotlinx.serialization.json.doubleOrNull");
     declarations.push(`@Serializable(with = CanonicalZeroSerializer::class)
 data object CanonicalZero
@@ -527,11 +592,17 @@ object CanonicalZeroSerializer : KSerializer<CanonicalZero> {
     return "CanonicalZero";
   };
   const optionalJson = () => {
+    if (sharedPrimitives?.mode === "reference") {
+      sharedPrimitives.usage.optionalJson = true;
+      referenceSharedPrimitive("CanonicalOptionalJson");
+      return;
+    }
     if (hasOptionalJson) return;
     reserve("CanonicalOptionalJson");
     reserve("CanonicalOptionalJsonSerializer");
     hasOptionalJson = true;
-    serializerImports();
+    serializerImports({ jsonDecoder: true, jsonEncoder: true });
+    imports.add("kotlinx.serialization.json.JsonElement");
     declarations.push(`@Serializable(with = CanonicalOptionalJsonSerializer::class)
 sealed interface CanonicalOptionalJson {
     data object Absent : CanonicalOptionalJson
@@ -555,11 +626,19 @@ object CanonicalOptionalJsonSerializer : KSerializer<CanonicalOptionalJson> {
   const literalInteger = (value: number) => {
     if (value === 0) return literalZero();
     const name = `CanonicalInteger${value < 0 ? "Minus" : ""}${Math.abs(value)}`;
+    if (sharedPrimitives?.mode === "reference") {
+      sharedPrimitives.usage.integerLiterals.add(value);
+      return referenceSharedPrimitive(name);
+    }
     if (integerLiterals.has(value)) return name;
     reserve(name);
     reserve(`${name}Serializer`);
     integerLiterals.add(value);
-    serializerImports();
+    serializerImports({
+      jsonDecoder: true,
+      jsonEncoder: true,
+      jsonPrimitive: true,
+    });
     imports.add("kotlinx.serialization.json.doubleOrNull");
     declarations.push(`@Serializable(with = ${name}Serializer::class)
 data object ${name}
@@ -581,11 +660,19 @@ object ${name}Serializer : KSerializer<${name}> {
   };
   const literalBoolean = (value: boolean) => {
     const name = value ? "CanonicalTrue" : "CanonicalFalse";
+    if (sharedPrimitives?.mode === "reference") {
+      sharedPrimitives.usage.booleanLiterals.add(value);
+      return referenceSharedPrimitive(name);
+    }
     if (booleanLiterals.has(value)) return name;
     reserve(name);
     reserve(`${name}Serializer`);
     booleanLiterals.add(value);
-    serializerImports();
+    serializerImports({
+      jsonDecoder: true,
+      jsonEncoder: true,
+      jsonPrimitive: true,
+    });
     declarations.push(`@Serializable(with = ${name}Serializer::class)
 data object ${name}
 
@@ -604,11 +691,17 @@ object ${name}Serializer : KSerializer<${name}> {
     return name;
   };
   const optionalInput = () => {
+    if (sharedPrimitives?.mode === "reference") {
+      sharedPrimitives.usage.optionalInput = true;
+      referenceSharedPrimitive("CanonicalOptional");
+      return;
+    }
     if (hasOptionalInput) return;
     reserve("CanonicalOptional");
     reserve("CanonicalOptionalSerializer");
     hasOptionalInput = true;
     serializerImports();
+    imports.add("kotlinx.serialization.descriptors.buildClassSerialDescriptor");
     declarations.push(`@Serializable(with = CanonicalOptionalSerializer::class)
 sealed interface CanonicalOptional<out T> {
     data object Absent : CanonicalOptional<Nothing>
@@ -628,11 +721,15 @@ class CanonicalOptionalSerializer<T>(private val serializer: KSerializer<T>) : K
 }`);
   };
   const emptyArray = () => {
+    if (sharedPrimitives?.mode === "reference") {
+      sharedPrimitives.usage.emptyArray = true;
+      return referenceSharedPrimitive("CanonicalEmptyArray");
+    }
     if (hasEmptyArray) return "CanonicalEmptyArray";
     reserve("CanonicalEmptyArray");
     reserve("CanonicalEmptyArraySerializer");
     hasEmptyArray = true;
-    serializerImports();
+    serializerImports({ jsonDecoder: true, jsonEncoder: true });
     imports.add("kotlinx.serialization.json.JsonArray");
     imports.add("kotlinx.serialization.builtins.ListSerializer");
     imports.add("kotlinx.serialization.builtins.serializer");
@@ -745,7 +842,7 @@ object CanonicalEmptyArraySerializer : KSerializer<CanonicalEmptyArray> {
     const types = items.map((item, index) => {
       return render(item, `${name}Item${index + 1}`);
     });
-    serializerImports();
+    serializerImports({ jsonDecoder: true, jsonEncoder: true });
     imports.add("kotlinx.serialization.json.JsonArray");
     imports.add("kotlinx.serialization.json.JsonElement");
     imports.add("kotlinx.serialization.json.decodeFromJsonElement");
@@ -837,7 +934,11 @@ object ${name}Serializer : KSerializer<${name}> {
     ) {
       reserve(name);
       reserve(`${name}Serializer`);
-      serializerImports();
+      serializerImports({
+        jsonDecoder: true,
+        jsonEncoder: true,
+        jsonPrimitive: true,
+      });
       imports.add("kotlinx.serialization.json.doubleOrNull");
       imports.add("kotlinx.serialization.json.booleanOrNull");
       imports.add("kotlinx.serialization.json.double");
@@ -922,7 +1023,9 @@ ${variants
       imports.add("kotlinx.serialization.json.JsonNull");
     reserve(name);
     reserve(`${name}Serializer`);
-    serializerImports();
+    serializerImports({ jsonDecoder: true, jsonPrimitive: true });
+    imports.add("kotlinx.serialization.descriptors.buildClassSerialDescriptor");
+    imports.add("kotlinx.serialization.json.JsonObject");
     const fields =
       name === currentBinding?.name ? currentBinding.unionFields : undefined;
     const properties = fields?.map((field) => {
@@ -996,6 +1099,7 @@ ${types
     const enumValues = stringValues(value);
     if (enumValues !== undefined) {
       reserve(name);
+      imports.add("kotlinx.serialization.SerialName");
       declarations.push(renderStringEnum(enumValues, name));
       return name;
     }
@@ -1063,6 +1167,16 @@ ${types
       reserve(name);
       declarations.push(`typealias ${name} = ${result}`);
     }
+  }
+  if (sharedPrimitives?.mode === "emit") {
+    emitSharedPrimitives(sharedPrimitives.usage, {
+      optionalInput,
+      optionalJson,
+      emptyArray,
+      literalZero,
+      literalInteger,
+      literalBoolean,
+    });
   }
   return `${kotlinHeader(packageName)}\n${[...imports]
     .sort()

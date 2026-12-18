@@ -1,7 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import android.Manifest
@@ -107,20 +105,20 @@ class AndroidNotificationReconcilerTest {
     }
 
     private class FakeReconcileService : FakeAndroidPushService() {
-        val requests = mutableListOf<Pair<NativeSession, ReconcileAndroidNotificationsRequest>>()
+        val requests = mutableListOf<Pair<NativeSession, PushNotificationReconcileRequest>>()
         var reconcileAction:
             suspend (
                 NativeSession,
-                ReconcileAndroidNotificationsRequest,
-            ) -> ReconcileAndroidNotificationsResponse =
+                PushNotificationReconcileRequest,
+            ) -> PushNotificationReconcileResponse =
             { _, _ ->
-                ReconcileAndroidNotificationsResponse(emptyList())
+                PushNotificationReconcileResponse(emptyList())
             }
 
         override suspend fun reconcile(
             session: NativeSession,
-            request: ReconcileAndroidNotificationsRequest,
-        ): ReconcileAndroidNotificationsResponse {
+            request: PushNotificationReconcileRequest,
+        ): PushNotificationReconcileResponse {
             requests += session to request
             return reconcileAction(session, request)
         }
@@ -159,7 +157,7 @@ class AndroidNotificationReconcilerTest {
         val h = harness(initial = (1..502).map { entry(tag = "notif-$it", userId = "user-a") })
         h.service.reconcileAction = { _, req ->
             val firstTag = req.notifications.first().identifier
-            ReconcileAndroidNotificationsResponse(
+            PushNotificationReconcileResponse(
                 removeIdentifiers = listOf(firstTag, firstTag, "unsubmitted-injected-tag"),
             )
         }
@@ -211,7 +209,7 @@ class AndroidNotificationReconcilerTest {
                     cancelledStale = true
                 }
             }
-            ReconcileAndroidNotificationsResponse(emptyList())
+            PushNotificationReconcileResponse(emptyList())
         }
         h.store.items += entry(tag = "stale-a", userId = "user-a", sessionId = "sess-a2")
         h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a")
@@ -235,7 +233,7 @@ class AndroidNotificationReconcilerTest {
             } finally {
                 cancelledOnInactive = true
             }
-            ReconcileAndroidNotificationsResponse(emptyList())
+            PushNotificationReconcileResponse(emptyList())
         }
         h.reconciler.requestReconcile(0L)
         runCurrent()
@@ -300,7 +298,7 @@ class AndroidNotificationReconcilerTest {
         assertEquals(NotificationPostResult.Posted, h.tray.post(first))
         assertEquals(NotificationPostResult.Posted, h.tray.post(second))
         val firstInstance = h.store.items.first().instanceId
-        val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
+        val response = CompletableDeferred<PushNotificationReconcileResponse>()
         h.service.reconcileAction = { _, _ -> response.await() }
         val job = h.reconciler.requestReconcile()
         runCurrent()
@@ -308,7 +306,7 @@ class AndroidNotificationReconcilerTest {
 
         assertEquals(NotificationPostResult.Posted, h.tray.post(first))
         response.complete(
-            ReconcileAndroidNotificationsResponse(
+            PushNotificationReconcileResponse(
                 listOf(first.notificationId, second.notificationId),
             ),
         )
@@ -324,7 +322,7 @@ class AndroidNotificationReconcilerTest {
         val previous = checkNotNull(h.auth.state.value.session)
         val payload = runPayload("shared-id")
         assertEquals(NotificationPostResult.Posted, h.tray.post(payload))
-        val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
+        val response = CompletableDeferred<PushNotificationReconcileResponse>()
         h.service.reconcileAction = { _, _ -> response.await() }
         val job = h.reconciler.requestReconcile()
         runCurrent()
@@ -336,7 +334,7 @@ class AndroidNotificationReconcilerTest {
             h.tray.post(payload.copy(userId = "user-b", workspaceId = "org-b")),
         )
         h.tray.clearSession(previous)
-        response.complete(ReconcileAndroidNotificationsResponse(listOf(payload.notificationId)))
+        response.complete(PushNotificationReconcileResponse(listOf(payload.notificationId)))
         job.join()
 
         assertEquals("user-b", h.store.items.single().userId)
@@ -382,14 +380,14 @@ class AndroidNotificationReconcilerTest {
     fun failedAuthenticationKeepsNotificationsWhenAnEarlierResponseArrives() = runTest {
         val item = entry("notification-a", "user-a")
         val h = harness(initial = listOf(item))
-        val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
+        val response = CompletableDeferred<PushNotificationReconcileResponse>()
         h.service.reconcileAction = { _, _ -> response.await() }
         h.reconciler.start()
         runCurrent()
         assertEquals(1, h.service.requests.size)
         h.auth.state.value = h.auth.state.value.copy(failed = true)
         runCurrent()
-        response.complete(ReconcileAndroidNotificationsResponse(listOf(item.tag)))
+        response.complete(PushNotificationReconcileResponse(listOf(item.tag)))
         runCurrent()
         assertEquals(listOf(item), h.store.items)
     }
@@ -425,7 +423,7 @@ class AndroidNotificationReconcilerTest {
                 firstEntered.complete(Unit)
                 releaseFirst.await()
             }
-            ReconcileAndroidNotificationsResponse(emptyList())
+            PushNotificationReconcileResponse(emptyList())
         }
         h.reconciler.requestReconcile(0L)
         runCurrent()

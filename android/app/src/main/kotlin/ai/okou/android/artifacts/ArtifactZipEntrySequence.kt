@@ -102,6 +102,7 @@ internal fun ZipEntrySequenceScreen(
     returnFocus: ZipReturnFocus? = null,
     onConsumeReturnFocus: (ZipReturnFocus) -> Unit = {},
     canExportArchive: () -> Boolean = { true },
+    isCurrentOverlay: () -> Boolean = { true },
 ) {
     val entries = overlay.index.entries
     if (entries.isEmpty()) return
@@ -255,6 +256,7 @@ internal fun ZipEntrySequenceScreen(
 
     val currentPreviewOnly by rememberUpdatedState(previewOnly)
     val currentCanExportArchive by rememberUpdatedState(canExportArchive)
+    val currentIsCurrentOverlay by rememberUpdatedState(isCurrentOverlay)
     val currentSettledKey by rememberUpdatedState(settledEntry.key)
     val entriesByKey = remember(overlay.overlayId) { entries.associateBy { it.key } }
 
@@ -263,6 +265,9 @@ internal fun ZipEntrySequenceScreen(
         return !currentPreviewOnly && !entry.isEncrypted && currentCanExportArchive()
     }
 
+    fun canCommitEntry(key: String): Boolean =
+        currentIsCurrentOverlay() && key == currentSettledKey && canExportEntryKey(key)
+
     val pickerTargetState = rememberLocalFileSaveTarget()
     val export =
         rememberLocalPreviewExport(
@@ -270,6 +275,7 @@ internal fun ZipEntrySequenceScreen(
             pickerTarget = pickerTargetState,
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
             canStartExport = ::canExportEntryKey,
+            isCurrentDestination = { currentIsCurrentOverlay() },
             acceptSaveDestination = { key -> key in entriesByKey },
             writeSave = { key, uri ->
                 val target = entriesByKey[key]
@@ -290,7 +296,6 @@ internal fun ZipEntrySequenceScreen(
                     ArtifactSaveResult.Failed -> key == currentSettledKey
                 }
             },
-            shouldReportShareFailure = { key -> key == currentSettledKey },
         )
 
     val canExportSettled = !previewOnly && !settledEntry.isEncrypted && canExportArchive()
@@ -310,6 +315,28 @@ internal fun ZipEntrySequenceScreen(
                 else -> ZipEntryPrepared.Loading
             }
         }
+    val openSettledExternally: (() -> Unit)? =
+        if (
+            canExportSettled &&
+                settledPrepared != ZipEntryPrepared.Unsafe &&
+                settledPrepared != ZipEntryPrepared.Encrypted &&
+                canOpenOriginalExternally(exportMediaType, safeFilename)
+        ) {
+            {
+                val openKey = settledEntry.key
+                val openEntry = settledEntry
+                export.openWith(openKey) {
+                    openOriginalFile(
+                        context = context,
+                        filename = safeFilename,
+                        contentType = exportMediaType,
+                        canCommit = { canCommitEntry(openKey) },
+                    ) { copy ->
+                        streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
+                    }
+                }
+            }
+        } else null
     val settledUsesFullViewport =
         settledEntry.usesFullViewport &&
             (settledPrepared is ZipEntryPrepared.FileReady ||
@@ -333,7 +360,10 @@ internal fun ZipEntrySequenceScreen(
         toolbar = { fullWindow, toggle ->
             ImageViewerToolbar(
                 backLabel = R.string.artifact_zip_back,
-                onBack = onBack,
+                onBack = {
+                    export.cancelHandoff()
+                    onBack()
+                },
                 wide = wide,
                 expanded = fullWindow,
                 onExpand = toggle,
@@ -348,19 +378,14 @@ internal fun ZipEntrySequenceScreen(
                             val shareKey = settledEntry.key
                             val shareEntry = settledEntry
                             export.share(shareKey) {
-                                shareOriginalFile(context, safeFilename, exportMediaType) { copy ->
-                                    if (!canExportEntryKey(shareKey)) {
-                                        ArtifactSaveResult.Denied
-                                    } else {
-                                        val written =
-                                            streamZipEntryToExport(overlay, shareEntry) {
-                                                copy.outputStream()
-                                            }
-                                        if (!canExportEntryKey(shareKey)) {
-                                            ArtifactSaveResult.Denied
-                                        } else {
-                                            written
-                                        }
+                                shareOriginalFile(
+                                    context = context,
+                                    filename = safeFilename,
+                                    contentType = exportMediaType,
+                                    canCommit = { canCommitEntry(shareKey) },
+                                ) { copy ->
+                                    streamZipEntryToExport(overlay, shareEntry) {
+                                        copy.outputStream()
                                     }
                                 }
                             }
@@ -371,6 +396,7 @@ internal fun ZipEntrySequenceScreen(
                 scopeTitle = overlay.archiveName,
                 imageActions = settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
                 wideDetailInset = !settledUsesFullViewport,
+                onOpenWith = openSettledExternally,
             )
         },
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
@@ -389,10 +415,12 @@ internal fun ZipEntrySequenceScreen(
         val pageSaveResult = export.saveResultFor(entry.key).takeIf { active }
         val pageSnackbar = export.snackbar.takeIf { active }
         val pageSharing = active && export.isSharing(entry.key)
+        val pageOpening = active && export.isOpening(entry.key)
         val pageChrome =
             ViewerPageChrome(
                 saveResult = pageSaveResult,
                 sharing = pageSharing,
+                opening = pageOpening,
                 shareSnackbar = pageSnackbar,
                 onFeedback = export::reportFeedback.takeIf { active },
             )
@@ -463,8 +491,12 @@ internal fun ZipEntrySequenceScreen(
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
                         sharing = pageSharing,
+                        opening = pageOpening,
+                        onOpenWith = openSettledExternally.takeIf { active },
+                        openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
                         onOpenNestedZip = { file, nestedIndex, entryIdx ->
+                            export.cancelHandoff()
                             onOpenNestedZip(
                                 entry.filename,
                                 file,
@@ -494,6 +526,9 @@ private fun ZipEntryReadingPage(
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    opening: Boolean,
+    onOpenWith: (() -> Unit)?,
+    openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
     onOpenNestedZip: (File, ZipArchiveIndex, Int) -> Unit,
     returnFocusKey: String?,
@@ -517,6 +552,7 @@ private fun ZipEntryReadingPage(
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
+        opening = opening,
         shareSnackbar = shareSnackbar,
         scrollState = scrollState,
         modifier = modifier,
@@ -544,7 +580,14 @@ private fun ZipEntryReadingPage(
                         modifier = surface,
                     )
                 } else {
-                    Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unsupported) }
+                    Box(surface) {
+                        PreviewStatus(
+                            MediaR.string.artifact_preview_unsupported,
+                            onOpenWith = onOpenWith,
+                            openWithEnabled = openWithEnabled,
+                            openWithFocusable = interactiveActive,
+                        )
+                    }
                 }
             is ZipEntryPrepared.NestedZipReady ->
                 ArtifactZipArchiveBody(
@@ -560,16 +603,33 @@ private fun ZipEntryReadingPage(
             ZipEntryPrepared.NestedZipEmpty ->
                 Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
             ZipEntryPrepared.NestedZipTooManyEntries ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_many_entries) }
+                Box(surface) {
+                    PreviewStatus(
+                        ArtifactsR.string.artifact_zip_too_many_entries,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             ZipEntryPrepared.Encrypted ->
                 Box(surface) { PreviewStatus(R.string.artifact_zip_entry_encrypted) }
             ZipEntryPrepared.Unsupported ->
-                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unsupported) }
+                Box(surface) {
+                    PreviewStatus(
+                        MediaR.string.artifact_preview_unsupported,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             ZipEntryPrepared.TooLarge ->
                 Box(surface) {
                     PreviewStatus(
                         if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_too_large
                         else R.string.artifact_zip_entry_too_large,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
                     )
                 }
             ZipEntryPrepared.Unsafe ->

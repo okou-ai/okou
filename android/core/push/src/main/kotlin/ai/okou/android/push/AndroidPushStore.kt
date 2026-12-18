@@ -1,6 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -26,7 +25,7 @@ data class ConfirmedPushBinding(
     val apiOrigin: String,
     val userId: String,
     val sessionId: String,
-    val applicationId: RegisterAndroidPushRequestApplicationId,
+    val applicationId: PushApplicationId,
     val fcmToken: String,
     val revision: Long,
 )

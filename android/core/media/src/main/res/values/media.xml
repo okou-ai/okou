@@ -19,7 +19,12 @@
     <string name="artifact_image_zoom_in">Zoom in</string>
     <string name="artifact_image_zoom_out">Zoom out</string>
     <string name="artifact_next_item">Next item</string>
+    <string name="artifact_open_denied">Couldn’t open this file.</string>
+    <string name="artifact_open_failed">Couldn’t prepare this file to open.</string>
+    <string name="artifact_open_no_app">No app available to open this file.</string>
+    <string name="artifact_open_preparing">Preparing to open…</string>
     <string name="artifact_open_website">Open in browser</string>
+    <string name="artifact_open_with">Open with</string>
     <string name="artifact_pause">Pause</string>
     <string name="artifact_pdf_loading">Loading PDF…</string>
     <string name="artifact_play">Play</string>

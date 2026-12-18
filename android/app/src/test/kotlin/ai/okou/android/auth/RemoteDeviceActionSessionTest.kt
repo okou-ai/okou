@@ -4,17 +4,17 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.RemoteDevice
-import ai.okou.android.api.generated.RemoteDeviceDirectory
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.chat.ApprovedRemoteDevice
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.FollowupState
+import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceActionService
+import ai.okou.android.chat.RemoteDeviceDirectoryEntry
+import ai.okou.android.chat.RemoteDeviceDirectorySnapshot
 import ai.okou.android.chat.RemoteDeviceRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -174,14 +174,13 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         private var acceptsFollowup = false
 
         override suspend fun remoteDeviceDirectory() =
-            RemoteDeviceDirectory(
+            RemoteDeviceDirectorySnapshot(
                 listOf(
-                    RemoteDeviceDirectoryDevicesItem(
+                    RemoteDeviceDirectoryEntry(
                         deviceId,
                         "Desktop",
                         accessAllowed,
                         null,
-                        emptyList(),
                     ),
                 ),
             )
@@ -189,11 +188,11 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,
-        ): RemoteDevice {
+        ): ApprovedRemoteDevice {
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
-            return RemoteDevice(deviceId, "Desktop", true, null)
+            return ApprovedRemoteDevice(deviceId, "Desktop", true, null)
         }
 
         override suspend fun approveRemoteDeviceService(

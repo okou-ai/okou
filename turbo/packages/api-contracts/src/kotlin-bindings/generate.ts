@@ -28,6 +28,7 @@ import { webFilesContract } from "../contracts/web-files";
 import {
   kotlinRouteBindings,
   kotlinTypeBindings,
+  type KotlinApiDomain,
   type KotlinRouteBinding,
   type KotlinTypeBinding,
 } from "./bindings";
@@ -38,8 +39,17 @@ import {
   kotlinQuote as quote,
   kotlinTypeName as typeName,
 } from "./syntax";
-import { renderKotlinModels } from "./models";
-import { pathBinding, queryBinding, successResponse } from "./routes";
+import {
+  createCanonicalPrimitiveUsage,
+  renderKotlinModels,
+  type SharedPrimitivesConfig,
+} from "./models";
+import {
+  pathBinding,
+  queryBinding,
+  successResponse,
+  type QueryBinding,
+} from "./routes";
 import {
   kotlinHistoryFixtureJson,
   kotlinHistoryFixtureTypes,
@@ -50,8 +60,58 @@ import { kotlinHistorySemanticsFixtureJson } from "./history-semantics-fixtures"
 import { kotlinCommandFixtureJson } from "./command-fixtures";
 import { kotlinFixtureJson } from "./fixtures";
 
+export const generatedKotlinCommonRelativeDirectory =
+  "android/core/api-common/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinRelativeDirectory =
   "android/core/api/src/main/kotlin/ai/okou/android/api/generated";
+export const generatedKotlinPushRelativeDirectory =
+  "android/core/api-push/src/main/kotlin/ai/okou/android/api/generated/push";
+export const generatedKotlinRemoteDevicesRelativeDirectory =
+  "android/core/api-remote-devices/src/main/kotlin/ai/okou/android/api/generated/remotedevices";
+
+export interface KotlinDomainModuleConfig {
+  readonly domain: Exclude<KotlinApiDomain, "common">;
+  readonly directory: string;
+  readonly packageName: string;
+  readonly modelsFile: string;
+  readonly apiFile: string;
+  readonly interfaceName: string;
+}
+
+export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
+  {
+    domain: "core",
+    directory: generatedKotlinRelativeDirectory,
+    packageName: defaultKotlinPackage,
+    modelsFile: "ApiModels.kt",
+    apiFile: "CanonicalApi.kt",
+    interfaceName: "CanonicalApi",
+  },
+  {
+    domain: "push",
+    directory: generatedKotlinPushRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.push`,
+    modelsFile: "PushModels.kt",
+    apiFile: "PushApi.kt",
+    interfaceName: "PushApi",
+  },
+  {
+    domain: "remote-devices",
+    directory: generatedKotlinRemoteDevicesRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.remotedevices`,
+    modelsFile: "RemoteDevicesModels.kt",
+    apiFile: "RemoteDevicesApi.kt",
+    interfaceName: "RemoteDevicesApi",
+  },
+];
+
+const validDomains = new Set<KotlinApiDomain>([
+  "common",
+  ...kotlinDomainModules.map((module) => {
+    return module.domain;
+  }),
+]);
+
 const repositoryRoot = fileURLToPath(
   new URL("../../../../../", import.meta.url),
 );
@@ -59,8 +119,14 @@ export function renderKotlinTypes(
   bindings: readonly KotlinTypeBinding[] = kotlinTypeBindings,
   packageName = defaultKotlinPackage,
   requestTypes: ReadonlySet<string> = new Set(),
+  sharedPrimitives?: SharedPrimitivesConfig,
 ): string {
-  return renderKotlinModels(bindings, packageName, requestTypes);
+  return renderKotlinModels(
+    bindings,
+    packageName,
+    requestTypes,
+    sharedPrimitives,
+  );
 }
 
 function retrofitHttpMethod(method: string, request: string | undefined) {
@@ -124,18 +190,110 @@ function validateRouteBinding(
   return binary;
 }
 
+export function renderKotlinApiHeaders(
+  packageName = defaultKotlinPackage,
+): string {
+  const header = kotlinHeader(packageName);
+  const constants = {
+    CLIENT_TYPE: CLIENT_TYPE_ANDROID,
+    TYPE_HEADER: CLIENT_TYPE_HEADER,
+    VERSION_HEADER: CLIENT_VERSION_HEADER,
+    SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
+    REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
+    CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
+  };
+  return `${header}\nobject ApiHeaders {\n${Object.entries(constants)
+    .map(([name, value]) => {
+      return `    const val ${name} = ${quote(value)}`;
+    })
+    .join(
+      "\n",
+    )}\n    const val CHAT_EVENT_SCHEMA_VERSION = ${CURRENT_CHAT_EVENT_SCHEMA_VERSION}\n    const val CHAT_THREAD_USAGE_RUN_LIMIT = ${CHAT_THREAD_USAGE_RUN_LIMIT}\n}\n`;
+}
+
+function collectRouteImports(
+  routes: readonly KotlinRouteBinding[],
+  queries: readonly QueryBinding[],
+  helpers: readonly string[],
+): string {
+  const imports = new Set<string>();
+  if (
+    routes.some(({ response }) => {
+      return response !== "ResponseBody";
+    })
+  ) {
+    imports.add("retrofit2.Response");
+  }
+  if (
+    routes.some(({ authenticated }) => {
+      return authenticated !== false;
+    })
+  ) {
+    imports.add("retrofit2.http.Header");
+  }
+  for (const [index, { route, request, response }] of routes.entries()) {
+    imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
+    if (response === "ResponseBody") {
+      imports.add("okhttp3.ResponseBody");
+      imports.add("retrofit2.Call");
+      imports.add("retrofit2.http.Streaming");
+    }
+    if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
+    if (request) imports.add("retrofit2.http.Body");
+    if (route.pathParams) imports.add("retrofit2.http.Path");
+    if (route.query) {
+      imports.add(
+        queries[index]!.type
+          ? "retrofit2.http.QueryMap"
+          : "retrofit2.http.Query",
+      );
+    }
+  }
+  if (helpers.length > 0) {
+    for (const item of ["Json", "JsonObject", "JsonPrimitive"]) {
+      imports.add(`kotlinx.serialization.json.${item}`);
+    }
+    for (const extension of ["doubleOrNull", "booleanOrNull"]) {
+      if (
+        helpers.some((helper) => {
+          return helper.includes(`.${extension}`);
+        })
+      ) {
+        imports.add(`kotlinx.serialization.json.${extension}`);
+      }
+    }
+  }
+  return [...imports]
+    .sort()
+    .map((value) => {
+      return `import ${value}`;
+    })
+    .join("\n");
+}
+
 export function renderKotlinFiles(
   config: {
     readonly types?: readonly KotlinTypeBinding[];
     readonly routes?: readonly KotlinRouteBinding[];
     readonly packageName?: string;
+    readonly interfaceName?: string;
+    readonly modelsFile?: string;
+    readonly apiFile?: string;
+    readonly includeHeaders?: boolean;
+    readonly sharedPrimitives?: SharedPrimitivesConfig;
   } = {},
 ): ReadonlyMap<string, string> {
   const {
     types = kotlinTypeBindings,
     routes = kotlinRouteBindings,
     packageName = defaultKotlinPackage,
+    interfaceName = "CanonicalApi",
+    modelsFile = "ApiModels.kt",
+    apiFile = "CanonicalApi.kt",
+    includeHeaders = true,
+    sharedPrimitives,
   } = config;
+  const serviceName = typeName(interfaceName);
   const header = kotlinHeader(packageName);
   const queries = routes.map(({ name, route }) => {
     return queryBinding(name, route);
@@ -166,7 +324,7 @@ export function renderKotlinFiles(
       ...query.parameters,
     ];
     if (query.type) {
-      helpers.push(`suspend fun CanonicalApi.${identifier(name)}(${[
+      helpers.push(`suspend fun ${serviceName}.${identifier(name)}(${[
         ...(authenticated === false ? [] : ["token: String"]),
         ...path.arguments.map((argument) => {
           return `${argument}: String`;
@@ -187,53 +345,10 @@ export function renderKotlinFiles(
     }
     return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
   });
-  const constants = {
-    CLIENT_TYPE: CLIENT_TYPE_ANDROID,
-    TYPE_HEADER: CLIENT_TYPE_HEADER,
-    VERSION_HEADER: CLIENT_VERSION_HEADER,
-    SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
-    REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
-    CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
-  };
-  const imports = new Set(["retrofit2.Response", "retrofit2.http.Header"]);
-  for (const [index, { route, request, response }] of routes.entries()) {
-    imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
-    if (response === "ResponseBody") {
-      imports.add("okhttp3.ResponseBody");
-      imports.add("retrofit2.Call");
-      imports.add("retrofit2.http.Streaming");
-    }
-    if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
-    if (request) imports.add("retrofit2.http.Body");
-    if (route.pathParams) imports.add("retrofit2.http.Path");
-    if (route.query)
-      imports.add(
-        queries[index]!.type
-          ? "retrofit2.http.QueryMap"
-          : "retrofit2.http.Query",
-      );
-  }
-  if (helpers.length > 0) {
-    for (const item of ["Json", "JsonObject", "JsonPrimitive"])
-      imports.add(`kotlinx.serialization.json.${item}`);
-    for (const extension of ["doubleOrNull", "booleanOrNull"]) {
-      if (
-        helpers.some((helper) => {
-          return helper.includes(`.${extension}`);
-        })
-      )
-        imports.add(`kotlinx.serialization.json.${extension}`);
-    }
-  }
-  const routeImports = [...imports]
-    .sort()
-    .map((value) => {
-      return `import ${value}`;
-    })
-    .join("\n");
-  return new Map([
+  const routeImports = collectRouteImports(routes, queries, helpers);
+  const files = new Map<string, string>([
     [
-      "ApiModels.kt",
+      modelsFile,
       renderKotlinTypes(
         modelTypes,
         packageName,
@@ -242,23 +357,18 @@ export function renderKotlinFiles(
             return request ? [request] : [];
           }),
         ),
+        sharedPrimitives,
       ),
     ],
     [
-      "CanonicalApi.kt",
-      `${header}\n${routeImports}\n\ninterface CanonicalApi {\n${methods.join("\n\n")}\n}\n${helpers.length ? `\n${helpers.join("\n\n")}\n` : ""}`,
-    ],
-    [
-      "ApiHeaders.kt",
-      `${header}\nobject ApiHeaders {\n${Object.entries(constants)
-        .map(([name, value]) => {
-          return `    const val ${name} = ${quote(value)}`;
-        })
-        .join(
-          "\n",
-        )}\n    const val CHAT_EVENT_SCHEMA_VERSION = ${CURRENT_CHAT_EVENT_SCHEMA_VERSION}\n    const val CHAT_THREAD_USAGE_RUN_LIMIT = ${CHAT_THREAD_USAGE_RUN_LIMIT}\n}\n`,
+      apiFile,
+      `${header}\n${routeImports}\n\ninterface ${serviceName} {\n${methods.join("\n\n")}\n}\n${helpers.length ? `\n${helpers.join("\n\n")}\n` : ""}`,
     ],
   ]);
+  if (includeHeaders) {
+    files.set("ApiHeaders.kt", renderKotlinApiHeaders(packageName));
+  }
+  return files;
 }
 
 export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
@@ -300,6 +410,119 @@ function imageToolVendorSymbol(vendor: string): string {
   return symbol;
 }
 
+function resolveBindingDomain(
+  domain: KotlinApiDomain | undefined,
+  bindingName: string,
+): KotlinApiDomain {
+  const resolved = domain ?? "core";
+  if (!validDomains.has(resolved)) {
+    throw new Error(
+      `${bindingName}: unsupported Kotlin API domain ${resolved}`,
+    );
+  }
+  return resolved;
+}
+
+export function renderKotlinDomainFiles(
+  config: {
+    readonly types?: readonly KotlinTypeBinding[];
+    readonly routes?: readonly KotlinRouteBinding[];
+  } = {},
+): ReadonlyMap<string, string> {
+  const { types = kotlinTypeBindings, routes = kotlinRouteBindings } = config;
+  const routeNames = new Set<string>();
+  const typeNames = new Set<string>();
+  const typesByDomain = new Map<KotlinApiDomain, KotlinTypeBinding[]>(
+    [...validDomains].map((domain) => {
+      return [domain, []];
+    }),
+  );
+  const routesByDomain = new Map<
+    Exclude<KotlinApiDomain, "common">,
+    KotlinRouteBinding[]
+  >(
+    kotlinDomainModules.map(({ domain }) => {
+      return [domain, []];
+    }),
+  );
+  for (const binding of types) {
+    if (typeNames.has(binding.name)) {
+      throw new Error(`Duplicate Kotlin type binding: ${binding.name}`);
+    }
+    typeNames.add(binding.name);
+    const domain = resolveBindingDomain(binding.domain, binding.name);
+    if (
+      domain === "common" &&
+      (binding.reusableInput ||
+        binding.reusableOutput ||
+        binding.representation === "raw-object")
+    ) {
+      throw new Error(
+        `${binding.name}: common domain bindings cannot use reusable or raw-object modifiers`,
+      );
+    }
+    typesByDomain.get(domain)!.push(binding);
+  }
+  for (const binding of routes) {
+    if (routeNames.has(binding.name)) {
+      throw new Error(`Duplicate Kotlin route binding: ${binding.name}`);
+    }
+    routeNames.add(binding.name);
+    const domain = resolveBindingDomain(binding.domain, binding.name);
+    if (domain === "common") {
+      throw new Error(
+        `${binding.name}: routes cannot belong to the common domain`,
+      );
+    }
+    routesByDomain.get(domain)!.push(binding);
+  }
+
+  const primitiveUsage = createCanonicalPrimitiveUsage();
+  const files = new Map<string, string>();
+  const domainOutputs: [string, string][] = [];
+  for (const module of kotlinDomainModules) {
+    const rendered = renderKotlinFiles({
+      types: typesByDomain.get(module.domain)!,
+      routes: routesByDomain.get(module.domain)!,
+      packageName: module.packageName,
+      interfaceName: module.interfaceName,
+      modelsFile: module.modelsFile,
+      apiFile: module.apiFile,
+      includeHeaders: false,
+      sharedPrimitives: {
+        packageName: defaultKotlinPackage,
+        mode: "reference",
+        usage: primitiveUsage,
+      },
+    });
+    for (const [file, source] of rendered) {
+      domainOutputs.push([join(module.directory, file), source]);
+    }
+  }
+
+  files.set(
+    join(generatedKotlinCommonRelativeDirectory, "CommonModels.kt"),
+    renderKotlinTypes(
+      typesByDomain.get("common")!,
+      defaultKotlinPackage,
+      new Set(),
+      {
+        packageName: defaultKotlinPackage,
+        mode: "emit",
+        usage: primitiveUsage,
+      },
+    ),
+  );
+  files.set(
+    join(generatedKotlinCommonRelativeDirectory, "ApiHeaders.kt"),
+    renderKotlinApiHeaders(defaultKotlinPackage),
+  );
+  for (const [path, source] of domainOutputs) {
+    files.set(path, source);
+  }
+  return files;
+}
+
 export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
   const pickerIds = new Set(
     imageModelPickerOptions(null).map(({ value }) => {
@@ -314,9 +537,7 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
   if (new Set(vendorSymbols.values()).size !== PICKER_VENDORS.length)
     throw new Error("ImageToolVendor: enum name collision");
   return new Map([
-    ...[...renderKotlinFiles()].map(([file, source]) => {
-      return [join(generatedKotlinRelativeDirectory, file), source] as const;
-    }),
+    ...renderKotlinDomainFiles(),
     [
       join(generatedKotlinRelativeDirectory, "KnownRunFailureReason.kt"),
       renderKotlinRunFailureReasons(),

@@ -673,7 +673,7 @@ An `argv` command (rsync) is attached to its stream:
 ### Activity Log
 
 Desktop records local activity and cannot be shared. Standalone `okou-node run`
-supports independent `--no-shareable` and `--activity-log` switches. Activity
+is always shareable and supports `--activity-log` to opt into local records. Activity
 logging is off by default. On shareable nodes, even before the first share,
 the API omits thread IDs and titles and the CLI omits reasons. Enabled logs
 at `~/.okou/pipe/activity.jsonl` can still include sensitive paths, commands

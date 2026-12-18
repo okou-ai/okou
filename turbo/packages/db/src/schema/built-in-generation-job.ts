@@ -74,6 +74,12 @@ export const builtInGenerationJobs = pgTable(
         "gin",
         sql`(${table.request}->'__openAiImageSettlement'->'usageKeys')`,
       ),
+      // OpenAI Responses API image jobs pending active recovery or response cleanup.
+      index("idx_built_in_generation_jobs_openai_image_response_updated")
+        .on(table.updatedAt)
+        .where(
+          sql`${table.request}->'__builtInGeneration'->>'providerTask' = 'image-response'`,
+        ),
     ];
   },
 );

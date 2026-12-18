@@ -35,6 +35,7 @@ pub(super) struct Provider {
     connections: mpsc::Sender<ProviderConnection>,
     pub(super) hold: CancellationToken,
     pub(super) fail_next: AtomicBool,
+    pub(super) bridge_missing_next: AtomicBool,
     pub(super) attempts: AtomicUsize,
 }
 
@@ -46,6 +47,7 @@ impl Provider {
                 connections,
                 hold: CancellationToken::new(),
                 fail_next: AtomicBool::new(false),
+                bridge_missing_next: AtomicBool::new(false),
                 attempts: 0.into(),
             }),
             receiver,
@@ -73,9 +75,10 @@ impl UpstreamConnector for Provider {
             })
             .await
             .unwrap();
+        let bridge_missing = self.bridge_missing_next.swap(false, Ordering::SeqCst);
         let (client, server) = tokio::io::duplex(64 * 1024);
         tokio::spawn(async move {
-            serve(server).await;
+            serve(server, bridge_missing).await;
             let _ = closed.send(());
         });
         if self.hold.is_cancelled() {
@@ -89,7 +92,7 @@ impl UpstreamConnector for Provider {
     }
 }
 
-async fn serve(io: DuplexStream) {
+async fn serve(io: DuplexStream, bridge_missing: bool) {
     let mut ws = WebSocketStream::from_raw_socket(io, Role::Server, None).await;
     let page = json!({"targetId":"page","type":"page","url":"about:blank","title":"Test page","attached":false});
     let worker_url = format!("chrome-extension://{RUNTIME}/background.js");
@@ -105,7 +108,7 @@ async fn serve(io: DuplexStream) {
             "Target.getTargets" => json!({"targetInfos": [page, worker]}),
             "Browser.getWindowForTarget" => json!({"windowId":91,"bounds":{}}),
             "Browser.getVersion" => json!({"product":"fixture-browser"}),
-            "Runtime.evaluate" => native_reply(&command["params"]["expression"]),
+            "Runtime.evaluate" => native_reply(&command["params"]["expression"], bridge_missing),
             _ => json!({}),
         };
         if method == "ServiceWorker.enable" {
@@ -136,7 +139,7 @@ async fn serve(io: DuplexStream) {
     }
 }
 
-fn native_reply(expression: &Value) -> Value {
+fn native_reply(expression: &Value, bridge_missing: bool) -> Value {
     let expression = expression.as_str().unwrap();
     let request: Value = serde_json::from_str(
         expression
@@ -146,7 +149,11 @@ fn native_reply(expression: &Value) -> Value {
             .unwrap(),
     )
     .unwrap();
-    let result = match request["method"].as_str().unwrap() {
+    let method = request["method"].as_str().unwrap();
+    if bridge_missing && method == "hello" {
+        return json!({"result": {"type": "undefined"}});
+    }
+    let result = match method {
         "hello" => json!({"protocol":1,"capabilities":["windows","tabs","events"]}),
         "getWindow" => json!({"id":91,"tabs":[{"id":1,"windowId":91,"url":"about:blank"}]}),
         method => panic!("unexpected extension method {method}"),

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.0](https://github.com/okou-ai/okou/compare/okou-node-v1.29.0...okou-node-v1.30.0) (2026-12-18)
+
+
+### Features
+
+* **okou-node:** switch downloads and manifests to static.okou.io ([#57459](https://github.com/okou-ai/okou/issues/57459)) ([49fdbd5](https://github.com/okou-ai/okou/commit/49fdbd587dc750e65bcf77b4bd1e813aedd47b96))
+
 ## [1.29.0](https://github.com/okou-ai/okou/compare/okou-node-v1.28.0...okou-node-v1.29.0) (2026-12-18)
 
 

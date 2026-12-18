@@ -3274,6 +3274,7 @@
         "headerTemplateHint": "(must contain {{placeholder}})",
         "httpBasicAuthentication": "HTTP Basic authentication",
         "httpType": "HTTP API",
+        "invalidPrefix": "Enter a valid HTTPS URL on each line, such as https://api.example.com/",
         "keepClientSecret": "Leave the client secret blank to keep the stored value.",
         "keepClientSecretPlaceholder": "Leave blank to keep current",
         "mcpEndpoint": "MCP endpoint",

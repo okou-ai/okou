@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -136,8 +137,9 @@ internal fun ElicitationStatus(entry: FollowupState) {
         when (entry) {
             FollowupState.Sent -> ActionStatusNote(R.string.elicitation_submitted)
             FollowupState.Rejected ->
-                ActionStatusNote(R.string.chat_followup_rejected, error = true)
-            FollowupState.Revoked -> ActionStatusNote(R.string.chat_followup_revoked, error = true)
+                ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
+            FollowupState.Revoked ->
+                ActionStatusNote(UiR.string.chat_followup_revoked, error = true)
             FollowupState.Sending -> ActionStatusNote(R.string.elicitation_submitting)
             FollowupState.Failed ->
                 ActionStatusNote(R.string.elicitation_write_failed, error = true)

@@ -1,7 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.core.push.R
@@ -448,7 +446,7 @@ class OkouFirebaseMessagingServiceTest {
         val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         app.fakeAuthentication.state.value =
             testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
-        val uploaded = mutableListOf<RegisterAndroidPushRequest>()
+        val uploaded = mutableListOf<PushRegistrationRequest>()
         val storeFile = temporary.newFolder().resolve("push-on-new-token.preferences_pb")
         // Synchronous test: OkouFirebaseMessagingService.onNewToken uses
         // runBlocking(Dispatchers.IO),
@@ -463,14 +461,14 @@ class OkouFirebaseMessagingServiceTest {
                         object : FakeAndroidPushService() {
                             override suspend fun register(
                                 session: NativeSession,
-                                request: RegisterAndroidPushRequest,
+                                request: PushRegistrationRequest,
                             ) {
                                 uploaded += request
                             }
                         },
                     tokenProvider = { PushTokenResult.Available("initial") },
                     apiOrigin = "https://api.okou.ai",
-                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    applicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
                     notificationsEnabled = { true },
                     ensureChannel = {},
                     scope = ioScope,
@@ -496,6 +494,65 @@ class OkouFirebaseMessagingServiceTest {
             ioScope.cancel()
         }
     }
+
+    @Test
+    fun handleRunNotificationInvokesHostHookForPostedAndBlockedButSkipsRejectedAndSuppressed() =
+        runTest {
+            val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
+            val nm = grantNotifications(app)
+            val received = mutableListOf<String>()
+            app.onRunNotificationHook = { received += it.runId }
+            try {
+                app.fakeAuthentication.state.value =
+                    testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+
+                // Posted -> triggers host hook.
+                assertTrue(
+                    OkouFirebaseMessagingService.handleRunNotification(
+                        app,
+                        samplePayload(runId = "run-posted"),
+                    ),
+                )
+
+                // Notifications blocked -> still invokes host hook for active user.
+                shadowOf(nm).setNotificationsEnabled(false)
+                assertFalse(
+                    OkouFirebaseMessagingService.handleRunNotification(
+                        app,
+                        samplePayload(runId = "run-blocked"),
+                    ),
+                )
+                shadowOf(nm).setNotificationsEnabled(true)
+
+                // Session rejected (wrong user) -> does not invoke host hook.
+                assertFalse(
+                    OkouFirebaseMessagingService.handleRunNotification(
+                        app,
+                        samplePayload(userId = "user-other", runId = "run-rejected"),
+                    ),
+                )
+
+                // Foreground suppressed -> does not invoke host hook.
+                val owner = Any()
+                app.pushForeground.setForeground(owner, true)
+                app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a", true)
+                try {
+                    assertFalse(
+                        OkouFirebaseMessagingService.handleRunNotification(
+                            app,
+                            samplePayload(runId = "run-foreground"),
+                        ),
+                    )
+                } finally {
+                    app.pushForeground.setForeground(owner, false)
+                    app.pushForeground.clearOwner(owner)
+                }
+
+                assertEquals(listOf("run-posted", "run-blocked"), received)
+            } finally {
+                app.onRunNotificationHook = {}
+            }
+        }
 }
 
 private fun samplePayload(

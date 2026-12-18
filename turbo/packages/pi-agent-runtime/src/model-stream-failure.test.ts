@@ -190,6 +190,17 @@ describe("Chat Completions upstream stream failures", () => {
       message: "Output data may contain inappropriate content.",
       reason: "safety_policy_refusal",
     },
+    {
+      code: 403,
+      message: "SAFETY",
+      reason: "safety_policy_refusal",
+    },
+    {
+      code: 403,
+      message:
+        "Gemini blocked the request: SAFETY. The prompt is blocked due to safety",
+      reason: "safety_policy_refusal",
+    },
   ])(
     "classifies an upstream $code error inside an HTTP 200 stream as $reason",
     async ({ code, message, reason }) => {
@@ -222,6 +233,125 @@ describe("Chat Completions upstream stream failures", () => {
       ]);
     },
   );
+
+  it.each([
+    {
+      topLevel: true,
+      errorType: "content_policy_violation",
+      message: "Upstream safety filter refused output",
+      reason: "safety_policy_refusal",
+    },
+    {
+      topLevel: false,
+      errorType: "refusal",
+      message: "Model declined this request",
+      reason: "safety_policy_refusal",
+    },
+    {
+      topLevel: true,
+      errorType: "permission_denied",
+      message: "SAFETY",
+      reason: undefined,
+    },
+  ])(
+    "preserves only metadata.error_type ($errorType, topLevel=$topLevel) while stripping raw metadata",
+    async ({ topLevel, errorType, message, reason }) => {
+      server.use(
+        http.post(endpoint, () => {
+          return response({
+            topLevel,
+            error: {
+              code: 403,
+              message,
+              metadata: {
+                error_type: errorType,
+                provider_code: "SAFETY",
+                flagged_input: "private-flagged-prompt-sentinel",
+                raw: "private-raw-payload-sentinel",
+              },
+            },
+          });
+        }),
+      );
+      const result = await stream().result();
+      expect(result.stopReason).toBe("error");
+      expect(JSON.parse(result.errorMessage ?? "")).toEqual({
+        error: {
+          code: 403,
+          message,
+          metadata: { error_type: errorType },
+        },
+      });
+      expect(piModelFailureReason(result)).toBe(reason);
+      expect(result.diagnostics).toMatchObject([
+        {
+          details: {
+            httpStatus: 200,
+            transportAttempts: 1,
+            ...(reason ? { failureReason: reason } : {}),
+          },
+        },
+      ]);
+      expect(JSON.stringify(result)).not.toContain(
+        "private-flagged-prompt-sentinel",
+      );
+      expect(JSON.stringify(result)).not.toContain(
+        "private-raw-payload-sentinel",
+      );
+      expect(JSON.stringify(result.diagnostics)).not.toContain(message);
+    },
+  );
+
+  it("drops malformed metadata.error_type values outside the snake_case token grammar", async () => {
+    server.use(
+      http.post(endpoint, () => {
+        return response({
+          topLevel: true,
+          error: {
+            code: 403,
+            message: "Forbidden",
+            metadata: {
+              error_type: "private prose with spaces: secret-token",
+              raw: "private-raw-sentinel",
+            },
+          },
+        });
+      }),
+    );
+    const result = await stream().result();
+    expect(result.stopReason).toBe("error");
+    expect(JSON.parse(result.errorMessage ?? "")).toEqual({
+      error: { code: 403, message: "Forbidden" },
+    });
+    expect(piModelFailureReason(result)).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("secret-token");
+    expect(JSON.stringify(result)).not.toContain("private-raw-sentinel");
+  });
+
+  it("does not retry an HTTP 200 metadata.error_type safety refusal even with retry-like prose", async () => {
+    let requests = 0;
+    server.use(
+      http.post(endpoint, () => {
+        requests++;
+        return response({
+          topLevel: true,
+          error: {
+            code: 403,
+            message: "Temporary error 503: please try again later",
+            metadata: { error_type: "content_policy_violation" },
+          },
+        });
+      }),
+    );
+    const current = await session();
+    await current.prompt("hello");
+    const final = current.messages.at(-1);
+    if (!final || final.role !== "assistant")
+      throw new Error("Missing assistant result");
+    expect(final.stopReason).toBe("error");
+    expect(piModelFailureReason(final)).toBe("safety_policy_refusal");
+    expect(requests).toBe(1);
+  });
 
   it.each([false, true])(
     "keeps a detail-free failure generic without publishing raw metadata (top-level: %s)",

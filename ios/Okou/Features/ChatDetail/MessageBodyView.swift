@@ -200,7 +200,9 @@ private struct MessageRenderUnitView: View {
       .modifier(ChatCardSurface())
     case .mailDraft(let id):
       if let approvals = message.approvals {
-        MailDraftCard(store: approvals.mailDraft(id), loadsState: message.loadsActions)
+        MailDraftCard(
+          store: approvals.mailDraft(id), bounceEnabled: approvals.mailBounceEnabled,
+          loadsState: message.loadsActions)
       }
     case .mailDraftBatch(let action):
       if let approvals = message.approvals {

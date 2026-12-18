@@ -15,10 +15,15 @@ import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.entry.AndroidDynamicShortcutStore
+import ai.okou.android.entry.AppEntryInbox
+import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidNotificationTray
+import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.CanonicalAndroidPushService
@@ -36,12 +41,17 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.widget.DataStoreWidgetSnapshotStore
+import ai.okou.android.widget.StatusChatsWidgetProvider
+import ai.okou.android.widget.StatusChatsWidgetPublisher
+import ai.okou.android.widget.WidgetSnapshotStore
 import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
 import androidx.core.app.LocaleManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
@@ -213,6 +223,30 @@ open class OkouApplication :
     open val composerJournal by lazy { ComposerJournalStore(this) }
     val incomingShares = IncomingShareInbox()
     val notificationTaps = NotificationTapInbox()
+    val appEntries = AppEntryInbox()
+    open val dynamicShortcuts: OkouDynamicShortcutPublisher by lazy {
+        OkouDynamicShortcutPublisher(
+            store = AndroidDynamicShortcutStore(this),
+            untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
+        )
+    }
+    open val widgetSnapshotStore: WidgetSnapshotStore by lazy {
+        DataStoreWidgetSnapshotStore.create(applicationScope) {
+            noBackupFilesDir.resolve("status-chats-widget.preferences_pb")
+        }
+    }
+    open val widgetSnapshotPublisher: StatusChatsWidgetPublisher by lazy {
+        StatusChatsWidgetPublisher(
+            store = widgetSnapshotStore,
+            untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
+            onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(this, snapshot) },
+        )
+    }
+
+    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {
+        widgetSnapshotPublisher.onRunPushReceived(payload)
+    }
+
     val runControlOwners by lazy { RunControlOwners() }
     override val authentication by lazy { createAuthentication() }
     override val pushForeground = PushForegroundTracker()

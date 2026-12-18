@@ -12,6 +12,13 @@ import subprocess
 import sys
 
 
+SERVICES = (
+    "ai.okou.android.api.generated.CanonicalApi",
+    "ai.okou.android.api.generated.push.PushApi",
+    "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
+)
+
+
 def route_label(method, http_annotations):
     # @GET, @POST, etc. store the path in value. @HTTP has separate method and path fields.
     annotations = re.findall(r"\.annotation runtime L([^;]+);(.*?)\.end annotation", method, re.S)
@@ -23,11 +30,12 @@ def route_label(method, http_annotations):
     return method.splitlines()[0]
 
 
-def check_signatures(code, names):
+def check_signatures(code, names, service="ai.okou.android.api.generated.CanonicalApi"):
+    label = service.rsplit(".", 1)[-1]
     # apkanalyzer prints the DEX Signature annotation as split smali strings.
     methods = re.split(r"^\.method ", code, flags=re.M)[1:]
     if not methods:
-        raise ValueError("No CanonicalApi methods found in the Release APK")
+        raise ValueError(f"No {label} methods found in the Release APK")
 
     response = names["retrofit2.Response"].replace(".", "/")
     call = names["retrofit2.Call"].replace(".", "/")
@@ -54,25 +62,38 @@ def check_signatures(code, names):
             invalid.append(route_label(method, http_annotations))
 
     if invalid:
-        raise ValueError("Missing or erased Retrofit response type in " + ", ".join(invalid))
-    print(f"Verified {len(methods)} optimized CanonicalApi signatures")
+        raise ValueError(
+            f"Missing or erased Retrofit response type in {label}: " + ", ".join(invalid)
+        )
+    print(f"Verified {len(methods)} optimized {label} signatures")
+    return len(methods)
 
 
-def main(apk, mapping):
-    service = "ai.okou.android.api.generated.CanonicalApi"
+def main(apk, mapping, services=SERVICES):
     names = {}
-    prefixes = (service + " -> ", "retrofit2.Response -> ", "retrofit2.Call -> ", "retrofit2.http.")
+    prefixes = tuple(f"{service} -> " for service in services) + (
+        "retrofit2.Response -> ",
+        "retrofit2.Call -> ",
+        "retrofit2.http.",
+    )
     with open(mapping, encoding="utf-8") as lines:
         for line in lines:
             if line.startswith(prefixes):
                 original, target = line.strip().removesuffix(":").split(" -> ")
                 names[original] = target
 
+    missing = [service for service in services if service not in names]
+    if missing:
+        raise ValueError(
+            "Missing generated Retrofit service in Release mapping: " + ", ".join(missing)
+        )
+
     analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/13114758/bin/apkanalyzer"
-    code = subprocess.check_output(
-        [analyzer, "dex", "code", "--class", names[service], apk], text=True
-    )
-    check_signatures(code, names)
+    for service in services:
+        code = subprocess.check_output(
+            [analyzer, "dex", "code", "--class", names[service], apk], text=True
+        )
+        check_signatures(code, names, service)
 
 
 if __name__ == "__main__":

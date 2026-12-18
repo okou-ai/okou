@@ -3324,6 +3324,7 @@
         "headerTemplateHint": "(doit contenir {{placeholder}})",
         "httpBasicAuthentication": "Authentification HTTP Basic",
         "httpType": "API HTTP",
+        "invalidPrefix": "Saisissez une URL HTTPS valide par ligne, par exemple https://api.example.com/",
         "keepClientSecret": "Laissez le secret client vide pour conserver la valeur enregistrée.",
         "keepClientSecretPlaceholder": "Laissez vide pour conserver l'actuel",
         "mcpEndpoint": "Point de terminaison MCP",
