@@ -67,7 +67,7 @@ interface AuthorizedConnectorSources {
   readonly projectionMs: number;
 }
 
-/** Build authorized connector skill bundles from member selection and catalog metadata. */
+/** Project only prompt inputs. Execution authority comes from the full member selection. */
 export function createAuthorizedConnectors(
   selection$: Computed<Promise<ExecutionConnectorSelection>>,
   catalogCapture$: Computed<Promise<RunConnectorCatalogCapture | null>>,
@@ -124,33 +124,37 @@ function authorizedConnectorsFromBundles({
   readonly catalog: ConnectorExecutionRuntimeSelection;
   readonly skillPublications: RunConnectorCatalogCapture["skillPublications"];
 }): AuthorizedConnectors {
-  const authorized: AuthorizedConnector[] = builtinSlugs.map(
-    (connectorSlug) => {
-      const connector = getConnectorRuntimeConnector(catalog, connectorSlug);
-      if (!connector) {
-        throw new Error(
-          "Authorized connector is missing from captured catalog",
-        );
-      }
-      const publication = skillPublications.get(connectorSlug);
-      return {
-        kind: "builtin",
-        connectorSlug,
-        isMcp: connector.isMcp,
-        skill:
-          connector.skillSourceVersionId === null
-            ? null
-            : availableSkillBundle(
-                connectorSlug,
-                connectorSlug,
-                publication?.sourceVersionId === connector.skillSourceVersionId
-                  ? publication.bundle
-                  : null,
-              ),
-      };
-    },
-  );
+  const authorized: AuthorizedConnector[] = [];
+  for (const connectorSlug of builtinSlugs) {
+    const connector = getConnectorRuntimeConnector(catalog, connectorSlug);
+    if (!connector) {
+      throw new Error("Authorized connector is missing from captured catalog");
+    }
+    // On-demand runs only need the scoped MCP instruction.
+    if (skillPublications === null && !connector.isMcp) {
+      continue;
+    }
+    const publication = skillPublications?.get(connectorSlug);
+    authorized.push({
+      kind: "builtin",
+      connectorSlug,
+      isMcp: connector.isMcp,
+      skill:
+        skillPublications === null || connector.skillSourceVersionId === null
+          ? null
+          : availableSkillBundle(
+              connectorSlug,
+              connectorSlug,
+              publication?.sourceVersionId === connector.skillSourceVersionId
+                ? publication.bundle
+                : null,
+            ),
+    });
+  }
   for (const connector of customConnectors) {
+    if (skillPublications === null && !connector.isMcp) {
+      continue;
+    }
     const slug = customConnectorSlugSchema.safeParse(connector.connectorSlug);
     if (slug.success) {
       authorized.push({
@@ -158,14 +162,14 @@ function authorizedConnectorsFromBundles({
         customConnectorId: connector.customConnectorId,
         connectorSlug: slug.data,
         isMcp: connector.isMcp,
-        skill: connector.hasSkill
+        skill: connector.skillPublication
           ? availableSkillBundle(
               connector.customConnectorId,
               getCustomConnectorSkillName(
                 slug.data,
                 connector.customConnectorId,
               ),
-              connector.skillContentBundle,
+              connector.skillPublication.bundle,
             )
           : null,
       });

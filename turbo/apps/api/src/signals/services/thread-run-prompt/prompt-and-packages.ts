@@ -1,6 +1,3 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { env, optionalEnv } from "../../../lib/env";
 import { buildReflectionInstruction } from "../proactive-reflection";
 import { proactiveInstructions } from "../proactive-run-context.service";
 import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
@@ -245,21 +242,7 @@ function createSharedPromptSources(
     recordConnectorCatalogQuery(timing, catalogQuery, finishedAt);
     return scoped;
   });
-  const onDemandConnectorSkills$ = computed(async (get) => {
-    // Production promotes the API before the Runner that carries the new CLI.
-    return (
-      isFeatureEnabled(
-        FeatureSwitchKey.OnDemandConnectorSkills,
-        await get(featureSwitches$),
-      ) &&
-      (env("ENV") !== "production" ||
-        optionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY") === "true")
-    );
-  });
-  const connectors$ = createConnectorsContext(
-    authorizedConnectors$,
-    onDemandConnectorSkills$,
-  );
+  const connectors$ = createConnectorsContext(authorizedConnectors$);
   const templates$ = computed(async (get) => {
     const type = await get(contextType$);
     if (type === "automation" || type === "proactive") {
@@ -294,7 +277,6 @@ function createSharedPromptSources(
     framework$,
     contextType$,
     connectors$,
-    onDemandConnectorSkills$,
     templates$,
     packageSources$,
   };
@@ -335,7 +317,6 @@ export function createPromptAndPackageSignals(
     disabledPaidTools$,
     bootstrap,
     contextType$,
-    shared.onDemandConnectorSkills$,
   );
   const suggestionsPrompt$ = createSuggestionsPrompt(
     bootstrap,

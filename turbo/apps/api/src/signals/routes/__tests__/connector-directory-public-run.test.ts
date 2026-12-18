@@ -28,7 +28,11 @@ import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
-import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -462,6 +466,82 @@ test(
   },
 );
 
+async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
+  const custom = await connectors.createCustomConnector(actor, {
+    ...(kind === "http"
+      ? { kind, prefixTemplates: [lookupBase + "/"] }
+      : {
+          kind,
+          endpoint: lookupBase + "/mcp",
+          transport: "streamable-http" as const,
+        }),
+    displayName: "Release catalog",
+    authMode: "none",
+    fields: [],
+    headerInjections: [],
+    queryInjections: [],
+    skillMarkdown: "Read the release catalog before answering.",
+  });
+  await connectors.setCustomConnectorValues(actor, custom.id, []);
+  mockNintendoStoreExternalCodeProvider();
+  const slug = "nintendo-store";
+  const pending = await connectors.startExternalCode(actor, slug, "api");
+  const state = new URL(pending.authorizationUrl).searchParams.get("state");
+  await connectors.completeExternalCode(actor, slug, {
+    sessionId: pending.sessionId,
+    sessionToken: pending.sessionToken,
+    code: `npf5c38e31cd085304b://auth#session_token_code=bdd-nintendo-session-token-code&state=${state}`,
+  });
+  return { custom, slug };
+}
+
+test(
+  "switching the beta off and on in the same Chat restores and then omits both connector skills",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context);
+    owner.ownsFeatureSwitches();
+    const { actor } = owner;
+    installWorkflowVolumeS3Fixture(context, new Map(), { bundlesOnly: true });
+    const { custom, slug } = await connectSkillFixtures(actor, "mcp");
+    const names = [slug, getCustomConnectorSkillName(custom.slug, custom.id)];
+    const fixture = createChatEventsFixture(context);
+    let threadId: string | undefined;
+    for (const enabled of [true, false, true]) {
+      await connectors.updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.OnDemandConnectorSkills]: enabled,
+      });
+      const sent = await owner.sendChatRun(actor, {
+        prompt: "Check the release catalog",
+        threadId,
+      });
+      threadId = sent.threadId;
+      const { execution, sandboxHeaders } = await owner.runExecution(
+        sent.runId,
+      );
+      const mounts = new Set(
+        execution.startupInputs.contentBundles.skills.map((skill) => {
+          return skill.name;
+        }),
+      );
+      for (const name of names) {
+        expect(mounts.has(name)).toBe(!enabled);
+      }
+      expect(execution.appendSystemPrompt).toContain("okou mcp list --json");
+      expect(execution.connectorRuntimeTargets).toContainEqual(
+        expect.objectContaining(customTarget(custom.id)),
+      );
+      expect(execution.appendSystemPrompt).toContain(
+        enabled
+          ? "okou connector skill <slug>"
+          : "Private: skill, okou connector search.",
+      );
+      await fixture.completeChatRunOk(sent.runId, sandboxHeaders);
+      await flushWaitUntilForTest();
+    }
+  },
+);
+
 test(
   "beta omits startup mounts and lets the agent read newly connected skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -477,26 +557,7 @@ test(
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
       bundlesOnly: true,
     });
-    const custom = await connectors.createCustomConnector(actor, {
-      kind: "http",
-      displayName: "Release catalog",
-      authMode: "none",
-      prefixTemplates: [lookupBase + "/"],
-      fields: [],
-      headerInjections: [],
-      queryInjections: [],
-      skillMarkdown: "Read the release catalog before answering.",
-    });
-    await connectors.setCustomConnectorValues(actor, custom.id, []);
-    mockNintendoStoreExternalCodeProvider();
-    const slug = "nintendo-store";
-    const pending = await connectors.startExternalCode(actor, slug, "api");
-    const state = new URL(pending.authorizationUrl).searchParams.get("state");
-    await connectors.completeExternalCode(actor, slug, {
-      sessionId: pending.sessionId,
-      sessionToken: pending.sessionToken,
-      code: `npf5c38e31cd085304b://auth#session_token_code=bdd-nintendo-session-token-code&state=${state}`,
-    });
+    const { custom, slug } = await connectSkillFixtures(actor, "http");
 
     const run = await launch(owner);
     const headers = bearer(okouTokenFromExecution(run));

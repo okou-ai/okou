@@ -1,6 +1,8 @@
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import type { FirewallPolicies } from "@okouai/connectors/firewall-types";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { secrets } from "@okouai/db/schema/secret";
@@ -23,8 +25,10 @@ import {
 } from "../../lib/db-instrumentation";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
+import { env, optionalEnv } from "../../lib/env";
 import { waitUntil } from "../context/wait-until";
 import { safeSync, settle } from "../utils";
 import {
@@ -176,6 +180,7 @@ export interface AgentRunContextSignals {
   readonly permissionPolicies$: Computed<Promise<FirewallPolicies | null>>;
   readonly runVariables$: Computed<Promise<Record<string, string>>>;
   readonly authorizedConnectors$: ReturnType<typeof createAuthorizedConnectors>;
+  readonly onDemandConnectorSkills$: Computed<Promise<boolean>>;
   readonly permissionGrants$: Computed<
     Promise<readonly ConnectorPermissionGrant[]>
   >;
@@ -784,6 +789,7 @@ const bootstrapAccountRowsDecoder = zodDriverValueDecoder(
 );
 
 export const bootstrapEnvironmentRowSchema = object({
+  onDemandConnectorSkills: boolean(),
   variableValues: bootstrapVariablesSchema.nullable(),
   accountRows: bootstrapAccountRowsSchema,
   custom: zUnknown(),
@@ -848,10 +854,51 @@ function bootstrapConnectorAccountRows(
     .where(and(eq(connectors.orgId, orgId), eq(connectors.userId, userId)));
 }
 
-function bootstrapEnvironmentCtes(member: ChatRunContextIdentity) {
+function connectorSkillRollout(
+  member: ConnectorMember,
+  features?: BootstrapFeatureSwitchContext,
+) {
+  // The API is promoted before the Runner that carries the new CLI.
+  if (
+    env("ENV") === "production" &&
+    optionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY") !== "true"
+  ) {
+    return sql`false`;
+  }
+  const key = FeatureSwitchKey.OnDemandConnectorSkills;
+  if (features) {
+    // Folded sends have already read the member's switches.
+    return isFeatureEnabled(key, features) ? sql`true` : sql`false`;
+  }
+  // Standalone bootstrap runs in parallel with the member read. Resolve the
+  // per-user override once in this statement without waiting for that read.
+  const override = new QueryBuilder()
+    .select({
+      enabled:
+        sql`${userFeatureSwitches.switches} -> ${key}::text = 'true'::jsonb`.mapWith(
+          nullableDriverValueDecoder(pgBooleanDecoder),
+        ),
+    })
+    .from(userFeatureSwitches)
+    .where(
+      and(
+        eq(userFeatureSwitches.orgId, member.orgId),
+        eq(userFeatureSwitches.userId, member.userId),
+      ),
+    );
+  return sql`COALESCE((${override}), ${isFeatureEnabled(key, member)})`;
+}
+
+function bootstrapEnvironmentCtes(
+  member: ChatRunContextIdentity,
+  features?: BootstrapFeatureSwitchContext,
+) {
   const { userId, orgId } = member;
   const variableRows = bootstrapVariableRows(userId, orgId);
-  const variableSnapshot = bootstrapVariableSnapshot(variableRows);
+  const memberSnapshot = bootstrapMemberSnapshot(
+    variableRows,
+    connectorSkillRollout(member, features),
+  );
   const connectorVariableSnapshot =
     bootstrapConnectorVariableSnapshot(variableRows);
   const credentialSnapshot = bootstrapCredentialSnapshot(userId, orgId);
@@ -865,7 +912,7 @@ function bootstrapEnvironmentCtes(member: ChatRunContextIdentity) {
   );
   return {
     variableRows,
-    variableSnapshot,
+    memberSnapshot,
     connectorVariableSnapshot,
     credentialSnapshot,
     catalogIdentity,
@@ -877,6 +924,7 @@ function bootstrapEnvironmentCtes(member: ChatRunContextIdentity) {
 /** Scalar JSONB subquery folding bootstrap environment reads into normal publication. */
 export function agentEnvironmentScalarSubquerySql(args: {
   readonly member: ChatRunContextIdentity;
+  readonly features: BootstrapFeatureSwitchContext;
   readonly newThread: boolean;
   readonly includeExecutionPackages: boolean;
   readonly catalogBootstrap: RunCatalogBootstrapCapture;
@@ -886,18 +934,23 @@ export function agentEnvironmentScalarSubquerySql(args: {
     args;
   const {
     variableRows,
-    variableSnapshot,
+    memberSnapshot,
     connectorVariableSnapshot,
     credentialSnapshot,
     catalogIdentity,
     catalogSlugs,
     accountRows,
-  } = bootstrapEnvironmentCtes(member);
-  const connectorContextColumns = memberConnectorContextColumns(member, at);
+  } = bootstrapEnvironmentCtes(member, args.features);
+  const { onDemandConnectorSkills } = memberSnapshot;
+  const connectorContextColumns = memberConnectorContextColumns(
+    member,
+    at,
+    onDemandConnectorSkills,
+  );
   const statement = new QueryBuilder()
     .with(
       variableRows,
-      variableSnapshot,
+      memberSnapshot,
       connectorVariableSnapshot,
       credentialSnapshot,
       catalogIdentity,
@@ -905,7 +958,8 @@ export function agentEnvironmentScalarSubquerySql(args: {
     )
     .select({
       environment: sql`jsonb_build_object(
-        'variableValues', ${variableSnapshot.values},
+        'variableValues', ${memberSnapshot.values},
+        'onDemandConnectorSkills', ${onDemandConnectorSkills},
         'accountRows', ${contextJsonRows(accountRows)},
         'custom', ${connectorContextColumns.custom},
         'permissions', ${connectorContextColumns.permissions},
@@ -917,13 +971,14 @@ export function agentEnvironmentScalarSubquerySql(args: {
         'threadSources', ${threadConnectorSourcesColumn(member, newThread)},
         'catalogIdentity', ${bootstrapConnectorCatalogIdentityColumn(catalogIdentity)},
         'catalogEntries', ${bootstrapConnectorCatalogEntriesColumn({
+          onDemandConnectorSkills,
           catalogIdentity,
           candidateSlugs: catalogSlugs,
           capture: catalogBootstrap,
         })}
       )`.mapWith(zodDriverValueDecoder(bootstrapEnvironmentRowSchema)),
     })
-    .from(variableSnapshot);
+    .from(memberSnapshot);
   return sql`(${statement})`;
 }
 
@@ -968,6 +1023,7 @@ export function materializeBootstrapEnvironmentSnapshot(args: {
   const materialize = connectorContextDuration(materializeStartedAt);
   return {
     ...snapshot,
+    onDemandConnectorSkills: first.onDemandConnectorSkills,
     custom: first.custom,
     executionPackages: first.executionPackages,
     permissions: first.permissions,
@@ -1000,7 +1056,7 @@ function createAgentEnvironment(
     const catalogBootstrap = currentRunCatalogBootstrapCapture();
     const {
       variableRows,
-      variableSnapshot,
+      memberSnapshot,
       connectorVariableSnapshot,
       credentialSnapshot,
       catalogIdentity,
@@ -1012,18 +1068,23 @@ function createAgentEnvironment(
     const statement = db
       .with(
         variableRows,
-        variableSnapshot,
+        memberSnapshot,
         connectorVariableSnapshot,
         credentialSnapshot,
         catalogIdentity,
         catalogSlugs,
       )
       .select({
-        variableValues: variableSnapshot.values,
+        variableValues: memberSnapshot.values,
+        onDemandConnectorSkills: memberSnapshot.onDemandConnectorSkills,
         accountRows: contextJsonRows(accountRows).mapWith(
           bootstrapAccountRowsDecoder,
         ),
-        ...memberConnectorContextColumns(member, nowDate()),
+        ...memberConnectorContextColumns(
+          member,
+          nowDate(),
+          memberSnapshot.onDemandConnectorSkills,
+        ),
         executionPackages: (includeExecutionPackages
           ? executionPackageSourcesSql(member)
           : sql`NULL`
@@ -1034,12 +1095,13 @@ function createAgentEnvironment(
         catalogIdentity:
           bootstrapConnectorCatalogIdentityColumn(catalogIdentity),
         catalogEntries: bootstrapConnectorCatalogEntriesColumn({
+          onDemandConnectorSkills: memberSnapshot.onDemandConnectorSkills,
           catalogIdentity,
           candidateSlugs: catalogSlugs,
           capture: catalogBootstrap,
         }),
       })
-      .from(variableSnapshot);
+      .from(memberSnapshot);
     const acquisitionCapture: PgPoolAcquisitionCapture = { acquisitions: [] };
     const queryStartedAt = performance.now();
     const resultRows = await withPgPoolAcquisitionCapture(
@@ -1094,13 +1156,17 @@ function bootstrapVariableRows(userId: string, orgId: string) {
   );
 }
 
-function bootstrapVariableSnapshot(
+function bootstrapMemberSnapshot(
   rows: ReturnType<typeof bootstrapVariableRows>,
+  onDemandConnectorSkills: SQL,
 ) {
   const db = new QueryBuilder();
-  return db.$with("bootstrap_user_variables").as(
+  return db.$with("bootstrap_member_settings").as(
     db
       .select({
+        onDemandConnectorSkills: onDemandConnectorSkills
+          .mapWith(pgBooleanDecoder)
+          .as("on_demand_connector_skills"),
         values: sql`jsonb_agg(jsonb_build_object(
         'name', ${rows.name}, 'value', ${rows.value},
         'isOrg', ${eq(rows.userId, ORG_SENTINEL_USER_ID)}
@@ -1189,6 +1255,9 @@ function createConnectorContext(
   const threadConnectorSources$ = computed(async (get) => {
     return (await get(environmentSnapshot$)).threadSources;
   });
+  const onDemandConnectorSkills$ = computed(async (get) => {
+    return (await get(environmentSnapshot$)).onDemandConnectorSkills;
+  });
   const runVariables$ = computed(async (get) => {
     const snapshot = await get(environmentSnapshot$);
     return buildAgentRunVariables({ variables: snapshot.variables });
@@ -1220,6 +1289,7 @@ function createConnectorContext(
     }
     return {
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
+      onDemandConnectorSkills: snapshot.onDemandConnectorSkills,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
       capturedCatalog: snapshot.catalogIdentity,
       prefetchedCatalog: {
@@ -1254,6 +1324,7 @@ function createConnectorContext(
   });
   return {
     threadConnectorSources$,
+    onDemandConnectorSkills$,
     foldedExecutionPackageSources$,
     runVariables$,
     memberConnectorSelection$: connectorSelection$,

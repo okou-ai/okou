@@ -27,13 +27,9 @@ export const MCP_INSTRUCTION =
 
 export function createConnectorsContext(
   authorizedConnectors$: Computed<Promise<AuthorizedConnectors>>,
-  onDemandConnectorSkills$: Computed<Promise<boolean>>,
 ) {
   return computed(async (get) => {
-    const [connectors, onDemand] = await Promise.all([
-      get(authorizedConnectors$),
-      get(onDemandConnectorSkills$),
-    ]);
+    const connectors = await get(authorizedConnectors$);
     return {
       systemPromptVariables: {
         connectors: connectors.some((connector) => {
@@ -43,7 +39,7 @@ export function createConnectorsContext(
           : "",
       },
       userPromptVariables: {},
-      ...connectorSkills(onDemand ? [] : connectors),
+      ...connectorSkills(connectors),
     } satisfies RunPrompt & ReturnType<typeof connectorSkills>;
   });
 }

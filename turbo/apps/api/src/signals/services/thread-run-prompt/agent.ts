@@ -46,9 +46,11 @@ export function agentInstructions(
 export function createAgentPrompt(
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
-  workspace: Pick<AgentRunContextSignals, "plan$" | "credits$">,
+  workspace: Pick<
+    AgentRunContextSignals,
+    "plan$" | "credits$" | "onDemandConnectorSkills$"
+  >,
   contextType$: Computed<Promise<PickedThreadInputEvent["contextType"]>>,
-  onDemandConnectorSkills$: Computed<Promise<boolean>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
     const [
@@ -64,7 +66,7 @@ export function createAgentPrompt(
       get(workspace.credits$),
       get(workspace.plan$),
       get(contextType$),
-      get(onDemandConnectorSkills$),
+      get(workspace.onDemandConnectorSkills$),
     ]);
     const presentationLimitApplies = plan?.planKey === "limited-free-1";
     return {
