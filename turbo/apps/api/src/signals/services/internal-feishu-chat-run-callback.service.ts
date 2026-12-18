@@ -1,3 +1,6 @@
+import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
+import { formatReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { feishuChatThreadRoutes } from "@okouai/db/schema/feishu-chat-thread-route";
@@ -6,6 +9,7 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 import { command } from "ccstate";
 import { and, countDistinct, eq, isNotNull, isNull } from "drizzle-orm";
 import { buildFeishuAgentResponseMessage } from "../../lib/feishu-message-card";
+import { escapeMarkdownFooterLabel } from "../../lib/integration-message-footer";
 import { logger } from "../../lib/log";
 import {
   deliverFeishuMessage$,
@@ -24,6 +28,11 @@ import {
   replyToFooter,
   runChannelChatDeliveryDispatch,
 } from "./channel-chat-delivery.service";
+import {
+  catalogShortName,
+  loadModelCatalog$,
+  type ModelCatalog,
+} from "./model-catalog.service";
 
 const L = logger("InternalCallbacksFeishuChat");
 
@@ -148,6 +157,25 @@ export const deliverFeishuChatAdmissionFailure$ = command(
   },
 );
 
+function formatFeishuRunModelLabel(
+  catalog: ModelCatalog,
+  selection: ChatInputModelSelection,
+): string | undefined {
+  if (isAutoSelectedModel(selection.selectedModel)) {
+    return undefined;
+  }
+  const parts = [catalogShortName(catalog, selection.selectedModel)];
+  if (selection.reasoningEffort) {
+    parts.push(formatReasoningEffort(selection.reasoningEffort));
+  }
+  if (selection.codexServiceTier === "fast") {
+    parts.push("Fast");
+  } else if (selection.codexServiceTier === "ultrafast") {
+    parts.push("Ultrafast");
+  }
+  return parts.join(" ");
+}
+
 const deliverFeishuChatReply$ = command(
   async (
     { get, set },
@@ -158,7 +186,13 @@ const deliverFeishuChatReply$ = command(
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
-    const { run, messageContent, messageError, runFailureId } = await set(
+    const {
+      run,
+      runModelSelection,
+      messageContent,
+      messageError,
+      runFailureId,
+    } = await set(
       loadChannelChatDeliveryRunAndEvent$,
       {
         channelLabel: "Feishu",
@@ -177,26 +211,43 @@ const deliverFeishuChatReply$ = command(
       return "skipped_revoked";
     }
 
-    const [mentionerRow] = await get(db$)
-      .select({ count: countDistinct(feishuChatThreadRoutes.connectionId) })
-      .from(feishuChatThreadRoutes)
-      .innerJoin(
-        feishuOrgConnections,
-        eq(feishuOrgConnections.id, feishuChatThreadRoutes.connectionId),
-      )
-      .where(
-        and(
-          eq(feishuOrgConnections.installationId, args.target.installationId),
-          eq(feishuChatThreadRoutes.chatId, args.target.chatId),
-          eq(feishuChatThreadRoutes.threadId, args.target.threadId),
+    const needsModelCatalog =
+      runModelSelection !== null &&
+      !isAutoSelectedModel(runModelSelection.selectedModel);
+    const [[mentionerRow], catalog] = await Promise.all([
+      get(db$)
+        .select({ count: countDistinct(feishuChatThreadRoutes.connectionId) })
+        .from(feishuChatThreadRoutes)
+        .innerJoin(
+          feishuOrgConnections,
+          eq(feishuOrgConnections.id, feishuChatThreadRoutes.connectionId),
+        )
+        .where(
+          and(
+            eq(feishuOrgConnections.installationId, args.target.installationId),
+            eq(feishuChatThreadRoutes.chatId, args.target.chatId),
+            eq(feishuChatThreadRoutes.threadId, args.target.threadId),
+          ),
         ),
-      );
+      needsModelCatalog
+        ? set(loadModelCatalog$, signal)
+        : Promise.resolve(null),
+    ]);
     signal.throwIfAborted();
-    const footerText = replyToFooter(
+    const replyTo = replyToFooter(
       args.target.replyInThread && (mentionerRow?.count ?? 0) > 1
         ? `<at id=${binding.feishuOpenId}></at>`
         : undefined,
     );
+    const rawModelLabel =
+      runModelSelection && catalog
+        ? formatFeishuRunModelLabel(catalog, runModelSelection)
+        : undefined;
+    const modelLabel = rawModelLabel
+      ? escapeMarkdownFooterLabel(rawModelLabel)
+      : undefined;
+    const footerText =
+      [replyTo, modelLabel].filter(Boolean).join(" · ") || undefined;
     const { content, modelRecoveryEventId } = await set(
       prepareChannelChatDeliveryContent$,
       {

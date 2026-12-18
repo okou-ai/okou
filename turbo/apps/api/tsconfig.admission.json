@@ -12,6 +12,7 @@
     "src/lib/feishu-message-card.ts",
     "src/lib/feishu-message-content.ts",
     "src/lib/integration-dm-session.ts",
+    "src/lib/integration-message-footer.ts",
     "src/lib/model-provider-firewalls.ts",
     "src/lib/okou-codex-catalog.ts",
     "src/lib/okou-codex-model-messages.json",
