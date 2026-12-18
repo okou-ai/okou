@@ -5,10 +5,10 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
     android:orientation="vertical"
-    android:paddingStart="12dp"
-    android:paddingTop="8dp"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
     android:paddingEnd="10dp"
-    android:paddingBottom="6dp">
+    android:paddingBottom="12dp">
 
     <RelativeLayout
         android:layout_width="match_parent"
@@ -98,10 +98,12 @@
         android:layout_weight="1"
         android:divider="@color/okou_widget_outline_variant"
         android:dividerHeight="1dp"
+        android:fadingEdgeLength="20dp"
         android:footerDividersEnabled="false"
         android:headerDividersEnabled="false"
         android:paddingStart="0dp"
         android:paddingEnd="6dp"
+        android:requiresFadingEdge="vertical"
         android:scrollbars="none" />
 
     <TextView

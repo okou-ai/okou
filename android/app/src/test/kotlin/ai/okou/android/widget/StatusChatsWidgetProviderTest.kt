@@ -201,6 +201,8 @@ class StatusChatsWidgetProviderTest {
         assertEquals(View.VISIBLE, listView.visibility)
         assertNotNull(listView.divider)
         assertTrue(listView.dividerHeight > 0)
+        assertTrue(listView.isVerticalFadingEdgeEnabled)
+        assertTrue(listView.verticalFadingEdgeLength > 0)
         assertEquals(View.GONE, busyView.findViewById<View>(R.id.widget_sc_empty).visibility)
 
         shadowOf(app).clearNextStartedActivities()
@@ -316,7 +318,7 @@ class StatusChatsWidgetProviderTest {
 
         val snapshot = sampleSnapshot()
         for ((widthDp, heightDp, minListHeightDp) in
-            listOf(Triple(220, 110, 50), Triple(328, 184, 120))) {
+            listOf(Triple(220, 110, 48), Triple(328, 184, 120))) {
             val view =
                 buildStatusChatsLayout(app, StatusChatsWidgetSize.SizeList, snapshot, NOW_MILLIS)
                     .apply(app, FrameLayout(app))

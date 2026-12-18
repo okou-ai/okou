@@ -105,8 +105,9 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
     `14sp` bold busy summary `N unread · M working` with inline `12sp` muted
     clock time `HH:mm`, or quiet `What can I help with?` with time hidden, plus
     a pill-shaped `New chat` button — `44×30dp` pill inside a `48×36dp` frame)
-    over a scrollable `ListView` filling to the bottom edge with native `1dp`
-    `outlineVariant` inter-item dividers (no outer header/footer dividers) and
+    over a scrollable `ListView` with native `1dp` `outlineVariant` inter-item
+    dividers (no outer header/footer dividers), a `20dp` vertical fading edge
+    when overflowing, bottom corner clearance (`12dp` card bottom padding), and
     no decorative scroll or item-limit footer copy.
 - **Named M3 touch-target exception (`status-chats-widget-compact-row`):** In
   the unified `4×2` / `4×3+` Status and Chats widget only, full-width
