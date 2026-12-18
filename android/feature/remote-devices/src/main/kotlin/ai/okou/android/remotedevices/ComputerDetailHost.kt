@@ -931,7 +931,7 @@ private fun ComputerSharingSheet(
                     modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
                 )
                 when {
-                    loadingMembers && members == null -> {
+                    members == null && (loadingMembers || !membersFailed) -> {
                         Row(
                             Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

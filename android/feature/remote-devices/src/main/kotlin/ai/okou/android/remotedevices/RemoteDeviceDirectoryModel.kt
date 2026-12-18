@@ -176,26 +176,33 @@ class RemoteDeviceDirectoryModel(
         catalogOpen: Boolean = open,
         allSearchOpen: Boolean = false,
     ) {
-        val wasActive = this.open && foreground
-        val wasCatalogActive = wasActive && this.catalogOpen
+        val wasOpen = this.open
+        val wasCatalogOpen = this.catalogOpen
+        val wasActive = wasOpen && foreground
+        val wasCatalogActive = wasActive && wasCatalogOpen
         this.open = open
         this.catalogOpen = open && catalogOpen
         this.allSearchOpen = open && allSearchOpen
+        if (!open) {
+            cancelOrgMembersRead()
+            cancelActiveReads()
+            mutableState.update { it.copy(detailFeedback = emptyList()) }
+            return
+        }
+        if (!wasOpen) {
+            expireStaleSnapshotsOnEntry(enteringCatalog = this.catalogOpen)
+        } else if (this.catalogOpen && !wasCatalogOpen) {
+            expireStaleCloudSnapshotOnEntry()
+        }
         val nowActive = this.open && foreground
         val nowCatalogActive = nowActive && this.catalogOpen
         if (!nowActive) {
             cancelActiveReads()
-            if (!open) {
-                mutableState.update { it.copy(detailFeedback = emptyList()) }
-            }
             return
         }
         if (!wasActive) {
-            expireStaleSnapshotsOnEntry(enteringCatalog = nowCatalogActive)
             refreshDirectory()
             refreshReleasesIfNeeded()
-        } else if (nowCatalogActive && !wasCatalogActive) {
-            expireStaleCloudSnapshotOnEntry()
         } else if (wasCatalogActive && !nowCatalogActive) {
             cancelCloudRead()
         }
@@ -252,27 +259,36 @@ class RemoteDeviceDirectoryModel(
         if (!authorized()) return
         val current = mutableState.value
         if (!force && (current.orgMembers != null || orgMembersJob?.isActive == true)) return
-        orgMembersJob?.cancel()
+        val previous = orgMembersJob
+        orgMembersJob = null
+        previous?.cancel()
         mutableState.update { it.copy(orgMembersLoading = true, orgMembersFailed = false) }
-        orgMembersJob = viewModelScope.launch {
-            try {
-                val members = readWithBoundedRetry({ authorized() }) { service.orgMembers() }
-                mutableState.update {
-                    it.copy(
-                        orgMembers = members,
-                        orgMembersLoading = false,
-                        orgMembersFailed = false,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                reportIfSessionFailure(error)
-                mutableState.update {
-                    it.copy(orgMembersLoading = false, orgMembersFailed = true)
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val members = readWithBoundedRetry({ authorized() }) { service.orgMembers() }
+                    mutableState.update {
+                        it.copy(
+                            orgMembers = members,
+                            orgMembersLoading = false,
+                            orgMembersFailed = false,
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportIfSessionFailure(error)
+                    mutableState.update {
+                        it.copy(orgMembersLoading = false, orgMembersFailed = true)
+                    }
+                } finally {
+                    if (orgMembersJob === coroutineContext[Job]) {
+                        orgMembersJob = null
+                    }
                 }
             }
-        }
+        orgMembersJob = job
+        job.start()
     }
 
     fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {
@@ -581,6 +597,13 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    private fun cancelOrgMembersRead() {
+        val active = orgMembersJob
+        orgMembersJob = null
+        active?.cancel()
+        mutableState.update { it.copy(orgMembersLoading = false) }
+    }
+
     private fun cancelStaleDirectoryRead() {
         directoryPendingRefresh = false
         val active = directoryJob
@@ -620,18 +643,8 @@ class RemoteDeviceDirectoryModel(
         if (canLoad()) {
             cancelStaleDirectoryRead()
             refreshDirectory()
-        } else if (authorized()) {
-            // Keep mutations reflected even if invoked right as pane is transitioning.
-            viewModelScope.launch {
-                try {
-                    val devices = readWithBoundedRetry({ authorized() }) { service.listDevices() }
-                    applyConfirmedDevices(devices)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    reportIfSessionFailure(error)
-                }
-            }
+        } else {
+            mutableState.update { it.copy(directoryConfirmedAt = null) }
         }
     }
 

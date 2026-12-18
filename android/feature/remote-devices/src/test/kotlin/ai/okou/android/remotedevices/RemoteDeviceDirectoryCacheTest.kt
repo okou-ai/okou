@@ -52,6 +52,46 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
+    fun staleSnapshotExpiresOnReentryWhenLifecyclePausesOnClose() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        h.model.foregroundChanged(true)
+        runCurrent()
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertNotNull(h.model.uiState.value.cloudUsage)
+
+        // Mirrors ComputersVisibilityLifecycle disposing on exit before setOpen(false).
+        h.model.foregroundChanged(false)
+        h.model.setOpen(open = false)
+        h.clock += 11.minutes
+
+        val devicesGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        val cloudGate = CompletableDeferred<CloudComputersUsage>()
+        h.service.listDevicesHandler = { devicesGate.await() }
+        h.service.cloudUsageHandler = { cloudGate.await() }
+
+        // Mirrors WorkspaceRoutingEffects calling setOpen(true) before LifecycleResumeEffect
+        // resumes.
+        h.model.setOpen(open = true, catalogOpen = true)
+        assertNull(h.model.uiState.value.devices)
+        assertNull(h.model.uiState.value.cloudUsage)
+
+        h.model.foregroundChanged(true)
+        runCurrent()
+        assertNull(h.model.uiState.value.devices)
+        assertNull(h.model.uiState.value.cloudUsage)
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+        assertTrue(h.model.uiState.value.cloudRefreshing)
+
+        devicesGate.complete(listOf(device))
+        cloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
+        runCurrent()
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertNotNull(h.model.uiState.value.cloudUsage)
+    }
+
+    @Test
     fun foregroundReturnRefreshesOnceAndPauseCancelsInFlightRead() = runHarness { h ->
         val device = ownedDevice()
         h.service.listDevicesHandler = { listOf(device) }
