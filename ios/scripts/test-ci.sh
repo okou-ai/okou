@@ -114,6 +114,11 @@ before_workflow=$(git rev-parse HEAD)
 echo workflow > .github/workflows/ios.yml
 commit own-workflow
 expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_workflow"
+before_worker=$(git rev-parse HEAD)
+echo workflow > .github/workflows/ios-simulator.yml
+commit simulator-worker
+expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_worker"
+selection=scripts-needed expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_worker"
 before_helper=$(git rev-parse HEAD)
 echo '# Shared base detection changed.' >> .github/scripts/checks/changed-base-ref.sh
 commit shared-helper

@@ -1,69 +1,121 @@
 #!/usr/bin/env python3
-"""Select one simulator host before scheduling. Only positive evidence opts in.
+"""Authorize one merge-group simulator worker, then verify its result.
 
-Called on hosted Linux from the queue base with the event file, GITHUB_OUTPUT,
-a read-only GH_TOKEN and a separate repository runner inventory token. Never
-accept a runner label, repository or API host from the candidate changes.
+Hosted Linux runs the selector from protected main. The Mac runs --guard
+from its installed copy without a token and --wait with Actions read access.
+An unacknowledged dispatch can never check out the candidate commit.
 """
 
 import json
 import os
 import re
 import sys
+import time
 from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "okou-ai/okou"
 NAME = "sea-mini-1"
-LABEL = "sea-mini-1"
+WORKER = "ios-simulator.yml"
+TEST_STEP = "Build app and run isolated simulator tests"
+DEVICE_STEP = "Reserve and boot the iOS simulator"
+READ_ERRORS = (OSError, HTTPException, KeyError, TypeError, ValueError, AttributeError)
 SHA = r"[0-9a-f]{40}"
 
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # A redirect must never receive a repository or inventory token.
+        # A redirect must never receive the workflow token.
         return None
 
 
-def github(path, token):
+def github(path, token, *, post=None, timeout=4):
     request = Request(
         f"https://api.github.com/repos/{REPO}/{path}",
+        data=None if post is None else json.dumps(post).encode(),
         headers={
+            "X-GitHub-Api-Version": "2026-03-10",
+            "Content-Type": "application/json",
             "User-Agent": "okou-ios-simulator-selector",
             "Accept": "application/vnd.github+json",
         },
     )
     if token:
         request.add_unredirected_header("Authorization", f"Bearer {token}")
-    with build_opener(NoRedirect()).open(request, timeout=4) as response:
+    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+        if post is not None and response.status == 202:
+            return None
         if response.status != 200:
             raise OSError(f"GitHub HTTP {response.status}")
         return json.load(response)
 
 
-def queue_pr(event):
-    """One squash on main. A stack can contain entries from different authors."""
-    group = event["merge_group"]
-    base, head = group["base_sha"], group["head_sha"]
+def worker_parent(event):
+    """Trust only the pinned dispatch on main and the actual parent run."""
+    parent = event["inputs"]["parent"]
+    head = event["inputs"]["commit"]
+    base = os.environ["GITHUB_SHA"]
+    directory = Path(__file__).resolve().parent
+    if (
+        os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
+        or os.environ["GITHUB_REF"] != "refs/heads/main"
+        or os.environ["GITHUB_ACTOR_ID"] != "41898282"
+        or not re.fullmatch(r"[1-9][0-9]*", parent)
+        or not re.fullmatch(SHA, head)
+        or not re.fullmatch(SHA, base)
+    ):
+        return None
+    worker_pin = (directory / "worker-blob").read_text().strip()
+    if (
+        not re.fullmatch(SHA, worker_pin)
+        or github(f"contents/.github/workflows/{WORKER}?ref={base}", None)["sha"]
+        != worker_pin
+    ):
+        return None
+    run = github(f"actions/runs/{parent}", None)
+    if (
+        str(run["id"]) != parent
+        or run["repository"]["full_name"] != REPO
+        or run["head_repository"]["full_name"] != REPO
+        or run["event"] != "merge_group"
+        or run["path"] != ".github/workflows/ios.yml"
+        or run["status"] != "in_progress"
+        or run["run_attempt"] != 1
+        or run["head_sha"] != head
+    ):
+        return None
+    return base, head, "refs/heads/" + run["head_branch"], str(run["actor"]["id"])
+
+
+def queue_entry(event, token):
     if (
         os.environ["GITHUB_REPOSITORY"] != REPO
-        or os.environ["GITHUB_EVENT_NAME"] != "merge_group"
         or os.environ["GITHUB_RUN_ATTEMPT"] != "1"
-        or event["action"] != "checks_requested"
         or event["repository"]["full_name"] != REPO
-        or group["base_ref"] != "refs/heads/main"
-        or not re.fullmatch(SHA, base)
-        or not re.fullmatch(SHA, head)
-        or os.environ["GITHUB_SHA"] != head
+    ):
+        return None
+    if token is None:
+        return worker_parent(event)
+    if (
+        os.environ["GITHUB_EVENT_NAME"] != "merge_group"
+        or event["action"] != "checks_requested"
+    ):
+        return None
+    group = event["merge_group"]
+    if (
+        group["base_ref"] != "refs/heads/main"
+        or os.environ["GITHUB_SHA"] != group["head_sha"]
         or os.environ["GITHUB_REF"] != group["head_ref"]
     ):
         return None
-    match = re.fullmatch(
-        rf"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-{base}",
+    return (
+        group["base_sha"],
+        group["head_sha"],
         group["head_ref"],
+        os.environ.get("GITHUB_ACTOR_ID"),
     )
-    return int(match[1]) if match else None
 
 
 def team_member(user, team, token):
@@ -106,9 +158,18 @@ def file_identity(files):
 
 
 def eligible(event, token):
-    number = queue_pr(event)
-    if not number:
+    entry = queue_entry(event, token)
+    if not entry:
         return False
+    base, head, ref, actor = entry
+    if not re.fullmatch(SHA, base) or not re.fullmatch(SHA, head):
+        return False
+    match = re.fullmatch(
+        rf"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-{base}", ref
+    )
+    if not match:
+        return False
+    number = int(match[1])
     if token is None:
         directory = Path(__file__).resolve().parent
         team = (directory / "member-ids").read_text().split()
@@ -118,9 +179,11 @@ def eligible(event, token):
         pin = os.environ["IOS_SIMULATOR_WORKFLOW_BLOB"]
     # An outside collaborator may have write access to a same-repository branch.
     # GitHub supplies the actor ID independently of the candidate checkout.
-    if os.environ.get("GITHUB_ACTOR_ID") not in team or not re.fullmatch(SHA, pin):
+    if actor not in team or not re.fullmatch(SHA, pin):
         return False
-    group = event["merge_group"]
+    # GitHub can use an earlier unmerged queue entry as the sole parent.
+    if github("git/ref/heads/main", token)["object"]["sha"] != base:
+        return False
     pr = github(f"pulls/{number}", token)
     if not (
         pr["number"] == number
@@ -134,10 +197,10 @@ def eligible(event, token):
         and no_blocking_reviews(number, token)
     ):
         return False
-    commit = github(f"commits/{group['head_sha']}?per_page=100", token)
+    commit = github(f"commits/{head}?per_page=100", token)
     if not (
-        commit["sha"] == group["head_sha"]
-        and [p["sha"] for p in commit["parents"]] == [group["base_sha"]]
+        commit["sha"] == head
+        and [p["sha"] for p in commit["parents"]] == [base]
         and 0 < len(commit["files"]) == pr["changed_files"] < 100
         and all(
             not path.startswith(
@@ -157,113 +220,192 @@ def eligible(event, token):
     files = github(f"pulls/{number}/files?per_page=100", token)
     if file_identity(files) != file_identity(commit["files"]):
         return False
-    workflow = github(
-        f"contents/.github/workflows/ios.yml?ref={group['head_sha']}", token
-    )
+    workflow = github(f"contents/.github/workflows/ios.yml?ref={head}", token)
     return (
         workflow["sha"] == pin
         and github(f"pulls/{number}", token)["head"]["sha"] == pr["head"]["sha"]
     )
 
 
-def earlier_dispatch(token):
-    # Two groups can check capacity before the first job changes busy to true.
-    # Yield to a lower run ID while its simulator selection is pending.
-    listing = github(
-        "actions/workflows/ios.yml/runs?event=merge_group&status=in_progress&per_page=10",
-        token,
-    )
-    if listing["total_count"] != len(listing["workflow_runs"]):
-        return True
-    earlier = [
-        run["id"]
-        for run in listing["workflow_runs"]
-        if run["id"] < int(os.environ["GITHUB_RUN_ID"])
-    ]
-    if len(earlier) > 3:
-        return True
-    for run_id in earlier:
-        page = github(f"actions/runs/{run_id}/jobs?per_page=100", token)
-        if page["total_count"] != len(page["jobs"]) or not all(page["jobs"]):
-            return True
-        states = {j["name"]: j["conclusion"] for j in page["jobs"]}
-        if states.get("select-simulator") != "skipped" and (
-            states.get("build-test-mini") is None
-            and states.get("ci-gate-ios") != "success"
-        ):
-            return True
-    return False
-
-
-def choose():
-    runner_id = os.environ.get("IOS_SIMULATOR_RUNNER_ID", "")
-    token = os.environ.get("IOS_SIMULATOR_RUNNER_READ_TOKEN")
-    if not re.fullmatch(r"[1-9][0-9]*", runner_id) or not token:
-        return "disabled"
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    read_token = os.environ["GH_TOKEN"]
-    if not read_token:
-        return "missing read token"
-    if not eligible(event, read_token):
-        return "ineligible"
-    if earlier_dispatch(read_token):
-        return "earlier dispatch"
-    # Check the label across all registrants, not just one ID. Any duplicate
-    # could cause GitHub to deliver the job to a different machine.
-    inventory = github("actions/runners?per_page=100", token)
-    runners = inventory["runners"]
-    if len(runners) != inventory["total_count"]:
-        return "incomplete inventory"
-    matches = [
-        r for r in runners if any(t["name"].lower() == LABEL for t in r["labels"])
-    ]
-    if len(matches) != 1:
-        return "missing or ambiguous label"
-    runner = matches[0]
+def job_for(child, base, token, timeout=4):
+    try:
+        page = github(
+            f"actions/runs/{child}/attempts/1/jobs?per_page=100", token, timeout=timeout
+        )
+    except HTTPError as exc:
+        # A newly dispatched attempt may not be visible to the Jobs API yet.
+        if exc.code == 404 or 500 <= exc.code < 600:
+            return None
+        raise
+    if not page["jobs"] or page["jobs"] == [None]:
+        return None
+    (job,) = page["jobs"]
     if (
-        runner["id"] != int(runner_id)
-        or runner["name"] != NAME
-        or runner["os"] != "macOS"
-        or {t["name"].lower() for t in runner["labels"]}
-        != {"self-hosted", "macos", "arm64", LABEL}
-        or len(runner["labels"]) != 4
-        or runner["id"] != 21
+        page["total_count"] != 1
+        or job["name"] != "build-test-mini"
+        or str(job["run_id"]) != child
+        or job["run_attempt"] != 1
+        or job["head_sha"] != base
     ):
-        return "runner mismatch"
-    if runner["status"] != "online":
-        return "offline"
-    if runner["busy"] is not False:
-        return "busy"
-    return "available"
+        raise ValueError("Unexpected worker job")
+    if job["status"] in ("queued", "waiting", "pending", "requested"):
+        return None
+    if job["status"] == "in_progress" and not job["runner_id"]:
+        return None
+    if job["runner_id"] != 21 or job["runner_name"] != NAME:
+        raise ValueError("Unexpected worker registration")
+    return job
+
+
+def offer(event, token):
+    """Dispatch once. No child is authorized until a separate grant is uploaded."""
+    if os.environ.get("IOS_SIMULATOR_RUNNER_ID") != "21" or not token:
+        return None
+    if not eligible(event, token):
+        return None
+    group = event["merge_group"]
+    deadline = time.monotonic() + 20
+    result = github(
+        f"actions/workflows/{WORKER}/dispatches",
+        token,
+        post={
+            "ref": "main",
+            "inputs": {
+                "parent": os.environ["GITHUB_RUN_ID"],
+                "commit": group["head_sha"],
+            },
+        },
+        timeout=10,
+    )
+    child = str(result["workflow_run_id"])
+    if not re.fullmatch(r"[1-9][0-9]*", child):
+        raise ValueError("Invalid dispatch receipt")
+    print(
+        f"Simulator worker: https://github.com/{REPO}/actions/runs/{child}", flush=True
+    )
+    try:
+        while (remaining := deadline - time.monotonic()) > 0:
+            job = job_for(child, group["base_sha"], token, timeout=min(4, remaining))
+            if job and job["status"] == "in_progress" and time.monotonic() < deadline:
+                return child
+            if job and job["status"] == "completed":
+                break
+            time.sleep(max(0, min(2, deadline - time.monotonic())))
+    except READ_ERRORS as exc:
+        print(f"Unconfirmed pickup ({type(exc).__name__})")
+    # Cancellation is best effort. Even a racing late pickup has no grant.
+    print("No verified pickup within 20s. Withholding the simulator grant.")
+    github(f"actions/runs/{child}/cancel", token, post={})
+    return None
+
+
+def wait_for_grant(event, token):
+    """Only the exact worker run acknowledged by the parent can check out a PR."""
+    parent = event["inputs"]["parent"]
+    child = os.environ["GITHUB_RUN_ID"]
+    if not token or not all(re.fullmatch(r"[1-9][0-9]*", n) for n in (parent, child)):
+        raise ValueError("Invalid worker context")
+    name = f"ios-simulator-grant-{child}"
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        page = github(f"actions/runs/{parent}/artifacts?name={name}", token)
+        if page["artifacts"]:
+            (grant,) = page["artifacts"]
+            origin = grant["workflow_run"]
+            if (
+                page["total_count"] == 1
+                and grant["name"] == name
+                and grant["expired"] is False
+                and str(origin["id"]) == parent
+                and origin["head_sha"] == event["inputs"]["commit"]
+            ):
+                return
+            raise ValueError("Grant does not match this job")
+        time.sleep(2)
+    raise TimeoutError("No simulator grant from the merge group")
+
+
+def disconnected(job, token):
+    """Require a GitHub runner-loss annotation, never a substring in a test log."""
+    annotations = github(f"check-runs/{int(job['id'])}/annotations?per_page=100", token)
+    return any(
+        item["annotation_level"] == "failure"
+        and item["message"].startswith(
+            (
+                f"The self-hosted runner: {NAME} lost communication with the server.",
+                f"The runner: {NAME} lost communication with the server.",
+            )
+        )
+        for item in annotations
+    )
+
+
+def outcome(job, token):
+    """Retry only a positive pre-test infrastructure failure, never a test error."""
+    steps = {step["name"]: step["conclusion"] for step in job["steps"]}
+    if len(steps) != len(job["steps"]):
+        raise ValueError("Ambiguous worker steps")
+    if job["conclusion"] == "success" and steps.get(TEST_STEP) == "success":
+        return "mini"
+    if (
+        job["conclusion"] == "failure"
+        and steps.get(DEVICE_STEP) == "failure"
+        and steps.get(TEST_STEP) == "skipped"
+        and all(
+            name == DEVICE_STEP or value in ("success", "skipped")
+            for name, value in steps.items()
+        )
+    ):
+        return "hosted"
+    # A definite test failure takes precedence over a simultaneous runner outage.
+    if (
+        job["conclusion"] == "failure"
+        and "failure" not in steps.values()
+        and steps.get(TEST_STEP) in ("skipped", "cancelled", None)
+        and disconnected(job, token)
+    ):
+        return "hosted"
+    raise RuntimeError("Worker failed without a verified infrastructure failure")
+
+
+def finish(event, token):
+    child = os.environ["IOS_SIMULATOR_RUN"]
+    if not re.fullmatch(r"[1-9][0-9]*", child):
+        raise ValueError("Missing worker run")
+    deadline = time.monotonic() + 26 * 60
+    while time.monotonic() < deadline:
+        job = job_for(child, event["merge_group"]["base_sha"], token)
+        if job and job["status"] == "completed":
+            return outcome(job, token)
+        time.sleep(5)
+    raise TimeoutError("Worker deadline exceeded after pickup")
 
 
 def main():
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     if sys.argv[1:] == ["--guard"]:
-        # The hook has no API token. A failed independent public lookup must
-        # reject the job before checkout, never authorize a hosted retry.
-        if not eligible(
-            json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()), None
-        ):
+        if not eligible(event, None):
             raise SystemExit("Rejected simulator job outside the trusted queue")
         return
-    if sys.argv[1:]:
-        raise SystemExit("Usage: select-simulator-runner.py [--guard]")
-    try:
-        reason = choose()
-    except (
-        OSError,
-        HTTPException,
-        KeyError,
-        TypeError,
-        ValueError,
-        AttributeError,
-    ) as exc:
-        # Inventory is optional. Never print a token, response body or untrusted field.
-        reason = f"availability unknown ({type(exc).__name__})"
-    mini = reason == "available"
-    print(f"Simulator route: {NAME if mini else 'xcode-27'} ({reason})")
+    token = os.environ["GH_TOKEN"]
+    if sys.argv[1:] == ["--wait"]:
+        wait_for_grant(event, token)
+        return
+    if sys.argv[1:] == ["--finish"]:
+        # Once a grant exists, errors must block publication.
+        result = f"route={finish(event, token)}"
+    elif len(sys.argv) == 1:
+        try:
+            child = offer(event, token)
+        except READ_ERRORS as exc:
+            print(f"Simulator was not authorized ({type(exc).__name__})")
+            child = None
+        result = f"child={child}" if child else "route=hosted"
+    else:
+        raise SystemExit("Usage: select-simulator-runner.py [--guard|--wait|--finish]")
+    print(f"Simulator {result}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        print(f"mini={str(mini).lower()}", file=output)
+        print(result, file=output)
 
 
 if __name__ == "__main__":

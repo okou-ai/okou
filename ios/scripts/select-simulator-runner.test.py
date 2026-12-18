@@ -23,11 +23,16 @@ REPO = "okou-ai/okou"
 BASE, HEAD = "a" * 40, "b" * 40
 TIP, WORKFLOW = "c" * 40, "d" * 40
 REF = f"refs/heads/gh-readonly-queue/main/pr-33-{BASE}"
-INVENTORY = "actions/runners?per_page=100"
+MAIN = "git/ref/heads/main"
+DISPATCH = "actions/workflows/ios-simulator.yml/dispatches"
+JOBS = "actions/runs/76/attempts/1/jobs?per_page=100"
+CANCEL = "actions/runs/76/cancel"
+PARENT = "actions/runs/75"
+GRANT = "actions/runs/75/artifacts?name=ios-simulator-grant-76"
+WORKER = f"contents/.github/workflows/ios-simulator.yml?ref={BASE}"
 REVIEWS = "pulls/33/reviews?per_page=100"
 FILES = "pulls/33/files?per_page=100"
 CONFIG = f"contents/.github/workflows/ios.yml?ref={HEAD}"
-RUNS = "actions/workflows/ios.yml/runs?event=merge_group&status=in_progress&per_page=10"
 
 
 class SelectionTests(unittest.TestCase):
@@ -40,6 +45,8 @@ class SelectionTests(unittest.TestCase):
         self.pin = Path(temp.name) / "workflow-blob"
         self.team.write_text("24 25\n")
         self.pin.write_text(WORKFLOW + "\n")
+        self.worker_pin = Path(temp.name) / "worker-blob"
+        self.worker_pin.write_text(TIP)
         self.env = {
             "GITHUB_REPOSITORY": REPO,
             "GITHUB_EVENT_NAME": "merge_group",
@@ -54,7 +61,7 @@ class SelectionTests(unittest.TestCase):
             "IOS_SIMULATOR_RUNNER_ID": "21",
             "IOS_SIMULATOR_TEAM_IDS": "24 25",
             "IOS_SIMULATOR_WORKFLOW_BLOB": WORKFLOW,
-            "IOS_SIMULATOR_RUNNER_READ_TOKEN": "read-inventory",
+            "IOS_SIMULATOR_RUN": "76",
         }
         self.group = {
             "head_sha": HEAD,
@@ -81,18 +88,33 @@ class SelectionTests(unittest.TestCase):
             "parents": [{"sha": BASE}],
             "files": [self.item],
         }
-        self.runner = {
-            "id": 21,
-            "name": "sea-mini-1",
-            "os": "macOS",
-            "status": "online",
-            "busy": False,
-            "labels": [
-                {"name": name}
-                for name in ("self-hosted", "macOS", "ARM64", "sea-mini-1")
-            ],
+        self.job = {
+            "id": 90,
+            "name": "build-test-mini",
+            "head_sha": BASE,
+            "run_id": 76,
+            "run_attempt": 1,
+            "status": "in_progress",
+            "runner_id": 21,
+            "runner_name": "sea-mini-1",
+            "conclusion": None,
+        }
+        self.grant = {
+            "name": "ios-simulator-grant-76",
+            "expired": False,
+            "workflow_run": {"id": 75, "head_sha": HEAD},
+        }
+        self.parent = {
+            "id": 75,
+            "repository": {"full_name": REPO},
+            "head_repository": {"full_name": REPO},
+            "event": "merge_group",
+            "path": ".github/workflows/ios.yml",
+            "status": "in_progress",
+            "run_attempt": 1,
         }
         self.data = {
+            MAIN: {"object": {"sha": BASE}},
             "pulls/33": self.pr,
             REVIEWS: [],
             FILES: [self.item.copy()],
@@ -102,45 +124,87 @@ class SelectionTests(unittest.TestCase):
                 "user": {"id": 24},
             },
             f"commits/{HEAD}?per_page=100": self.commit,
-            RUNS: {"total_count": 1, "workflow_runs": [{"id": 75}]},
-            INVENTORY: {"total_count": 1, "runners": [self.runner]},
+            DISPATCH: {"workflow_run_id": 76},
+            JOBS: {"total_count": 1, "jobs": [self.job]},
+            CANCEL: 202,
+            WORKER: {"sha": TIP},
+            GRANT: {"total_count": 1, "artifacts": [self.grant]},
         }
 
-    def evaluate(self, *, guard=False, updated_pr=None):
-        self.event_file.write_text(
-            json.dumps(
-                {
-                    "action": "checks_requested",
-                    "repository": {"full_name": REPO},
-                    "merge_group": self.group,
-                }
+    def evaluate(
+        self, *, guard=False, updated_pr=None, mode=None, worker_env=None, lag=0
+    ):
+        env = self.env.copy()
+        event = {
+            "action": "checks_requested",
+            "repository": {"full_name": REPO},
+            "merge_group": self.group,
+        }
+        if guard or mode == "--wait":
+            mode = "--guard" if guard else mode
+            event = {
+                "repository": {"full_name": REPO},
+                "inputs": {"parent": "75", "commit": HEAD},
+            }
+            self.data[PARENT] = {
+                "actor": {"id": env.get("GITHUB_ACTOR_ID")},
+                "head_sha": self.group["head_sha"],
+                "head_branch": self.group["head_ref"].removeprefix("refs/heads/"),
+                **self.parent,
+            }
+            env.update(
+                GITHUB_EVENT_NAME="workflow_dispatch",
+                GITHUB_SHA=BASE,
+                GITHUB_RUN_ID="76",
+                GITHUB_REF="refs/heads/main",
+                GITHUB_ACTOR_ID="41898282",
             )
-        )
+            env.update(worker_env or {})
+        self.event_file.write_text(json.dumps(event))
+        self.seconds = 0
+
+        def advance(seconds):
+            self.seconds += seconds
+
         self.output.write_text("")
         with (
-            patch.dict(os.environ, self.env, clear=True),
+            patch.dict(os.environ, env, clear=True),
+            patch.object(selector.time, "monotonic", side_effect=lambda: self.seconds),
+            patch.object(selector.time, "sleep", side_effect=advance),
             patch.object(
                 selector, "__file__", str(self.event_file.parent / SCRIPT.name)
             ),
-            patch.object(sys, "argv", [str(SCRIPT)] + (["--guard"] if guard else [])),
+            patch.object(sys, "argv", [str(SCRIPT)] + ([mode] if mode else [])),
             patch.object(HTTPSHandler, "https_open") as send,
             redirect_stdout(io.StringIO()) as logs,
         ):
             self.requests = []
 
             def reply(request):
-                self.assertEqual(request.get_method(), "GET")
                 prefix = f"https://api.github.com/repos/{REPO}/"
                 self.assertTrue(request.full_url.startswith(prefix))
-                self.assertEqual(request.timeout, 4)
+                self.assertTrue(0 < request.timeout <= 10)
                 key = request.full_url.removeprefix(prefix)
                 self.assertIn(key, self.data)
+                self.assertEqual(
+                    request.get_method(), "POST" if key in (DISPATCH, CANCEL) else "GET"
+                )
+                if key == DISPATCH:
+                    self.assertEqual(
+                        json.loads(request.data),
+                        {"ref": "main", "inputs": {"parent": "75", "commit": HEAD}},
+                    )
+                if key == JOBS:
+                    advance(lag)
                 headers = dict(request.header_items())
                 if guard:
                     self.assertNotIn("Authorization", headers)
-                    self.assertTrue(key.startswith(("commits/", "pulls/", "contents/")))
+                    self.assertTrue(
+                        key in (MAIN, PARENT)
+                        or key.startswith(("commits/", "pulls/", "contents/"))
+                    )
                 else:
-                    expected = "read-inventory" if key == INVENTORY else "read-ci"
+                    expected = "read-ci"
                     self.assertEqual(headers["Authorization"], f"Bearer {expected}")
                 value = self.data[key]
                 if updated_pr and key == "pulls/33" and key in self.requests:
@@ -156,29 +220,35 @@ class SelectionTests(unittest.TestCase):
 
             send.side_effect = reply
             selector.main()
-            self.assertNotIn("read-inventory", logs.getvalue())
             self.assertNotIn("read-ci", logs.getvalue())
         return self.output.read_text()
 
     def test_team_pr_without_reviews_uses_an_idle_mini(self):
-        self.assertEqual(self.evaluate(), "mini=true\n")
-        self.assertEqual(self.requests[-1], INVENTORY)
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.requests[-2:], [DISPATCH, JOBS])
+        self.assertEqual(self.requests.count(DISPATCH), 1)
+        self.assertEqual(self.evaluate(mode="--wait"), "")
         self.assertEqual(self.evaluate(guard=True), "")
 
     def test_redirects_never_forward_a_token_or_allow_dispatch(self):
-        for path in (REVIEWS, INVENTORY):
+        for path in (REVIEWS, DISPATCH):
             with self.subTest(path=path), patch.dict(self.data, {path: 302}):
-                self.assertEqual(self.evaluate(), "mini=false\n")
+                self.assertEqual(self.evaluate(), "route=hosted\n")
                 self.assertEqual(self.requests[-1], path)
                 if path == REVIEWS:
                     with self.assertRaises(OSError):
                         self.evaluate(guard=True)
 
     def assert_hosted_and_guard_rejected(self, **kwargs):
-        self.assertEqual(self.evaluate(**kwargs), "mini=false\n")
-        self.assertNotIn(INVENTORY, self.requests)
+        self.assertEqual(self.evaluate(**kwargs), "route=hosted\n")
+        self.assertNotIn(DISPATCH, self.requests)
         with self.assertRaises(SystemExit):
             self.evaluate(guard=True, **kwargs)
+
+    def test_single_parent_can_still_be_an_unmerged_queue_entry(self):
+        # An earlier entry can be the parent without changing any of this PR's files.
+        self.data[MAIN]["object"]["sha"] = "f" * 40
+        self.assert_hosted_and_guard_rejected()
 
     def test_only_open_team_prs_triggered_by_team_members_qualify(self):
         for obj, change in [
@@ -196,7 +266,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_author_can_trigger_their_own_queue_run(self):
         self.env["GITHUB_ACTOR_ID"] = str(self.pr["user"]["id"])
-        self.assertEqual(self.evaluate(), "mini=true\n")
+        self.assertEqual(self.evaluate(), "child=76\n")
         self.assertEqual(self.evaluate(guard=True), "")
 
     def test_a_writer_outside_the_team_cannot_use_the_mini(self):
@@ -231,7 +301,7 @@ class SelectionTests(unittest.TestCase):
                 self.subTest(reviews=reviews),
                 patch.dict(self.data, {REVIEWS: reviews}),
             ):
-                self.assertEqual(self.evaluate(), "mini=true\n")
+                self.assertEqual(self.evaluate(), "child=76\n")
                 self.assertEqual(self.evaluate(guard=True), "")
 
     def test_changed_tree_tip_or_workflow_is_ineligible(self):
@@ -261,46 +331,154 @@ class SelectionTests(unittest.TestCase):
         with patch.dict(self.env, {"IOS_SIMULATOR_TEAM_IDS": "", "GH_TOKEN": ""}):
             self.assertEqual(self.evaluate(guard=True), "")
 
-    def test_review_api_outage_stays_hosted_and_stops_an_assigned_job(self):
-        for key in (REVIEWS, FILES, CONFIG):
+    def test_policy_api_outage_stays_hosted_and_stops_an_assigned_job(self):
+        for key in (MAIN, REVIEWS, FILES, CONFIG):
             with self.subTest(key=key), patch.dict(self.data, {key: 403}):
-                self.assertEqual(self.evaluate(), "mini=false\n")
-                self.assertNotIn(INVENTORY, self.requests)
+                self.assertEqual(self.evaluate(), "route=hosted\n")
+                self.assertNotIn(DISPATCH, self.requests)
                 with self.assertRaises(OSError):
                     self.evaluate(guard=True)
 
-    def test_busy_offline_or_unknown_state_preserves_hosted_validation(self):
-        for status, busy in [
-            ("online", True),
-            ("offline", False),
-            ("offline", True),
-            ("unknown", False),
-            ("online", None),
-            ("online", "false"),
-        ]:
-            with self.subTest(status=status, busy=busy):
-                self.runner.update(status=status, busy=busy)
-                self.assertEqual(self.evaluate(), "mini=false\n")
+    def test_busy_offline_or_late_pickup_never_grants_the_worker(self):
+        for state in ("waiting", "queued", "pending", "requested"):
+            with self.subTest(state=state), patch.dict(self.job, {"status": state}):
+                self.assertEqual(self.evaluate(), "route=hosted\n")
+                self.assertEqual(self.seconds, 20)
+                self.assertEqual(self.requests.count(DISPATCH), 1)
+                self.assertEqual(self.requests.count(CANCEL), 1)
+        # An in-progress response racing the 20s deadline cannot authorize checkout.
+        self.assertEqual(self.evaluate(lag=20), "route=hosted\n")
+        self.assertEqual(self.requests[-1], CANCEL)
+        self.data[CANCEL] = TimeoutError()
+        self.assertEqual(self.evaluate(lag=21), "route=hosted\n")
+        self.assertEqual(self.requests.count(CANCEL), 1)
+        self.data[GRANT] = {"total_count": 0, "artifacts": []}
+        with self.assertRaises(TimeoutError):
+            self.evaluate(mode="--wait")
 
-    def test_wrong_runner_registration_or_ambiguous_label(self):
-        for changes in (
-            {"id": 99},
-            {"name": "sea-mini-1-ios"},
-            {"os": "Linux"},
-            {"labels": []},
-            {"labels": self.runner["labels"] + [{"name": "self-hosted"}]},
+    def test_grant_is_bound_to_one_live_parent_and_worker(self):
+        for change in (
+            {"name": "other"},
+            {"expired": True},
+            {"workflow_run": {"id": 74, "head_sha": HEAD}},
+            {"workflow_run": {"id": 75, "head_sha": BASE}},
         ):
-            with self.subTest(changes=changes), patch.dict(self.runner, changes):
-                self.assertEqual(self.evaluate(), "mini=false\n")
-        self.data[INVENTORY]["total_count"] = 2
-        self.assertEqual(self.evaluate(), "mini=false\n")
-        self.data[INVENTORY]["runners"].append(dict(self.runner, id=99))
-        self.assertEqual(self.evaluate(), "mini=false\n")
+            with (
+                self.subTest(change=change),
+                patch.dict(self.grant, change),
+                self.assertRaises(ValueError),
+            ):
+                self.evaluate(mode="--wait")
 
-    def test_same_label_on_a_replacement_registration_needs_review(self):
+    def test_wrong_or_ambiguous_worker_never_receives_a_grant(self):
+        for change in (
+            {"runner_id": 99},
+            {"runner_name": "other"},
+            {"run_attempt": 2},
+            {"head_sha": HEAD},
+            {"run_id": 2},
+            {"name": "other"},
+        ):
+            with self.subTest(change=change), patch.dict(self.job, change):
+                self.assertEqual(self.evaluate(), "route=hosted\n")
+                self.assertEqual(self.requests[-1], CANCEL)
+        self.data[JOBS]["jobs"].append(dict(self.job, runner_id=99))
+        self.assertEqual(self.evaluate(), "route=hosted\n")
         self.env["IOS_SIMULATOR_RUNNER_ID"] = "92"
-        self.runner["id"] = 92
-        self.assertEqual(self.evaluate(), "mini=false\n")
+        self.assertEqual(self.evaluate(), "route=hosted\n")
+        self.assertEqual(self.requests, [])
+
+    def test_installed_guard_authenticates_worker_and_parent(self):
+        for change in (
+            {"GITHUB_ACTOR_ID": "25"},
+            {"GITHUB_EVENT_NAME": "merge_group"},
+            {"GITHUB_REF": "refs/heads/topic"},
+            {"GITHUB_RUN_ATTEMPT": "2"},
+        ):
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                self.evaluate(guard=True, worker_env=change)
+        for change in (
+            {"path": ".github/workflows/other.yml"},
+            {"id": 77},
+            {"status": "completed"},
+            {"event": "pull_request"},
+            {"run_attempt": 2},
+            {"head_repository": {"full_name": "fork/okou"}},
+            {"head_branch": REF.replace("main", "other").removeprefix("refs/heads/")},
+        ):
+            with (
+                self.subTest(change=change),
+                patch.dict(self.parent, change),
+                self.assertRaises(SystemExit),
+            ):
+                self.evaluate(guard=True)
+        self.worker_pin.write_text(BASE)
+        with self.assertRaises(SystemExit):
+            self.evaluate(guard=True)
+
+    def test_worker_requires_passed_test_or_an_explicit_pre_test_device_failure(self):
+        def finish(result, boot, tests, source="success"):
+            self.job.update(
+                status="completed",
+                conclusion=result,
+                steps=[
+                    {"name": selector.DEVICE_STEP, "conclusion": boot},
+                    {"name": "Verify parent test products", "conclusion": source},
+                    {"name": selector.TEST_STEP, "conclusion": tests},
+                ],
+            )
+            return self.evaluate(mode="--finish")
+
+        self.assertEqual(finish("success", "success", "success"), "route=mini\n")
+        self.assertEqual(
+            finish("failure", "failure", "skipped", "skipped"), "route=hosted\n"
+        )
+        for case in [
+            ("failure", "success", "failure"),
+            ("failure", "failure", "failure"),
+            ("failure", "success", "skipped", "failure"),
+            ("cancelled", "failure", "skipped"),
+            ("timed_out", "success", "failure"),
+            ("success", "success", "skipped"),
+            ("failure", "success", "success"),
+        ]:
+            with self.subTest(case=case), self.assertRaises(RuntimeError):
+                finish(*case)
+            self.assertEqual(self.output.read_text(), "")
+            self.assertNotIn(DISPATCH, self.requests)
+        self.data[JOBS] = 403
+        with self.assertRaises(OSError):
+            self.evaluate(mode="--finish")
+
+    def test_only_confirmed_runner_loss_can_recover_an_interruption(self):
+        path = "check-runs/90/annotations?per_page=100"
+        self.data[path] = [
+            {"annotation_level": "failure", "message": "Unknown interruption"}
+        ]
+        self.job.update(
+            status="completed",
+            conclusion="failure",
+            steps=[{"name": selector.TEST_STEP, "conclusion": "cancelled"}],
+        )
+        with self.assertRaises(RuntimeError):
+            self.evaluate(mode="--finish")
+        self.data[path][0]["message"] = (
+            "The self-hosted runner: sea-mini-1 lost communication with the server."
+        )
+        self.assertEqual(self.evaluate(mode="--finish"), "route=hosted\n")
+        self.job["steps"][0]["conclusion"] = "failure"
+        with self.assertRaises(RuntimeError):
+            self.evaluate(mode="--finish")
+        self.assertNotIn(path, self.requests)
+
+    def test_job_visibility_lag_does_not_dispatch_twice(self):
+        # Placeholder rows are normal immediately after a dispatch.
+        for jobs in ([], [None]):
+            with self.subTest(jobs=jobs), patch.dict(self.data[JOBS], {"jobs": jobs}):
+                self.assertEqual(self.evaluate(), "route=hosted\n")
+                self.assertEqual(self.seconds, 20)
+                self.assertEqual(self.requests.count(DISPATCH), 1)
+                self.assertEqual(self.requests.count(CANCEL), 1)
 
     def test_errors_and_absent_settings_never_send_candidate_to_self_hosted(self):
         for name in (
@@ -308,10 +486,9 @@ class SelectionTests(unittest.TestCase):
             "IOS_SIMULATOR_RUNNER_ID",
             "IOS_SIMULATOR_TEAM_IDS",
             "IOS_SIMULATOR_WORKFLOW_BLOB",
-            "IOS_SIMULATOR_RUNNER_READ_TOKEN",
         ):
             with self.subTest(name=name), patch.dict(self.env, {name: ""}):
-                self.assertEqual(self.evaluate(), "mini=false\n")
+                self.assertEqual(self.evaluate(), "route=hosted\n")
         for response in [
             301,
             403,
@@ -319,32 +496,30 @@ class SelectionTests(unittest.TestCase):
             429,
             503,
             {},
-            {"total_count": 1, "runners": [None]},
-            TimeoutError("read-inventory"),
+            {"workflow_run_id": "abc"},
+            TimeoutError("read-ci"),
         ]:
             with (
                 self.subTest(response=response),
-                patch.dict(self.data, {INVENTORY: response}),
+                patch.dict(self.data, {DISPATCH: response}),
             ):
-                self.assertEqual(self.evaluate(), "mini=false\n")
+                self.assertEqual(self.evaluate(), "route=hosted\n")
 
-    def test_earlier_outstanding_dispatch_takes_precedence(self):
-        self.data[RUNS]["workflow_runs"] = [{"id": 70}]
-        queued = {"name": "build-test-mini", "conclusion": None}
-        self.data["actions/runs/70/jobs?per_page=100"] = {
-            "total_count": 1,
-            "jobs": [queued],
-        }
-        self.assertEqual(self.evaluate(), "mini=false\n")
-        queued["conclusion"] = "success"
-        self.assertEqual(self.evaluate(), "mini=true\n")
+                self.assertEqual(self.requests.count(DISPATCH), 1)
+
+    def test_alternate_queue_base_and_other_events_never_dispatch(self):
+        for data, changes in [
+            (self.env, {"GITHUB_EVENT_NAME": "pull_request"}),
+            (self.group, {"base_ref": "refs/heads/other"}),
+        ]:
+            with self.subTest(changes=changes), patch.dict(data, changes):
+                self.assertEqual(self.evaluate(), "route=hosted\n")
+                self.assertNotIn(DISPATCH, self.requests)
 
     def test_both_layers_reject_untrusted_queue_entries(self):
         for data, changes in [
-            (self.env, {"GITHUB_EVENT_NAME": "pull_request"}),
             (self.env, {"GITHUB_REPOSITORY": "fork/okou"}),
             (self.env, {"GITHUB_RUN_ATTEMPT": "2"}),
-            (self.group, {"base_ref": "refs/heads/other"}),
             (self.group, {"head_sha": "0" * 40}),
             (self.group, {"head_ref": "refs/heads/main"}),
             (self.pr, {"head": {"repo": {"full_name": "someone/fork"}}}),
@@ -364,7 +539,7 @@ class SelectionTests(unittest.TestCase):
             (self.commit, {"files": self.commit["files"] * 100}),
         ]:
             with self.subTest(changes=changes), patch.dict(data, changes):
-                self.assertEqual(self.evaluate(), "mini=false\n")
+                self.assertEqual(self.evaluate(), "route=hosted\n")
                 with self.assertRaises(SystemExit):
                     self.evaluate(guard=True)
 
@@ -374,8 +549,8 @@ class SelectionTests(unittest.TestCase):
                 self.subTest(changes=changes),
                 patch.dict(self.data["collaborators/author/permission"], changes),
             ):
-                self.assertEqual(self.evaluate(), "mini=false\n")
-                self.assertNotIn(INVENTORY, self.requests)
+                self.assertEqual(self.evaluate(), "route=hosted\n")
+                self.assertNotIn(DISPATCH, self.requests)
 
 
 class HookTests(unittest.TestCase):
@@ -388,12 +563,13 @@ class HookTests(unittest.TestCase):
             "RUNNER_NAME": "sea-mini-1",
             "GITHUB_REPOSITORY_ID": "1096175506",
             "GITHUB_REPOSITORY": REPO,
-            "GITHUB_EVENT_NAME": "merge_group",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_ACTOR_ID": "41898282",
             "GITHUB_JOB": "build-test-mini",
             "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_SHA": HEAD,
-            "GITHUB_REF": REF,
-            "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/ios.yml@{REF}",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/ios-simulator.yml@refs/heads/main",
             "GITHUB_WORKFLOW_SHA": HEAD,
             "FIXTURE_UID": "501",
         }
@@ -433,7 +609,9 @@ class HookTests(unittest.TestCase):
         for change in (
             {"GITHUB_EVENT_NAME": "pull_request"},
             {"GITHUB_EVENT_NAME": "pull_request_target"},
-            {"GITHUB_EVENT_NAME": "workflow_dispatch"},
+            {"GITHUB_EVENT_NAME": "merge_group"},
+            {"GITHUB_ACTOR_ID": "25"},
+            {"GITHUB_REF": "refs/heads/topic"},
             {"GITHUB_EVENT_NAME": "push"},
             {"GITHUB_JOB": "build-archive"},
             {"GITHUB_REPOSITORY_ID": "0"},
@@ -452,37 +630,61 @@ class HookTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_mini_has_the_same_test_step_without_storage_or_signing_credentials(self):
-        path = SCRIPT.parents[2] / ".github/workflows/ios.yml"
-        jobs = json.loads(
-            subprocess.check_output(["yq", "-o=json", ".jobs", str(path)])
-        )
-        hosted, mini = jobs["build-test"], jobs["build-test-mini"]
+    def test_only_protected_main_controls_the_worker_and_plain_hosted_fallback(self):
+        workflows = SCRIPT.parents[2] / ".github/workflows"
+
+        def jobs(name):
+            return json.loads(
+                subprocess.check_output(
+                    ["yq", "-o=json", ".jobs", str(workflows / name)]
+                )
+            )
+
+        parent = jobs("ios.yml")
+        controller = parent["select-simulator"]
+        hosted = parent["build-test"]
+        receiver = parent["build-test-mini"]
+        worker = jobs(selector.WORKER)["build-test-mini"]
         self.assertEqual(hosted["runs-on"], "xcode-27")
-        self.assertIn(selector.LABEL, mini["runs-on"])
-        self.assertEqual(jobs["select-simulator"]["runs-on"], "ubuntu-latest")
-        self.assertEqual(
-            jobs["select-simulator"]["steps"][0]["with"]["ref"],
-            "${{ github.event.merge_group.base_sha }}",
+        self.assertEqual(controller["runs-on"], "ubuntu-latest")
+        self.assertEqual(controller["steps"][0]["with"]["ref"], "refs/heads/main")
+        self.assertIn("github.run_attempt == 1", controller["if"])
+        self.assertIn(
+            "steps.base.outputs.commit == github.event.merge_group.base_sha",
+            controller["steps"][1]["env"]["TRUSTED_BASE"],
         )
-        self.assertNotIn("secrets.", json.dumps(mini))
-        (checkout,) = [
-            s
-            for s in mini["steps"]
-            if s.get("uses", "").startswith("actions/checkout@")
-        ]
+        self.assertIn("needs.select-simulator.outputs.route == 'hosted'", hosted["if"])
+        self.assertIn("needs.select-simulator.outputs.route == 'mini'", receiver["if"])
+        self.assertIn("sea-mini-1", worker["runs-on"])
+        self.assertIn("github.actor_id == '41898282'", worker["if"])
+        self.assertIn("github.ref == 'refs/heads/main'", worker["if"])
+        self.assertNotIn("secrets.", json.dumps([controller, worker, receiver]))
+        self.assertIn("--wait", worker["steps"][0]["run"])
+        self.assertEqual(worker["steps"][1]["name"], selector.DEVICE_STEP)
+        checkout = worker["steps"][2]
         self.assertFalse(checkout["with"]["persist-credentials"])
+        self.assertEqual(checkout["with"]["ref"], "${{ inputs.commit }}")
 
         def named(job, name):
-            return [s for s in job["steps"] if s.get("name") == name]
+            (step,) = [s for s in job["steps"] if s.get("name") == name]
+            return step
 
-        for name in (
-            "Check Swift formatting and property lists",
-            "Build app and run isolated simulator tests",
-            "Transfer simulator inputs and evidence",
-        ):
-            self.assertEqual(len(named(hosted, name)), 1)
-            self.assertEqual(named(mini, name), named(hosted, name))
+        fmt = "Check Swift formatting and property lists"
+        self.assertEqual(named(hosted, fmt), named(worker, fmt))
+        self.assertIn(
+            "bash ios/scripts/ci-test.sh run", named(hosted, selector.TEST_STEP)["run"]
+        )
+        self.assertEqual(
+            named(worker, selector.TEST_STEP)["run"], "bash ios/scripts/ci-test.sh run"
+        )
+        self.assertIn(
+            "actions/upload-artifact@",
+            named(worker, "Transfer simulator inputs and evidence")["uses"],
+        )
+        self.assertEqual(
+            receiver["steps"][0]["with"]["run-id"],
+            "${{ needs.select-simulator.outputs.child }}",
+        )
 
 
 if __name__ == "__main__":

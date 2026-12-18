@@ -378,8 +378,10 @@ Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
 A single-PR main merge group can use the
 [optional simulator runner](../ops/ios-simulator-runner/README.md) for App
 tests when the PR author and queue actor are listed team members. No approving
-review is required. Forks, open change requests and busy, offline or unknown
-runner states keep the job on GitHub at dispatch.
+review is required. Forks and outstanding change requests stay hosted.
+GitHub runs the tests if the registered worker does not accept within
+20 seconds or reports a verified infrastructure failure. Build and test
+failures block the gate without an automatic retry.
 Main pushes consume verified archive evidence without repeating native jobs.
 The workflow owns the pinned toolchain and simulator configuration.
 Device archive builds, the optional archive proof, and TestFlight signing/export
@@ -401,7 +403,7 @@ Top-level object files and Swift modules stay on the build runner. The transfer
 preserves complete bundles, frameworks and debug symbols. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
-results are required. The simulator runner downloads during boot and waits
+results are required. The hosted simulator runner downloads during boot and waits
 for readiness before unpacking the products to avoid competing with startup
 for disk and memory. Both steps must succeed. A failed-job rerun can
 rebuild the App on the simulator runner without waiting for the package job.
