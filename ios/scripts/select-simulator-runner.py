@@ -6,12 +6,13 @@ a read-only GH_TOKEN and a separate repository runner inventory token. Never
 accept a runner label, repository or API host from the candidate changes.
 """
 
-import http.client
 import json
 import os
 import re
 import sys
+from http.client import HTTPException
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "okou-ai/okou"
 NAME = "sea-mini-1"
@@ -19,26 +20,26 @@ LABEL = "sea-mini-1"
 SHA = r"[0-9a-f]{40}"
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # A redirect must never receive a repository or inventory token.
+        return None
+
+
 def github(path, token):
-    connection = http.client.HTTPSConnection("api.github.com", timeout=4)
-    try:
-        headers = {
+    request = Request(
+        f"https://api.github.com/repos/{REPO}/{path}",
+        headers={
             "User-Agent": "okou-ios-simulator-selector",
             "Accept": "application/vnd.github+json",
-        }
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        connection.request(
-            "GET",
-            f"/repos/{REPO}/{path}",
-            headers=headers,
-        )
-        response = connection.getresponse()
+        },
+    )
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    with build_opener(NoRedirect()).open(request, timeout=4) as response:
         if response.status != 200:
             raise OSError(f"GitHub HTTP {response.status}")
         return json.load(response)
-    finally:
-        connection.close()
 
 
 def queue_pr(event):
@@ -251,7 +252,7 @@ def main():
         reason = choose()
     except (
         OSError,
-        http.client.HTTPException,
+        HTTPException,
         KeyError,
         TypeError,
         ValueError,

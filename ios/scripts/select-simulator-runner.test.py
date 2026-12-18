@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import HTTPSHandler
 
 SCRIPT = Path(__file__).with_name("select-simulator-runner.py")
 spec = importlib.util.spec_from_file_location("select_simulator", SCRIPT)
@@ -122,19 +123,19 @@ class SelectionTests(unittest.TestCase):
                 selector, "__file__", str(self.event_file.parent / SCRIPT.name)
             ),
             patch.object(sys, "argv", [str(SCRIPT)] + (["--guard"] if guard else [])),
-            patch.object(selector.http.client, "HTTPSConnection") as connect,
+            patch.object(HTTPSHandler, "https_open") as send,
             redirect_stdout(io.StringIO()) as logs,
         ):
-            connection = connect.return_value
             self.requests = []
 
-            def reply():
-                method, path = connection.request.call_args.args
-                self.assertEqual(method, "GET")
-                self.assertTrue(path.startswith(f"/repos/{REPO}/"))
-                key = path.removeprefix(f"/repos/{REPO}/")
+            def reply(request):
+                self.assertEqual(request.get_method(), "GET")
+                prefix = f"https://api.github.com/repos/{REPO}/"
+                self.assertTrue(request.full_url.startswith(prefix))
+                self.assertEqual(request.timeout, 4)
+                key = request.full_url.removeprefix(prefix)
                 self.assertIn(key, self.data)
-                headers = connection.request.call_args.kwargs["headers"]
+                headers = dict(request.header_items())
                 if guard:
                     self.assertNotIn("Authorization", headers)
                     self.assertTrue(key.startswith(("commits/", "pulls/", "contents/")))
@@ -148,10 +149,12 @@ class SelectionTests(unittest.TestCase):
                 if isinstance(value, Exception):
                     raise value
                 result = io.BytesIO(json.dumps(value).encode())
-                result.status = value if isinstance(value, int) else 200
+                result.status = result.code = value if isinstance(value, int) else 200
+                result.msg = "test result"
+                result.info = lambda: {"location": "https://example.org/redirect"}
                 return result
 
-            connection.getresponse.side_effect = reply
+            send.side_effect = reply
             selector.main()
             self.assertNotIn("read-inventory", logs.getvalue())
             self.assertNotIn("read-ci", logs.getvalue())
@@ -161,6 +164,15 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.evaluate(), "mini=true\n")
         self.assertEqual(self.requests[-1], INVENTORY)
         self.assertEqual(self.evaluate(guard=True), "")
+
+    def test_redirects_never_forward_a_token_or_allow_dispatch(self):
+        for path in (REVIEWS, INVENTORY):
+            with self.subTest(path=path), patch.dict(self.data, {path: 302}):
+                self.assertEqual(self.evaluate(), "mini=false\n")
+                self.assertEqual(self.requests[-1], path)
+                if path == REVIEWS:
+                    with self.assertRaises(OSError):
+                        self.evaluate(guard=True)
 
     def assert_hosted_and_guard_rejected(self, **kwargs):
         self.assertEqual(self.evaluate(**kwargs), "mini=false\n")
