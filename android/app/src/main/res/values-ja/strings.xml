@@ -190,7 +190,4 @@
     <string name="elicitation_min_length">%1$s 文字以上で入力してください。</string>
     <string name="elicitation_min_number">%1$s 以上にしてください。</string>
     <string name="elicitation_select_at_least_one">1つ以上選択してください。</string>
-    <string name="verification_email">メール認証コード</string>
-    <string name="verification_sms">SMS 認証コード</string>
-    <string name="verification_authenticator">認証アプリのコード</string>
 </resources>

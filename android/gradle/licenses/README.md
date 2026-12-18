@@ -15,7 +15,7 @@ checked-in texts are bound to their exact Maven versions in the policy.
 | Local file            | Upstream text                                                                                                                                                  |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `auth0-jwtdecode.txt` | [JWTDecode.Android 2.1.0](https://github.com/auth0/JWTDecode.Android/blob/2.1.0/LICENSE)                                                                       |
-| `clerk-android.txt`   | [Clerk v1.5.1](https://github.com/clerk/clerk-android/blob/v1.5.1/LICENSE) and [v1.1.2](https://github.com/clerk/clerk-android/blob/v1.1.2/LICENSE), same text |
+| `clerk-android.txt`   | [Clerk v1.5.3](https://github.com/clerk/clerk-android/blob/v1.5.3/LICENSE) and [v1.1.3](https://github.com/clerk/clerk-android/blob/v1.1.3/LICENSE), same text |
 | `colormath.txt`       | [Colormath 3.6.1](https://github.com/ajalt/colormath/blob/3.6.1/LICENSE)                                                                                       |
 | `epitaph.txt`         | [epitaph v0.2.0](https://github.com/abovevacant/epitaph/blob/v0.2.0/LICENSE)                                                                                   |
 | `materialkolor.txt`   | [MaterialKolor 4.1.1](https://github.com/jordond/MaterialKolor/blob/4.1.1/LICENSE)                                                                             |

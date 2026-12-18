@@ -190,7 +190,4 @@
     <string name="elicitation_min_length">至少需要 %1$s 個字元。</string>
     <string name="elicitation_min_number">不可小於 %1$s。</string>
     <string name="elicitation_select_at_least_one">請至少選擇一項。</string>
-    <string name="verification_email">電子郵件驗證碼</string>
-    <string name="verification_sms">簡訊驗證碼</string>
-    <string name="verification_authenticator">驗證器應用程式代碼</string>
 </resources>

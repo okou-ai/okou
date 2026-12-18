@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.connectors.ConnectorService
 import java.io.Closeable
 import java.net.ConnectException
@@ -97,6 +98,7 @@ class ConnectorApiFixture(
     @Volatile var rejectPolicyReadStatus: Int? = null
     @Volatile var rejectOverviewStatus: Int? = null
     @Volatile var unauthenticated = false
+    @Volatile var onReverify: (suspend () -> Unit)? = null
     @Volatile var policyReadReplyGate: CountDownLatch? = null
     val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
@@ -407,10 +409,16 @@ class ConnectorApiFixture(
         api =
             ApiClient(
                 https.server.url("/"),
-                {
-                    if (rejectConnection)
-                        throw ApiFailure.Network(ConnectException("Fixture connection refused"))
-                    if (unauthenticated) null else "connector-test"
+                object : WorkspaceTokenProvider {
+                    override suspend fun reverify(required: suspend () -> Boolean) {
+                        onReverify?.invoke()
+                    }
+
+                    override suspend fun token(): String? {
+                        if (rejectConnection)
+                            throw ApiFailure.Network(ConnectException("Fixture connection refused"))
+                        return if (unauthenticated) null else "connector-test"
+                    }
                 },
                 version = "0.1.0",
             )

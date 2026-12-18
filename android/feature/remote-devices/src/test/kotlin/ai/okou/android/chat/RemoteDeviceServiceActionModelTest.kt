@@ -4,6 +4,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -373,5 +374,25 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.allow(resourcesReq)
             assertTrue(fixture.serviceGrants.isEmpty())
         }
+    }
+
+    @Test
+    fun cancelledServiceApprovalReturnsCardToReadyAndAllowsRetry() = runFixture { fixture ->
+        val execReq = serviceRequest(callbackPrompt = null)
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        fixture.beforeServiceGrant = {
+            throw CancellationException("Session reverification cancelled")
+        }
+        fixture.activate(execReq)
+        fixture.allow(execReq)
+        assertEquals(Status.Ready, fixture.status(execReq))
+        assertEquals(ApprovalState.Idle, fixture.entry(execReq)?.approval)
+        assertEquals(1, fixture.serviceGrants.size)
+
+        fixture.beforeServiceGrant = {}
+        fixture.allow(execReq)
+        assertEquals(Status.Allowed, fixture.status(execReq))
+        assertEquals(2, fixture.serviceGrants.size)
     }
 }

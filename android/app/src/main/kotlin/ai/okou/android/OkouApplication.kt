@@ -9,6 +9,7 @@ import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.presentClerkReverification
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ProjectExpansionStore
@@ -281,7 +282,11 @@ open class OkouApplication :
         }
 
     open fun createAuthentication(): Authentication =
-        ClerkAuthentication(this, BuildConfig.CLERK_PUBLISHABLE_KEY)
+        ClerkAuthentication(
+            this,
+            BuildConfig.CLERK_PUBLISHABLE_KEY,
+            ::presentClerkReverification,
+        )
 
     protected open fun createPushRegistrar(): AndroidPushRegistrar {
         val store =

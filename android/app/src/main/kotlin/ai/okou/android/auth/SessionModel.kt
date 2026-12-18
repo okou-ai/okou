@@ -308,7 +308,6 @@ class SessionModel(
     private val widgetSnapshot: StatusChatsWidgetPublisher? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
-    internal val verification = SessionVerificationPrompt()
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
     val uiState = mutable.asStateFlow()
@@ -1259,6 +1258,7 @@ class SessionModel(
         verification: CompletableDeferred<Unit>? = null,
     ): WorkspaceSession {
         val session = checkNotNull(snapshot.session)
+        val reverification = SessionReverification(viewModelScope)
         return factory
             .create(
                 identity,
@@ -1270,8 +1270,7 @@ class SessionModel(
                         requireCurrent(ticket, snapshot)
                         val needsVerification = required()
                         requireCurrent(ticket, snapshot)
-                        if (needsVerification)
-                            this@SessionModel.verification.verify(authentication, session)
+                        if (needsVerification) reverification.verify(authentication, session)
                         currentCoroutineContext().ensureActive()
                         requireCurrent(ticket, snapshot)
                     }
