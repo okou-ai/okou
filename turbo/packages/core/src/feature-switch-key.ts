@@ -28,7 +28,6 @@ export enum FeatureSwitchKey {
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   MarkdownHtmlPreview = "markdownHtmlPreview",
-  WorkflowRecap = "workflowRecap",
   MarkdownFootnotes = "markdownFootnotes",
   LarkOfficialBot = "larkOfficialBot",
   FeishuIntegration = "_feishuIntegration",

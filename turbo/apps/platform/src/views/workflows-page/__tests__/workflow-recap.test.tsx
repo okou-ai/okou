@@ -2,15 +2,11 @@ import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflo
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { formatWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  findAction,
-  queryAction,
-} from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import {
   completedMarkdownReply,
   createMarkdownChatFixture,
@@ -49,7 +45,6 @@ test("workflow-recap-001 links the workflow title and keeps connectors and outpu
   await setupPage({
     context,
     host: "pr-431-app.omby.ai",
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
     path:
       completedMarkdownReply(context, formatWorkflowRecap(card)) +
       "?x-vercel-protection-bypass=preview-fixture",
@@ -75,7 +70,7 @@ test("workflow-recap-001 links the workflow title and keeps connectors and outpu
   expect(screen.queryByLabelText("Expand diagram")).toBeNull();
 });
 
-async function savedWorkflowConversation(enabled = true) {
+async function savedWorkflowConversation() {
   const chat = createMarkdownChatFixture(context);
   const promptId = crypto.randomUUID();
   const cardId = crypto.randomUUID();
@@ -107,7 +102,6 @@ async function savedWorkflowConversation(enabled = true) {
   await setupPage({
     context,
     path: chat.path,
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: enabled },
   });
   const confirmation = await screen.findByText("Saved as a private workflow");
   return { promptId, cardId, confirmationId, confirmation, shared };
@@ -166,7 +160,6 @@ test("workflow-recap-010 keeps the latest card per workflow across steering and 
   await setupPage({
     context,
     path: chat.path,
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   const latest = await screen.findByText("Daily review");
   const triage = screen.getByText("Triage requests");
@@ -194,17 +187,6 @@ test("workflow-recap-005 selecting only the card omits both the prompt and the c
   await expect(shared.promise).resolves.toStrictEqual([cardId]);
 });
 
-test("workflow-recap-008 shows only the expandable diagram next to the confirmation with cards disabled", async () => {
-  const { confirmation } = await savedWorkflowConversation(false);
-  const diagram = await screen.findByLabelText("Expand diagram");
-  expect(diagram.closest("[data-chat-run-work-main]")).toContainElement(
-    confirmation,
-  );
-  expect(diagram).toAppearBefore(confirmation);
-  expect(screen.queryByText("Review requests")).toBeNull();
-  expect(screen.queryByText(/workflow-recap/)).toBeNull();
-});
-
 function serveSharedRecap() {
   context.mocks.api(sharedThreadsContract.get, ({ respond }) => {
     return respond(
@@ -222,12 +204,16 @@ function serveSharedRecap() {
   });
 }
 
-test("workflow-recap-009 shows the saved diagram to signed-out visitors", async () => {
+test("workflow-recap-009 shows the read-only recap card to signed-out visitors", async () => {
   serveSharedRecap();
   await setupSharedThreadPage(context);
-  await expect(screen.findByLabelText("Expand diagram")).resolves.toBeVisible();
-  expect(screen.queryByText("Review requests")).toBeNull();
-  expect(screen.queryByText(/workflow-recap/)).toBeNull();
+  await expect(
+    screen.findByText("Read unread messages"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Review requests").closest("a")).toBeNull();
+  expect(screen.getAllByText("Gmail")[0]?.closest("a")).toBeNull();
+  expect(screen.getByText("Draft replies")).toBeVisible();
+  expect(screen.queryByLabelText("Expand diagram")).toBeNull();
 });
 
 test("workflow-recap-002 never links from a shared conversation even if the original ID is present", async () => {
@@ -235,7 +221,6 @@ test("workflow-recap-002 never links from a shared conversation even if the orig
   await setupPage({
     context,
     path: "/share/threads/" + SHARED_THREAD_ID,
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   await expect(
     screen.findByText("Read unread messages"),
@@ -259,13 +244,11 @@ test("workflow-recap-003 opens visualization links on the overview and adds the 
   await setupPage({
     context,
     path: "/workflows/" + work.id + "/visualization",
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   await expect(findAction("tab", "Overview")).resolves.toHaveAttribute(
     "aria-selected",
     "true",
   );
-  expect(queryAction("tab", "Automations")).toBeNull();
   const triggers = screen.getByRole("region", { name: "Triggers" });
   await expect(
     findAction("button", "Add automation", triggers),
@@ -304,7 +287,6 @@ test("workflow-recap-006 shows a viewer the flow without repeating the title or 
   await setupPage({
     context,
     path: "/workflows/" + work.id + "/visualization",
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   await screen.findByText("Draft replies");
   await expect(findAction("tab", "Overview")).resolves.toHaveAttribute(
@@ -326,26 +308,6 @@ test("workflow-recap-006 shows a viewer the flow without repeating the title or 
   expect(screen.queryByLabelText("Workflow instruction")).toBeNull();
 });
 
-test("workflow-recap-007 a visualization link still opens instructions when the switch is off", async () => {
-  const work = salesWorkflow(context, { recap: card.recap });
-  serveWorkflows(context, () => {
-    return [work];
-  });
-  await setupPage({
-    context,
-    path: "/workflows/" + work.id + "/visualization",
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: false },
-  });
-  await screen.findByLabelText("Workflow instruction");
-  await expect(findAction("tab", "Instructions")).resolves.toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(findAction("tab", "Automations")).resolves.toBeInTheDocument();
-  expect(queryAction("tab", "Overview")).toBeNull();
-  expect(screen.queryByText("Draft replies")).toBeNull();
-});
-
 test("workflow-recap-011 folds a long flow after five steps until expanded", async () => {
   const steps = Array.from({ length: 8 }, (_, index) => {
     return { title: "Step " + String(index + 1) };
@@ -357,7 +319,6 @@ test("workflow-recap-011 folds a long flow after five steps until expanded", asy
   await setupPage({
     context,
     path: "/workflows/" + work.id,
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   await screen.findByText("Step 5");
   expect(screen.queryByText("Step 6")).toBeNull();
@@ -385,7 +346,6 @@ test("workflow-recap-012 the merged settings card saves changes and opens the de
   await setupPage({
     context,
     path: "/workflows/" + work.id + "/info",
-    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   const name = await screen.findByLabelText("Name");
   fireEvent.change(name, { target: { value: "Account Brief" } });

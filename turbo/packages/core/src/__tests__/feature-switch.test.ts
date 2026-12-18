@@ -51,7 +51,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
-    [FeatureSwitchKey.WorkflowRecap, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

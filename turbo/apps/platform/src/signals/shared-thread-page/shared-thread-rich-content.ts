@@ -1,5 +1,4 @@
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
-import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { command, computed, type Command, type Computed } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
@@ -84,15 +83,11 @@ export function createSharedThreadRichContentSignals(
       return (
         message.content.includes("[^") ||
         (message.role === "assistant" &&
-          (startsWithWorkflowRecap(message.content) ||
-            message.content.includes("html-preview")))
+          message.content.includes("html-preview"))
       );
     })
       ? await get(featureSwitches$)
       : undefined;
-    const recapView = features?.[FeatureSwitchKey.WorkflowRecap]
-      ? "shared"
-      : "mermaid";
     const diagrams = createMermaidDiagramRegistry(viewer.openDiagram$);
     const resolveImageLoad = createScopedResolver(() => {
       return createImageLoadSignals();
@@ -112,7 +107,7 @@ export function createSharedThreadRichContentSignals(
         message.content.includes("html-preview");
       const tree = parseMarkdownTree(message.content, {
         htmlPreview: preview && "chat",
-        workflowRecap: message.role === "assistant" ? recapView : undefined,
+        workflowRecap: message.role === "assistant" ? "shared" : undefined,
         math: true,
         mermaid: true,
         footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes],
