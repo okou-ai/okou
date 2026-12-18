@@ -69,6 +69,7 @@ interface OpenRouterTextOptions {
   readonly acceptTruncatedText?: boolean;
   /** The feature still validates the result. */
   readonly responseJsonSchema?: Readonly<Record<string, unknown>>;
+  readonly timeoutMs?: number;
 }
 
 interface OpenRouterTextGeneration {
@@ -147,6 +148,29 @@ function httpReason(status: number): OpenRouterTextFailureReason {
   return "invalid_request";
 }
 
+function createOpenRouterRequestSignal(
+  signal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+) {
+  const timeoutSignal =
+    timeoutMs !== undefined ? AbortSignal.timeout(timeoutMs) : undefined;
+  const requestSignal =
+    signal && timeoutSignal
+      ? AbortSignal.any([signal, timeoutSignal])
+      : (signal ?? timeoutSignal ?? new AbortController().signal);
+  const throwIfAborted = (body?: ReadableStream<Uint8Array> | null) => {
+    if (!signal?.aborted && !timeoutSignal?.aborted) {
+      return;
+    }
+    if (body) {
+      startUntrackedBestEffortCleanup(body.cancel());
+    }
+    signal?.throwIfAborted();
+    throw new OpenRouterTextError("upstream_timeout");
+  };
+  return { requestSignal, throwIfAborted };
+}
+
 export async function generateOpenRouterTextWithUsage(
   { key, model }: TextTarget,
   messages: readonly OpenRouterTextMessage[],
@@ -155,7 +179,10 @@ export async function generateOpenRouterTextWithUsage(
   signal?: AbortSignal,
 ): Promise<OpenRouterTextGeneration> {
   signal?.throwIfAborted();
-  const requestSignal = signal ?? new AbortController().signal;
+  const { requestSignal, throwIfAborted } = createOpenRouterRequestSignal(
+    signal,
+    options?.timeoutMs,
+  );
   const lite = model === OPENROUTER_TEXT_MODEL;
   const bodyJson = JSON.stringify({
     model,
@@ -186,11 +213,11 @@ export async function generateOpenRouterTextWithUsage(
   const response = await onRejection(
     accept(openRouterChat(key, bodyJson, requestSignal), [200]),
     (error) => {
-      requestSignal.throwIfAborted();
+      if (error instanceof HttpStatusError && error.response.body) {
+        startUntrackedBestEffortCleanup(error.response.body.cancel());
+      }
+      throwIfAborted();
       if (error instanceof HttpStatusError) {
-        if (error.response.body) {
-          startUntrackedBestEffortCleanup(error.response.body.cancel());
-        }
         throw new OpenRouterTextError(httpReason(error.status), error.status);
       }
       const reason = providerTransportReason(error);
@@ -199,18 +226,18 @@ export async function generateOpenRouterTextWithUsage(
       }
     },
   );
-  requestSignal.throwIfAborted();
+  throwIfAborted(response.body);
   const body = await onRejection(
-    readBoundedResponseText(response, RESPONSE_MAX_BYTES),
+    readBoundedResponseText(response, RESPONSE_MAX_BYTES, requestSignal),
     (error) => {
-      requestSignal.throwIfAborted();
+      throwIfAborted();
       const reason = providerTransportReason(error);
       if (reason) {
         throw new OpenRouterTextError(reason);
       }
     },
   );
-  requestSignal.throwIfAborted();
+  throwIfAborted();
   if (body.kind !== "text") {
     throw new OpenRouterTextError("invalid_output");
   }

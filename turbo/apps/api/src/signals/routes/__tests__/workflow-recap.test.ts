@@ -385,3 +385,53 @@ test("workflow-recap-004 leaves legacy workflows untouched until a content edit,
   expect(inputs).toMatchObject([{ instruction }]);
   expect(inputs[0]).not.toHaveProperty("recapLanguageSample");
 });
+
+test("workflow-recap-005 saves the edit and clears a stale recap when the OpenRouter deadline expires", async () => {
+  const owner = {
+    userId: "user_" + randomUUID(),
+    orgId: "org_" + randomUUID(),
+  };
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.WorkflowRecap]: true,
+  });
+  const created = await accept(
+    collection.create({
+      headers,
+      body: { name: "deadline-flow", instruction: "Start", recap },
+    }),
+    [201],
+  );
+  const params = { workflowId: created.body.id };
+  const deadline = new AbortController();
+  const timeout = new DOMException("Workflow recap deadline", "TimeoutError");
+  context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+    if (milliseconds !== 8000) {
+      return undefined;
+    }
+    context.mocks.abortSignal.timeout.mockReset();
+    return deadline.signal;
+  });
+  let openRouterSignal: AbortSignal | undefined;
+  server.use(
+    http.post(OPENROUTER_URL, ({ request }) => {
+      openRouterSignal = request.signal;
+      deadline.abort(timeout);
+      return openRouterTextResponse(JSON.stringify(revised));
+    }),
+  );
+
+  const updated = await accept(
+    details.update({
+      headers,
+      params,
+      body: { instruction: "Updated after timeout" },
+    }),
+    [200],
+  );
+  expect(openRouterSignal?.reason).toBe(timeout);
+  expect(updated.body.instruction).toBe("Updated after timeout");
+  expect(updated.body.recap).toBeNull();
+  const persisted = await accept(details.get({ headers, params }), [200]);
+  expect(persisted.body.instruction).toBe("Updated after timeout");
+  expect(persisted.body.recap).toBeNull();
+});
