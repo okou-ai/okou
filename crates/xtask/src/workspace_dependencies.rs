@@ -1,16 +1,50 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use toml_edit::{Document, Item, Key, TableLike};
 
-const DEPENDENCY_SECTIONS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+const DEPENDENCY_SECTIONS: [(&str, Option<&str>); 5] = [
+    ("dependencies", None),
+    ("dev-dependencies", None),
+    ("build-dependencies", None),
+    ("dev_dependencies", Some("dev-dependencies")),
+    ("build_dependencies", Some("build-dependencies")),
+];
 
 struct MemberManifest {
     relative_path: String,
     document: Document<String>,
     has_non_empty_default_feature: bool,
+}
+
+struct ManifestCheck<'a> {
+    relative_path: &'a str,
+    source: &'a str,
+    violations: &'a mut Vec<String>,
+}
+
+impl ManifestCheck<'_> {
+    fn push(&mut self, line: usize, message: impl Display) {
+        self.violations
+            .push(format!("{}:{line}: {message}", self.relative_path));
+    }
+
+    fn entry_line(&self, table: &dyn TableLike, key_name: &str, item: &Item) -> usize {
+        table
+            .get_key_value(key_name)
+            .and_then(|(key, value)| self.key_or_item_line(key, value))
+            .or_else(|| item.span().map(|span| line_number(self.source, span.start)))
+            .unwrap_or(1)
+    }
+
+    fn key_or_item_line(&self, key: &Key, item: &Item) -> Option<usize> {
+        key.span()
+            .or_else(|| item.span())
+            .map(|span| line_number(self.source, span.start))
+    }
 }
 
 pub fn check(repository_root: &Path) -> Result<ExitCode, String> {
@@ -58,13 +92,12 @@ pub fn check(repository_root: &Path) -> Result<ExitCode, String> {
         .and_then(Item::as_table_like)
         .ok_or_else(|| format!("{root_relative} must define a [workspace.dependencies] table"))?;
 
-    check_workspace_dependencies(
-        root_relative,
-        root_document.raw(),
-        workspace_deps,
-        &members,
-        &mut violations,
-    );
+    let mut root_check = ManifestCheck {
+        relative_path: root_relative,
+        source: root_document.raw(),
+        violations: &mut violations,
+    };
+    check_workspace_dependencies(&mut root_check, workspace_deps, &members);
 
     for member_dir in &member_dirs {
         if let Some(member) = members.get(member_dir) {
@@ -204,38 +237,45 @@ fn member_has_non_empty_default_feature(
 }
 
 fn check_workspace_dependencies(
-    root_relative: &str,
-    root_source: &str,
+    check: &mut ManifestCheck<'_>,
     workspace_deps: &dyn TableLike,
     members: &BTreeMap<PathBuf, MemberManifest>,
-    violations: &mut Vec<String>,
 ) {
     for (dep_name, dep_item) in workspace_deps.iter() {
-        let dep_line = entry_line(root_source, workspace_deps, dep_name, dep_item);
+        let dep_line = check.entry_line(workspace_deps, dep_name, dep_item);
 
         let Some(dep_table) = dep_item.as_table_like() else {
-            violations.push(format!(
-                "{root_relative}:{dep_line}: workspace dependency `{dep_name}` must be a table \
-                 with `default-features = false`"
-            ));
+            check.push(
+                dep_line,
+                format_args!(
+                    "workspace dependency `{dep_name}` must be a table with \
+                     `default-features = false`"
+                ),
+            );
             continue;
         };
 
         if let Some((key, item)) = dep_table.get_key_value("features") {
-            let line = key_or_item_line(root_source, key, item).unwrap_or(dep_line);
-            violations.push(format!(
-                "{root_relative}:{line}: workspace dependency `{dep_name}` must not set \
-                 `features`; select features in each consuming crate"
-            ));
+            let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+            check.push(
+                line,
+                format_args!(
+                    "workspace dependency `{dep_name}` must not set `features`; select features \
+                     in each consuming crate"
+                ),
+            );
         }
 
         let has_deprecated_default_features =
             if let Some((key, item)) = dep_table.get_key_value("default_features") {
-                let line = key_or_item_line(root_source, key, item).unwrap_or(dep_line);
-                violations.push(format!(
-                    "{root_relative}:{line}: workspace dependency `{dep_name}` uses deprecated \
-                     `default_features`; use `default-features = false`"
-                ));
+                let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+                check.push(
+                    line,
+                    format_args!(
+                        "workspace dependency `{dep_name}` uses deprecated `default_features`; \
+                         use `default-features = false`"
+                    ),
+                );
                 true
             } else {
                 false
@@ -243,11 +283,13 @@ fn check_workspace_dependencies(
 
         if let Some((path_key, path_item)) = dep_table.get_key_value("path") {
             let Some(path_str) = path_item.as_str() else {
-                let line = key_or_item_line(root_source, path_key, path_item).unwrap_or(dep_line);
-                violations.push(format!(
-                    "{root_relative}:{line}: workspace dependency `{dep_name}` has a non-string \
-                     `path`"
-                ));
+                let line = check
+                    .key_or_item_line(path_key, path_item)
+                    .unwrap_or(dep_line);
+                check.push(
+                    line,
+                    format_args!("workspace dependency `{dep_name}` has a non-string `path`"),
+                );
                 continue;
             };
 
@@ -258,75 +300,74 @@ fn check_workspace_dependencies(
                 Some(member) => {
                     if let Some((key, item)) = dep_table.get_key_value("default-features") {
                         if item.as_bool() != Some(false) {
-                            let line = key_or_item_line(root_source, key, item).unwrap_or(dep_line);
-                            violations.push(format!(
-                                "{root_relative}:{line}: workspace dependency `{dep_name}` must \
-                                 not enable `default-features`"
-                            ));
+                            let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+                            check.push(
+                                line,
+                                format_args!(
+                                    "workspace dependency `{dep_name}` must not enable \
+                                     `default-features`"
+                                ),
+                            );
                         }
                     } else if member.has_non_empty_default_feature
                         && !has_deprecated_default_features
                     {
-                        violations.push(format!(
-                            "{root_relative}:{dep_line}: workspace path dependency `{dep_name}` \
-                             points to `{}` which defines non-empty default features; set \
-                             `default-features = false`",
-                            member.relative_path
-                        ));
+                        check.push(
+                            dep_line,
+                            format_args!(
+                                "workspace path dependency `{dep_name}` points to `{}` which \
+                                 defines non-empty default features; set \
+                                 `default-features = false`",
+                                member.relative_path
+                            ),
+                        );
                     }
                 }
                 None => {
                     check_requires_default_features_false(
-                        root_relative,
-                        root_source,
+                        check,
                         dep_name,
                         dep_line,
                         dep_table,
                         has_deprecated_default_features,
                         "non-member path workspace dependency",
-                        violations,
                     );
                 }
             }
         } else {
             check_requires_default_features_false(
-                root_relative,
-                root_source,
+                check,
                 dep_name,
                 dep_line,
                 dep_table,
                 has_deprecated_default_features,
                 "external workspace dependency",
-                violations,
             );
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_requires_default_features_false(
-    root_relative: &str,
-    root_source: &str,
+    check: &mut ManifestCheck<'_>,
     dep_name: &str,
     dep_line: usize,
     dep_table: &dyn TableLike,
     has_deprecated_default_features: bool,
     kind_label: &str,
-    violations: &mut Vec<String>,
 ) {
     if let Some((key, item)) = dep_table.get_key_value("default-features") {
         if item.as_bool() != Some(false) {
-            let line = key_or_item_line(root_source, key, item).unwrap_or(dep_line);
-            violations.push(format!(
-                "{root_relative}:{line}: {kind_label} `{dep_name}` must set \
-                 `default-features = false`"
-            ));
+            let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+            check.push(
+                line,
+                format_args!("{kind_label} `{dep_name}` must set `default-features = false`"),
+            );
         }
     } else if !has_deprecated_default_features {
-        violations.push(format!(
-            "{root_relative}:{dep_line}: {kind_label} `{dep_name}` must set \
-             `default-features = false`"
-        ));
+        check.push(
+            dep_line,
+            format_args!("{kind_label} `{dep_name}` must set `default-features = false`"),
+        );
     }
 }
 
@@ -334,17 +375,13 @@ fn check_member_manifest(
     member: &MemberManifest,
     violations: &mut Vec<String>,
 ) -> Result<(), String> {
-    for section in DEPENDENCY_SECTIONS {
-        if let Some(section_item) = member.document.get(section) {
-            check_member_dependency_section(
-                &member.relative_path,
-                member.document.raw(),
-                section,
-                section_item,
-                violations,
-            )?;
-        }
-    }
+    let mut check = ManifestCheck {
+        relative_path: &member.relative_path,
+        source: member.document.raw(),
+        violations,
+    };
+
+    check_member_dependency_sections(&mut check, member.document.as_table(), None)?;
 
     if let Some(target_item) = member.document.get("target") {
         let target_table = target_item
@@ -359,97 +396,118 @@ fn check_member_manifest(
                 )
             })?;
 
-            for section in DEPENDENCY_SECTIONS {
-                if let Some(section_item) = cfg_table.get(section) {
-                    let section_label = format!("target.{target_cfg}.{section}");
-                    check_member_dependency_section(
-                        &member.relative_path,
-                        member.document.raw(),
-                        &section_label,
-                        section_item,
-                        violations,
-                    )?;
-                }
-            }
+            check_member_dependency_sections(&mut check, cfg_table, Some(target_cfg))?;
         }
+    }
+
+    Ok(())
+}
+
+fn check_member_dependency_sections(
+    check: &mut ManifestCheck<'_>,
+    container: &dyn TableLike,
+    target_cfg: Option<&str>,
+) -> Result<(), String> {
+    for (section, canonical) in DEPENDENCY_SECTIONS {
+        let Some((section_key, section_item)) = container.get_key_value(section) else {
+            continue;
+        };
+
+        let section_label = match target_cfg {
+            Some(cfg) => format!("target.{cfg}.{section}"),
+            None => section.to_owned(),
+        };
+
+        if let Some(canonical_section) = canonical {
+            let line = check
+                .key_or_item_line(section_key, section_item)
+                .unwrap_or(1);
+            check.push(
+                line,
+                format_args!(
+                    "[{section_label}] uses deprecated `{section}`; use `{canonical_section}`"
+                ),
+            );
+        }
+
+        check_member_dependency_section(check, &section_label, section_item)?;
     }
 
     Ok(())
 }
 
 fn check_member_dependency_section(
-    manifest_relative: &str,
-    source: &str,
+    check: &mut ManifestCheck<'_>,
     section_label: &str,
     section_item: &Item,
-    violations: &mut Vec<String>,
 ) -> Result<(), String> {
     let deps_table = section_item
         .as_table_like()
-        .ok_or_else(|| format!("{manifest_relative} [{section_label}] must be a table"))?;
+        .ok_or_else(|| format!("{} [{section_label}] must be a table", check.relative_path))?;
 
     for (dep_name, dep_item) in deps_table.iter() {
-        let dep_line = entry_line(source, deps_table, dep_name, dep_item);
+        let dep_line = check.entry_line(deps_table, dep_name, dep_item);
 
         let Some(dep_table) = dep_item.as_table_like() else {
-            violations.push(format!(
-                "{manifest_relative}:{dep_line}: [{section_label}] dependency `{dep_name}` must \
-                 inherit from [workspace.dependencies] via `workspace = true`"
-            ));
+            check.push(
+                dep_line,
+                format_args!(
+                    "[{section_label}] dependency `{dep_name}` must inherit from \
+                     [workspace.dependencies] via `workspace = true`"
+                ),
+            );
             continue;
         };
 
         match dep_table.get_key_value("workspace") {
             Some((_, item)) if item.as_bool() == Some(true) => {}
             Some((key, item)) => {
-                let line = key_or_item_line(source, key, item).unwrap_or(dep_line);
-                violations.push(format!(
-                    "{manifest_relative}:{line}: [{section_label}] dependency `{dep_name}` must \
-                     inherit from [workspace.dependencies] via `workspace = true`"
-                ));
+                let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+                check.push(
+                    line,
+                    format_args!(
+                        "[{section_label}] dependency `{dep_name}` must inherit from \
+                         [workspace.dependencies] via `workspace = true`"
+                    ),
+                );
             }
             None => {
-                violations.push(format!(
-                    "{manifest_relative}:{dep_line}: [{section_label}] dependency `{dep_name}` \
-                     must inherit from [workspace.dependencies] via `workspace = true`"
-                ));
+                check.push(
+                    dep_line,
+                    format_args!(
+                        "[{section_label}] dependency `{dep_name}` must inherit from \
+                         [workspace.dependencies] via `workspace = true`"
+                    ),
+                );
             }
         }
 
         if let Some((key, item)) = dep_table.get_key_value("default-features") {
-            let line = key_or_item_line(source, key, item).unwrap_or(dep_line);
-            violations.push(format!(
-                "{manifest_relative}:{line}: [{section_label}] dependency `{dep_name}` must not \
-                 set `default-features`; configure `default-features = false` in \
-                 [workspace.dependencies] and select `features` in the crate manifest"
-            ));
+            let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+            check.push(
+                line,
+                format_args!(
+                    "[{section_label}] dependency `{dep_name}` must not set `default-features`; \
+                     configure `default-features = false` in [workspace.dependencies] and select \
+                     `features` in the crate manifest"
+                ),
+            );
         }
 
         if let Some((key, item)) = dep_table.get_key_value("default_features") {
-            let line = key_or_item_line(source, key, item).unwrap_or(dep_line);
-            violations.push(format!(
-                "{manifest_relative}:{line}: [{section_label}] dependency `{dep_name}` must not \
-                 set `default_features`; configure `default-features = false` in \
-                 [workspace.dependencies] and select `features` in the crate manifest"
-            ));
+            let line = check.key_or_item_line(key, item).unwrap_or(dep_line);
+            check.push(
+                line,
+                format_args!(
+                    "[{section_label}] dependency `{dep_name}` must not set `default_features`; \
+                     configure `default-features = false` in [workspace.dependencies] and select \
+                     `features` in the crate manifest"
+                ),
+            );
         }
     }
 
     Ok(())
-}
-
-fn entry_line(source: &str, table: &dyn TableLike, key_name: &str, item: &Item) -> usize {
-    table
-        .get_key_value(key_name)
-        .and_then(|(key, value)| key_or_item_line(source, key, value))
-        .or_else(|| item.span().map(|span| line_number(source, span.start)))
-        .unwrap_or(1)
-}
-
-fn key_or_item_line(source: &str, key: &Key, item: &Item) -> Option<usize> {
-    key.span()
-        .or_else(|| item.span())
-        .map(|span| line_number(source, span.start))
 }
 
 fn line_number(source: &str, byte_offset: usize) -> usize {

@@ -178,6 +178,12 @@ default-features = false
 
 [target.'cfg(unix)'.dependencies]
 target-inline = { version = "0.2", default-features = false }
+
+[dev_dependencies]
+legacy-dev = "0.3"
+
+[target.'cfg(unix)'.build_dependencies]
+legacy-build = { workspace = true, default-features = true }
 "#,
         )],
     )?;
@@ -196,6 +202,18 @@ target-inline = { version = "0.2", default-features = false }
     assert!(stderr.contains("crates/app/Cargo.toml:17:"), "{stderr}");
     assert!(stderr.contains("crates/app/Cargo.toml:19:"), "{stderr}");
     assert!(stderr.contains("crates/app/Cargo.toml:22:"), "{stderr}");
+    assert!(
+        stderr.contains("crates/app/Cargo.toml:24:")
+            && stderr.contains("deprecated `dev_dependencies`"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("crates/app/Cargo.toml:25:"), "{stderr}");
+    assert!(
+        stderr.contains("crates/app/Cargo.toml:27:")
+            && stderr.contains("deprecated `build_dependencies`"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("crates/app/Cargo.toml:28:"), "{stderr}");
 
     Ok(())
 }
