@@ -581,8 +581,11 @@ async function validateDiscoveredAuthorizationServer(
     "authorization server discovery",
     signal,
     async () => {
+      // Disable the SDK's asymmetric trailing-slash check and enforce our own
+      // symmetric single-trailing-slash `issuersEquivalent` validation below.
       return await discoverAuthorizationServerMetadata(advertisedIssuer, {
         fetchFn: args.fetchFn,
+        skipIssuerValidation: true,
       });
     },
   );
@@ -1605,7 +1608,7 @@ async function boundClientInformation(args: {
   );
   if (
     !registration ||
-    registration.issuer !== args.context.issuer ||
+    !issuersEquivalent(registration.issuer, args.context.issuer) ||
     (registration.expiresAt !== null && registration.expiresAt <= nowDate())
   ) {
     throw new McpAutomaticOAuthError(

@@ -637,7 +637,7 @@ describe("MCP OAuth foundations", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("accepts a trailing slash on PRM authorization_servers matching canonical AS issuer", async () => {
+  it("accepts trailing-slash equivalence in either direction between PRM authorization_servers and AS issuer", async () => {
     const provider = installProvider({
       registration: "cimd",
       authentication: "oauth",
@@ -660,6 +660,34 @@ describe("MCP OAuth foundations", () => {
     expect(completed.body.status).toBe("success");
     await expect(
       connectors.listCustomConnectorAccounts(admin, connector.id),
+    ).resolves.toMatchObject([{ connectionStatus: "connected" }]);
+
+    const secondIssuer = uniqueIssuer();
+    const secondProvider = installProvider({
+      registration: "cimd",
+      authentication: "oauth",
+      issuer: secondIssuer,
+      metadataIssuer: `${secondIssuer}/`,
+    });
+    const secondConnector = await createAutomaticConnector(
+      admin,
+      secondProvider.endpoint,
+    );
+
+    const secondAuthUrl = await connectors.startCustomConnectorOAuth2(
+      admin,
+      secondConnector.id,
+    );
+    const secondCompleted =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(secondAuthUrl),
+        code: `code-${randomUUID()}`,
+        iss: `${secondIssuer}/`,
+      });
+
+    expect(secondCompleted.body.status).toBe("success");
+    await expect(
+      connectors.listCustomConnectorAccounts(admin, secondConnector.id),
     ).resolves.toMatchObject([{ connectionStatus: "connected" }]);
   });
 
