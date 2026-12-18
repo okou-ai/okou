@@ -22,7 +22,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from mitmproxy import http, tcp
+from mitmproxy import connection, http, tcp
 from mitmproxy.test import tflow, tutils
 
 import auth
@@ -193,7 +193,10 @@ def real_flow():
         flow = tflow.tflow(req=req, resp=resp)
         flow.client_conn.peername = (client_ip, 12345)
         flow.client_conn.sni = sni if sni is not None else (host if scheme == "https" else None)
-        flow.server_conn.address = (host, port)
+        if not with_response:
+            flow.server_conn = connection.Server(address=(host, port), tls=(scheme == "https"))
+        else:
+            flow.server_conn.address = (host, port)
         return flow
 
     return _build
@@ -229,6 +232,9 @@ class _StubTLSServer:
         self.address = address
         self.peername = peername
         self.connected = connected
+        self.sni: str | None = None
+        self.error: str | None = None
+        self.timestamp_start: float | None = None
 
 
 class _StubTLSContext:

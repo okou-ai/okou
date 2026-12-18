@@ -83,6 +83,7 @@ class TestTlsClienthello:
 
         assert data.ignore_connection is False
         assert data.context.server.address == ("pr-test-api.vm6.ai", 443)
+        assert data.context.server.sni == "pr-test-api.vm6.ai"
         binding = upstream_destination_binding.binding_snapshot_for_tests()[data.context.server.id]
         assert binding.host == "pr-test-api.vm6.ai"
         assert binding.port == 443

@@ -1510,3 +1510,49 @@ async def test_public_destination_requestheaders_kills_unknown_length_before_ear
     assert request_streaming.captured_request_stream_body(flow) is None
     [proxy_log_entry] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert proxy_log_entry["type"] == "public_destination"
+
+
+@pytest.mark.parametrize("with_stale_binding", [False, True])
+async def test_public_destination_blocks_pre_request_disconnected_server(
+    tmp_path,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+    headers,
+    with_stale_binding: bool,
+):
+    reg_path = _write_public_destination_firewall_registry(tmp_path)
+    flow = _public_destination_flow(
+        real_flow,
+        headers,
+        destination_host="93.184.216.34",
+        extra_headers=(("Content-Length", "0"),),
+    )
+    dead_server = flow.server_conn
+    dead_server.timestamp_start = 1.0
+    dead_server.timestamp_end = 2.0
+    dead_server.peername = ("93.184.216.34", 443)
+    if with_stale_binding:
+        seed_server_binding(
+            dead_server,
+            client=flow.client_conn,
+            host="service.example.com",
+            port=443,
+            kinds=frozenset(("connector_auth",)),
+            original_address=("93.184.216.34", 443),
+        )
+
+    with (
+        mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
+        fake_firewall_headers() as auth_fetch,
+    ):
+        assert mitm_addon.requestheaders(flow) is None
+        await mitm_addon.request(flow)
+
+    auth_fetch.assert_not_called()
+    assert flow.response is not None
+    assert flow.response.status_code == 403
+    assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "upstream_destination_unbound"
+    assert "Authorization" not in flow.request.headers
+    assert flow.request.host == "93.184.216.34"
+    assert dead_server.address == ("93.184.216.34", 443)
