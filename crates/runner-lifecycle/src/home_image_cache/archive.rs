@@ -349,7 +349,7 @@ impl HomeImageCache {
         })?
     }
 
-    /// Capture an isolated snapshot of an inactive cached Home and stream a sanitized
+    /// Capture an isolated snapshot of an inactive cached Home and stream a compact sparse-ext4
     /// offline archive (`Full` or `Session`) to `writer`.
     ///
     /// The entry lock is held only during snapshot isolation (`FICLONE` or bounded sparse
@@ -486,6 +486,7 @@ impl HomeImageCache {
         }
 
         self.ensure_home_cache_entry_dir(&cache_key).await?;
+        sync_directory(self.home_image_cache_dir()).await?;
 
         // Atomically move verified ext4 image into the immutable generation path without overwriting.
         // If scratch_dir is on a different filesystem (EXDEV), sparse-copy into a lock-protected

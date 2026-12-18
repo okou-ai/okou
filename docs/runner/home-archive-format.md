@@ -53,7 +53,9 @@ exactly two entries:
   and zero trailing compressed bytes (rejects concatenated frames and trailing garbage).
 - Compressed byte limit defaults to `5 GiB - 5 MiB` (aligned with R2 single-PutObject grants).
 - Only POSIX PAX 1.0 sparse keys (`GNU.sparse.major=1`, `GNU.sparse.minor=0`,
-  `GNU.sparse.realsize`, `GNU.sparse.name`) are accepted on `home.ext4`.
+  `GNU.sparse.realsize`, `GNU.sparse.name`, plus optional `size` when the sparse
+  payload exceeds the 8 GiB ustar octal limit) are accepted on `home.ext4`, with
+  the PAX extended header bounded to `4 KiB`.
 
 ### Version and identity header (`meta/header.json`)
 
@@ -96,11 +98,11 @@ or `archiveVersion` so older and newer readers never misinterpret each other's a
 ## 3. Export forms and volume compaction
 
 - **`full` (`HomeBackupKind::Full`):** validates the 1 KiB ext4 superblock
-  (magic, CRC32C, `!EXT4_ERROR_FS`, `!INCOMPAT_RECOVER`, geometry), compacts the
-  isolated snapshot offline via unprivileged read-only `e2image -ra` (copying
-  only blocks marked allocated in the ext4 block bitmap so deleted and
-  unallocated blocks become sparse zero holes), and streams only `SEEK_DATA`
-  extents into `home.ext4`.
+  (magic, CRC32C, `!EXT4_ERROR_FS`, `!INCOMPAT_RECOVER`, exact geometry matching
+  the image file size), compacts the isolated snapshot offline via unprivileged
+  read-only `e2image -ra` (copying only blocks marked allocated in the ext4
+  block bitmap so deleted and unallocated blocks become sparse zero holes), and
+  streams only `SEEK_DATA` extents into `home.ext4`.
 - **`session` (`HomeBackupKind::Session`):** consumes shared `#57033` Session
   validation (`guest-contracts` `session-files` feature, no size cap or pruning
   policy) across Claude Code, Codex (`.jsonl` and `.jsonl.zst`), Pi, and

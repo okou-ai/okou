@@ -335,6 +335,18 @@ fn session_only_round_trips_all_four_clis_from_ext4_and_directory_and_restores_d
 
     let sessions = populate_all_four_sessions(&src_dir);
     write_file(&src_dir, "workspace/unrelated.txt", b"must not be included");
+    // Stamp a deterministic past mtime on Claude's session file to verify `debugfs dump -p`
+    // preserves source timestamps across ext4 -> clean session-only ext4 export.
+    let claude_src = src_dir.join(format!(
+        ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
+    ));
+    let expected_mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    File::options()
+        .write(true)
+        .open(&claude_src)
+        .unwrap()
+        .set_modified(expected_mtime)
+        .unwrap();
 
     let logical_size = 32 * 1024 * 1024;
     let src_img = work.path().join("source.ext4");
@@ -391,6 +403,21 @@ fn session_only_round_trips_all_four_clis_from_ext4_and_directory_and_restores_d
             debugfs_cat(&restored, &abs_session).expect("restored session file must exist in ext4");
         assert_eq!(restored_bytes.len() as u64, proof.stored_bytes);
         assert!(debugfs_cat(&restored, "/workspace/unrelated.txt").is_none());
+
+        // For Claude, verify source mtime survived ext4 session extraction via `debugfs dump -p`.
+        if matches!(session, SessionSource::ClaudeCode(_)) {
+            let stat_out = Command::new("debugfs")
+                .args(["-R", &format!("stat \"{abs_session}\"")])
+                .arg(&restored)
+                .output()
+                .unwrap();
+            assert!(stat_out.status.success());
+            let stat_text = String::from_utf8_lossy(&stat_out.stdout);
+            assert!(
+                stat_text.contains("0x6553f100:"),
+                "expected preserved mtime 0x6553f100 in restored ext4 stat output, got:\n{stat_text}"
+            );
+        }
 
         // For Antigravity, verify WAL-committed row was consolidated into the standalone .db.
         if matches!(session, SessionSource::Antigravity(_)) {
@@ -815,6 +842,169 @@ fn rejects_corrupt_dirty_ext4_and_malformed_archives_with_zero_leftovers() {
     assert_rejected("tampered-sha", &bad_sha, &base_import, |e| {
         matches!(e, HomeArchiveError::CorruptArchive(_))
     });
+
+    // 12. Padded ext4 image (trailing bytes beyond superblock geometry) -> CorruptExt4.
+    let padded_img = work.path().join("padded.ext4");
+    fs::copy(&base_img, &padded_img).unwrap();
+    {
+        let mut f = OpenOptions::new().append(true).open(&padded_img).unwrap();
+        f.write_all(&[0u8; 4096]).unwrap();
+    }
+    assert!(matches!(
+        export_ext4_home_archive(&padded_img, &export_req, &mut Vec::new()).unwrap_err(),
+        HomeArchiveError::CorruptExt4(_)
+    ));
+
+    // 13. Corrupt ext4 group descriptor (valid superblock) during session export -> CorruptExt4
+    // (must not silently misclassify debugfs stderr error as "file absent").
+    let corrupt_gd = work.path().join("corrupt-gd.ext4");
+    fs::copy(&journal_img, &corrupt_gd).unwrap();
+    {
+        let mut f = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&corrupt_gd)
+            .unwrap();
+        f.seek(SeekFrom::Start(4096)).unwrap();
+        f.write_all(&[0xFFu8; 64]).unwrap();
+    }
+    sess_req.selected_session = Some(SessionSource::Antigravity(AGY_ID.to_owned()));
+    assert!(matches!(
+        export_ext4_home_archive(&corrupt_gd, &sess_req, &mut Vec::new()).unwrap_err(),
+        HomeArchiveError::CorruptExt4(_)
+    ));
+
+    // 14. Oversized PAX XHeader (> MAX_HOME_ARCHIVE_PAX_BYTES) before Entry #1 -> CorruptArchive
+    // without attempting to allocate the declared size.
+    let oversized_pax = build_header_plus_giant_pax_archive(&exported.header);
+    assert_rejected("oversized-pax", &oversized_pax, &base_import, |e| {
+        matches!(e, HomeArchiveError::CorruptArchive(_))
+    });
+
+    // 15. Unexpected trailing PAX header replacing the 2-block zero trailer -> CorruptArchive.
+    let mut raw_tar_with_extra = zstd::stream::decode_all(Cursor::new(&valid)).unwrap();
+    let trailer_start = raw_tar_with_extra.len() - 1024;
+    let mut fake_pax = tar::Header::new_ustar();
+    fake_pax.set_entry_type(tar::EntryType::XHeader);
+    fake_pax.set_path("pax").unwrap();
+    fake_pax.set_size(1024 * 1024 * 1024);
+    fake_pax.set_cksum();
+    raw_tar_with_extra[trailer_start..trailer_start + 512].copy_from_slice(fake_pax.as_bytes());
+    let extra_entry_archive = zstd::stream::encode_all(Cursor::new(raw_tar_with_extra), 3).unwrap();
+    assert_rejected(
+        "trailing-pax-entry",
+        &extra_entry_archive,
+        &base_import,
+        |e| matches!(e, HomeArchiveError::CorruptArchive(_)),
+    );
+
+    // 16. Default import limits permit 16 GiB logical/stored images plus tar framing headroom.
+    let defaults = HomeImportLimits::default();
+    assert_eq!(defaults.max_logical_bytes, DEFAULT_MAX_LOGICAL_BYTES);
+    assert_eq!(defaults.max_stored_bytes, DEFAULT_MAX_LOGICAL_BYTES);
+    assert!(defaults.max_decompressed_bytes > DEFAULT_MAX_LOGICAL_BYTES);
+
+    // 17. Ambiguous Codex rollouts in ext4 fail closed with SessionValidation.
+    let dup_codex_dir = work.path().join("dup-codex");
+    write_file(
+        &dup_codex_dir,
+        &format!(".codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-{CODEX_PLAIN_ID}.jsonl"),
+        &codex_jsonl(CODEX_PLAIN_ID),
+    );
+    write_file(
+        &dup_codex_dir,
+        &format!(".codex/sessions/2026/12/15/rollout-2026-12-15T10-00-00-{CODEX_PLAIN_ID}.jsonl"),
+        &codex_jsonl(CODEX_PLAIN_ID),
+    );
+    let dup_codex_img = work.path().join("dup-codex.ext4");
+    build_ext4_image(&dup_codex_dir, &dup_codex_img, logical_size, owner());
+    sess_req.selected_session = Some(SessionSource::Codex(CODEX_PLAIN_ID.to_owned()));
+    assert!(matches!(
+        export_ext4_home_archive(&dup_codex_img, &sess_req, &mut Vec::new()).unwrap_err(),
+        HomeArchiveError::SessionValidation(_)
+    ));
+
+    // 18. PAX `size` extension accepted when matching ustar payload size and rejected on mismatch.
+    let raw_valid = zstd::stream::decode_all(Cursor::new(&valid)).unwrap();
+    let header_blocks = 512
+        + serde_json::to_vec(&exported.header)
+            .unwrap()
+            .len()
+            .div_ceil(512)
+            * 512;
+    let pax_hdr = tar::Header::from_byte_slice(&raw_valid[header_blocks..header_blocks + 512]);
+    let pax_len = pax_hdr.entry_size().unwrap() as usize;
+    let pax_blocks = 512 + pax_len.div_ceil(512) * 512;
+    let img_start = header_blocks + pax_blocks;
+    let img_hdr = tar::Header::from_byte_slice(&raw_valid[img_start..img_start + 512]);
+    let img_payload_size = img_hdr.entry_size().unwrap();
+    let img_tail = &raw_valid[img_start..];
+
+    let rebuild_with_pax_size = |pax_size_val: u64| -> Vec<u8> {
+        let mut tar_buf = Vec::new();
+        tar_buf.extend_from_slice(&raw_valid[..header_blocks]);
+        let real_str = exported.header.logical_image_size_bytes.to_string();
+        let size_str = pax_size_val.to_string();
+        {
+            let mut pax_builder = tar::Builder::new(&mut tar_buf);
+            pax_builder
+                .append_pax_extensions([
+                    ("GNU.sparse.major", b"1".as_slice()),
+                    ("GNU.sparse.minor", b"0".as_slice()),
+                    ("GNU.sparse.realsize", real_str.as_bytes()),
+                    ("GNU.sparse.name", HOME_ARCHIVE_IMAGE_ENTRY.as_bytes()),
+                    ("size", size_str.as_bytes()),
+                ])
+                .unwrap();
+        }
+        // Strip the zero trailer written by `pax_builder::drop`, then append original image entry + trailer.
+        tar_buf.truncate(tar_buf.len() - 1024);
+        tar_buf.extend_from_slice(img_tail);
+        zstd::stream::encode_all(Cursor::new(tar_buf), 3).unwrap()
+    };
+
+    let matching_pax_size = rebuild_with_pax_size(img_payload_size);
+    let ok_target = targets.join("pax-size-ok.ext4");
+    let ok_hdr = import_home_archive_to_ext4_image(
+        Cursor::new(&matching_pax_size),
+        &ok_target,
+        &base_import,
+    )
+    .unwrap();
+    assert_eq!(ok_hdr, exported.header);
+    fs::remove_file(&ok_target).unwrap();
+
+    let mismatch_pax_size = rebuild_with_pax_size(img_payload_size + 512);
+    assert_rejected("pax-size-mismatch", &mismatch_pax_size, &base_import, |e| {
+        matches!(e, HomeArchiveError::CorruptArchive(_))
+    });
+}
+
+fn build_header_plus_giant_pax_archive(header: &HomeArchiveHeader) -> Vec<u8> {
+    let mut tar_buf = Vec::new();
+    {
+        let mut builder = tar::Builder::new(&mut tar_buf);
+        let bytes = serde_json::to_vec(header).unwrap();
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path(HOME_ARCHIVE_HEADER_ENTRY).unwrap();
+        h.set_mode(0o444);
+        h.set_uid(0);
+        h.set_gid(0);
+        h.set_mtime(0);
+        h.set_size(bytes.len() as u64);
+        h.set_cksum();
+        builder.append(&h, bytes.as_slice()).unwrap();
+    }
+    // Truncate tar::Builder's zero trailer and splice a crafted 1 GiB XHeader directly.
+    tar_buf.truncate(tar_buf.len() - 1024);
+    let mut giant_pax = tar::Header::new_ustar();
+    giant_pax.set_entry_type(tar::EntryType::XHeader);
+    giant_pax.set_path("PaxHeader/home.ext4").unwrap();
+    giant_pax.set_size(1024 * 1024 * 1024);
+    giant_pax.set_cksum();
+    tar_buf.extend_from_slice(giant_pax.as_bytes());
+    zstd::stream::encode_all(Cursor::new(tar_buf), 3).unwrap()
 }
 
 fn build_header_only_archive(header: &HomeArchiveHeader) -> Vec<u8> {

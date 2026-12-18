@@ -29,10 +29,14 @@ pub const MAX_HOME_ARCHIVE_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 
 pub const MAX_HOME_ARCHIVE_ZSTD_WINDOW_LOG: u32 = 27;
 /// Maximum JSON bytes accepted for `meta/header.json`.
 pub const MAX_HOME_ARCHIVE_HEADER_BYTES: u64 = 64 * 1024;
+/// Maximum PAX extended header bytes accepted for `home.ext4`.
+pub const MAX_HOME_ARCHIVE_PAX_BYTES: u64 = 4 * 1024;
 /// Maximum sparse data segments accepted in `home.ext4`.
 pub const MAX_SPARSE_SEGMENTS: usize = 65_536;
 /// Maximum logical Home image size accepted by default (`16 GiB`).
 pub const DEFAULT_MAX_LOGICAL_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+/// Tar framing allowance above `DEFAULT_MAX_LOGICAL_BYTES` (header, PAX, sparse map, trailer).
+const DEFAULT_DECOMPRESSED_FRAMING_OVERHEAD_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Which backup form produced the archived ext4 Home image.
 ///
@@ -193,9 +197,10 @@ impl Default for HomeImportLimits {
     fn default() -> Self {
         Self {
             max_compressed_bytes: MAX_HOME_ARCHIVE_COMPRESSED_BYTES,
-            max_decompressed_bytes: DEFAULT_MAX_LOGICAL_BYTES,
+            max_decompressed_bytes: DEFAULT_MAX_LOGICAL_BYTES
+                + DEFAULT_DECOMPRESSED_FRAMING_OVERHEAD_BYTES,
             max_logical_bytes: DEFAULT_MAX_LOGICAL_BYTES,
-            max_stored_bytes: MAX_HOME_ARCHIVE_COMPRESSED_BYTES,
+            max_stored_bytes: DEFAULT_MAX_LOGICAL_BYTES,
         }
     }
 }

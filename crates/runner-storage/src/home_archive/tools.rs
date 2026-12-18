@@ -4,11 +4,15 @@ use std::ffi::{CString, OsStr};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use api_contracts::generated::constants::runners::paths::{
+    CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR, CANONICAL_GUEST_HOME_DIR,
+    CANONICAL_PI_SESSION_DIR, CANONICAL_WORKING_DIR,
+};
 use guest_contracts::codex_thread_id::CodexThreadId;
 use guest_contracts::nofollow_fs::Dir;
 use guest_contracts::session_files::codex_rollout_thread_id;
@@ -31,10 +35,13 @@ const MAX_TOOL_OUTPUT_BYTES: u64 = 512 * 1024;
 const MAX_TOOL_STDERR_BYTES: u64 = 16 * 1024;
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
 
-const CLAUDE_PROJECTS_REL: &str = ".claude/projects/-home-user-workspace";
-const CODEX_SESSIONS_REL: &str = ".codex/sessions";
-const PI_SESSIONS_REL: &str = ".pi/agent/sessions/--home-user-workspace--";
 const ANTIGRAVITY_CONVERSATIONS_REL: &str = ".gemini/antigravity-cli/conversations";
+
+fn canonical_home_relative(path: &str) -> Result<&Path, HomeArchiveError> {
+    Path::new(path)
+        .strip_prefix(CANONICAL_GUEST_HOME_DIR)
+        .map_err(|_| HomeArchiveError::Internal(format!("non-home canonical path: {path}")))
+}
 
 /// Validate the 1 KiB ext4 superblock on an inactive image without parsing the filesystem tree.
 ///
@@ -112,10 +119,10 @@ pub(crate) fn validate_ext4_superblock(file: &File) -> Result<u64, HomeArchiveEr
     let expected_fs_bytes = total_blocks
         .checked_mul(block_size)
         .ok_or_else(|| HomeArchiveError::CorruptExt4("ext4 block count overflow".into()))?;
-    if total_blocks == 0 || expected_fs_bytes > image_len {
-        return Err(HomeArchiveError::CorruptExt4(
-            "ext4 superblock geometry exceeds backing image length".into(),
-        ));
+    if total_blocks == 0 || expected_fs_bytes != image_len {
+        return Err(HomeArchiveError::CorruptExt4(format!(
+            "ext4 superblock geometry ({expected_fs_bytes} bytes) does not match backing image length ({image_len} bytes)"
+        )));
     }
 
     Ok(image_len)
@@ -211,14 +218,17 @@ pub(crate) fn extract_selected_session_from_ext4(
                     "invalid Claude session ID".into(),
                 ));
             }
-            let rel = PathBuf::from(CLAUDE_PROJECTS_REL).join(format!("{id}.jsonl"));
+            let rel = canonical_home_relative(CANONICAL_CLAUDE_CONFIG_DIR)?
+                .join("projects")
+                .join(CANONICAL_WORKING_DIR.replace('/', "-"))
+                .join(format!("{id}.jsonl"));
             dump_verified_ext4_session_file(ext4_img, &rel, dest_root, true)?;
         }
         SessionSource::Pi { file, .. } => {
             let leaf = pi_session_file_name(file).ok_or_else(|| {
                 HomeArchiveError::SessionValidation("invalid Pi session filename".into())
             })?;
-            let rel = PathBuf::from(PI_SESSIONS_REL).join(leaf);
+            let rel = canonical_home_relative(CANONICAL_PI_SESSION_DIR)?.join(leaf);
             dump_verified_ext4_session_file(ext4_img, &rel, dest_root, true)?;
         }
         SessionSource::Antigravity(id) => {
@@ -241,9 +251,10 @@ pub(crate) fn extract_selected_session_from_ext4(
                     HomeArchiveError::SessionValidation("invalid Codex thread ID".into())
                 })?
                 .into_string();
-            verify_ext4_ancestors_are_dirs(ext4_img, Path::new(CODEX_SESSIONS_REL))?;
-            if debugfs_stat(ext4_img, Path::new(CODEX_SESSIONS_REL))? != Some(DebugfsEntryKind::Dir)
-            {
+            let codex_sessions_rel =
+                canonical_home_relative(CANONICAL_CODEX_HOME_DIR)?.join("sessions");
+            verify_ext4_ancestors_are_dirs(ext4_img, &codex_sessions_rel)?;
+            if debugfs_stat(ext4_img, &codex_sessions_rel)? != Some(DebugfsEntryKind::Dir) {
                 return Err(HomeArchiveError::SessionValidation(
                     "missing Codex sessions directory in ext4 image".into(),
                 ));
@@ -252,20 +263,18 @@ pub(crate) fn extract_selected_session_from_ext4(
             let mut remaining = MAX_CODEX_SCAN_ENTRIES;
             scan_debugfs_codex_rollouts(
                 ext4_img,
-                Path::new(CODEX_SESSIONS_REL),
+                &codex_sessions_rel,
                 0,
                 &target_id,
                 &mut remaining,
                 &mut matched,
             )?;
-            if matched.is_empty() {
+            let Some(rel) = matched.pop() else {
                 return Err(HomeArchiveError::SessionValidation(
                     "selected Codex rollout not found in ext4 image".into(),
                 ));
-            }
-            for rel in matched {
-                dump_verified_ext4_session_file(ext4_img, &rel, dest_root, true)?;
-            }
+            };
+            dump_verified_ext4_session_file(ext4_img, &rel, dest_root, true)?;
         }
     }
     Ok(())
@@ -295,6 +304,11 @@ fn scan_debugfs_codex_rollouts(
         })?;
         if depth == 3 {
             if codex_rollout_thread_id(&name).as_deref() == Some(target_thread) {
+                if !out.is_empty() {
+                    return Err(HomeArchiveError::SessionValidation(
+                        "ambiguous Codex rollouts for thread in ext4 image".into(),
+                    ));
+                }
                 out.push(rel_dir.join(&name));
             }
             continue;
@@ -360,20 +374,28 @@ fn dump_verified_ext4_session_file(
     }
     let fs_path = debugfs_quoted_ext4_path(rel)?;
     let dst_path = debugfs_quoted_host_path(&dest)?;
-    let cmd = format!("dump {fs_path} {dst_path}");
+    let cmd = format!("dump -p {fs_path} {dst_path}");
     let out = run_tool_bounded(
         "debugfs",
         &[OsStr::new("-R"), OsStr::new(&cmd), ext4_img.as_os_str()],
         false,
         TOOL_TIMEOUT,
     )?;
-    if !out.success || !dest.is_file() {
+    let err_lines = debugfs_non_banner_stderr(&out.stderr);
+    if !out.success || !err_lines.is_empty() || !dest.is_file() {
         return Err(HomeArchiveError::SessionValidation(format!(
             "debugfs dump {} failed: {}",
             rel.display(),
-            out.stderr.trim()
+            err_lines.join("; ")
         )));
     }
+    // `dump -p` preserves source mtime; ensure owner read/write mode without altering mtime.
+    std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600)).map_err(|error| {
+        HomeArchiveError::Io(format!(
+            "set permissions on extracted session file {}: {error}",
+            dest.display()
+        ))
+    })?;
     Ok(())
 }
 
@@ -399,6 +421,14 @@ fn verify_ext4_ancestors_are_dirs(ext4_img: &Path, rel: &Path) -> Result<(), Hom
     Ok(())
 }
 
+fn debugfs_non_banner_stderr(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("debugfs "))
+        .collect()
+}
+
 fn debugfs_stat(ext4_img: &Path, rel: &Path) -> Result<Option<DebugfsEntryKind>, HomeArchiveError> {
     let fs_path = debugfs_quoted_ext4_path(rel)?;
     let cmd = format!("stat {fs_path}");
@@ -416,11 +446,45 @@ fn debugfs_stat(ext4_img: &Path, rel: &Path) -> Result<Option<DebugfsEntryKind>,
             out.stderr.trim()
         )));
     }
-    let Some(first_line) = out.stdout.lines().next() else {
-        return Ok(None);
-    };
+    if out.stdout_truncated {
+        return Err(HomeArchiveError::LimitExceeded(format!(
+            "debugfs stat {} output exceeded limit",
+            rel.display()
+        )));
+    }
+    let err_lines = debugfs_non_banner_stderr(&out.stderr);
+    if out.stdout.trim().is_empty() {
+        if err_lines.len() == 1
+            && err_lines
+                .first()
+                .is_some_and(|line| line.contains("File not found by ext2_lookup"))
+        {
+            return Ok(None);
+        }
+        return Err(HomeArchiveError::CorruptExt4(format!(
+            "debugfs stat {} failed: {}",
+            rel.display(),
+            err_lines.join("; ")
+        )));
+    }
+    if !err_lines.is_empty() {
+        return Err(HomeArchiveError::CorruptExt4(format!(
+            "debugfs stat {} reported ext4 error: {}",
+            rel.display(),
+            err_lines.join("; ")
+        )));
+    }
+    let first_line = out.stdout.lines().next().ok_or_else(|| {
+        HomeArchiveError::CorruptExt4(format!(
+            "debugfs stat {} returned empty output",
+            rel.display()
+        ))
+    })?;
     if !first_line.starts_with("Inode:") {
-        return Ok(None);
+        return Err(HomeArchiveError::CorruptExt4(format!(
+            "unexpected debugfs stat output for {}: {first_line}",
+            rel.display()
+        )));
     }
     if first_line.contains("Type: directory") {
         return Ok(Some(DebugfsEntryKind::Dir));
@@ -459,6 +523,20 @@ fn debugfs_ls_dir(
             rel_dir.display(),
             out.status_desc,
             out.stderr.trim()
+        )));
+    }
+    if out.stdout_truncated {
+        return Err(HomeArchiveError::LimitExceeded(format!(
+            "debugfs ls {} output exceeded limit",
+            rel_dir.display()
+        )));
+    }
+    let err_lines = debugfs_non_banner_stderr(&out.stderr);
+    if !err_lines.is_empty() {
+        return Err(HomeArchiveError::CorruptExt4(format!(
+            "debugfs ls {} reported ext4 error: {}",
+            rel_dir.display(),
+            err_lines.join("; ")
         )));
     }
     let mut entries = Vec::new();
@@ -518,6 +596,7 @@ struct ToolOutput {
     success: bool,
     status_desc: String,
     stdout: String,
+    stdout_truncated: bool,
     stderr: String,
 }
 
@@ -545,10 +624,14 @@ fn run_tool_bounded(
         std::thread::spawn(move || {
             let mut captured = Vec::new();
             let _ = (&mut pipe)
-                .take(MAX_TOOL_OUTPUT_BYTES)
+                .take(MAX_TOOL_OUTPUT_BYTES + 1)
                 .read_to_end(&mut captured);
+            let truncated = captured.len() as u64 > MAX_TOOL_OUTPUT_BYTES;
+            if truncated {
+                captured.truncate(MAX_TOOL_OUTPUT_BYTES as usize);
+            }
             let _ = io::copy(&mut pipe, &mut io::sink());
-            String::from_utf8_lossy(&captured).into_owned()
+            (String::from_utf8_lossy(&captured).into_owned(), truncated)
         })
     });
     let stderr_reader = child.stderr.take().map(|mut pipe| {
@@ -563,10 +646,11 @@ fn run_tool_bounded(
     });
 
     let deadline = Instant::now() + timeout;
+    let mut poll_sleep = Duration::from_millis(1);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let stdout = stdout_reader
+                let (stdout, stdout_truncated) = stdout_reader
                     .and_then(|h| h.join().ok())
                     .unwrap_or_default();
                 let stderr = stderr_reader
@@ -576,6 +660,7 @@ fn run_tool_bounded(
                     success: status.success(),
                     status_desc: status.to_string(),
                     stdout,
+                    stdout_truncated,
                     stderr,
                 });
             }
@@ -594,7 +679,8 @@ fn run_tool_bounded(
                         timeout.as_secs()
                     )));
                 }
-                std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(poll_sleep);
+                poll_sleep = (poll_sleep * 2).min(Duration::from_millis(10));
             }
             Err(error) => {
                 let _ = child.kill();
