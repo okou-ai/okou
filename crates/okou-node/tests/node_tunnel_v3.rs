@@ -227,6 +227,29 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     );
     assert_eq!(session.path_info().transport_path, "direct");
 
+    // A diagnostic run must not report a digest of the HTTP error payload.
+    let missing = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "iroh",
+            "dial",
+            "--endpoint-id",
+            &server_id.endpoint_id_hex(),
+            "--ticket",
+            &ticket,
+        ])
+        .arg("--direct-addr")
+        .arg(endpoint_direct_addrs(&server_ep).first().unwrap())
+        .arg("--read-file")
+        .arg(temp.path().join("missing.bin"))
+        .output()
+        .await
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("HTTP 404"),
+        "{missing:?}"
+    );
+
     // Concurrent 1 MiB file read + meta + exec on independent QUIC streams.
     let encoded_path: String =
         url::form_urlencoded::byte_serialize(big_file.to_string_lossy().as_bytes()).collect();

@@ -1,15 +1,12 @@
-//! Workspace `@` file search. Ported from the Desktop `WorkspaceFileIndex.swift`:
-//! `rg --files` (or a bounded walker), files plus their parent directories,
-//! depth-then-path ordering, and the same fuzzy ranking.
+//! Workspace file search with a bounded, ignore-aware index.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::Serialize;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::Mutex;
 
 pub const DEFAULT_MAX_FILES: usize = 100_000;
@@ -186,28 +183,6 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-fn ripgrep_path() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    // Desktop bundles `rg` next to the node binary in Contents/Helpers.
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        candidates.push(dir.join("rg"));
-    }
-    for path in ["/opt/homebrew/bin/rg", "/usr/local/bin/rg", "/usr/bin/rg"] {
-        candidates.push(PathBuf::from(path));
-    }
-    candidates
-        .into_iter()
-        .find(|candidate| is_executable(candidate))
-}
-
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
 async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let (items, truncated) = scan_files(root, max_files).await;
     Arc::new(Snapshot {
@@ -218,94 +193,29 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
 }
 
 async fn scan_files(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
-    if let Some(rg) = ripgrep_path()
-        && let Some(result) = scan_with_ripgrep(&rg, root, max_files).await
-    {
-        return result;
-    }
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || scan_with_walker(&root, max_files))
         .await
         .unwrap_or_default()
 }
 
-async fn scan_with_ripgrep(
-    rg: &Path,
-    root: &Path,
-    max_files: usize,
-) -> Option<(Vec<SearchItem>, bool)> {
-    let mut child = tokio::process::Command::new(rg)
-        .args([
-            "--files",
-            "--color=never",
-            "--glob",
-            "!.git",
-            "--glob",
-            "!.git/**",
-        ])
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    // `rg` prints raw path bytes. Decode each line lossily, as the walker
-    // does, so a name that is not UTF-8 neither ends the scan early nor drops
-    // the files after it.
-    let mut lines = BufReader::new(stdout).split(b'\n');
-    let mut files = Vec::new();
-    let mut truncated = false;
-    while let Ok(Some(raw)) = lines.next_segment().await {
-        let line = String::from_utf8_lossy(&raw);
-        let line = line.strip_suffix('\r').unwrap_or(&line);
-        let line = line.strip_prefix("./").unwrap_or(line);
-        if line.is_empty() {
-            continue;
-        }
-        files.push(line.to_string());
-        if files.len() >= max_files {
-            truncated = true;
-            let _ = child.start_kill();
-            break;
-        }
-    }
-    // Close the pipe before waiting: after a read error `rg` could otherwise
-    // block on a full pipe and never exit.
-    drop(lines);
-    let _ = child.wait().await;
-    Some((build_items(files), truncated))
-}
-
 fn scan_with_walker(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
     let mut files = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if SKIPPED_DIRS.iter().any(|skip| name == *skip) {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            let path = entry.path();
-            if file_type.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if let Ok(relative) = path.strip_prefix(root) {
-                files.push(relative.to_string_lossy().into_owned());
-                if files.len() >= max_files {
-                    return (build_items(files), true);
-                }
+    let walker = ignore::WalkBuilder::new(root)
+        .require_git(false)
+        .filter_entry(|entry| {
+            entry.depth() == 0
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || !SKIPPED_DIRS.iter().any(|name| entry.file_name() == *name)
+        })
+        .build();
+    for entry in walker.flatten() {
+        if entry.file_type().is_some_and(|kind| kind.is_file())
+            && let Ok(relative) = entry.path().strip_prefix(root)
+        {
+            files.push(relative.to_string_lossy().into_owned());
+            if files.len() >= max_files {
+                return (build_items(files), true);
             }
         }
     }
@@ -353,9 +263,22 @@ fn rank(items: &[SearchItem], truncated: bool, query: &str, limit: usize) -> Sea
             truncated,
         };
     }
-    let mut scored: Vec<(&SearchItem, i64)> = items
+    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+    let mut query_chars = Vec::new();
+    let pattern = Utf32Str::new(&needle, &mut query_chars);
+    let mut path_chars = Vec::new();
+    let mut scored: Vec<_> = items
         .iter()
-        .filter_map(|item| fuzzy_score(&item.path, &needle).map(|score| (item, score)))
+        .filter_map(|item| {
+            let path = item.path.to_lowercase();
+            let score = if let Some(score) = literal_score(&path, &needle) {
+                (true, score)
+            } else {
+                let score = matcher.fuzzy_match(Utf32Str::new(&path, &mut path_chars), pattern)?;
+                (false, i64::from(score))
+            };
+            Some((item, score))
+        })
         .collect();
     scored.sort_by(|(a, sa), (b, sb)| {
         sb.cmp(sa)
@@ -376,9 +299,8 @@ fn len(text: &str) -> i64 {
     i64::try_from(text.chars().count()).unwrap_or(i64::MAX)
 }
 
-fn fuzzy_score(path: &str, needle: &str) -> Option<i64> {
-    let lower_path = path.to_lowercase();
-    let base_name = lower_path.rsplit('/').next().unwrap_or(&lower_path);
+fn literal_score(lower_path: &str, needle: &str) -> Option<i64> {
+    let base_name = lower_path.rsplit('/').next().unwrap_or(lower_path);
     if base_name == needle {
         return Some(10_000);
     }
@@ -386,7 +308,7 @@ fn fuzzy_score(path: &str, needle: &str) -> Option<i64> {
         return Some(8_000 - len(base_name));
     }
     if lower_path.starts_with(needle) {
-        return Some(7_000 - len(&lower_path));
+        return Some(7_000 - len(lower_path));
     }
     if let Some(byte_offset) = base_name.find(needle) {
         let offset = len(base_name.get(..byte_offset).unwrap_or_default());
@@ -394,35 +316,9 @@ fn fuzzy_score(path: &str, needle: &str) -> Option<i64> {
     }
     if let Some(byte_offset) = lower_path.find(needle) {
         let offset = len(lower_path.get(..byte_offset).unwrap_or_default());
-        return Some(4_000 - offset * 2 - len(&lower_path));
+        return Some(4_000 - offset * 2 - len(lower_path));
     }
-    // Subsequence fuzzy match across path segments.
-    let chars: Vec<char> = lower_path.chars().collect();
-    let mut score: i64 = 1_000;
-    let mut index = 0usize;
-    let mut consecutive: i64 = 0;
-    for needle_char in needle.chars() {
-        let found = chars
-            .get(index..)?
-            .iter()
-            .position(|c| *c == needle_char)
-            .map(|pos| pos + index)?;
-        if found == index {
-            consecutive += 1;
-            score += 20 + consecutive * 10;
-        } else {
-            consecutive = 0;
-            if found == 0 {
-                score += 30;
-            } else if let Some(prev) = found.checked_sub(1).and_then(|i| chars.get(i))
-                && matches!(prev, '/' | '-' | '_' | '.')
-            {
-                score += 25;
-            }
-        }
-        index = found + 1;
-    }
-    Some(score - len(&lower_path))
+    None
 }
 
 #[cfg(test)]
@@ -546,36 +442,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ripgrep_scan_keeps_names_that_are_not_utf8_and_the_files_after_them() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("okou-rg-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // Stands in for `rg --files`: a Latin-1 name, then more output than a
-        // pipe buffer holds, then one last file.
-        let rg = dir.join("rg");
+    async fn searches_ignored_workspaces_and_non_utf8_names_consistently() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            (".gitignore", "*.log"),
+            ("out.log", ""),
+            (".hidden", ""),
+            ("last.txt", ""),
+            ("中文测试.md", ""),
+        ] {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
         std::fs::write(
-            &rg,
-            "#!/bin/sh\nprintf 'caf\\351.txt\\n'\ni=0\nwhile [ $i -lt 4000 ]; do \
-             printf 'dir/file-%05d-padding-padding.txt\\n' $i; i=$((i+1)); done\n\
-             printf 'last.txt\\n'\n",
+            dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt")),
+            "",
         )
         .unwrap();
-        std::fs::set_permissions(&rg, std::fs::Permissions::from_mode(0o700)).unwrap();
-
-        let (items, truncated) = tokio::time::timeout(
-            Duration::from_secs(10),
-            scan_with_ripgrep(&rg, &dir, 10_000),
-        )
-        .await
-        .expect("the scan finishes")
-        .expect("rg runs");
-        std::fs::remove_dir_all(&dir).unwrap();
-
-        assert!(!truncated);
-        let paths: HashSet<&str> = items.iter().map(|item| item.path.as_str()).collect();
-        assert!(paths.contains("caf\u{FFFD}.txt"));
-        assert!(paths.contains("dir/file-03999-padding-padding.txt"));
-        assert!(paths.contains("last.txt"));
+        let index = Arc::new(WorkspaceFileIndex::new(100, 5));
+        let result = index.search(dir.path(), "", 100).await;
+        assert_eq!(
+            result.items,
+            vec![
+                item("caf\u{FFFD}.txt", "file"),
+                item("last.txt", "file"),
+                item("中文测试.md", "file")
+            ]
+        );
+        assert_eq!(
+            index.search(dir.path(), "中测", 10).await.items,
+            vec![item("中文测试.md", "file")]
+        );
     }
 
     #[tokio::test]

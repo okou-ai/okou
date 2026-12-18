@@ -161,6 +161,7 @@ class TestRelay {
 class NodeProcess {
   readonly child: ChildProcessWithoutNullStreams;
   readonly ready: Promise<void>;
+  readonly rendezvousDisconnected: Promise<void>;
 
   constructor() {
     const dir = mkdtempSync(join(tmpdir(), "okou-node-interop-"));
@@ -181,6 +182,13 @@ class NodeProcess {
     );
     this.child.stderr.resume();
     const lines = createInterface({ input: this.child.stdout });
+    this.rendezvousDisconnected = new Promise<void>((resolve) => {
+      lines.on("line", (line) => {
+        const message = JSON.parse(line) as { type: string; event?: string };
+        if (message.type === "rendezvous" && message.event === "disconnected")
+          resolve();
+      });
+    });
     this.ready = new Promise<void>((resolve, reject) => {
       lines.on("line", (line) => {
         const message = JSON.parse(line) as { type: string };
@@ -310,6 +318,23 @@ it.each(["guest", "process"])(
     await command.closeStdin();
     expect((await readAll(command.stdout)).trim()).toBe("4194304");
     expect((await command.exit).code).toBe(0);
+
+    // Exercise the reverse direction with records larger than a socket read.
+    const dir = mkdtempSync(join(tmpdir(), "quic-download-"));
+    onTestFinished(() => {
+      return rmSync(dir, { recursive: true, force: true });
+    });
+    const file = join(dir, "source");
+    const source = randomBytes(32 * 1024 * 1024);
+    writeFileSync(file, source);
+    const download = await openNodeExec(session, {
+      ticket: signed,
+      argv: ["cat", file],
+    });
+    await download.closeStdin();
+    const data = await new Response(download.stdout).arrayBuffer();
+    expect(source.equals(new Uint8Array(data))).toBe(true);
+    expect((await download.exit).code).toBe(0);
   },
 );
 
@@ -497,6 +522,9 @@ describe("Rust node ↔ TypeScript client", () => {
       agent.close();
       socket.terminate();
       server.close();
+      // Losing rendezvous closes every V2 connection on this shared node.
+      // Wait until Rust has invalidated them before dialing in the next test.
+      await node.rendezvousDisconnected;
     }
   });
 

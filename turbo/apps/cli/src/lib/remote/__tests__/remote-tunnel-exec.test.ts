@@ -1,5 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { createConnection, type AddressInfo } from "node:net";
+import { once } from "node:events";
+import {
+  createConnection,
+  createServer,
+  type AddressInfo,
+  type Socket,
+} from "node:net";
 import {
   EXEC_MESSAGE,
   ExecMessageDecoder,
@@ -7,6 +13,7 @@ import {
 } from "@okouai/core/node-tunnel/exec-codec";
 import {
   TestNode,
+  type TestStream,
   encodeJson,
 } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { http, HttpResponse, ws } from "msw";
@@ -24,6 +31,7 @@ import {
   serveRemoteDaemon,
   type RemoteDaemonHandle,
 } from "../daemon";
+import { handleTunnelRsyncRequest } from "../tunnel-daemon";
 import { runDesktopRemoteExec } from "../exec-client";
 import { openCliTunnel, type CliTunnel } from "../tunnel";
 
@@ -40,7 +48,20 @@ interface ExecCall {
 const REMOTE_STDOUT = "/tmp/okou-remote-host-501/job/stdout";
 
 /** What the node does with the exec request. */
-type NodeAnswer = "result" | "rejected" | "reset" | "interrupted" | "echo";
+type NodeAnswer =
+  "result" | "rejected" | "reset" | "interrupted" | "echo" | "download";
+
+function sendDownload(stream: TestStream) {
+  const frame = encodeExecMessage(EXEC_MESSAGE.STDOUT, new Uint8Array(65536));
+  for (let i = 0; i < 12; i++) stream.send(frame);
+  stream.send(
+    encodeExecMessage(
+      EXEC_MESSAGE.EXIT,
+      encodeJson({ code: 0, signal: null, timedOut: false }),
+    ),
+  );
+  stream.end();
+}
 
 /**
  * Relay peer that answers svc:exec with a fixed script result, refuses the
@@ -148,6 +169,11 @@ function startExecNode(
             );
             stream.send(refusal);
             stream.end();
+            return;
+          }
+          if (answer() === "download") {
+            stream.send(upgraded);
+            sendDownload(stream);
             return;
           }
           if (answer() === "echo") {
@@ -640,6 +666,48 @@ describe("okou remote exec over the node tunnel", () => {
         "/remote/report.txt",
       ],
     });
+  });
+
+  it("releases a blocked rsync bridge when its local socket closes", async () => {
+    answer = "download";
+    tunnel = await openCliTunnel({
+      connectionId: CONNECTION_ID,
+      services: ["svc:exec"],
+    });
+    const path = (await cli.directory()) + "/test.sock";
+    const server = createServer({ allowHalfOpen: true });
+    const connected = new Promise<Socket>((resolve) => {
+      server.once("connection", resolve);
+    });
+    server.listen(path);
+    await once(server, "listening");
+    const client = createConnection(path);
+    const socket = await connected;
+    try {
+      const transfer = handleTunnelRsyncRequest(
+        tunnel,
+        {
+          type: "rsync",
+          args: ["--server", "--sender", ".", "/remote/report.txt"],
+        },
+        socket,
+        Buffer.alloc(0),
+        () => {},
+      );
+      // The client never reads. Close during backpressure, before drain.
+      await expect
+        .poll(() => {
+          return socket.writableNeedDrain;
+        })
+        .toBe(true);
+      socket.destroy();
+      await transfer;
+      await expect(tunnel.session.reauth("next")).resolves.toBeUndefined();
+    } finally {
+      socket.destroy();
+      client.destroy();
+      server.close();
+    }
   });
 
   it("tells the rsync bridge why the node refused the transfer", async () => {

@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { createConnection, type Socket } from "node:net";
 import type { Writable } from "node:stream";
 import { literal, object, string, uuid } from "zod";
-import { localChannel, readSocket } from "../local-channel";
+import { reader } from "it-reader";
+import { localChannel } from "../local-channel";
 import {
   NodeTunnelError,
   startTunnelSession,
@@ -31,7 +32,15 @@ async function localIrohChannel(socket: Socket, control: Writable) {
   socket.on("error", () => {
     socket.destroy();
   });
-  const id = await readSocket(socket, 4);
+  const records = reader<ArrayBufferLike>(
+    socket.iterator({ destroyOnReturn: false }),
+  );
+  async function read(size: number) {
+    const chunk = await records.next(size);
+    if (chunk.done) throw new Error("Guest node disconnected");
+    return chunk.value;
+  }
+  const id = (await read(4)).subarray();
   const abort = () => {
     if (socket.destroyed) return;
     // The data socket may be blocked on QUIC flow control. The private
@@ -46,9 +55,10 @@ async function localIrohChannel(socket: Socket, control: Writable) {
     abort,
     readable: new ReadableStream<Uint8Array>({
       async pull(controller) {
-        const size = (await readSocket(socket, 4)).readUInt32BE();
+        const size = (await read(4)).getUint32(0);
         if (size === 0) {
           controller.close();
+          await records.return();
           socket.resume();
           return;
         }
@@ -56,7 +66,7 @@ async function localIrohChannel(socket: Socket, control: Writable) {
           abort();
           throw new Error("Invalid local QUIC record size");
         }
-        controller.enqueue(await readSocket(socket, size));
+        controller.enqueue((await read(size)).subarray());
       },
       cancel: abort,
     }),

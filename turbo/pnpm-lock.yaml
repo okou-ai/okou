@@ -1372,6 +1372,12 @@ importers:
       htmlparser2:
         specifier: ^10.1.0
         version: 10.1.0
+      it-reader:
+        specifier: 7.0.0
+        version: 7.0.0
+      llhttp-wasm:
+        specifier: 1.0.3
+        version: 1.0.3(@typescript/typescript6@6.0.2)
       tar:
         specifier: ^8.0.5
         version: 8.0.5
@@ -7834,6 +7840,11 @@ packages:
 
   lines-and-columns@1.2.4:
     resolution: {integrity: sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==}
+
+  llhttp-wasm@1.0.3:
+    resolution: {integrity: sha512-xCYrEdPRjOSEQJUFrXD/7ajc3p1zF5GpJP6LYwwqTGd4u2YE/M9zi4i6nNcYFaTdKSov0nmYT4bkS/N2MR2X8A==}
+    peerDependencies:
+      typescript: ^5.0.0
 
   load-tsconfig@0.2.5:
     resolution: {integrity: sha512-IXO6OCs9yg8tMKzfPZ1YmheJbZCiEsnBdcB03l0OcfK9prKnJb96siuHCr5Fl37/yo9DnKU+TLpxzTUspw9shg==}
@@ -15878,6 +15889,10 @@ snapshots:
       unicode-trie: 2.0.0
 
   lines-and-columns@1.2.4: {}
+
+  llhttp-wasm@1.0.3(@typescript/typescript6@6.0.2):
+    dependencies:
+      typescript: '@typescript/typescript6@6.0.2'
 
   load-tsconfig@0.2.5: {}
 

@@ -1,3 +1,5 @@
+import { reader, type Reader } from "it-reader";
+import { isUint8ArrayList } from "uint8arraylist";
 import { decodeJson } from "../protocol";
 import type { NodeTunnelStream, StreamChannel } from "../session";
 
@@ -5,10 +7,23 @@ const encoder = new TextEncoder();
 const MAX_HEADER_BYTES = 64 * 1024;
 
 export interface ByteDuplexStream {
-  readonly readable: ReadableStream<Uint8Array>;
+  readonly readable: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
   readonly writable: WritableStream<Uint8Array>;
   abort(error: Error): void;
   onClose(callback: () => void): void;
+}
+
+async function* chunks(stream: ReadableStream<Uint8Array>) {
+  const input = stream.getReader();
+  try {
+    for (;;) {
+      const next = await input.read();
+      if (next.done) return;
+      if (next.value.length) yield next.value;
+    }
+  } finally {
+    input.releaseLock();
+  }
 }
 
 /**
@@ -17,14 +32,16 @@ export interface ByteDuplexStream {
  * 4-byte length-prefixed JSON header framing.
  */
 export class ByteStreamChannel implements StreamChannel {
-  private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+  private readonly reader: Reader;
   private readonly writer: WritableStreamDefaultWriter<Uint8Array>;
-  private buffered: Uint8Array = new Uint8Array(0);
-  private eof = false;
   private bodyClaimed = false;
 
   constructor(private readonly duplex: ByteDuplexStream) {
-    this.reader = duplex.readable.getReader();
+    this.reader = reader(
+      "getReader" in duplex.readable
+        ? chunks(duplex.readable)
+        : duplex.readable,
+    );
     this.writer = duplex.writable.getWriter();
   }
 
@@ -36,53 +53,15 @@ export class ByteStreamChannel implements StreamChannel {
     this.duplex.abort(error);
   }
 
-  private appendBuffer(chunk: Uint8Array): void {
-    if (chunk.byteLength === 0) return;
-    if (this.buffered.byteLength === 0) {
-      this.buffered = chunk;
-      return;
-    }
-    const merged = new Uint8Array(this.buffered.byteLength + chunk.byteLength);
-    merged.set(this.buffered, 0);
-    merged.set(chunk, this.buffered.byteLength);
-    this.buffered = merged;
-  }
-
-  private async readExact(
-    count: number,
-    allowCleanEofAtStart: boolean,
-  ): Promise<Uint8Array | null> {
-    while (this.buffered.byteLength < count) {
-      if (this.eof) {
-        if (allowCleanEofAtStart && this.buffered.byteLength === 0) {
-          return null;
-        }
-        throw new Error("Unexpected EOF while reading tunnel frame");
-      }
-      const next = await this.reader.read();
-      if (next.done) {
-        this.eof = true;
-        if (allowCleanEofAtStart && this.buffered.byteLength === 0) {
-          return null;
-        }
-        throw new Error("Unexpected EOF while reading tunnel frame");
-      }
-      this.appendBuffer(next.value);
-    }
-    const slice = this.buffered.subarray(0, count);
-    this.buffered = this.buffered.subarray(count);
-    return slice;
-  }
-
   private async readPayload(length: number): Promise<Record<string, unknown>> {
     if (!length || length > MAX_HEADER_BYTES) {
       throw new Error("Invalid tunnel header length");
     }
-    const raw = await this.readExact(length, false);
-    if (!raw) {
+    const raw = await this.reader.next(length);
+    if (raw.done) {
       throw new Error("Unexpected EOF while reading tunnel header");
     }
-    const parsed = decodeJson(raw);
+    const parsed = decodeJson(raw.value.subarray());
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("Invalid tunnel header");
     }
@@ -90,29 +69,27 @@ export class ByteStreamChannel implements StreamChannel {
   }
 
   async readControl(): Promise<Record<string, unknown> | null> {
-    const prefix = await this.readExact(4, true);
-    if (!prefix) {
-      return null;
-    }
-    const length = new DataView(
-      prefix.buffer,
-      prefix.byteOffset,
-      prefix.byteLength,
-    ).getUint32(0, false);
-    return this.readPayload(length);
+    const prefix = await this.reader.next(4).catch((error: unknown) => {
+      // EOF between control records is a clean FIN. A partial prefix is not.
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ERR_UNDER_READ" &&
+        "buffer" in error &&
+        isUint8ArrayList(error.buffer) &&
+        !error.buffer.byteLength
+      )
+        return null;
+      throw error;
+    });
+    if (!prefix || prefix.done) return null;
+    return this.readPayload(prefix.value.getUint32(0));
   }
 
   async readHeader(): Promise<Record<string, unknown>> {
-    const prefix = await this.readExact(4, false);
-    if (!prefix) {
-      throw new Error("Unexpected EOF reading tunnel header");
-    }
-    const length = new DataView(
-      prefix.buffer,
-      prefix.byteOffset,
-      prefix.byteLength,
-    ).getUint32(0, false);
-    return this.readPayload(length);
+    const value = await this.readControl();
+    if (!value) throw new Error("Unexpected EOF reading tunnel header");
+    return value;
   }
 
   async sendHeader(value: unknown): Promise<void> {
@@ -146,47 +123,20 @@ export class ByteStreamChannel implements StreamChannel {
       throw new Error("Stream body already claimed");
     }
     this.bodyClaimed = true;
-    const { reader, writer, duplex } = this;
-    let initial = this.buffered;
-    this.buffered = new Uint8Array(0);
+    const { reader, duplex } = this;
     const reset = (code: string, message: string) => {
       duplex.abort(new Error(`${code}: ${message}`));
     };
     const readable = new ReadableStream<Uint8Array>({
       pull: async (controller) => {
-        if (initial.byteLength > 0) {
-          const chunk = initial;
-          initial = new Uint8Array(0);
-          controller.enqueue(chunk);
-          return;
-        }
-        if (this.eof) {
-          controller.close();
-          return;
-        }
-        const next = await reader.read();
-        if (next.done) {
-          this.eof = true;
-          controller.close();
-          return;
-        }
-        controller.enqueue(next.value);
+        const next = await reader.next();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value.subarray());
       },
       cancel: () => {
         reset("cancelled", "Reader cancelled");
       },
     });
-    const writable = new WritableStream<Uint8Array>({
-      write: async (chunk) => {
-        await writer.write(chunk);
-      },
-      close: async () => {
-        await writer.close();
-      },
-      abort: () => {
-        reset("cancelled", "Writer cancelled");
-      },
-    });
-    return { readable, writable, reset };
+    return { readable, writable: this.pipelinedWritable(), reset };
   }
 }

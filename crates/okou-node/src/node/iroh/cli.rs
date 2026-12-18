@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::Subcommand;
+use http_body_util::BodyExt;
 use iroh::EndpointId;
 use serde_json::json;
-use tokio::io::AsyncReadExt;
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::TUNNEL_V3_ALPN;
@@ -381,52 +382,18 @@ async fn run_dial(
         let encoded_path: String =
             url::form_urlencoded::byte_serialize(path_arg.as_bytes()).collect();
         let uri = format!("/v1/fs/read?path={encoded_path}");
-        let mut pending = session
-            .open_target_pipelined(&crate::node::frame::OpenPayload {
-                target: "svc:fs".to_string(),
-                pair_id: None,
-                operation: None,
-                address: None,
-                reason: None,
-                thread_id: None,
-                thread_title: None,
-            })
+        let response = session
+            .http_response("svc:fs", "GET", &uri, &ticket, None, None)
             .await?;
-        let req = format!(
-            "GET {uri} HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: close\r\n\r\n"
-        );
-        let write_result = async {
-            pending.write_all(req.as_bytes()).await?;
-            pending.shutdown().await
-        }
-        .await;
-        let mut stream = match write_result {
-            Ok(()) => pending.finish_open().await?,
-            Err(write_err) => {
-                let _ = pending.finish_open().await?;
-                return Err(write_err);
-            }
-        };
-        let mut raw = Vec::new();
-        stream
-            .read_to_end(&mut raw)
-            .await
-            .map_err(|err| format!("Failed reading fs response: {err}"))?;
+        let (bytes, digest) = download_digest(response).await?;
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let split = raw
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .ok_or_else(|| "Malformed fs HTTP response".to_string())?;
-        let body = raw.get(split + 4..).unwrap_or_default();
         let mbps = if elapsed_ms > 0.0 {
-            (body.len() as f64 * 8.0) / (elapsed_ms * 1000.0)
+            (bytes as f64 * 8.0) / (elapsed_ms * 1000.0)
         } else {
             0.0
         };
-        use sha2::{Digest, Sha256};
-        let digest = hex::encode(Sha256::digest(body));
         Some(json!({
-            "bytes": body.len(),
+            "bytes": bytes,
             "sha256": digest,
             "elapsedMs": elapsed_ms,
             "throughputMbps": mbps,
@@ -451,6 +418,26 @@ async fn run_dial(
     session.close();
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     Ok(())
+}
+
+async fn download_digest(
+    response: hyper::Response<hyper::body::Incoming>,
+) -> Result<(u64, String), String> {
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(format!("File download failed with HTTP {status}"));
+    }
+    let mut body = response.into_body();
+    let mut bytes = 0;
+    let mut digest = Sha256::new();
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|err| format!("Failed reading fs response: {err}"))?;
+        if let Ok(data) = frame.into_data() {
+            bytes += data.len() as u64;
+            digest.update(data);
+        }
+    }
+    Ok((bytes, hex::encode(digest.finalize())))
 }
 
 #[cfg(unix)]
@@ -557,5 +544,39 @@ async fn wait_signal_or_stdin_eof(cancellations: Option<tokio::sync::mpsc::Sende
         () = ctrl_c => {},
         () = terminate => {},
         () = stdin_eof => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_digest;
+    use http_body_util::Empty;
+    use hyper::client::conn::http1;
+    use hyper_util::rt::TokioIo;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn download_rejects_truncated_responses() -> Result<(), Box<dyn std::error::Error>> {
+        for partial in [
+            "Content-Length: 4\r\n\r\nabc",
+            "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+        ] {
+            let (client, mut server) = tokio::io::duplex(1024);
+            let (mut sender, connection) = http1::handshake(TokioIo::new(client)).await?;
+            tokio::spawn(connection);
+            let reply = async {
+                let mut buf = [0; 1024];
+                assert!(server.read(&mut buf).await? > 0);
+                server
+                    .write_all(format!("HTTP/1.1 200 OK\r\n{partial}").as_bytes())
+                    .await?;
+                server.shutdown().await
+            };
+            let request = hyper::Request::new(Empty::<bytes::Bytes>::new());
+            let (written, response) = tokio::join!(reply, sender.send_request(request));
+            written?;
+            assert!(download_digest(response?).await.is_err());
+        }
+        Ok(())
     }
 }
