@@ -465,8 +465,12 @@ def _install_http_failed_server_eviction_bridge() -> None:
     def register_connection(
         self: HttpLayer, command: RegisterHttpConnection
     ) -> layer.CommandGenerator[None]:
-        yield from current_register(self, command)
         if command.err:
+            # Evict before delegating so any concurrent HTTP/2 stream arriving
+            # while upstream yields HttpErrorHook does not hit stale
+            # ``elif connection.error:`` in get_connection(). Upstream
+            # register_connection only pops waiting_for_establishment on error
+            # and does not read self.connections[command.connection].
             handler = self.connections.pop(command.connection, None)
             if command.connection is self.context.server:
                 setattr(self, _INITIAL_SERVER_ERROR_REPORTED, self.context.server)
@@ -478,6 +482,7 @@ def _install_http_failed_server_eviction_bridge() -> None:
                     retired = {}
                     setattr(self, _RETIRED_ERRORED_SERVERS, retired)
                 retired[command.connection] = handler
+        yield from current_register(self, command)
 
     def _handle_event(self: HttpLayer, event: events.Event) -> layer.CommandGenerator[None]:
         if isinstance(event, events.ConnectionEvent) and event.connection not in self.connections:

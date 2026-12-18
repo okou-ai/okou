@@ -81,13 +81,15 @@ done < <(jq -r '.[] | [.package, .binary, .pathEnv] | @tsv' "$inventory")
 echo "=== Cross-compiling guest binaries for ${TARGET_TRIPLE} ==="
 (
   cd "$CRATES_DIR"
-  for package in "${isolated_guest_packages[@]}"; do
-    CARGO_INCREMENTAL=0 cargo build \
-      --locked \
-      --profile "$RUNNER_BINARY_PROFILE" \
-      --target "$TARGET_TRIPLE" \
-      -p "$package"
-  done
+  if [ "${#isolated_guest_packages[@]}" -gt 0 ]; then
+    for package in "${isolated_guest_packages[@]}"; do
+      CARGO_INCREMENTAL=0 cargo build \
+        --locked \
+        --profile "$RUNNER_BINARY_PROFILE" \
+        --target "$TARGET_TRIPLE" \
+        -p "$package"
+    done
+  fi
   if [ "${#batch_guest_cargo_args[@]}" -gt 0 ]; then
     CARGO_INCREMENTAL=0 cargo build \
       --locked \

@@ -160,9 +160,11 @@ cmd_deploy() {
   # Build guests (okou-node separately to avoid feature unification into guest-agent)
   log "Building guest binaries..."
   cd "$CRATES_DIR"
-  for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
-    cargo build --locked --release --target "$TARGET" -p "$package"
-  done
+  if [ "${#RUNNER_GUEST_ISOLATED_PACKAGES[@]}" -gt 0 ]; then
+    for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
+      cargo build --locked --release --target "$TARGET" -p "$package"
+    done
+  fi
   if [ "${#guest_cargo_args[@]}" -gt 0 ]; then
     cargo build --locked --release --target "$TARGET" "${guest_cargo_args[@]}"
   fi

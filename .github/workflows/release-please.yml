@@ -2841,9 +2841,11 @@ jobs:
           cd crates
           rm -f target/cargo-timings/cargo-timing.html
           echo "timings-started=true" >> "$GITHUB_OUTPUT"
-          for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
-            cargo build --release --target "$TARGET_TRIPLE" -p "$package" --timings
-          done
+          if [ "${#RUNNER_GUEST_ISOLATED_PACKAGES[@]}" -gt 0 ]; then
+            for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
+              cargo build --release --target "$TARGET_TRIPLE" -p "$package" --timings
+            done
+          fi
           if [ "${#RUNNER_GUEST_BATCH_PACKAGES[@]}" -gt 0 ]; then
             guest_cargo_args=()
             for package in "${RUNNER_GUEST_BATCH_PACKAGES[@]}"; do

@@ -579,3 +579,122 @@ async def test_h2_ordinary_https_recovers_from_eager_error_and_repeated_failures
             sessions=sessions,
         )
         assert _client_h2_statuses(client_h2, history_11) == {11: "200"}
+
+
+async def test_h2_concurrent_retry_during_paused_error_hook_evicts_failed_server_early(
+    tmp_path: Path,
+) -> None:
+    """A stream arriving while HttpErrorHook is paused must not hit stale connection.error."""
+    api_host = "api.okou.ai"
+    trusted_ca, valid_ctx, bad_ctx = _make_tls_pair(tmp_path, api_host)
+    registry_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
+
+    tls_config = TlsConfig()
+    with (
+        patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
+        taddons.context(Proxyserver(), tls_config, mitm_addon) as tctx,
+    ):
+        tctx.options.update(
+            confdir=str(tmp_path / "conf"),
+            okou_proxy_registry_path=str(registry_path),
+            okou_api_url=f"https://{api_host}",
+            ssl_verify_upstream_trusted_ca=str(trusted_ca),
+            ssl_insecure=False,
+        )
+        client, http_layer, _initial_server = _setup_disconnected_transparent_layer(
+            tctx,
+            alpn=b"h2",
+            hostname=api_host,
+            edge_ip="104.21.16.1",
+        )
+        client_h2 = H2Connection(config=H2Configuration(client_side=True))
+        client_h2.initiate_connection()
+        wire_1 = _send_h2_post(
+            client_h2,
+            stream_id=1,
+            authority=api_host,
+            path="/api/webhooks/run/heartbeat",
+        )
+
+        # Drive stream 1 up to the point where upstream TCP connect fails and
+        # HttpLayer suspends at HttpErrorHook(flow_1) without completing the hook yet.
+        pending: deque[commands.Command] = deque(
+            http_layer.handle_event(events.DataReceived(client, wire_1))
+        )
+        paused_error_hook: HttpErrorHook | None = None
+        failed_server: connection.Server | None = None
+        steps = 0
+        while pending:
+            steps += 1
+            assert steps < 200
+            cmd = pending.popleft()
+            if isinstance(cmd, commands.OpenConnection):
+                assert isinstance(cmd.connection, connection.Server)
+                failed_server = cmd.connection
+                mitm_addon.server_connect(SimpleNamespace(client=client, server=failed_server))
+                failed_server.error = "Connection refused"
+                pending.extend(
+                    http_layer.handle_event(
+                        events.OpenConnectionCompleted(cmd, "Connection refused")
+                    )
+                )
+            elif isinstance(cmd, HttpErrorHook):
+                paused_error_hook = cmd
+                break
+            elif isinstance(cmd, commands.StartHook):
+                if isinstance(
+                    cmd,
+                    (
+                        HttpRequestHeadersHook,
+                        HttpRequestHook,
+                        HttpResponseHeadersHook,
+                        HttpResponseHook,
+                    ),
+                ):
+                    await tctx.master.addons.invoke_addon(mitm_addon, cmd)
+                pending.extend(http_layer.handle_event(events.HookCompleted(cmd, None)))
+
+        assert paused_error_hook is not None
+        assert failed_server is not None
+        # Even while HttpErrorHook is still paused mid-register_connection,
+        # failed_server must already be evicted from http_layer.connections.
+        assert failed_server not in http_layer.connections
+
+        # Deliver stream 3 BEFORE completing paused_error_hook; it must open a
+        # brand-new Server and succeed 200 OK instead of short-circuiting on error.
+        wire_3 = _send_h2_post(
+            client_h2,
+            stream_id=3,
+            authority=api_host,
+            path="/api/webhooks/run/heartbeat",
+        )
+        sessions: dict[connection.Server, _ScriptedSession] = {}
+        attempt_modes: deque[AttemptMode] = deque(["valid"])
+        history_3 = await _drive_scripted_h2_layer(
+            tctx,
+            client=client,
+            http_layer=http_layer,
+            tls_config=tls_config,
+            valid_ctx=valid_ctx,
+            bad_ctx=bad_ctx,
+            attempt_modes=attempt_modes,
+            initial_events=[events.DataReceived(client, wire_3)],
+            sessions=sessions,
+        )
+        assert _client_h2_statuses(client_h2, history_3) == {3: "200"}
+        assert len(sessions) == 1
+
+        # Now resume the paused HttpErrorHook for stream 1 and drain cleanly.
+        await tctx.master.addons.invoke_addon(mitm_addon, paused_error_hook)
+        history_1_tail = await _drive_scripted_h2_layer(
+            tctx,
+            client=client,
+            http_layer=http_layer,
+            tls_config=tls_config,
+            valid_ctx=valid_ctx,
+            bad_ctx=bad_ctx,
+            attempt_modes=attempt_modes,
+            initial_events=[events.HookCompleted(paused_error_hook, None)],
+            sessions=sessions,
+        )
+        assert _client_h2_statuses(client_h2, history_1_tail) == {1: "502"}

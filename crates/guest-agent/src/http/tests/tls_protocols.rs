@@ -42,6 +42,7 @@ struct TestTlsServer {
     base_url: String,
     root_cert: reqwest::Certificate,
     connections_accepted: Arc<AtomicUsize>,
+    first_conn_closed: Arc<Notify>,
     shutdown: Arc<Notify>,
     accept_task: tokio::task::JoinHandle<()>,
 }
@@ -85,9 +86,11 @@ impl TestTlsServer {
         let port = listener.local_addr().unwrap().port();
         let root_cert = reqwest::Certificate::from_der(ca_cert.der().as_ref()).unwrap();
         let connections_accepted = Arc::new(AtomicUsize::new(0));
+        let first_conn_closed = Arc::new(Notify::new());
         let shutdown = Arc::new(Notify::new());
 
         let accept_connections = Arc::clone(&connections_accepted);
+        let accept_first_closed = Arc::clone(&first_conn_closed);
         let accept_shutdown = Arc::clone(&shutdown);
         let accept_task = tokio::spawn(async move {
             loop {
@@ -98,6 +101,7 @@ impl TestTlsServer {
                         let conn_id = accept_connections.fetch_add(1, Ordering::SeqCst) + 1;
                         let acceptor = acceptor.clone();
                         let handler = Arc::clone(&handler);
+                        let first_closed = Arc::clone(&accept_first_closed);
                         tokio::spawn(async move {
                             let Ok(tls_stream) = acceptor.accept(stream).await else {
                                 return;
@@ -154,6 +158,9 @@ impl TestTlsServer {
                                     }
                                 }
                             }
+                            if conn_id == 1 {
+                                first_closed.notify_waiters();
+                            }
                         });
                     }
                 }
@@ -164,6 +171,7 @@ impl TestTlsServer {
             base_url: format!("https://127.0.0.1:{port}"),
             root_cert,
             connections_accepted,
+            first_conn_closed,
             shutdown,
             accept_task,
         }
@@ -312,6 +320,11 @@ async fn https_http2_reconnects_after_server_closes_connection() {
 
     let client = server.client();
     let url = format!("{}/api/webhooks/run/heartbeat", server.base_url);
+    let first_conn_closed = Arc::clone(&server.first_conn_closed);
+    let first_closed = first_conn_closed.notified();
+    tokio::pin!(first_closed);
+    first_closed.as_mut().enable();
+
     let first = client
         .post_json(&url, &serde_json::json!({ "seq": 1 }), 2)
         .await
@@ -319,8 +332,8 @@ async fn https_http2_reconnects_after_server_closes_connection() {
         .unwrap();
     assert_eq!(first["connId"], 1);
 
-    // Give the server's graceful H2 GOAWAY frame a brief moment to arrive on loopback.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Wait deterministically until the server finishes graceful H2 shutdown on conn #1.
+    first_closed.await;
 
     let second = client
         .post_json(&url, &serde_json::json!({ "seq": 2 }), 2)
