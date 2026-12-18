@@ -2925,10 +2925,10 @@
   },
   "computers": {
     "active": "我的進行中對話",
-    "busy": "所有 Okou 電腦都在忙",
+    "busy": "所有 Okou 雲電腦都在忙",
     "buy": "提高活躍上限 · {{price}}/月",
-    "capacityDescription": "Okou 電腦可以在雲端瀏覽網頁、執行程式碼。只有執行中的任務會占用電腦，任務完成後會自動釋出電腦。",
-    "cloud": "Okou 雲端電腦",
+    "capacityDescription": "Okou 雲電腦可以瀏覽網頁、執行程式碼。每項任務占用一台，完成後自動釋放。",
+    "cloud": "Okou 雲電腦",
     "connect": "連接裝置",
     "description": "Okou 可以在雲端工作，也可以使用你連接的裝置上的應用程式和檔案。",
     "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
@@ -2937,33 +2937,31 @@
     "fullTitle": "已達裝置連接上限",
     "fullUpgrade": "目前方案每人最多可連接 {{limit}} 台裝置。升級至 {{plan}} 後，每人可連接 {{next}} 台。",
     "increase": "提高活躍上限",
-    "limit": "Okou 電腦活躍上限",
+    "limit": "Okou 雲電腦活躍上限",
     "manage": "管理活躍上限",
     "members": "查看用量",
     "mine": "我的裝置",
     "myHint": "在已連接的裝置上開啟對話，讓 Okou 使用本機應用程式和檔案。",
-    "noChats": "沒有符合的對話",
     "noneShared": "目前沒有人與你共享裝置",
-    "okou": "Okou 電腦",
-    "one": "每個執行中的任務都需要一台 Okou 電腦。已結束的任務不計入上限。",
+    "okou": "Okou 雲電腦",
+    "one": "每個執行中的任務都需要一台 Okou 雲電腦。已結束的任務不計入上限。",
     "others": "其他成員",
-    "plan": "最多可同時使用 {{slots}} 台 Okou 電腦",
-    "privacy": "同一個組織內的所有使用者共用 Okou Cloud Computer，但不同使用者的資料完全隔離。共用雲端電腦不會讓其他成員看到你的資料或對話內容。",
+    "plan": "最多可同時使用 {{slots}} 台 Okou 雲電腦",
+    "privacy": "同一個組織內的所有使用者共用 Okou 雲電腦，但不同使用者的資料完全隔離。共用 Okou 雲電腦不會讓其他成員看到你的資料或對話內容。",
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
-    "quantity_other": "{{count}} 台 Okou 電腦",
-    "queued": "任務已排隊，有可用電腦時會自動開始。",
+    "quantity_other": "{{count}} 台 Okou 雲電腦",
+    "queued": "任務已排入佇列，Okou 雲電腦空閒後會自動開始。",
     "reconnect": "請確認裝置已喚醒、已連上網路，且 Okou 正在執行。",
     "registered": "已註冊 {{used}} / {{limit}} 台",
-    "rule": "每項任務占用一台雲端電腦，完成後自動釋放。",
-    "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用電腦。",
-    "search": "搜尋對話和裝置",
+    "rule": "每項任務占用一台 Okou 雲電腦，完成後自動釋放。",
+    "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "team": "與我共享的裝置",
     "teamHint": "在擁有者授權的範圍內使用與你共享的裝置。",
-    "title": "雲端電腦與裝置",
+    "title": "Okou 雲電腦",
     "usage": "工作區已用 {{active}} / {{limit}} 台",
-    "view": "查看雲端電腦與裝置",
-    "waitHint": "所有雲端電腦都在忙。有電腦可用時，新任務會自動開始。",
-    "waiting": "正在等待可用的 Okou 電腦",
+    "view": "查看 Okou 雲電腦",
+    "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
+    "waiting": "正在等待可用的 Okou 雲電腦",
     "working": "正在為你工作"
   },
   "connectorChatAccess": {
@@ -5119,36 +5117,36 @@
     "untitledThread": "未命名對話"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 台雲端電腦",
-    "concurrentRuns_other": "{{count}} 台雲端電腦",
-    "description": "你的任務已排入佇列，雲端電腦空閒後將自動開始。",
+    "concurrentRuns_one": "{{count}} 台 Okou 雲電腦",
+    "concurrentRuns_other": "{{count}} 台 Okou 雲電腦",
+    "description": "你的任務已排入佇列，Okou 雲電腦空閒後將自動開始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在當前上限基礎上疊加",
       "appliedAfterCheckout": "支付完成後生效",
-      "buy": "增加雲端電腦 · {{price}}/月",
-      "decreaseQuantity": "減少雲端電腦數量",
-      "description": "為工作區增加雲端電腦，按月計費。",
-      "increaseQuantity": "增加雲端電腦數量",
+      "buy": "增加 Okou 雲電腦 · {{price}}/月",
+      "decreaseQuantity": "減少 Okou 雲電腦數量",
+      "description": "為工作區增加 Okou 雲電腦，按月計費。",
+      "increaseQuantity": "增加 Okou 雲電腦數量",
       "quantity": "數量",
-      "subscription_one": "{{count}} 台雲端電腦，按月計費",
-      "subscription_other": "{{count}} 台雲端電腦，按月計費",
-      "title": "增加雲端電腦"
+      "subscription_one": "{{count}} 台 Okou 雲電腦，按月計費",
+      "subscription_other": "{{count}} 台 Okou 雲電腦，按月計費",
+      "title": "增加 Okou 雲電腦"
     },
     "redirecting": "正在跳轉…",
     "status": {
       "availableNow": "當前可用",
-      "inUse_one": "共 {{limit}} 台雲端電腦，{{active}} 台使用中",
-      "inUse_other": "共 {{limit}} 台雲端電腦，{{active}} 台使用中"
+      "inUse_one": "共 {{limit}} 台 Okou 雲電腦，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台 Okou 雲電腦，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免費",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "所有雲端電腦都在忙",
+    "title": "所有 Okou 雲電腦都在忙",
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {
@@ -5161,8 +5159,8 @@
       "recommended": "推薦",
       "teamDescription": "升級 Team，支援更多任務並行。"
     },
-    "usageDescription": "每台雲端電腦一次可以處理一項任務。",
-    "usageTitle": "雲端電腦使用情況"
+    "usageDescription": "每台 Okou 雲電腦一次可以處理一項任務。",
+    "usageTitle": "Okou 雲電腦使用情況"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用遠端存取"

@@ -2248,10 +2248,9 @@ test("the device tabs show owner sharing scopes and reveal shared search results
   expect(screen.queryByText("Work laptop")).toBeNull();
   click(mine);
   await screen.findByText("Work laptop");
-  fireEvent.input(
-    screen.getByRole("textbox", { name: "Search chats and devices" }),
-    { target: { value: "Studio" } },
-  );
+  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
+    target: { value: "Studio" },
+  });
   await waitFor(() => {
     expect(screen.getByText("Studio Mac")).toBeVisible();
     expect(queryFastControl("tab", /Devices shared with me/)).toHaveAttribute(
@@ -2308,6 +2307,18 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   await expect(
     findFastControl("link", "Review launch notes"),
   ).resolves.toHaveAttribute("href", "/chats/" + context.resourceId);
+  const search = screen.getByRole("textbox", {
+    name: "Search devices",
+  });
+  fireEvent.input(search, { target: { value: "Build" } });
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  });
+  expect(
+    screen.getByRole("heading", { name: "My active chats 1" }),
+  ).toBeVisible();
+  expect(screen.getByText("Review launch notes")).toBeVisible();
+  expect(screen.queryByText("No devices shared with you")).toBeNull();
   chat.completeRun();
   await screen.findByRole("heading", { name: "My active chats 0" });
   expect(screen.queryByText(/No active chats/)).toBeNull();
@@ -2315,12 +2326,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(
     screen.getByText(/Only recent active chats appear here/),
   ).toBeVisible();
-  const search = screen.getByRole("textbox", {
-    name: "Search chats and devices",
-  });
-  fireEvent.input(search, { target: { value: "Build" } });
-  await screen.findByText("No matching chats");
-  expect(screen.queryByText("No devices shared with you")).toBeNull();
   await click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe("/computers");

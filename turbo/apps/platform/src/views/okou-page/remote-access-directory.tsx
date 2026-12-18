@@ -31,7 +31,7 @@ export function ResourceControls({
       <div className={cn("min-w-0 flex-1", !computers && "max-w-64")}>
         <ConnectorDirectorySearch
           label={t(($) => {
-            return computers ? $.computers.search : $.remoteDevices.find;
+            return $.remoteDevices.find;
           })}
           value={search}
           onChange={setSearch}
