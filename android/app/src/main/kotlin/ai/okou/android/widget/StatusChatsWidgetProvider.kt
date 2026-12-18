@@ -30,17 +30,12 @@ import kotlinx.coroutines.launch
 
 internal enum class StatusChatsWidgetSize {
     Size2x2,
-    Size4x2,
-    SizeLarge,
+    SizeList,
 }
 
 internal fun selectStatusChatsWidgetSize(widthDp: Int, heightDp: Int): StatusChatsWidgetSize {
-    if (widthDp <= 0 && heightDp <= 0) return StatusChatsWidgetSize.Size4x2
-    return when {
-        heightDp >= 180 && widthDp >= 220 -> StatusChatsWidgetSize.SizeLarge
-        widthDp >= 220 -> StatusChatsWidgetSize.Size4x2
-        else -> StatusChatsWidgetSize.Size2x2
-    }
+    if (widthDp <= 0 && heightDp <= 0) return StatusChatsWidgetSize.SizeList
+    return if (widthDp >= 220) StatusChatsWidgetSize.SizeList else StatusChatsWidgetSize.Size2x2
 }
 
 internal fun formatWidgetClockTime(context: Context, millis: Long): String =
@@ -151,8 +146,7 @@ internal fun buildStatusChatsLayout(
     }
     return when (size) {
         StatusChatsWidgetSize.Size2x2 -> buildSmallLayout(context, snapshot)
-        StatusChatsWidgetSize.Size4x2 -> buildMediumLayout(context, snapshot, nowMillis)
-        StatusChatsWidgetSize.SizeLarge -> buildLargeLayout(context, snapshot, nowMillis)
+        StatusChatsWidgetSize.SizeList -> buildListLayout(context, snapshot, nowMillis)
     }
 }
 
@@ -184,7 +178,6 @@ private fun buildSmallLayout(
                 widgetEntryPendingIntent(
                     context,
                     AppEntryAction.OpenChat(snapshot.userId, snapshot.workspaceId, lead.threadId),
-                    slotOffset = 2,
                 ),
             )
         } else {
@@ -204,32 +197,29 @@ private fun buildSmallLayout(
         }
     }
 
-private fun RemoteViews.bindUnifiedHeader(
+private fun RemoteViews.bindCompactHeader(
     context: Context,
     snapshot: StatusChatsWidgetSnapshot,
 ) {
     val isBusy = snapshot.unreadCount > 0 || snapshot.workingCount > 0
     if (isBusy) {
+        val clockTime = formatWidgetClockTime(context, snapshot.updatedAtMillis)
         setTextViewText(
             R.id.widget_sc_header_title,
             formatWidgetBusySummary(context, snapshot.unreadCount, snapshot.workingCount),
         )
-        setTextViewText(
-            R.id.widget_sc_header_subtitle,
-            context.getString(
-                R.string.widget_updated_at,
-                formatWidgetClockTime(context, snapshot.updatedAtMillis),
-            ),
+        setTextViewText(R.id.widget_sc_header_time, clockTime)
+        setContentDescription(
+            R.id.widget_sc_header_time,
+            context.getString(R.string.widget_updated_at, clockTime),
         )
+        setViewVisibility(R.id.widget_sc_header_time, View.VISIBLE)
     } else {
         setTextViewText(
             R.id.widget_sc_header_title,
             context.getString(R.string.widget_prompt_placeholder),
         )
-        setTextViewText(
-            R.id.widget_sc_header_subtitle,
-            context.getString(R.string.widget_nothing_running),
-        )
+        setViewVisibility(R.id.widget_sc_header_time, View.GONE)
     }
     setOnClickPendingIntent(R.id.widget_sc_header, widgetOpenAppPendingIntent(context))
     setOnClickPendingIntent(
@@ -238,104 +228,13 @@ private fun RemoteViews.bindUnifiedHeader(
     )
 }
 
-private fun buildMediumLayout(
+private fun buildListLayout(
     context: Context,
     snapshot: StatusChatsWidgetSnapshot,
     nowMillis: Long,
 ): RemoteViews =
-    RemoteViews(context.packageName, R.layout.widget_status_chats_4x2).apply {
-        bindUnifiedHeader(context, snapshot)
-        if (snapshot.chats.isEmpty()) {
-            setViewVisibility(R.id.widget_sc_row_0, View.GONE)
-            setViewVisibility(R.id.widget_sc_row_1, View.GONE)
-            setViewVisibility(R.id.widget_sc_empty, View.VISIBLE)
-            setOnClickPendingIntent(
-                R.id.widget_sc_empty,
-                widgetEntryPendingIntent(context, AppEntryAction.NewChat),
-            )
-        } else {
-            setViewVisibility(R.id.widget_sc_empty, View.GONE)
-            bindInlineRow(
-                context = context,
-                snapshot = snapshot,
-                row = snapshot.chats.getOrNull(0),
-                nowMillis = nowMillis,
-                slotOffset = 0,
-                rootId = R.id.widget_sc_row_0,
-                draftId = R.id.widget_sc_row_0_draft,
-                titleId = R.id.widget_sc_row_0_title,
-                unreadDotId = R.id.widget_sc_row_0_unread_dot,
-                runningId = R.id.widget_sc_row_0_running,
-                timeId = R.id.widget_sc_row_0_time,
-            )
-            bindInlineRow(
-                context = context,
-                snapshot = snapshot,
-                row = snapshot.chats.getOrNull(1),
-                nowMillis = nowMillis,
-                slotOffset = 1,
-                rootId = R.id.widget_sc_row_1,
-                draftId = R.id.widget_sc_row_1_draft,
-                titleId = R.id.widget_sc_row_1_title,
-                unreadDotId = R.id.widget_sc_row_1_unread_dot,
-                runningId = R.id.widget_sc_row_1_running,
-                timeId = R.id.widget_sc_row_1_time,
-            )
-        }
-    }
-
-private fun RemoteViews.bindInlineRow(
-    context: Context,
-    snapshot: StatusChatsWidgetSnapshot,
-    row: WidgetChatRow?,
-    nowMillis: Long,
-    slotOffset: Int,
-    rootId: Int,
-    draftId: Int,
-    titleId: Int,
-    unreadDotId: Int,
-    runningId: Int,
-    timeId: Int,
-) {
-    if (row == null) {
-        setViewVisibility(rootId, View.GONE)
-        return
-    }
-    setViewVisibility(rootId, View.VISIBLE)
-    setViewVisibility(draftId, if (row.hasDraft) View.VISIBLE else View.GONE)
-    setTextViewText(titleId, styledRowTitle(row))
-    setViewVisibility(
-        unreadDotId,
-        if (row.state == WidgetChatState.Unread) View.VISIBLE else View.GONE,
-    )
-    setViewVisibility(
-        runningId,
-        if (row.state == WidgetChatState.Working) View.VISIBLE else View.GONE,
-    )
-    if (row.state == WidgetChatState.Idle) {
-        val timeText = formatWidgetRowTime(context, row.sortAtMillis, nowMillis)
-        setTextViewText(timeId, timeText)
-        setViewVisibility(timeId, if (timeText.isNotEmpty()) View.VISIBLE else View.GONE)
-    } else {
-        setViewVisibility(timeId, View.GONE)
-    }
-    setOnClickPendingIntent(
-        rootId,
-        widgetEntryPendingIntent(
-            context,
-            AppEntryAction.OpenChat(snapshot.userId, snapshot.workspaceId, row.threadId),
-            slotOffset = slotOffset,
-        ),
-    )
-}
-
-private fun buildLargeLayout(
-    context: Context,
-    snapshot: StatusChatsWidgetSnapshot,
-    nowMillis: Long,
-): RemoteViews =
-    RemoteViews(context.packageName, R.layout.widget_status_chats_large).apply {
-        bindUnifiedHeader(context, snapshot)
+    RemoteViews(context.packageName, R.layout.widget_status_chats_list).apply {
+        bindCompactHeader(context, snapshot)
         if (snapshot.chats.isEmpty()) {
             setViewVisibility(R.id.widget_sc_list, View.GONE)
             setViewVisibility(R.id.widget_sc_empty, View.VISIBLE)
@@ -397,14 +296,7 @@ internal fun buildStatusChatsRemoteViews(
                 SizeF(220f, 110f) to
                     buildStatusChatsLayout(
                         context,
-                        StatusChatsWidgetSize.Size4x2,
-                        snapshot,
-                        nowMillis,
-                    ),
-                SizeF(220f, 180f) to
-                    buildStatusChatsLayout(
-                        context,
-                        StatusChatsWidgetSize.SizeLarge,
+                        StatusChatsWidgetSize.SizeList,
                         snapshot,
                         nowMillis,
                     ),
