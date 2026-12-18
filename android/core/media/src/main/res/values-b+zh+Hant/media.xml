@@ -21,7 +21,9 @@
     <string name="artifact_image_unavailable">圖片無法使用</string>
     <string name="artifact_image_zoom_in">放大</string>
     <string name="artifact_image_zoom_out">縮小</string>
+    <string name="artifact_mute">靜音</string>
     <string name="artifact_next_item">下一項</string>
+    <string name="artifact_no_audio_track">無音軌</string>
     <string name="artifact_open_denied">無法開啟此檔案。</string>
     <string name="artifact_open_failed">無法準備開啟此檔案。</string>
     <string name="artifact_open_no_app">沒有可開啟此檔案的應用程式。</string>
@@ -32,6 +34,8 @@
     <string name="artifact_pdf_loading">正在載入 PDF…</string>
     <string name="artifact_play">播放</string>
     <string name="artifact_play_media">媒體播放</string>
+    <string name="artifact_playback_speed">播放速度，%1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · 正常</string>
     <string name="artifact_presentation">簡報</string>
     <string name="artifact_preview_collapse">縮回預覽</string>
     <string name="artifact_preview_expand">展開預覽</string>
@@ -52,6 +56,7 @@
     <string name="artifact_share_file">分享檔案</string>
     <string name="artifact_share_image">分享圖片</string>
     <string name="artifact_share_preparing">正在準備分享…</string>
+    <string name="artifact_unmute">取消靜音</string>
     <string name="artifact_video">影片</string>
     <string name="artifact_view_source">查看來源對話</string>
     <string name="inline_video_loading">正在載入影片</string>

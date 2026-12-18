@@ -5,8 +5,10 @@ import ai.okou.android.core.media.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -24,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -41,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -49,7 +53,13 @@ import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 
-val VideoControlsBarHeight = 72.dp
+val VideoControlsBarHeight = 112.dp
+val VideoSingleRowControlsBarHeight = 72.dp
+private val VideoSingleRowMinWidth = 480.dp
+
+fun videoControlsReservedHeight(availableWidth: Dp): Dp =
+    if (availableWidth >= VideoSingleRowMinWidth) VideoSingleRowControlsBarHeight
+    else VideoControlsBarHeight
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -65,6 +75,8 @@ fun VideoViewerPage(
     chrome: ViewerPageChrome = ViewerPageChrome(),
     playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
+    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
+    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
 ) {
     val thumbnail = source.thumbnail
     val localFileState = source.localFileState
@@ -102,6 +114,8 @@ fun VideoViewerPage(
                 val failed = currentContent
                 if (failed != null) failedRead = failed else failedWithoutRemote = true
             },
+            playbackSpeed = playbackSpeed,
+            muted = muted,
         )
 
     val localPosterPainter = readableLocal?.let { file ->
@@ -262,21 +276,26 @@ fun VideoViewerPage(
             chrome.edgeOverlay?.invoke(this)
         }
 
-        Box(
+        BoxWithConstraints(
             Modifier.fillMaxWidth()
-                .heightIn(min = VideoControlsBarHeight)
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag("artifact_video_controls"),
             contentAlignment = Alignment.Center,
         ) {
-            if (hasPlayableSource && failureLabel == null) {
-                MediaPlaybackControlBar(
-                    controller = controller,
-                    active = active && !paging,
-                    showBuffering = preparingSpinner,
-                    bufferingTag = "artifact_video_buffering",
-                )
+            Box(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = videoControlsReservedHeight(maxWidth))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hasPlayableSource && failureLabel == null) {
+                    MediaPlaybackControlBar(
+                        controller = controller,
+                        active = active && !paging,
+                        showBuffering = preparingSpinner,
+                        bufferingTag = "artifact_video_buffering",
+                    )
+                }
             }
         }
     }

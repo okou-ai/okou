@@ -21,7 +21,9 @@
     <string name="artifact_image_unavailable">Imagem indisponível</string>
     <string name="artifact_image_zoom_in">Ampliar</string>
     <string name="artifact_image_zoom_out">Reduzir</string>
+    <string name="artifact_mute">Silenciar</string>
     <string name="artifact_next_item">Próximo item</string>
+    <string name="artifact_no_audio_track">Sem faixa de áudio</string>
     <string name="artifact_open_denied">Não foi possível abrir este arquivo.</string>
     <string name="artifact_open_failed">Não foi possível preparar este arquivo para abrir.</string>
     <string name="artifact_open_no_app">Nenhum aplicativo disponível para abrir este arquivo.</string>
@@ -32,6 +34,8 @@
     <string name="artifact_pdf_loading">Carregando PDF…</string>
     <string name="artifact_play">Reproduzir</string>
     <string name="artifact_play_media">Reprodução de mídia</string>
+    <string name="artifact_playback_speed">Velocidade de reprodução, %1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · Normal</string>
     <string name="artifact_presentation">Apresentação</string>
     <string name="artifact_preview_collapse">Recolher prévia</string>
     <string name="artifact_preview_expand">Expandir prévia</string>
@@ -52,6 +56,7 @@
     <string name="artifact_share_file">Compartilhar arquivo</string>
     <string name="artifact_share_image">Compartilhar imagem</string>
     <string name="artifact_share_preparing">Preparando compartilhamento…</string>
+    <string name="artifact_unmute">Reativar som</string>
     <string name="artifact_video">Vídeo</string>
     <string name="artifact_view_source">Ver conversa de origem</string>
     <string name="inline_video_loading">Carregando vídeo…</string>
