@@ -164,6 +164,7 @@ class ToolPaneFeedbackTest {
         compose.runOnIdle { interactive.value = true }
         compose.runOnIdle { assertFalse(announcements.contains(42L)) }
     }
+
     private fun readNoticePair() =
         PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed) to
             PaneReadNotice(2, UiR.string.connector_accounts_failed)
