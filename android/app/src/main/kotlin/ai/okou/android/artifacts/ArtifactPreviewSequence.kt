@@ -17,8 +17,10 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
@@ -585,8 +587,15 @@ private fun ArtifactPreviewSequenceContent(
                                 if (isStandalone) {
                                     val mediaOpened = rememberArtifactMediaOpened()
                                     val mediaPosition = rememberArtifactMediaPosition()
-                                    remember(mediaOpened, mediaPosition) {
-                                        ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                                    val mediaSpeed = rememberArtifactMediaSpeed()
+                                    val mediaMuted = rememberArtifactMediaMuted()
+                                    remember(mediaOpened, mediaPosition, mediaSpeed, mediaMuted) {
+                                        ArtifactPreviewMediaState(
+                                            mediaOpened,
+                                            mediaPosition,
+                                            mediaSpeed,
+                                            mediaMuted,
+                                        )
                                     }
                                 } else {
                                     remember(visit, entry.source) {

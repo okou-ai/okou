@@ -21,7 +21,9 @@
     <string name="artifact_image_unavailable">画像を利用できません</string>
     <string name="artifact_image_zoom_in">拡大</string>
     <string name="artifact_image_zoom_out">縮小</string>
+    <string name="artifact_mute">ミュート</string>
     <string name="artifact_next_item">次の項目</string>
+    <string name="artifact_no_audio_track">音声トラックなし</string>
     <string name="artifact_open_denied">このファイルを開けませんでした。</string>
     <string name="artifact_open_failed">このファイルを開く準備ができませんでした。</string>
     <string name="artifact_open_no_app">このファイルを開けるアプリがありません。</string>
@@ -32,6 +34,8 @@
     <string name="artifact_pdf_loading">PDF を読み込み中…</string>
     <string name="artifact_play">再生</string>
     <string name="artifact_play_media">メディア再生</string>
+    <string name="artifact_playback_speed">再生速度、%1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · 標準</string>
     <string name="artifact_presentation">プレゼンテーション</string>
     <string name="artifact_preview_collapse">プレビューを縮小</string>
     <string name="artifact_preview_expand">プレビューを拡大</string>
@@ -52,6 +56,7 @@
     <string name="artifact_share_file">ファイルを共有</string>
     <string name="artifact_share_image">画像を共有</string>
     <string name="artifact_share_preparing">共有の準備中…</string>
+    <string name="artifact_unmute">ミュート解除</string>
     <string name="artifact_video">動画</string>
     <string name="artifact_view_source">元の会話を表示</string>
     <string name="inline_video_loading">動画を読み込み中…</string>

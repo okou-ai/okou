@@ -9,8 +9,10 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactWebScroll
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -153,6 +155,8 @@ fun ArtifactPreviewViewportBody(
         ArtifactPreviewMode.Video -> {
             val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
             val position = mediaState?.position ?: rememberArtifactMediaPosition()
+            val speed = mediaState?.speed ?: rememberArtifactMediaSpeed()
+            val muted = mediaState?.muted ?: rememberArtifactMediaMuted()
             VideoViewerPage(
                 source = source,
                 description = description,
@@ -165,6 +169,8 @@ fun ArtifactPreviewViewportBody(
                 chrome = chrome,
                 playerOpened = opened,
                 playbackPosition = position,
+                playbackSpeed = speed,
+                muted = muted,
             )
         }
         ArtifactPreviewMode.Pdf -> {

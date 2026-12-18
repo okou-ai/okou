@@ -224,15 +224,38 @@ access revocation) and the
   `Couldn’t load preview` on errors).
 - **Shared playback bar (video & audio):** Play/Pause (`play_arrow` / `pause`,
   replaying from start after completion), scrubbing progress slider (without
-  triggering pager swipes), and tabular elapsed/total time. Ring Play/Pause
-  with a circular spinner after `250ms` of buffering instead of swapping the
-  bar out.
+  triggering pager swipes), tabular elapsed/total time, playback speed selector,
+  and player-level mute (`volume_up` / `volume_off`). Ring Play/Pause with a
+  circular spinner after `250ms` of buffering instead of swapping the bar out.
+  - *Playback speed:* A `TextButton` (`labelLarge` with tabular digits, at least
+    `48 × 48dp` touch target) shows the active rate (`0.5x`, `0.75x`, `1x`,
+    `1.25x`, `1.5x`, `2x`) and opens the shared anchored action menu with
+    radio selection (`1x` labeled `Normal`, trailing `check`) while preserving
+    audio pitch. Uses `OnSurfaceVariant` at `1x` and `Primary` when a
+    non-default rate is active
+    ([color exceptions](../shared/foundations.md#color-exceptions)).
+  - *Mute:* A standard `IconButton` toggles player-level mute without changing
+    system media volume. Once media tracks resolve and no audio track is
+    present, keep the button in place as a disabled `volume_off` control
+    announcing `No audio track`.
+  - *Responsive layout:* Use a single-row bar when the width leaves at least
+    `160dp` for the progress slider (such as wide detail panes and short
+    landscape windows); use a two-row bar on portrait phones (full-width slider
+    above Play/Pause, time, speed, and mute); and place elapsed/total time on
+    its own row below the controls when narrow windows and large font scales
+    (such as `320dp` at `200%`) would crowd the action row. Measure layout mode
+    from reserved time and speed widths so mounting the player or showing the
+    buffering indicator never jumps the bar height.
 - **Playback lifecycle:** Inline/attachment video tiles start playing
   immediately on tap; catalog, search, resource, card, swiped-neighbor, and
   foreground-resumed videos open paused on the poster without fetching remote
-  video bytes until Play. Pause automatically on audio focus loss, headphone
+  video bytes until Play. Speed and mute controls stay visible and usable before
+  Play so users can pre-mute or pre-select speed without a layout shift when
+  playback starts. Pause automatically on audio focus loss, headphone
   disconnect, page swipe, or backgrounding; keep one active player on the
-  settled page and preserve visit position.
+  settled page and preserve per-item visit position, speed, and mute across
+  pager swipes, configuration changes, and URL renewal (resetting on a fresh
+  preview visit without leaking mute across items in a mixed sequence).
 
 ### PDF viewer
 
@@ -273,5 +296,8 @@ presentation).
   boundary gesture handoff, recursive archive (`.zip`/`.tar`/`.tar.gz`/`.tgz`)
   drill-down and cleanup, and Markdown single-level overlay chaining.
 - Verify image zoom/TalkBack custom actions, video paused-on-entry vs.
-  immediate inline Play, PDF password/link confirmation, presentation
-  isolation, and pulsing vs. reduced-motion media skeletons.
+  immediate inline Play, playback speed menu (`0.5x–2x`), player-level mute
+  (including pre-play toggle, per-item persistence across pager swipes, and
+  disabled `No audio track` state on audio-less videos), single-row vs.
+  two-row vs. `320dp`/`200%` control-bar reflow, PDF password/link confirmation,
+  presentation isolation, and pulsing vs. reduced-motion media skeletons.
