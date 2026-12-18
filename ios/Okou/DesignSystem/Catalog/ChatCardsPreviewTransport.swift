@@ -74,8 +74,16 @@
     }
 
     private func existingCardsResponseJSON(url: URL, segments: [String], host: String) -> String? {
+      if segments == ["mail", "drafts", "send"], request.httpMethod == "POST" {
+        return mailDraftBatchSendJSON(host: host)
+      }
       if segments.count >= 3, segments[0] == "mail", segments[1] == "drafts" {
         return mailDraftJSON(id: segments[2], isSend: segments.last == "send", host: host)
+      }
+      if segments.count == 4, segments[0] == "mail", segments[1] == "batches",
+        segments[3] == "review"
+      {
+        return mailDraftBatchReviewNDJSON(host: host)
       }
       if segments.count == 3, segments[0] == "mail", segments[1] == "batches" {
         return mailDraftBatchJSON(host: host)
@@ -169,6 +177,33 @@
         return "{\"mailDraftId\":\"\(id)\",\"provider\":\"\(provider)\",\"status\":\"\(status)\"}"
       }
       return "{\"title\":\"Batch email\",\"drafts\":[\(members.joined(separator: ","))]}"
+    }
+
+    private func mailDraftBatchReviewNDJSON(host: String) -> String {
+      let members = [
+        ("75000000-0000-4000-8000-000000000041", "gmail"),
+        ("75000000-0000-4000-8000-000000000042", "outlook")
+      ]
+      return members.map { id, provider in
+        let status = Self.states.withLock { $0[host]?[id] ?? "draft" }
+        return """
+          {"mailDraftId":"\(id)","draft":{"provider":"\(provider)","to":["design@okou.ai","ios@okou.ai"],"cc":["pm@okou.ai"],"bcc":[],"subject":"iOS Chat Cards & Scheme A Approval Sheet Review","accessStatus":"ready","status":"\(status)","detailAvailable":true}}
+          """
+      }.joined(separator: "\n") + "\n"
+    }
+
+    private func mailDraftBatchSendJSON(host: String) -> String {
+      let ids = [
+        "75000000-0000-4000-8000-000000000041",
+        "75000000-0000-4000-8000-000000000042"
+      ]
+      Self.states.withLock { map in
+        for id in ids { map[host, default: [:]][id] = "sent" }
+      }
+      let items = ids.map { id in
+        "{\"mailDraftId\":\"\(id)\",\"outcome\":\"sent\"}"
+      }
+      return "{\"results\":[\(items.joined(separator: ","))]}"
     }
 
     private func permissionMetadataJSON(slug: String) -> String {

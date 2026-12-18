@@ -2951,20 +2951,37 @@ describe("Active chat Run Gmail drafts", () => {
       ).toBe(1);
     }
 
-    // Web reads see queued status; iOS reads receive sending via response transform.
+    // Web and iOS > 0.107.1 see queued status; older iOS reads receive sending via transform.
     await expect(draftOf(actor, linkedIds[1]!)).resolves.toMatchObject({
       status: "queued",
     });
-    const iosDraft = await rawRequest(`/api/mail/drafts/${linkedIds[1]!}`, {
-      headers: {
-        ...as(actor),
-        "X-Client-Type": "iOS",
-        "X-Client-Version": "0.88.0",
+    const iosLegacyDraft = await rawRequest(
+      `/api/mail/drafts/${linkedIds[1]!}`,
+      {
+        headers: {
+          ...as(actor),
+          "X-Client-Type": "iOS",
+          "X-Client-Version": "0.107.1",
+        },
       },
-    });
-    expect(iosDraft.status).toBe(200);
-    expect(iosDraft.body).toMatchObject({
+    );
+    expect(iosLegacyDraft.status).toBe(200);
+    expect(iosLegacyDraft.body).toMatchObject({
       mailDraft: { status: "sending" },
+    });
+    const iosQueuedDraft = await rawRequest(
+      `/api/mail/drafts/${linkedIds[1]!}`,
+      {
+        headers: {
+          ...as(actor),
+          "X-Client-Type": "iOS",
+          "X-Client-Version": "0.108.0",
+        },
+      },
+    );
+    expect(iosQueuedDraft.status).toBe(200);
+    expect(iosQueuedDraft.body).toMatchObject({
+      mailDraft: { status: "queued" },
     });
 
     const webBatch = await accept(
@@ -2988,18 +3005,18 @@ describe("Active chat Run Gmail drafts", () => {
       "queued",
     ]);
 
-    const iosBatch = await rawRequest(
+    const iosLegacyBatch = await rawRequest(
       `/api/mail/batches/${createdBatch.body.batchId}`,
       {
         headers: {
           ...as(actor),
           "X-Client-Type": "iOS",
-          "X-Client-Version": "0.88.0",
+          "X-Client-Version": "0.107.1",
         },
       },
     );
-    expect(iosBatch.status).toBe(200);
-    expect(iosBatch.body).toMatchObject({
+    expect(iosLegacyBatch.status).toBe(200);
+    expect(iosLegacyBatch.body).toMatchObject({
       drafts: [
         { status: "sent" },
         { status: "sending" },
@@ -3008,6 +3025,28 @@ describe("Active chat Run Gmail drafts", () => {
         { status: "sending" },
         { status: "sending" },
         { status: "sending" },
+      ],
+    });
+    const iosQueuedBatch = await rawRequest(
+      `/api/mail/batches/${createdBatch.body.batchId}`,
+      {
+        headers: {
+          ...as(actor),
+          "X-Client-Type": "iOS",
+          "X-Client-Version": "0.108.0",
+        },
+      },
+    );
+    expect(iosQueuedBatch.status).toBe(200);
+    expect(iosQueuedBatch.body).toMatchObject({
+      drafts: [
+        { status: "sent" },
+        { status: "queued" },
+        { status: "queued" },
+        { status: "queued" },
+        { status: "queued" },
+        { status: "queued" },
+        { status: "queued" },
       ],
     });
 

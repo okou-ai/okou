@@ -94,6 +94,7 @@ final class ApprovalCardRegistry {
 
   var stateStore: CCState.Store { graph }
   let mailBatchEnabled: Computed<Bool>
+  let mailBounceEnabled: Computed<Bool>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -140,6 +141,10 @@ final class ApprovalCardRegistry {
     mailBatchEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
+    }
+    mailBounceEnabled = Computed { get in
+      guard let featureSwitches else { return false }
+      return try get(featureSwitches).switches?.isEnabled("mailBounceStatus") == true
     }
   }
 
@@ -211,17 +216,24 @@ final class ApprovalCardRegistry {
     _ action: ChatMailDraftBatchAction, batch: ChatMailDraftBatch
   ) -> MailDraftBatchStore {
     let key = action.batchID
+    let memberIDs = Set(batch.drafts.map { $0.mailDraftId.lowercased() })
     let cards = batch.drafts.map { resolveMailDraft($0.mailDraftId) }
     return mailDraftBatches.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftBatchStore(
-          action: action, title: batch.title, cards: cards, graph: graph,
-          enabled: mailBatchEnabled,
+          action: action, title: batch.title, cards: cards, client: client, graph: graph,
+          enabled: mailBatchEnabled, didFail: didFail,
           didBeginOperation: { [weak self] card in self?.mailDraftBatches.retain(card, for: key) },
-          didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) })
+          didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) },
+          didChangeBatch: { [weak self] in self?.invalidateMailBatchLinks(ids: memberIDs) })
       },
       activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  private func invalidateMailBatchLinks(ids: Set<String>?) {
+    guard !closed else { return }
+    for link in mailDraftBatchLinks.liveCards() { link.invalidate(ids: ids) }
   }
 
   private var allowsMailBatchReads: Bool {
@@ -235,9 +247,10 @@ final class ApprovalCardRegistry {
   func refreshMailDrafts(ids: Set<String>? = nil) async {
     guard !closed else { return }
     let normalized = ids.map { Set($0.map { $0.lowercased() }) }
-    for link in mailDraftBatchLinks.liveCards() { link.invalidate(ids: normalized) }
+    invalidateMailBatchLinks(ids: normalized)
     let cards = mailDrafts.liveCards().filter {
-      $0.isActive && $0.hasDemand && (normalized == nil || normalized?.contains($0.id) == true)
+      $0.isActive && ($0.hasDemand || $0.hasReview)
+        && (normalized == nil || normalized?.contains($0.id) == true)
     }
     await withTaskGroup(of: Void.self) { group in
       for card in cards { group.addTask { await card.invalidate() } }
