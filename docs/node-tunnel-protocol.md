@@ -8,7 +8,9 @@ and `node.v3.presence.v1`. Grouped sessions additionally require
 Ably channel returned by registration. The API verifies endpoint ownership,
 issues endpoint-bound tickets and authorizes single-use interactive pairings.
 The host can register and serve requests without a Pipe Worker or a
-rendezvous socket. Changes to the registration mode require a fresh generation.
+rendezvous socket. Shared Nodes can also maintain an independent V2 socket.
+Each caller selects their own transport, regardless of the owner's switch.
+Changes to the registration mode require a fresh generation.
 
 The browser and CLI keep separate sessions for each transport. A V3 client
 uses iroh with ALPN `okou/tunnel/3`, directly or via an authenticated iroh

@@ -29,6 +29,7 @@ declare const __CLI_VERSION__: string;
 // open gives up after 90 s, the legacy pipe's pairing timeout.
 const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
 // Renew once a minute before expiry. A failed renewal leaves open streams intact.
+const V2_RENEW_RETRY_MS = 15_000;
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
@@ -246,7 +247,13 @@ export async function openCliTunnel(options: {
   if (runId && session.welcome.kind !== "sandbox") {
     await recordComputer(runId, options.connectionId);
   }
-  return manageTunnel(session, issued, authorize, options.log);
+  return manageTunnel(
+    session,
+    issued,
+    authorize,
+    options.log,
+    V2_RENEW_RETRY_MS,
+  );
 }
 
 function manageTunnel(
@@ -254,6 +261,7 @@ function manageTunnel(
   issued: NodeTunnelTicket,
   renew: () => Promise<NodeTunnelTicket>,
   log?: (message: string) => void,
+  retryMs?: number,
 ): CliTunnel {
   let ticket = issued.ticket;
   let renewal: ReturnType<typeof setTimeout> | null = null;
@@ -280,6 +288,10 @@ function manageTunnel(
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
+        if (retryMs !== undefined) {
+          renewal = setTimeout(renewTicket, retryMs);
+          renewal.unref();
+        }
       });
   }
   scheduleFromExpiry(issued.ticketExp);

@@ -8,6 +8,7 @@ import {
   v3HostCapabilities,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
@@ -366,7 +367,12 @@ const registrationCapabilities$ = command(
     const capabilities = advertised.filter((name) => {
       return name !== NODE_RENDEZVOUS_CAPABILITY;
     });
-    if (!supportsTunnelV3(capabilities)) {
+    // A shared Node serves callers with independent transport selections.
+    // The owner's switch cannot remove another caller's V2 registration.
+    if (
+      !supportsTunnelV3(capabilities) ||
+      capabilities.includes(REMOTE_SHARE_CAPABILITY)
+    ) {
       return capabilities;
     }
     const flags = await set(

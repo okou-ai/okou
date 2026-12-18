@@ -2951,3 +2951,34 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     let _ = proxy_task.await;
     let _ = upstream_relay.shutdown().await;
 }
+
+#[tokio::test]
+async fn desktop_keeps_v2_ready_when_the_iroh_identity_is_unreadable() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".okou");
+    std::fs::create_dir(&config).unwrap();
+    let key = config.join("iroh-identity.key");
+    std::fs::write(&key, b"invalid").unwrap();
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.0.0-test",
+            "--dev-ticket-keys",
+        ])
+        .arg(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/node-tunnel/tickets.json"),
+        )
+        .env("HOME", home.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    let ready: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(ready["protocol"], json!({"min":2,"max":2}));
+    assert!(ready.get("tunnelV3Version").is_none());
+    assert!(ready.get("endpointId").is_none());
+    assert_eq!(std::fs::read(&key).unwrap(), b"invalid");
+}

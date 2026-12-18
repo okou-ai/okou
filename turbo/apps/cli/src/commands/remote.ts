@@ -90,7 +90,7 @@ async function readDirectory(inspect?: string) {
     return {
       id,
       serviceSessions: item.serviceSessions,
-      v3: item.tunnelV3Enabled === true,
+      v3: item.tunnelV3Enabled,
       supportsTunnelV3: item.supportsTunnelV3,
       software: item.software,
       kind: connection.kind,

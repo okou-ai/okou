@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import { answerNode } from "@okouai/core/node-tunnel/trickle";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
@@ -501,10 +503,16 @@ export const acquireControl$ = command(
         return connection.id === connectionId;
       });
     });
+    if (!targetDevice) {
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (features[FeatureSwitchKey.NodeTunnelV3])
+        throw new Error("Selected tunnel transport unavailable");
+      return;
+    }
     if (
-      !targetDevice ||
-      (targetDevice.tunnelV3Enabled &&
-        !(targetDevice.supportsTunnelV3 && targetDevice.serviceSessions))
+      targetDevice.tunnelV3Enabled &&
+      !(targetDevice.supportsTunnelV3 && targetDevice.serviceSessions)
     ) {
       throw new Error("Selected tunnel transport unavailable");
     }
