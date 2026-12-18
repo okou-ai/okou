@@ -1,0 +1,92 @@
+name: Isolated iOS simulator routing replay
+on:
+  push:
+    branches: [ci/ios-routing-replay-57631]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.repository == 'okou-ai/okou' && github.actor_id == '1206841' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [idle, offline, startup, assertion]
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: write
+    env:
+      SCENARIO: ${{ matrix.scenario }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /ios/scripts/replay-dispatch.py
+            /ios/scripts/select-simulator-runner.py
+          sparse-checkout-cone-mode: false
+      - name: Offer fixture
+        id: offer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_SIMULATOR_RUNNER_ID: "21"
+        run: |
+          python3 -I ios/scripts/replay-dispatch.py offer
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/ios-queue-commit"
+      - name: Grant the acknowledged worker permission to start
+        if: steps.offer.outputs.child != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-simulator-grant-${{ steps.offer.outputs.child }}
+          path: ${{ runner.temp }}/ios-queue-commit
+          if-no-files-found: error
+          retention-days: 1
+      - name: Observe terminal worker outcome
+        id: finish
+        if: steps.offer.outputs.child != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_SIMULATOR_RUN: ${{ steps.offer.outputs.child }}
+        run: python3 -I ios/scripts/replay-dispatch.py finish
+      - name: Download idle fixture evidence
+        if: steps.finish.outputs.route == 'mini'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ios-mini-${{ github.sha }}-${{ github.run_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.offer.outputs.child }}
+          path: ${{ runner.temp }}/mini
+      - name: Check expected routing
+        id: expect
+        env:
+          CHILD_ID: ${{ steps.offer.outputs.child }}
+          ROUTE: ${{ steps.finish.outputs.route || steps.offer.outputs.route }}
+        run: |
+          set -euo pipefail
+          case "$SCENARIO:$ROUTE" in
+            idle:mini)
+              cd "$RUNNER_TEMP/mini"
+              [[ "$(<identity)" == "$GITHUB_RUN_ID $GITHUB_SHA $CHILD_ID" ]]
+              jq -e '.testInputSha256 and .toolchain' test-inputs.json >/dev/null ;;
+            offline:hosted|startup:hosted) ;;
+            assertion:blocked) ;;
+            *) exit 1 ;;
+          esac
+          echo "Confirmed route $SCENARIO -> $ROUTE"
+  hosted:
+    needs: replay
+    if: needs.replay.result == 'success'
+    runs-on: xcode-27
+    timeout-minutes: 3
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - name: Verify hosted fallback target and destination
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          xcodebuild -version
+          xcrun simctl list devices available --json | python3 -c 'import json, sys; assert any(d["name"] == "iPhone 18 Pro" for d in json.load(sys.stdin)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"])'
