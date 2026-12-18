@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -464,6 +465,7 @@ fun MediaPlaybackControlBar(
         }
 
     var speedMenuOpen by remember { mutableStateOf(false) }
+    var speedFocused by remember { mutableStateOf(false) }
     var restoreSpeedFocus by remember { mutableStateOf(false) }
     val speedFocusRequester = remember { FocusRequester() }
     LaunchedEffect(interactive) {
@@ -585,11 +587,17 @@ fun MediaPlaybackControlBar(
             else MaterialTheme.colorScheme.primary
         Box {
             TextButton(
-                onClick = { if (interactive) speedMenuOpen = true },
+                onClick = {
+                    if (interactive) {
+                        restoreSpeedFocus = speedFocused
+                        speedMenuOpen = true
+                    }
+                },
                 enabled = active,
                 modifier =
-                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    Modifier.sizeIn(minWidth = reservedSpeedWidth, minHeight = 48.dp)
                         .focusRequester(speedFocusRequester)
+                        .onFocusChanged { speedFocused = it.isFocused }
                         .semantics { contentDescription = speedDescription }
                         .testTag("artifact_media_speed"),
                 colors = ButtonDefaults.textButtonColors(contentColor = speedColor),
@@ -606,7 +614,6 @@ fun MediaPlaybackControlBar(
             val menuVisible = speedMenuOpen && interactive
             fun closeSpeedMenu() {
                 speedMenuOpen = false
-                restoreSpeedFocus = true
             }
             WorkspaceMenu(
                 expanded = menuVisible,

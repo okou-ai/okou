@@ -25,11 +25,18 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -39,7 +46,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
@@ -50,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -119,6 +130,7 @@ class ArtifactMediaControlsRootTest {
         compose.onNodeWithTag("artifact_media_speed").performClick()
         compose.onNodeWithText("1x · Normal").assertIsDisplayed().assertIsSelected()
         compose.onNodeWithText("1.5x").performClick()
+        compose.onNodeWithTag("artifact_media_speed").assertIsNotFocused()
         compose.onNodeWithContentDescription(string(MediaR.string.artifact_mute)).performClick()
         compose
             .onNodeWithContentDescription(string(MediaR.string.artifact_unmute))
@@ -516,6 +528,80 @@ class ArtifactMediaControlsRootTest {
         )
         assertTouchTargetAtLeast48dp(speedTouch.width, speedTouch.height)
         assertTouchTargetAtLeast48dp(muteTouch.width, muteTouch.height)
+    }
+
+    @Test
+    fun speedMenuRestoresKeyboardFocusOnEscapeAndSelectionAndKeepsConstantWidth() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val mediaState = ArtifactPreviewMediaState()
+        val videoSource =
+            MediaVideoSource(
+                stream =
+                    MediaStream(
+                        url = "https://cdn.example.test/keyboard.mp4".toHttpUrl(),
+                        video = true,
+                        cacheKey = "video:keyboard",
+                    ),
+            )
+        val keyboardMode =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) =
+                    inputMode == InputMode.Keyboard
+            }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.setContent {
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalInputModeManager provides keyboardMode,
+                ) {
+                    MaterialTheme {
+                        VideoViewerPage(
+                            source = videoSource,
+                            description = "Keyboard clip",
+                            modifier = Modifier.size(360.dp, 640.dp),
+                            active = true,
+                            paging = false,
+                            autoPlay = false,
+                            playerOpened = mediaState.opened,
+                            playbackPosition = mediaState.position,
+                            playbackSpeed = mediaState.speed,
+                            muted = mediaState.muted,
+                        )
+                    }
+                }
+            }
+
+            val speedButton = compose.onNodeWithTag("artifact_media_speed")
+            val widthAt1x = speedButton.getUnclippedBoundsInRoot().width
+            speedButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            speedButton.assertIsFocused()
+
+            // Escape closes the menu and restores focus to the speed trigger.
+            speedButton.performClick()
+            compose.onNodeWithText("1x · Normal").assertIsDisplayed().assertIsFocused()
+            compose.onNodeWithText("1x · Normal").performKeyInput { pressKey(Key.Escape) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("1x · Normal")).fetchSemanticsNodes().isEmpty()
+            }
+            speedButton.assertIsFocused()
+
+            // Selecting a wider rate (1.25x) restores focus without shifting button width.
+            speedButton.performClick()
+            compose.onNodeWithText("1.25x").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("1x · Normal")).fetchSemanticsNodes().isEmpty()
+            }
+            speedButton.assertIsFocused()
+            assertEquals(widthAt1x, speedButton.getUnclippedBoundsInRoot().width)
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     private fun setMediaContent(content: @androidx.compose.runtime.Composable () -> Unit) {
