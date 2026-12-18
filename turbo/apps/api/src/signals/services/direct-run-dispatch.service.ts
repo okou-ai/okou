@@ -806,14 +806,7 @@ interface PreparedRunDelivery {
   > | null;
 }
 
-interface RunDelivery extends PreparedRunDelivery {
-  readonly resolveFirstPostHandoff: (() => void) | undefined;
-}
-
-function firstOwnerSnapshotScheduler({
-  contextSnapshot,
-  resolveFirstPostHandoff,
-}: RunDelivery) {
+function firstOwnerSnapshotScheduler({ contextSnapshot }: PreparedRunDelivery) {
   if (!contextSnapshot) {
     return null;
   }
@@ -834,10 +827,6 @@ function firstOwnerSnapshotScheduler({
   };
   return {
     schedule,
-    onPostHandoff() {
-      resolveFirstPostHandoff?.();
-      schedule();
-    },
   };
 }
 
@@ -894,7 +883,7 @@ async function resolveFoldedFirstOffer(
   args: {
     readonly target: DirectRunCandidate;
     readonly preference: PlacementPreference | undefined;
-    readonly delivery: RunDelivery;
+    readonly delivery: PreparedRunDelivery;
     readonly body: SerializedDispatch;
     readonly window: DeliveryWindow;
     readonly firstAttempt: boolean;
@@ -969,7 +958,7 @@ const prepareTargetOwnershipAndOffer$ = command(
       readonly target: DirectRunCandidate;
       readonly preference: PlacementPreference | undefined;
       readonly owner: DirectRunTarget | null;
-      readonly delivery: RunDelivery;
+      readonly delivery: PreparedRunDelivery;
       readonly body: SerializedDispatch;
       readonly window: DeliveryWindow;
       readonly firstAttempt: boolean;
@@ -1056,7 +1045,7 @@ const prepareTargetOwnershipAndOffer$ = command(
 );
 
 function resolveTargetDispatchBody(args: {
-  readonly delivery: RunDelivery;
+  readonly delivery: PreparedRunDelivery;
   readonly target: DirectRunCandidate;
   readonly preference: PlacementPreference | undefined;
   readonly window: DeliveryWindow;
@@ -1111,7 +1100,7 @@ function resolveDeliveryWindow(
 }
 
 export const dispatchPreparedRun$ = command(
-  async ({ get, set }, args: RunDelivery, signal: AbortSignal) => {
+  async ({ get, set }, args: PreparedRunDelivery, signal: AbortSignal) => {
     signal.throwIfAborted();
     const input = args.input;
     let owner: DirectRunTarget | null = input.initialOwner;
@@ -1194,8 +1183,7 @@ export const dispatchPreparedRun$ = command(
                 }
               : undefined,
             warmCandidate: ready.warmCandidate ?? args.warmCandidate,
-            resolveFirstPostHandoff:
-              snapshot?.onPostHandoff ?? args.resolveFirstPostHandoff,
+            resolveFirstPostHandoff: snapshot?.schedule,
           },
           signal,
         );

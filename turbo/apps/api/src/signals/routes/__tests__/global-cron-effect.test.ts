@@ -4936,6 +4936,7 @@ describe("Morning Brief dispatch", () => {
         context,
         routes: [
           ...cronProactiveRoutes,
+          ...cronProjectChatEventSearchRoutes,
           ...cronCompactChatThreadSnapshotsRoutes,
         ],
         isolatePg: true,
@@ -4956,6 +4957,12 @@ describe("Morning Brief dispatch", () => {
       const removed = await chats.createThread(actor, { model: null });
       await expect(compact()).resolves.toMatchObject({ scopes: 1 });
       await dispatchMorningBrief();
+      await accept(
+        operator(cronProjectChatEventSearchContract).project({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
       createRouteMocks(context).clerk.session(
         member.userId,
         member.orgId,

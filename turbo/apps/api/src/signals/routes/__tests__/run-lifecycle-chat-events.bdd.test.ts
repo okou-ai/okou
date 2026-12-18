@@ -5,6 +5,7 @@ import {
   chatSearchContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { cronProjectChatEventSearchContract } from "@okouai/api-contracts/contracts/cron";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -33,12 +34,13 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
+import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersStartupRoutes } from "../runners-startup";
@@ -100,6 +102,10 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: chatThreadRoutes,
   })(chatSearchContract);
+  const cronSearchClient = setupAppWithRoutes({
+    context,
+    routes: cronProjectChatEventSearchRoutes,
+  })(cronProjectChatEventSearchContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -932,14 +938,27 @@ describe("run-lifecycle-chat-events.bdd", () => {
           );
           await flushWaitUntilForTest();
 
-          const [events, searched] = await Promise.all([
-            listThreadEvents(actor, launched.threadId),
-            searchChat(actor, "authenticated assistant output"),
-          ]);
-
+          const events = await listThreadEvents(actor, launched.threadId);
           const outputs = eventBackedContents(events, launched.runId);
           expect(outputs).toHaveLength(1);
           expect(outputs[0]?.content).toBe("authenticated assistant output");
+
+          for (let pass = 0; pass < 10; pass += 1) {
+            const projected = await accept(
+              cronSearchClient.project({
+                headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+              }),
+              [200],
+            );
+            if (projected.body.threads < 500) {
+              break;
+            }
+          }
+
+          const searched = await searchChat(
+            actor,
+            "authenticated assistant output",
+          );
 
           expect(searched.results).toContainEqual(
             expect.objectContaining({

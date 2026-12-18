@@ -442,33 +442,6 @@ const projectThread$ = command(
   },
 );
 
-/** Publish one bounded batch for the owner whose canonical event just committed. */
-export const projectChatThreadSearch$ = command(
-  async (
-    { set },
-    owner: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly threadId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    const thread = await set(
-      loadProjectionThread$,
-      and(
-        eq(chatThreads.id, owner.threadId),
-        eq(chatThreads.userId, owner.userId),
-        eq(chatThreads.orgId, owner.orgId),
-      ),
-      signal,
-    );
-    if (thread) {
-      await set(projectThreadWithState$, thread, thread, signal);
-    }
-  },
-);
-
 /**
  * Removes a bounded set of derived rows whose canonical thread is gone.
  * A projector racing this cleanup can recreate an orphan after the selection;
