@@ -8,6 +8,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.artifacts.ArchiveFormat
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.ArtifactMediaHost
@@ -46,6 +47,7 @@ import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.artifacts.canOpenOriginalExternally
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.decodeBoundedUtf8Text
+import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.nextZipOverlayId
 import ai.okou.android.artifacts.openDocumentOutputStream
@@ -103,6 +105,8 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -175,7 +179,7 @@ internal fun localFilePreviewKind(
         resolvedType.isAttachmentPdf -> LocalFilePreviewKind.Pdf
         resolvedType.isAttachmentVideo -> LocalFilePreviewKind.Video
         resolvedType.isAttachmentAudio -> LocalFilePreviewKind.Audio
-        resolvedType.isAttachmentZip -> LocalFilePreviewKind.Zip
+        isAttachmentArchive(resolvedType, filename) -> LocalFilePreviewKind.Zip
         isPreviewableDocument(resolvedType, filename) -> LocalFilePreviewKind.Document
         else -> null
     }
@@ -810,7 +814,7 @@ private fun LocalAudioPreviewPage(
             ArtifactReadingPreviewHeader(
                 icon = UiR.drawable.okou_ic_audio_file,
                 title = filename,
-                metadata = attachmentSummary(mediaType, size),
+                metadata = attachmentSummary(mediaType, size, filename),
             ),
         wide = wideDetail,
         saveResult = saveResult,
@@ -1057,7 +1061,7 @@ private fun LocalDocumentPreviewPage(
             ArtifactReadingPreviewHeader(
                 icon = UiR.drawable.okou_ic_description,
                 title = filename,
-                metadata = attachmentSummary(mediaType, size),
+                metadata = attachmentSummary(mediaType, size, filename),
             ),
         wide = wideDetail,
         saveResult = saveResult,
@@ -1115,6 +1119,8 @@ private sealed interface LocalZipLoadState {
 
     data object TooManyEntries : LocalZipLoadState
 
+    data object Unsafe : LocalZipLoadState
+
     data object Invalid : LocalZipLoadState
 
     data class Ready(val file: File, val index: ZipArchiveIndex) : LocalZipLoadState
@@ -1150,24 +1156,35 @@ private fun LocalZipPreviewPage(
                 },
             )
         }
-    LaunchedWhenInteractive(file) {
+    LaunchedWhenInteractive(file, mediaType, filename) {
         when (file) {
             LocalFileState.Loading -> loadState = LocalZipLoadState.Loading
             LocalFileState.Unavailable -> loadState = LocalZipLoadState.Unavailable
             is LocalFileState.Ready -> {
                 loadState = LocalZipLoadState.Loading
+                val format = detectArchiveFormat(mediaType, filename) ?: ArchiveFormat.Zip
                 loadState =
                     withContext(Dispatchers.IO) {
+                        val coroutineContext = currentCoroutineContext()
                         if (!file.file.isFile || !file.file.canRead()) {
                             LocalZipLoadState.Unavailable
                         } else if (file.file.length() > MAX_ZIP_BYTES) {
                             LocalZipLoadState.Oversized
                         } else {
-                            when (val inspected = ZipArchiveReader.inspect(file.file)) {
+                            when (
+                                val inspected =
+                                    ZipArchiveReader.inspect(
+                                        file = file.file,
+                                        format = format,
+                                        checkActive = { coroutineContext.ensureActive() },
+                                    )
+                            ) {
                                 is ZipInspectResult.Ready ->
                                     LocalZipLoadState.Ready(file.file, inspected.index)
                                 ZipInspectResult.Empty -> LocalZipLoadState.Empty
+                                ZipInspectResult.Oversized -> LocalZipLoadState.Oversized
                                 ZipInspectResult.TooManyEntries -> LocalZipLoadState.TooManyEntries
+                                ZipInspectResult.Unsafe -> LocalZipLoadState.Unsafe
                                 ZipInspectResult.Corrupt -> LocalZipLoadState.Invalid
                             }
                         }
@@ -1181,7 +1198,7 @@ private fun LocalZipPreviewPage(
             ArtifactReadingPreviewHeader(
                 icon = UiR.drawable.okou_ic_folder_zip,
                 title = filename,
-                metadata = attachmentSummary(mediaType, size),
+                metadata = attachmentSummary(mediaType, size, filename),
             ),
         wide = wideDetail,
         saveResult = saveResult,
@@ -1225,6 +1242,8 @@ private fun LocalZipPreviewPage(
                         openWithFocusable = interactiveActive,
                     )
                 }
+            LocalZipLoadState.Unsafe ->
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_invalid) }
             LocalZipLoadState.Invalid ->
                 Box(surface) {
                     PreviewStatus(

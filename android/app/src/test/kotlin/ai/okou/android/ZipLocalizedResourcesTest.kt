@@ -31,7 +31,7 @@ class ZipLocalizedResourcesTest {
     fun zipCopyResolvesNonBlankAndLocalizedAcrossAllTwelveAndroidLocales() {
         val expectedEnglish =
             mapOf(
-                ArtifactsR.string.artifact_zip to "ZIP archive",
+                ArtifactsR.string.artifact_zip to "Archive",
                 ArtifactsR.string.artifact_zip_encrypted_label to "Encrypted",
                 ArtifactsR.string.artifact_zip_all_encrypted_notice to
                     "All files in this archive are encrypted and can’t be previewed.",
@@ -40,7 +40,7 @@ class ZipLocalizedResourcesTest {
                 ArtifactsR.string.artifact_zip_empty to "This archive is empty",
                 ArtifactsR.string.artifact_zip_too_large to
                     "Archives over 32 MB can’t be previewed",
-                ArtifactsR.string.artifact_zip_invalid to "Couldn’t open this ZIP archive",
+                ArtifactsR.string.artifact_zip_invalid to "Couldn’t open this archive",
                 ArtifactsR.string.artifact_zip_too_many_entries to
                     "This archive has too many files to preview",
                 R.string.artifact_zip_entry_too_large to "This file is too large to preview",
@@ -48,9 +48,11 @@ class ZipLocalizedResourcesTest {
                 R.string.artifact_zip_entry_load_failed to "Couldn’t open this file",
                 R.string.artifact_zip_back to "Back to archive",
             )
+        val allowedEnglishCognates = setOf("fr-FR" to ArtifactsR.string.artifact_zip)
         val english = resourcesFor("en-US")
         for ((id, label) in expectedEnglish) {
             assertEquals(label, english.getString(id))
+            assertTrue("en-US should omit ZIP wording: $label", "ZIP" !in label)
         }
 
         for (locale in UserPreferencesLocale.entries) {
@@ -59,12 +61,21 @@ class ZipLocalizedResourcesTest {
             val localized = resourcesFor(tag)
             for ((id, englishLabel) in expectedEnglish) {
                 val value = localized.getString(id)
+                val cognateAllowed = (tag to id) in allowedEnglishCognates
                 assertTrue(
                     "$tag ${english.getResourceEntryName(id)}: $value",
-                    value.isNotBlank() && value != englishLabel,
+                    value.isNotBlank() &&
+                        (cognateAllowed || value != englishLabel) &&
+                        "ZIP" !in value,
                 )
             }
         }
+        assertEquals("压缩包", resourcesFor("zh-Hans").getString(ArtifactsR.string.artifact_zip))
+        assertEquals(
+            "无法打开此压缩包",
+            resourcesFor("zh-Hans").getString(ArtifactsR.string.artifact_zip_invalid),
+        )
+        assertEquals("Archive", resourcesFor("fr-FR").getString(ArtifactsR.string.artifact_zip))
     }
 
     @Test

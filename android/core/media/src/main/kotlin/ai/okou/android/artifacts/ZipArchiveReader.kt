@@ -46,6 +46,59 @@ private const val UINT16_MAX = 0xFFFF
 private const val UINT32_MAX = 0xFFFFFFFFL
 private const val STREAM_BUFFER_SIZE = 16 * 1024
 
+enum class ArchiveFormat {
+    Zip,
+    Tar,
+    TarGz,
+}
+
+private val zipArchiveMimeTypes =
+    setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
+
+private val tarArchiveMimeTypes = setOf("application/x-tar", "application/tar")
+
+private val tarGzArchiveMimeTypes =
+    setOf(
+        "application/x-compressed-tar",
+        "application/x-gtar",
+        "application/x-gtar-compressed",
+        "application/tar+gzip",
+        "application/x-tgz",
+    )
+
+private val gzipMimeTypes = setOf("application/gzip", "application/x-gzip")
+
+fun archiveFormatForFilename(filename: String): ArchiveFormat? {
+    val name =
+        filename
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .trim()
+            .lowercase(Locale.ROOT)
+    return when {
+        name.endsWith(".tar.gz") && name.length > ".tar.gz".length -> ArchiveFormat.TarGz
+        name.endsWith(".tgz") && name.length > ".tgz".length -> ArchiveFormat.TarGz
+        name.endsWith(".tar") && name.length > ".tar".length -> ArchiveFormat.Tar
+        name.endsWith(".zip") && name.length > ".zip".length -> ArchiveFormat.Zip
+        else -> null
+    }
+}
+
+fun detectArchiveFormat(contentType: String, filename: String): ArchiveFormat? {
+    val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    val filenameFormat = archiveFormatForFilename(filename)
+    return when {
+        mime in zipArchiveMimeTypes -> ArchiveFormat.Zip
+        mime in tarGzArchiveMimeTypes -> ArchiveFormat.TarGz
+        mime in tarArchiveMimeTypes ->
+            if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Tar
+        mime in gzipMimeTypes ->
+            if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else null
+        mime.isEmpty() || mime == "application/octet-stream" -> filenameFormat
+        else -> null
+    }
+}
+
 enum class ZipEntryKind {
     Image,
     Pdf,
@@ -88,6 +141,7 @@ data class ZipArchiveIndex(
     val totalUncompressedBytes: Long,
     val encryptedCount: Int,
     val charsetName: String,
+    val format: ArchiveFormat = ArchiveFormat.Zip,
 ) {
     val hasSubdirectories: Boolean
         get() = groups.any { !it.isRoot }
@@ -101,7 +155,11 @@ sealed interface ZipInspectResult {
 
     data object Empty : ZipInspectResult
 
+    data object Oversized : ZipInspectResult
+
     data object TooManyEntries : ZipInspectResult
+
+    data object Unsafe : ZipInspectResult
 
     data object Corrupt : ZipInspectResult
 }
@@ -244,6 +302,8 @@ object ZipArchiveReader {
             "opus" to "audio/opus",
             "flac" to "audio/flac",
             "zip" to "application/zip",
+            "tar" to "application/x-tar",
+            "tgz" to "application/gzip",
             "md" to "text/markdown",
             "markdown" to "text/markdown",
             "txt" to "text/plain",
@@ -265,6 +325,7 @@ object ZipArchiveReader {
     private val windowsDrivePrefix = Regex("^[A-Za-z]:")
 
     fun classifyEntry(filename: String): ZipEntryKind {
+        if (archiveFormatForFilename(filename) != null) return ZipEntryKind.Zip
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isEmpty() || ext == filename.lowercase(Locale.ROOT)) {
             return if (filename.lowercase(Locale.ROOT) in extensionlessTextNames) {
@@ -278,13 +339,18 @@ object ZipArchiveReader {
             "pdf" -> ZipEntryKind.Pdf
             in videoExtensions -> ZipEntryKind.Video
             in audioExtensions -> ZipEntryKind.Audio
-            "zip" -> ZipEntryKind.Zip
             in documentExtensions -> ZipEntryKind.Document
             else -> ZipEntryKind.Other
         }
     }
 
     fun mimeTypeForEntry(filename: String): String {
+        when (archiveFormatForFilename(filename)) {
+            ArchiveFormat.Zip -> return "application/zip"
+            ArchiveFormat.Tar -> return "application/x-tar"
+            ArchiveFormat.TarGz -> return "application/gzip"
+            null -> Unit
+        }
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
             extensionMimeTypes[ext]?.let {
@@ -308,7 +374,29 @@ object ZipArchiveReader {
             ZipEntryKind.Other -> MAX_ZIP_ENTRY_EXTRACT_BYTES
         }
 
-    fun inspect(file: File, maxEntries: Int = MAX_ZIP_ENTRIES): ZipInspectResult {
+    fun inspect(
+        file: File,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        format: ArchiveFormat = ArchiveFormat.Zip,
+        checkActive: () -> Unit = {},
+    ): ZipInspectResult {
+        when (format) {
+            ArchiveFormat.Tar ->
+                return TarArchiveReader.inspect(
+                    file = file,
+                    gzip = false,
+                    maxEntries = maxEntries,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.TarGz ->
+                return TarArchiveReader.inspect(
+                    file = file,
+                    gzip = true,
+                    maxEntries = maxEntries,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Zip -> Unit
+        }
         if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
         val scan =
             try {
@@ -379,51 +467,64 @@ object ZipArchiveReader {
                     return if (unsafeCount > 0) ZipInspectResult.Corrupt else ZipInspectResult.Empty
                 }
 
-                val grouped =
-                    byZipName.values
-                        .groupBy { it.directoryPath }
-                        .entries
-                        .sortedWith(
-                            compareBy<Map.Entry<String, List<ZipArchiveEntry>>>(
-                                { if (it.key.isEmpty()) 0 else 1 },
-                                { it.key.lowercase(Locale.ROOT) },
-                                { it.key },
-                            ),
-                        )
-                        .map { (dir, items) ->
-                            ZipDirectoryGroup(
-                                directoryPath = dir,
-                                entries =
-                                    items.sortedWith(
-                                        compareBy<ZipArchiveEntry>(
-                                            { it.filename.lowercase(Locale.ROOT) },
-                                            { it.filename },
-                                            { it.index },
-                                        ),
-                                    ),
-                            )
-                        }
-
-                val flattened = grouped.flatMap { it.entries }
-                var totalBytes = 0L
-                var encryptedCount = 0
-                for (entry in flattened) {
-                    totalBytes =
-                        if (Long.MAX_VALUE - totalBytes < entry.uncompressedSize) Long.MAX_VALUE
-                        else totalBytes + entry.uncompressedSize
-                    if (entry.isEncrypted) encryptedCount++
-                }
                 return ZipInspectResult.Ready(
-                    ZipArchiveIndex(
-                        entries = flattened,
-                        groups = grouped,
-                        totalUncompressedBytes = totalBytes,
-                        encryptedCount = encryptedCount,
+                    buildArchiveIndex(
+                        entries = byZipName.values,
                         charsetName = charsetName,
+                        format = ArchiveFormat.Zip,
                     ),
                 )
             }
         }
+    }
+
+    internal fun buildArchiveIndex(
+        entries: Collection<ZipArchiveEntry>,
+        charsetName: String,
+        format: ArchiveFormat,
+    ): ZipArchiveIndex {
+        val grouped =
+            entries
+                .groupBy { it.directoryPath }
+                .entries
+                .sortedWith(
+                    compareBy<Map.Entry<String, List<ZipArchiveEntry>>>(
+                        { if (it.key.isEmpty()) 0 else 1 },
+                        { it.key.lowercase(Locale.ROOT) },
+                        { it.key },
+                    ),
+                )
+                .map { (dir, items) ->
+                    ZipDirectoryGroup(
+                        directoryPath = dir,
+                        entries =
+                            items.sortedWith(
+                                compareBy<ZipArchiveEntry>(
+                                    { it.filename.lowercase(Locale.ROOT) },
+                                    { it.filename },
+                                    { it.index },
+                                ),
+                            ),
+                    )
+                }
+
+        val flattened = grouped.flatMap { it.entries }
+        var totalBytes = 0L
+        var encryptedCount = 0
+        for (entry in flattened) {
+            totalBytes =
+                if (Long.MAX_VALUE - totalBytes < entry.uncompressedSize) Long.MAX_VALUE
+                else totalBytes + entry.uncompressedSize
+            if (entry.isEncrypted) encryptedCount++
+        }
+        return ZipArchiveIndex(
+            entries = flattened,
+            groups = grouped,
+            totalUncompressedBytes = totalBytes,
+            encryptedCount = encryptedCount,
+            charsetName = charsetName,
+            format = format,
+        )
     }
 
     fun extractEntryToStream(
@@ -432,7 +533,29 @@ object ZipArchiveReader {
         maxBytes: Long,
         output: OutputStream,
         checkActive: () -> Unit = {},
+        format: ArchiveFormat = ArchiveFormat.Zip,
     ): ZipStreamResult {
+        when (format) {
+            ArchiveFormat.Tar ->
+                return TarArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    gzip = false,
+                    maxBytes = maxBytes,
+                    output = output,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.TarGz ->
+                return TarArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    gzip = true,
+                    maxBytes = maxBytes,
+                    output = output,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Zip -> Unit
+        }
         if (entry.isEncrypted) return ZipStreamResult.Encrypted
         if (normalizeZipPath(entry.zipEntryName) == null) return ZipStreamResult.Unsafe
         if (entry.uncompressedSize > maxBytes) return ZipStreamResult.TooLarge
@@ -503,9 +626,13 @@ object ZipArchiveReader {
         targetDir: File,
         maxBytes: Long = previewByteLimit(entry.kind),
         checkActive: () -> Unit = {},
+        format: ArchiveFormat = ArchiveFormat.Zip,
     ): ZipExtractResult {
         if (entry.isEncrypted) return ZipExtractResult.Encrypted
-        if (normalizeZipPath(entry.zipEntryName) == null) return ZipExtractResult.Unsafe
+        val validPath =
+            if (format == ArchiveFormat.Zip) normalizeZipPath(entry.zipEntryName) != null
+            else TarArchiveReader.normalizeTarPath(entry.zipEntryName) != null
+        if (!validPath) return ZipExtractResult.Unsafe
         if (entry.uncompressedSize > maxBytes) return ZipExtractResult.TooLarge
         if (!targetDir.exists() && !targetDir.mkdirs()) return ZipExtractResult.Failed
         val safeExtension = safeDiskExtension(entry.filename)
@@ -538,6 +665,7 @@ object ZipArchiveReader {
                         maxBytes = maxBytes,
                         output = stream,
                         checkActive = checkActive,
+                        format = format,
                     )
                 }
             } catch (error: Throwable) {
@@ -577,6 +705,7 @@ object ZipArchiveReader {
         entry: ZipArchiveEntry,
         maxBytes: Long = MAX_ZIP_TEXT_BYTES,
         checkActive: () -> Unit = {},
+        format: ArchiveFormat = ArchiveFormat.Zip,
     ): ZipTextExtractResult {
         require(maxBytes in 1..(Int.MAX_VALUE - 1).toLong())
         if (entry.uncompressedSize > maxBytes) {
@@ -590,6 +719,7 @@ object ZipArchiveReader {
                 maxBytes = maxBytes,
                 output = output,
                 checkActive = checkActive,
+                format = format,
             )
         ) {
             is ZipStreamResult.Ready -> {
@@ -773,13 +903,13 @@ object ZipArchiveReader {
         return (record.externalAttrs and 0x10L) != 0L && record.uncompressedSize == 0L
     }
 
-    private fun isMacOsMetadata(normalizedPath: String): Boolean {
+    internal fun isMacOsMetadata(normalizedPath: String): Boolean {
         if (normalizedPath == "__MACOSX" || normalizedPath.startsWith("__MACOSX/")) return true
         val filename = normalizedPath.substringAfterLast('/')
-        return filename == ".DS_Store"
+        return filename == ".DS_Store" || (filename.startsWith("._") && filename.length > 2)
     }
 
-    private fun isValidStrictUtf8(bytes: ByteArray): Boolean =
+    internal fun isValidStrictUtf8(bytes: ByteArray): Boolean =
         try {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)

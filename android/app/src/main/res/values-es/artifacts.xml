@@ -24,5 +24,5 @@
     <string name="artifact_zip_entry_too_large">Este archivo es demasiado grande para previsualizarlo</string>
     <string name="artifact_zip_entry_unsafe">Este archivo no se puede previsualizar de forma segura</string>
     <string name="artifact_zip_entry_load_failed">No se pudo abrir este archivo</string>
-    <string name="artifact_zip_back">Volver al archivo ZIP</string>
+    <string name="artifact_zip_back">Volver al archivo comprimido</string>
 </resources>

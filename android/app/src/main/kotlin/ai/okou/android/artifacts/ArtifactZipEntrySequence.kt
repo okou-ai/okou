@@ -150,6 +150,7 @@ internal fun ZipEntrySequenceScreen(
                                 entry = entry,
                                 maxBytes = MAX_ZIP_TEXT_BYTES,
                                 checkActive = { coroutineContext.ensureActive() },
+                                format = overlay.index.format,
                             )
                         }
                     when (extracted) {
@@ -200,14 +201,22 @@ internal fun ZipEntrySequenceScreen(
                                 targetDir = overlay.tempDir,
                                 maxBytes = MAX_ZIP_BYTES,
                                 checkActive = { coroutineContext.ensureActive() },
+                                format = overlay.index.format,
                             )
                         }
                     when (extracted) {
                         is ZipExtractResult.Ready -> {
                             extractedFileRef.value = extracted.file
+                            val nestedFormat =
+                                archiveFormatForFilename(entry.filename) ?: ArchiveFormat.Zip
                             val inspected =
                                 withContext(Dispatchers.IO) {
-                                    ZipArchiveReader.inspect(extracted.file)
+                                    val coroutineContext = currentCoroutineContext()
+                                    ZipArchiveReader.inspect(
+                                        file = extracted.file,
+                                        format = nestedFormat,
+                                        checkActive = { coroutineContext.ensureActive() },
+                                    )
                                 }
                             when (inspected) {
                                 is ZipInspectResult.Ready ->
@@ -217,10 +226,20 @@ internal fun ZipEntrySequenceScreen(
                                     withContext(Dispatchers.IO) { extracted.file.delete() }
                                     ZipEntryPrepared.NestedZipEmpty
                                 }
+                                ZipInspectResult.Oversized -> {
+                                    extractedFileRef.value = null
+                                    withContext(Dispatchers.IO) { extracted.file.delete() }
+                                    ZipEntryPrepared.TooLarge
+                                }
                                 ZipInspectResult.TooManyEntries -> {
                                     extractedFileRef.value = null
                                     withContext(Dispatchers.IO) { extracted.file.delete() }
                                     ZipEntryPrepared.NestedZipTooManyEntries
+                                }
+                                ZipInspectResult.Unsafe -> {
+                                    extractedFileRef.value = null
+                                    withContext(Dispatchers.IO) { extracted.file.delete() }
+                                    ZipEntryPrepared.Unsafe
                                 }
                                 ZipInspectResult.Corrupt -> {
                                     extractedFileRef.value = null
@@ -245,6 +264,7 @@ internal fun ZipEntrySequenceScreen(
                                 targetDir = overlay.tempDir,
                                 maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
                                 checkActive = { coroutineContext.ensureActive() },
+                                format = overlay.index.format,
                             )
                         }
                     when (extracted) {
@@ -747,6 +767,7 @@ private suspend fun streamZipEntryToExport(
                     maxBytes = MAX_ZIP_ENTRY_EXTRACT_BYTES,
                     output = output,
                     checkActive = { coroutineContext.ensureActive() },
+                    format = overlay.index.format,
                 )
             }
             when (result) {

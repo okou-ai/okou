@@ -74,7 +74,7 @@
     <string name="artifact_pdf_link_title">Ouvrir le lien ?</string>
     <string name="artifact_pdf_link_open">Ouvrir</string>
     <string name="artifact_pdf_link_unsupported">Impossible d’ouvrir ce lien.</string>
-    <string name="artifact_zip">Archive ZIP</string>
+    <string name="artifact_zip">Archive</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="one">%d fichier</item>
         <item quantity="many">%d fichiers</item>
@@ -89,7 +89,7 @@
     <string name="artifact_zip_all_encrypted_notice">Tous les fichiers de cette archive sont chiffrés et ne peuvent pas être prévisualisés.</string>
     <string name="artifact_zip_empty">Cette archive est vide</string>
     <string name="artifact_zip_too_large">Les archives de plus de 32 Mo ne peuvent pas être prévisualisées</string>
-    <string name="artifact_zip_invalid">Impossible d’ouvrir cette archive ZIP</string>
+    <string name="artifact_zip_invalid">Impossible d’ouvrir cette archive</string>
     <string name="artifact_zip_too_many_entries">Cette archive contient trop de fichiers pour l’aperçu</string>
     <string name="artifact_text_truncated_of_total_exportable">Affichage des premiers %1$s sur %2$s. Enregistrez ou ouvrez le fichier pour voir le contenu complet.</string>
     <string name="artifact_text_truncated_of_total">Affichage des premiers %1$s sur %2$s.</string>

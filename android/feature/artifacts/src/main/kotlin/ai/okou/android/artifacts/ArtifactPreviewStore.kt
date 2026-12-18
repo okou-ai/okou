@@ -1590,6 +1590,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                                     content is ArtifactContent.ZipEmpty ||
                                     content is ArtifactContent.ZipOversized ||
                                     content is ArtifactContent.ZipTooManyEntries ||
+                                    content is ArtifactContent.ZipUnsafe ||
                                     content is ArtifactContent.ZipInvalid -> Unit
                                 it.hasReadableContent -> rememberPreview(it)
                                 else -> previews.remove(id)
@@ -1785,18 +1786,32 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 readable && canUseLocalPdf(id)
             } else false
         val localZip = if (zip) localPreviewZip(id) else null
+        val archiveFormat =
+            access.archiveFormat
+                ?: detectArchiveFormat(access.type, access.name)
+                ?: ArchiveFormat.Zip
         val localZipContent: ArtifactContent? =
             if (localZip != null) {
                 val inspectedLocal =
                     withContext(Dispatchers.IO) {
+                        val coroutineContext = currentCoroutineContext()
                         if (!localZip.isFile || !localZip.canRead()) null
                         else if (localZip.length() > MAX_ZIP_BYTES) ArtifactContent.ZipOversized
                         else
-                            when (val result = ZipArchiveReader.inspect(localZip)) {
+                            when (
+                                val result =
+                                    ZipArchiveReader.inspect(
+                                        file = localZip,
+                                        format = archiveFormat,
+                                        checkActive = { coroutineContext.ensureActive() },
+                                    )
+                            ) {
                                 is ZipInspectResult.Ready ->
                                     ArtifactContent.LocalZip(localZip, result.index)
                                 ZipInspectResult.Empty -> ArtifactContent.ZipEmpty
+                                ZipInspectResult.Oversized -> ArtifactContent.ZipOversized
                                 ZipInspectResult.TooManyEntries -> ArtifactContent.ZipTooManyEntries
+                                ZipInspectResult.Unsafe -> ArtifactContent.ZipUnsafe
                                 ZipInspectResult.Corrupt -> null
                             }
                     }
@@ -1869,7 +1884,14 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 ) { file ->
                     when (
                         val inspected =
-                            withContext(Dispatchers.IO) { ZipArchiveReader.inspect(file.file) }
+                            withContext(Dispatchers.IO) {
+                                val coroutineContext = currentCoroutineContext()
+                                ZipArchiveReader.inspect(
+                                    file = file.file,
+                                    format = archiveFormat,
+                                    checkActive = { coroutineContext.ensureActive() },
+                                )
+                            }
                     ) {
                         is ZipInspectResult.Ready -> {
                             val neighboring = !isSelected(id)
@@ -1905,8 +1927,14 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                             awaitCancellation()
                         }
                         ZipInspectResult.Empty -> terminalZipContent = ArtifactContent.ZipEmpty
+                        ZipInspectResult.Oversized ->
+                            terminalZipContent = ArtifactContent.ZipOversized
                         ZipInspectResult.TooManyEntries ->
                             terminalZipContent = ArtifactContent.ZipTooManyEntries
+                        ZipInspectResult.Unsafe -> {
+                            file.discardUnreadable()
+                            terminalZipContent = ArtifactContent.ZipUnsafe
+                        }
                         ZipInspectResult.Corrupt -> {
                             file.discardUnreadable()
                             terminalZipContent = ArtifactContent.ZipInvalid

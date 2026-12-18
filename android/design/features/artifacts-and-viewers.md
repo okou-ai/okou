@@ -37,7 +37,7 @@ sites without an embedded web view.
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `fullscreen` / `fullscreen_exit` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
 | Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                      |
-| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, and ZIP listings center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).           |
+| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, and archive listings center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).       |
 | Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame with structured metadata and shared controls.                                   |
 | System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                              |
 
@@ -82,7 +82,7 @@ list shifted).
   keyboard arrows and TalkBack previous/next actions.
 - **Neighbor loading & pagination:** Prioritize the active page and prepare
   immediate neighbors from cache without auto-playing adjacent audio/video or
-  unsolicited remote downloads for uncached PDFs/ZIPs. Request additional
+  unsolicited remote downloads for uncached PDFs/archives. Request additional
   directory pages seamlessly at loaded boundaries with a small pill edge loader
   (above video controls) and `Couldn’t load more` on tail failure. Revocation
   or replacement retires restricted previews immediately while leaving valid
@@ -107,8 +107,8 @@ and focused link on Back.
 
 Render CSV, TSV, JSON, plain text, logs, Markdown, and common source code and
 configuration files in the centered reading frame across remote artifacts,
-message links, chat attachments, local draft and Mail attachments, and ZIP
-archive entries (rejecting binary files containing NUL bytes in the loaded
+message links, chat attachments, local draft and Mail attachments, and archive
+entries (rejecting binary files containing NUL bytes in the loaded
 prefix and keeping standalone `.html`/`.htm` outside document preview so
 hosted/static sites keep their own boundary). Files up to `256 KiB` load in
 full; larger text documents load a `256 KiB` head-only prefix (using HTTP
@@ -146,30 +146,40 @@ only when original export is authorized (omitting export guidance when
   falling back to wrapped raw selectable text when blank or exceeding total
   character, line, or `4,096`-character single-line budgets.
 
-### ZIP archives
+### Archives
 
-Inspect ZIP archives on-device (enforcing a `32 MiB` archive ceiling, entry
-and extracted-size safety limits—with `256 KiB` head-only truncated preview for
-oversized text entries while retaining full validated extraction for exports—,
-safe path validation, non-UTF-8 filename decoding, macOS metadata filtering,
-and encrypted-entry detection without failing the listing).
+Inspect `.zip`, `.tar`, `.tar.gz`, and `.tgz` archives on-device using the
+unified `Archive` type label (excluding plain single-file `.gz` payloads whose
+filename does not end with `.tar.gz` or `.tgz`). Enforce a `32 MiB` archive
+ceiling, entry count (`2,000`) and extracted-size safety limits (`128 MiB`
+total uncompressed TAR stream ceiling with gzip-bomb rejection—with `256 KiB`
+head-only truncated preview for oversized text entries while retaining full
+validated extraction for exports), safe path validation (normalizing leading
+`./` in TAR archives while rejecting traversal, absolute paths, and
+non-regular TAR links/devices), non-UTF-8 filename decoding with `GB18030`
+fallback, macOS metadata filtering (`__MACOSX/`, `.DS_Store`, `._*`), and ZIP
+encrypted-entry detection without failing the listing. TAR entries seek
+directly by recorded offset, while `.tar.gz`/`.tgz` entries stream on demand
+without caching an intermediate decoded `.tar` file on disk.
 
 - **Directory-grouped flat layout:** Centered reading frame with `folder_zip`
-  header and single-line `bodyMedium` `OnSurfaceVariant` summary (entry count,
-  total uncompressed size, encrypted count when present). Root files appear
-  first in a segmented card group without a heading, followed by alphabetically
-  sorted subdirectories (`folder` icon + relative path heading + segmented file
-  group; omit headings for root-only archives). Clear status states for
-  oversized, empty, corrupt, or all-encrypted archives while preserving
-  permitted original export.
+  header (`Archive` type label) and single-line `bodyMedium` `OnSurfaceVariant`
+  summary (entry count, total uncompressed size, encrypted count when present).
+  Root files appear first in a segmented card group without a heading, followed
+  by alphabetically sorted subdirectories (`folder` icon + relative path
+  heading + segmented file group; omit headings for root-only archives). Clear
+  status states for oversized, empty, corrupt, unsafe, or all-encrypted
+  archives while preserving permitted original export (omitting `Open with` on
+  unsafe payloads).
 - **Recursive entry browsing:** Every listed entry opens a nested continuous
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers only
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
-  never parent link/source actions). Nested `.zip` entries push unbounded child
-  archive layers on demand, extracting only the active settled entry and
-  cleaning temporary files immediately when swiping away, popping Back,
-  closing, or losing access—restoring scroll position and row focus on Back.
+  never parent link/source actions). Nested `.zip`, `.tar`, `.tar.gz`, and
+  `.tgz` entries push unbounded child archive layers across formats on demand,
+  extracting only the active settled entry and cleaning temporary files
+  immediately when swiping away, popping Back, closing, or losing
+  access—restoring scroll position and row focus on Back.
 
 ## Media viewers
 
@@ -260,8 +270,8 @@ presentation).
 - Verify Artifact catalog date grouping, type filter, pagination, and preview
   framing across phones and wide two-pane expand/collapse.
 - Verify continuous browsing across mixed media/documents/tables, horizontal
-  boundary gesture handoff, ZIP recursive drill-down and cleanup, and Markdown
-  single-level overlay chaining.
+  boundary gesture handoff, recursive archive (`.zip`/`.tar`/`.tar.gz`/`.tgz`)
+  drill-down and cleanup, and Markdown single-level overlay chaining.
 - Verify image zoom/TalkBack custom actions, video paused-on-entry vs.
   immediate inline Play, PDF password/link confirmation, presentation
   isolation, and pulsing vs. reduced-motion media skeletons.

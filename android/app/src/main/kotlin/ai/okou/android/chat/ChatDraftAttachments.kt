@@ -380,7 +380,11 @@ private fun ChatDraftAttachmentCard(
             null ->
                 when {
                     attachment.reference != null ->
-                        attachmentSummary(attachment.resolvedContentType(), attachment.size)
+                        attachmentSummary(
+                            attachment.resolvedContentType(),
+                            attachment.size,
+                            attachment.filename,
+                        )
                     percent != null -> stringResource(R.string.chat_attachment_uploading, percent)
                     else -> stringResource(R.string.chat_attachment_waiting)
                 }
@@ -588,7 +592,12 @@ private fun ChatDraftAttachmentCard(
                         }
                     } else
                         Icon(
-                            painterResource(attachmentIcon(attachment.resolvedContentType())),
+                            painterResource(
+                                attachmentIcon(
+                                    attachment.resolvedContentType(),
+                                    attachment.filename,
+                                ),
+                            ),
                             null,
                             Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,
@@ -643,7 +652,7 @@ private fun AttachmentProgress(percent: Int?, modifier: Modifier) {
 }
 
 @Composable
-internal fun attachmentSummary(type: String, size: Long?): String {
+internal fun attachmentSummary(type: String, size: Long?, filename: String = ""): String {
     val label =
         stringResource(
             when {
@@ -651,7 +660,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
                 type.isAttachmentAudio -> ArtifactsR.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
                 type.isAttachmentPdf -> R.string.chat_attachment_type_pdf
-                type.isAttachmentZip -> ArtifactsR.string.artifact_zip
+                isAttachmentArchive(type, filename) -> ArtifactsR.string.artifact_zip
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
                 else -> R.string.chat_attachment_type_file
             },
@@ -665,13 +674,13 @@ internal fun attachmentSummary(type: String, size: Long?): String {
         )
 }
 
-internal fun attachmentIcon(type: String) =
+internal fun attachmentIcon(type: String, filename: String = "") =
     when {
         type.isAttachmentVideo -> MediaR.drawable.ic_videocam
         type.isAttachmentAudio -> UiR.drawable.okou_ic_audio_file
         type.isAttachmentImage -> UiR.drawable.okou_ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
-        type.isAttachmentZip -> UiR.drawable.okou_ic_folder_zip
+        isAttachmentArchive(type, filename) -> UiR.drawable.okou_ic_folder_zip
         else -> UiR.drawable.okou_ic_folder
     }
 
@@ -789,7 +798,7 @@ internal fun ChatAttachmentFilePreview(
         },
     ) {
         Text(
-            attachmentSummary(mediaType, size),
+            attachmentSummary(mediaType, size, filename),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )

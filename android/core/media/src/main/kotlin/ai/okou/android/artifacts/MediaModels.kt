@@ -51,6 +51,7 @@ const val PdfSkeletonAspectRatio = 3f / 4f
 enum class ArtifactKind {
     File,
     Pdf,
+    /** On-device inspectable archive (ZIP, TAR, TAR.GZ / TGZ). */
     Zip,
     Website,
     Image,

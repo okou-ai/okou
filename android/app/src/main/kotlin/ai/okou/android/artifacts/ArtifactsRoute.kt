@@ -187,6 +187,7 @@ private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
         ArtifactContent.ZipEmpty,
         ArtifactContent.ZipOversized,
         ArtifactContent.ZipTooManyEntries,
+        ArtifactContent.ZipUnsafe,
         ArtifactContent.ZipInvalid,
         is ArtifactContent.WebsiteCover,
         ArtifactContent.Unsupported -> false

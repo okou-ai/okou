@@ -211,7 +211,7 @@ internal fun ChatMessageAttachments(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painterResource(attachmentIcon(resolvedType)),
+                    painterResource(attachmentIcon(resolvedType, file.filename)),
                     null,
                     Modifier.size(20.dp),
                     tint = colors.onSurfaceVariant,
@@ -224,7 +224,7 @@ internal fun ChatMessageAttachments(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        attachmentSummary(resolvedType, file.size),
+                        attachmentSummary(resolvedType, file.size, file.filename),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,

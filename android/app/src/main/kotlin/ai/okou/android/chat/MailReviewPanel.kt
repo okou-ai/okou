@@ -1366,8 +1366,8 @@ private fun MailDraftDetails(
         val type = part.resolvedContentType()
         SettingsRow(
             title = part.filename,
-            leading = { Icon(painterResource(attachmentIcon(type)), null) },
-            supportingText = attachmentSummary(type, part.size),
+            leading = { Icon(painterResource(attachmentIcon(type, part.filename)), null) },
+            supportingText = attachmentSummary(type, part.size, part.filename),
             modifier =
                 Modifier.clip(MailPanelRowShape)
                     .then(

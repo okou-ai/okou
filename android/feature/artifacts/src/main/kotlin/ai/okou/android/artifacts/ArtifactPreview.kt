@@ -524,6 +524,8 @@ private fun PreviewContent(
                     openWithFocusable = interactiveActive,
                 )
             }
+        content is ArtifactContent.ZipUnsafe ->
+            Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
         content is ArtifactContent.ZipInvalid ->
             Box(surface) {
                 PreviewStatus(
