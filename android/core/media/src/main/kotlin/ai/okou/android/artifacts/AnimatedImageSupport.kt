@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,9 +133,7 @@ fun resolveAnimatedImageBadgeKind(
 ): AnimatedImageBadgeKind? {
     if (detected == null) return null
     val gif =
-        detected == AnimatedImageFormat.Gif ||
-            isGifSource ||
-            isGifMediaType(contentType, filename)
+        detected == AnimatedImageFormat.Gif || isGifSource || isGifMediaType(contentType, filename)
     return if (gif) AnimatedImageBadgeKind.Gif else AnimatedImageBadgeKind.Animated
 }
 
@@ -175,11 +174,13 @@ fun rememberLocalAnimatedImageBadge(
     if (file == null) {
         null
     } else {
-        produceState<AnimatedImageBadgeKind?>(null, file, contentType, filename) {
-                val detected = withContext(Dispatchers.IO) { detectAnimatedImage(file) }
-                value = resolveAnimatedImageBadgeKind(detected, contentType, filename)
-            }
-            .value
+        key(file, contentType, filename) {
+            produceState<AnimatedImageBadgeKind?>(null) {
+                    val detected = withContext(Dispatchers.IO) { detectAnimatedImage(file) }
+                    value = resolveAnimatedImageBadgeKind(detected, contentType, filename)
+                }
+                .value
+        }
     }
 
 @Composable

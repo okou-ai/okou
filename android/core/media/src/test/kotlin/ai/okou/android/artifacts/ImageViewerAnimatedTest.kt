@@ -110,9 +110,7 @@ class ImageViewerAnimatedTest {
         val context = mediaTestContext()
         val original = SingletonImageLoader.get(context)
         val recorder = AnimatedDecoderRecorder()
-        SingletonImageLoader.setUnsafe(
-            original.newBuilder().components { add(recorder) }.build(),
-        )
+        SingletonImageLoader.setUnsafe(original.newBuilder().components { add(recorder) }.build())
         try {
             block(recorder)
         } finally {
@@ -175,59 +173,54 @@ class ImageViewerAnimatedTest {
         }
 
     @Test
-    fun reducedMotionHoldsAnimatedImageOnStaticFirstFrame() =
-        withRecordedDecodes { recorder ->
-            val viewerScale = mutableFloatStateOf(0f)
-            val sourceFile =
-                pinnedFile(
-                    "reduced.webp",
-                    AnimatedImageTestFixtures.animatedWebP,
-                    "reduced-webp",
-                )
-            lateinit var zoom: ZoomState
+    fun reducedMotionHoldsAnimatedImageOnStaticFirstFrame() = withRecordedDecodes { recorder ->
+        val viewerScale = mutableFloatStateOf(0f)
+        val sourceFile =
+            pinnedFile("reduced.webp", AnimatedImageTestFixtures.animatedWebP, "reduced-webp")
+        lateinit var zoom: ZoomState
 
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        Surface(Modifier.size(320.dp, 240.dp)) {
-                            zoom = rememberZoomState()
-                            ImageViewerPage(
-                                source = MediaImageSource(sourceFile = sourceFile),
-                                description = "Animated WebP",
-                                zoom = zoom,
-                                viewer = remember { ArtifactImageViewerState() },
-                                modifier = Modifier,
-                                animationScale = viewerScale.floatValue,
-                            )
-                        }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
+                    Surface(Modifier.size(320.dp, 240.dp)) {
+                        zoom = rememberZoomState()
+                        ImageViewerPage(
+                            source = MediaImageSource(sourceFile = sourceFile),
+                            description = "Animated WebP",
+                            zoom = zoom,
+                            viewer = remember { ArtifactImageViewerState() },
+                            modifier = Modifier,
+                            animationScale = viewerScale.floatValue,
+                        )
                     }
                 }
             }
-
-            val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
-            val frameZeroKey =
-                MemoryCache.Key("reduced-webp", mapOf("viewport" to "320x240", "frame" to "0"))
-            compose.waitUntil(5_000) { memoryCache[frameZeroKey] != null }
-            compose.waitForIdle()
-            assertTrue(recorder.requests.isNotEmpty())
-            assertTrue(recorder.requests.all { !it })
-            assertTrue(recorder.animatables.isEmpty())
-            assertNull(zoom.subsampling.subsamplingImage)
-
-            // Enabling viewer scale while normal motion is active starts playback.
-            compose.runOnIdle { viewerScale.floatValue = 1f }
-            compose.waitUntil(5_000) { recorder.animatables.lastOrNull()?.isRunning == true }
-            compose.waitForIdle()
-            val animatable = recorder.animatables.last()
-            assertTrue(animatable.isRunning)
-
-            // Flipping system reduced motion stops playback and holds static frame 0.
-            compose.runOnIdle { motionScale.floatValue = 0f }
-            compose.waitUntil(5_000) { !animatable.isRunning }
-            compose.waitForIdle()
-            assertFalse(animatable.isRunning)
-            assertEquals(1, recorder.animatables.size)
         }
+
+        val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
+        val frameZeroKey =
+            MemoryCache.Key("reduced-webp", mapOf("viewport" to "320x240", "frame" to "0"))
+        compose.waitUntil(5_000) { memoryCache[frameZeroKey] != null }
+        compose.waitForIdle()
+        assertTrue(recorder.requests.isNotEmpty())
+        assertTrue(recorder.requests.all { !it })
+        assertTrue(recorder.animatables.isEmpty())
+        assertNull(zoom.subsampling.subsamplingImage)
+
+        // Enabling viewer scale while normal motion is active starts playback.
+        compose.runOnIdle { viewerScale.floatValue = 1f }
+        compose.waitUntil(5_000) { recorder.animatables.lastOrNull()?.isRunning == true }
+        compose.waitForIdle()
+        val animatable = recorder.animatables.last()
+        assertTrue(animatable.isRunning)
+
+        // Flipping system reduced motion stops playback and holds static frame 0.
+        compose.runOnIdle { motionScale.floatValue = 0f }
+        compose.waitUntil(5_000) { !animatable.isRunning }
+        compose.waitForIdle()
+        assertFalse(animatable.isRunning)
+        assertEquals(1, recorder.animatables.size)
+    }
 
     @Test
     fun adjacentAnimatedPageStaysStaticThenPlaysWhenActiveWithoutCacheCollision() =
@@ -264,9 +257,7 @@ class ImageViewerAnimatedTest {
             assertTrue(recorder.requests.isNotEmpty())
             assertTrue(recorder.requests.all { !it })
             assertTrue(recorder.animatables.isEmpty())
-            assertNull(
-                memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))],
-            )
+            assertNull(memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))])
             assertNotNull(memoryCache[frameZeroKey])
 
             compose.runOnIdle { active.value = true }
@@ -277,37 +268,35 @@ class ImageViewerAnimatedTest {
         }
 
     @Test
-    fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() =
-        withRecordedDecodes { recorder ->
-            val sourceFile =
-                pinnedFile("static.png", AnimatedImageTestFixtures.staticPng, "static-png")
-            lateinit var zoom: ZoomState
+    fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() = withRecordedDecodes { recorder ->
+        val sourceFile = pinnedFile("static.png", AnimatedImageTestFixtures.staticPng, "static-png")
+        lateinit var zoom: ZoomState
 
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        Surface(Modifier.size(320.dp, 240.dp)) {
-                            zoom = rememberZoomState()
-                            ImageViewerPage(
-                                source = MediaImageSource(sourceFile = sourceFile),
-                                description = "Static photo",
-                                zoom = zoom,
-                                viewer = remember { ArtifactImageViewerState() },
-                                modifier = Modifier,
-                                animationScale = 1f,
-                            )
-                        }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
+                    Surface(Modifier.size(320.dp, 240.dp)) {
+                        zoom = rememberZoomState()
+                        ImageViewerPage(
+                            source = MediaImageSource(sourceFile = sourceFile),
+                            description = "Static photo",
+                            zoom = zoom,
+                            viewer = remember { ArtifactImageViewerState() },
+                            modifier = Modifier,
+                            animationScale = 1f,
+                        )
                     }
                 }
             }
-
-            compose.waitUntil(5_000) { zoom.subsampling.subsamplingImage != null }
-            compose.waitForIdle()
-            assertTrue(recorder.requests.isNotEmpty())
-            assertTrue(recorder.requests.all { !it })
-            assertTrue(recorder.animatables.isEmpty())
-            assertNotNull(zoom.subsampling.subsamplingImage)
         }
+
+        compose.waitUntil(5_000) { zoom.subsampling.subsamplingImage != null }
+        compose.waitForIdle()
+        assertTrue(recorder.requests.isNotEmpty())
+        assertTrue(recorder.requests.all { !it })
+        assertTrue(recorder.animatables.isEmpty())
+        assertNotNull(zoom.subsampling.subsamplingImage)
+    }
 
     @Test
     fun animatedImageBadgeFitsLargeTextWithoutClippingOrMergedSemantics() {

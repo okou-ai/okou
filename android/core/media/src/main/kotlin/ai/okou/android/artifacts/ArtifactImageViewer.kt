@@ -193,10 +193,12 @@ fun ImageViewerPage(
         if (data == null || knownStaticFromCache) {
             false
         } else {
-            produceState<Boolean?>(null, data) {
-                    value = withContext(Dispatchers.IO) { detectAnimatedImage(data) != null }
-                }
-                .value
+            key(data) {
+                produceState<Boolean?>(null) {
+                        value = withContext(Dispatchers.IO) { detectAnimatedImage(data) != null }
+                    }
+                    .value
+            }
         }
     val playAnimated = animatedFile == true && !adjacent && !reducedMotion
     val decoded =

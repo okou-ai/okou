@@ -319,8 +319,7 @@ class ArtifactImageFilesTest {
 
             MockWebServer().use { server ->
                 server.enqueue(
-                    MockResponse()
-                        .setBody(Buffer().write(AnimatedImageTestFixtures.animatedWebP)),
+                    MockResponse().setBody(Buffer().write(AnimatedImageTestFixtures.animatedWebP)),
                 )
                 val webpUrl = server.url("/signed/animated.webp")
                 val webpVersion = imageVersion("file-animated-webp-1", webpUrl)
@@ -328,17 +327,27 @@ class ArtifactImageFilesTest {
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::mediaTestContext, transfers).use { files ->
                         assertTrue(files.retainLocalFile(gifUploadedKey, gifFile))
+                        val previewKey = files.uploadedPreviewKey(gifUploadedKey)
                         assertEquals(
                             AnimatedImageFormat.Gif,
-                            files.cachedImage(files.uploadedPreviewKey(gifUploadedKey))
-                                ?.animatedFormat,
+                            files.cachedImage(previewKey)?.animatedFormat,
                         )
-                        assertNotNull(
-                            files.cachedBitmapFromDisk(gifUploadedKey, gifUploadedKey, 120),
-                        )
+                        val diskGif =
+                            checkNotNull(
+                                files.cachedBitmapFromDisk(gifUploadedKey, gifUploadedKey, 120),
+                            )
                         assertEquals(
                             AnimatedImageFormat.Gif,
                             files.cachedImage(gifUploadedKey, 120)?.animatedFormat,
+                        )
+                        val aliasedGif =
+                            checkNotNull(
+                                files.cachedBitmapFromDisk(gifUploadedKey, aliasedVersion, 120),
+                            )
+                        assertSame(diskGif, aliasedGif)
+                        assertEquals(
+                            AnimatedImageFormat.Gif,
+                            files.cachedImage(aliasedVersion, 120)?.animatedFormat,
                         )
                         assertNotNull(
                             files.bitmap(
@@ -367,11 +376,6 @@ class ArtifactImageFilesTest {
                         assertEquals(
                             AnimatedImageFormat.WebP,
                             files.cachedImage(webpVersion, 120)?.animatedFormat,
-                        )
-                        assertTrue(files.aliasCachedThumbnail(webpVersion, aliasedVersion, 120))
-                        assertEquals(
-                            AnimatedImageFormat.WebP,
-                            files.cachedImage(aliasedVersion, 120)?.animatedFormat,
                         )
                         assertEquals(1, server.requestCount)
                     }

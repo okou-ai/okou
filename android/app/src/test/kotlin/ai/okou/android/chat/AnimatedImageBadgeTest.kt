@@ -86,7 +86,7 @@ internal class AnimatedImageBadgeTest {
             Base64.DEFAULT,
         )
 
-    private data class InlineSpecimen(
+    private class InlineSpecimen(
         val reference: String,
         val alt: String,
         val filename: String,
@@ -101,7 +101,7 @@ internal class AnimatedImageBadgeTest {
         val specimens =
             listOf(
                 InlineSpecimen(
-                    reference = "anim-gif.gif",
+                    reference = "animgif001.gif",
                     alt = "Animated GIF",
                     filename = "anim.gif",
                     contentType = "image/gif",
@@ -109,7 +109,7 @@ internal class AnimatedImageBadgeTest {
                     fileId = "20000000-1000-4000-8000-000000000001",
                 ),
                 InlineSpecimen(
-                    reference = "transcoded-gif.gif",
+                    reference = "trnsgif002.gif",
                     alt = "Transcoded GIF",
                     filename = "transcoded.gif",
                     contentType = "image/gif",
@@ -117,7 +117,7 @@ internal class AnimatedImageBadgeTest {
                     fileId = "20000000-1000-4000-8000-000000000002",
                 ),
                 InlineSpecimen(
-                    reference = "anim-webp.webp",
+                    reference = "animwbp003.webp",
                     alt = "Animated WebP",
                     filename = "sticker.webp",
                     contentType = "image/webp",
@@ -125,7 +125,7 @@ internal class AnimatedImageBadgeTest {
                     fileId = "20000000-1000-4000-8000-000000000003",
                 ),
                 InlineSpecimen(
-                    reference = "static-gif.gif",
+                    reference = "statgif004.gif",
                     alt = "Static GIF",
                     filename = "still.gif",
                     contentType = "image/gif",
@@ -369,7 +369,6 @@ internal class AnimatedImageBadgeTest {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun draftImageAttachmentShowsAnimatedBadgeOnlyAfterUploadCompletes() {
         val animatedDraft =
             DraftChatAttachment(
@@ -497,14 +496,13 @@ internal class AnimatedImageBadgeTest {
     @Test
     fun animatedImageCopyResolvesAcrossAllTwelveAndroidLocales() {
         fun resourcesFor(tag: String) =
-            ApplicationProvider.getApplicationContext<Context>()
-                .let { context ->
-                    val configuration =
-                        Configuration(context.resources.configuration).apply {
-                            setLocales(LocaleList.forLanguageTags(tag))
-                        }
-                    context.createConfigurationContext(configuration).resources
-                }
+            ApplicationProvider.getApplicationContext<Context>().let { context ->
+                val configuration =
+                    Configuration(context.resources.configuration).apply {
+                        setLocales(LocaleList.forLanguageTags(tag))
+                    }
+                context.createConfigurationContext(configuration).resources
+            }
 
         val localizedExpected =
             mapOf(

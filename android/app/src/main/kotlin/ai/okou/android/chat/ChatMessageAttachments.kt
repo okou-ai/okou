@@ -309,14 +309,12 @@ internal fun ChatAttachmentImage(
         val animatedBadge =
             when {
                 isVideo -> null
-                image != null -> remoteState?.animatedBadge
+                image != null -> remoteState.animatedBadge
                 showLocal -> localBadge
                 else -> null
             }
         val animatedState =
-            animatedBadge
-                ?.takeIf { describe }
-                ?.let { stringResource(it.stateDescriptionRes()) }
+            animatedBadge?.takeIf { describe }?.let { stringResource(it.stateDescriptionRes()) }
         Box(
             Modifier.fillMaxSize()
                 .clip(shape)
