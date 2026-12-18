@@ -11,6 +11,20 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.72.0](https://github.com/okou-ai/okou/compare/api-v3.71.0...api-v3.72.0) (2026-12-18)
+
+
+### Features
+
+* **api,db,guest-agent:** gate session reuse by framework-connection hash and reset session dirs ([#57423](https://github.com/okou-ai/okou/issues/57423)) ([104e020](https://github.com/okou-ai/okou/commit/104e020d9c71b24013bd201398b14912cb2a9e95))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.37.0
+
 ## [3.71.0](https://github.com/okou-ai/okou/compare/api-v3.70.2...api-v3.71.0) (2026-12-17)
 
 

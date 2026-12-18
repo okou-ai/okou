@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.137.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.136.0...guest-agent-v0.137.0) (2026-12-18)
+
+
+### Features
+
+* **api,db,guest-agent:** gate session reuse by framework-connection hash and reset session dirs ([#57423](https://github.com/okou-ai/okou/issues/57423)) ([104e020](https://github.com/okou-ai/okou/commit/104e020d9c71b24013bd201398b14912cb2a9e95))
+
 ## [0.136.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.135.1...guest-agent-v0.136.0) (2026-12-17)
 
 
