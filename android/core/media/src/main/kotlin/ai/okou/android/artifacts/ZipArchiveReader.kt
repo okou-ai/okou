@@ -131,10 +131,11 @@ fun archiveFormatForFilename(filename: String): ArchiveFormat? {
     val name =
         filename.substringAfterLast('/').substringAfterLast('\\').trim().lowercase(Locale.ROOT)
     return when {
-        name.endsWith(".tar.gz") && name.length > ".tar.gz".length -> ArchiveFormat.TarGz
-        name.endsWith(".tgz") && name.length > ".tgz".length -> ArchiveFormat.TarGz
-        name.endsWith(".tar") && name.length > ".tar".length -> ArchiveFormat.Tar
-        name.endsWith(".gz") && name.length > ".gz".length -> ArchiveFormat.Gzip
+        name.endsWith(".tar.gz") ->
+            if (name.length > ".tar.gz".length) ArchiveFormat.TarGz else null
+        name.endsWith(".tgz") -> if (name.length > ".tgz".length) ArchiveFormat.TarGz else null
+        name.endsWith(".tar") -> if (name.length > ".tar".length) ArchiveFormat.Tar else null
+        name.endsWith(".gz") -> if (name.length > ".gz".length) ArchiveFormat.Gzip else null
         lowercaseFileExtension(name) in zipArchiveExtensions -> ArchiveFormat.Zip
         else -> null
     }
