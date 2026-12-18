@@ -647,6 +647,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             pauseAndResume { compose.runOnUiThread { fixture.switchFailure = null } }
             openBatch()
             text("Quarterly follow-up").performClick()
+            waitText(REVIEW_BODY)
             pauseAndResume {
                 compose.runOnUiThread {
                     fixture.setSecondDraft(

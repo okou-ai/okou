@@ -287,6 +287,7 @@ class MailReviewStreamingAndTimeoutModelTest {
 
             // 3. Pausing mid-stream cancels without marking undelivered rows failed; resuming
             // restarts cleanly.
+            model.pauseBatch(mailBatchId)
             model.closeBatchReview(mailBatchId)
             model.deactivateBatch(mailBatchId)
             val pausedStreamStarted = CompletableDeferred<Unit>()
