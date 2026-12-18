@@ -100,6 +100,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",

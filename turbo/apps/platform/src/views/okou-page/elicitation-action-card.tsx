@@ -12,6 +12,7 @@ import {
   type McpElicitationFieldIssue,
   type McpElicitationStringFormat,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Badge,
   Button,
@@ -27,7 +28,12 @@ import {
   SelectValue,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertCircle,
@@ -46,6 +52,7 @@ import type {
   ElicitationResponseAction,
   ElicitationCardReceiptState,
 } from "../../signals/chat-page/elicitation-action-block.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
@@ -742,6 +749,7 @@ function useQuestionPage(
   const setPointerInput = useSet(signals.setPointerInput$);
 
   const paged =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatForms] === true &&
     variant === "inline" &&
     propertyEntries.length > 1 &&
     !isAnswered &&

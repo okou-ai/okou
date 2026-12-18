@@ -22,6 +22,7 @@ describe("FeatureSwitchKey", () => {
 describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.Computers,
+    FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,

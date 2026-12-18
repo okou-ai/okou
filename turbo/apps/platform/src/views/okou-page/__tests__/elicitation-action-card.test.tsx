@@ -95,6 +95,7 @@ function mockElicitationReceipt(requestId: string, answered = false) {
 async function openChatWithAssistantText(
   text: string,
   onSendRequest?: (body: CallbackReceipt) => void,
+  chatForms = true,
 ) {
   const runId = crypto.randomUUID();
   const events = [
@@ -106,7 +107,12 @@ async function openChatWithAssistantText(
     chatEvents: events,
     ...(onSendRequest ? { onSendRequest } : {}),
   });
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: chatForms },
+  });
   return lifecycle;
 }
 
@@ -279,6 +285,47 @@ test("inline elicitation card submits decline intent without requiring form inpu
   expect(receipt.prompt).toContain('"action":"decline"');
 
   sendGate.resolve();
+  await expectSubmitted(view);
+});
+
+test("existing inline forms stay on one page when chat forms are disabled", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      message: "Choose a layout and explain why.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          q1: { type: "string", title: "Layout", enum: ["Compact", "Full"] },
+          q2: { type: "string", title: "Notes" },
+        },
+        required: ["q1", "q2"],
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(
+    url,
+    (body) => {
+      sent.resolve(body);
+    },
+    false,
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Submit", card);
+  expect(queryButton("Next", card)).toBeNull();
+  click(view.getByText("Compact"));
+  await fill(view.getByLabelText("Notes"), "Fits on mobile");
+  click(await findEnabledButton("Submit", card));
+  expect((await sent.promise).prompt).toContain(
+    '"content":{"q1":"Compact","q2":"Fits on mobile"}',
+  );
   await expectSubmitted(view);
 });
 
@@ -865,6 +912,7 @@ test("standalone multi-question forms keep all fields visible together", async (
     context,
     host: "app.okou.ai",
     path: url.pathname + url.search,
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
   });
   const card = await screen.findByTestId("elicitation-action-card");
   await findEnabledButton("Submit", card);
@@ -1359,7 +1407,12 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
     chatEvents: events,
   });
 
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
 
   const cards = await screen.findAllByTestId("elicitation-action-card");
   expect(cards).toHaveLength(2);
