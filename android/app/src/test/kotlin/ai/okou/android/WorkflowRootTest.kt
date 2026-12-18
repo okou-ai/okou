@@ -1129,9 +1129,14 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     @Test
     fun instructionConflictShowsTheServerOutcomeAndPreservesTheEdit() {
         openWorkflowDetail()
+        val model = checkNotNull(readySession().workflows)
         val fixture = app.fixture
         val latest = "Review the release checklist in the web app."
-        fixture.beforeInstructionSave = { fixture.instruction = latest }
+        val latestPurpose = "Check release notes and launch sign-off."
+        fixture.beforeInstructionSave = {
+            fixture.instruction = latest
+            fixture.releasePurpose = latestPurpose
+        }
         fixture.instructionSaveConflict = true
         val detailReadsBeforeSave = requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET")
         text("Edit instructions").performClick()
@@ -1141,7 +1146,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         save.performClick()
         val error = "This workflow changed while saving. Your changes are kept."
         waitFor(error)
-        waitIdle { requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET") > detailReadsBeforeSave }
+        waitIdle {
+            model.state.value.catalog?.firstOrNull { it.id == WORKFLOW_RELEASE }?.description ==
+                latestPurpose
+        }
         instruction.assertTextContains("Check the launch owner.")
         assertTrue(
             text(error).assertIsDisplayed().bounds().bottom <= save.assertIsEnabled().bounds().top,
