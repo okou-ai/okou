@@ -437,16 +437,17 @@ class MailReviewStreamingAndTimeoutModelTest {
             fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
             advanceUntilIdle()
             assertTrue(fixture.reads.isEmpty())
-            assertTrue(fixture.batchReviewStreams.size > streamsAfterOpen)
+            assertEquals(streamsAfterOpen + 1, fixture.batchReviewStreams.size)
             val bouncedSummary = checkNotNull(model.memberReview(firstMailId)?.summary)
             assertEquals(MailDraftStatus.SENT, bouncedSummary.draftStatus)
             assertEquals(1, bouncedSummary.bounces?.size)
 
             // Bulk send returning FAILED + NOT_STARTED refreshes unopened sibling to RECONNECT
-            // through the batch review stream without per-draft GETs.
+            // through a single batch review stream without per-draft GETs.
             fixture.drafts[thirdId] = mailDraft("Third")
             fixture.changes.emit(ChatChanges(resync = true))
             advanceUntilIdle()
+            val streamsBeforeSend = fixture.batchReviewStreams.size
             fixture.onSendBatch = {
                 val secondDraft = fixture.drafts.getValue(secondMailId)
                 val thirdDraft = fixture.drafts.getValue(thirdId)
@@ -470,8 +471,183 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.sendBatch(mailBatchId, listOf(secondMailId, thirdId))
             advanceUntilIdle()
             assertTrue(fixture.reads.isEmpty())
+            assertEquals(streamsBeforeSend + 1, fixture.batchReviewStreams.size)
             assertTrue(model.memberReview(secondMailId)?.summary?.needsReconnect == true)
             assertTrue(model.memberReview(thirdId)?.summary?.needsReconnect == true)
+        }
+
+    @Test
+    fun streamRefreshPreservesTerminalRowsCachedSubjectsAndSkipsInFlightSingleWrite() =
+        withFixture { fixture ->
+            fixture.drafts[firstMailId] = mailDraft().copy(status = MailDraftStatus.SENT)
+            val model = fixture.model
+            model.activateBatch(mailBatchId, reviewing = true)
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftStatus.SENT,
+                model.memberReview(firstMailId)?.summary?.draftStatus,
+            )
+            assertEquals("Second", model.memberReview(secondMailId)?.summary?.subject)
+
+            // Failed refresh items preserve terminal SENT rows and retain cached draft subjects.
+            fixture.reviewStreamHandler = {
+                flow {
+                    emit(MailReviewItem(firstMailId, draft = null, failed = CanonicalTrue))
+                    emit(MailReviewItem(secondMailId, draft = null, failed = CanonicalTrue))
+                }
+            }
+            fixture.changes.emit(ChatChanges(resync = true))
+            advanceUntilIdle()
+            val firstAfterFailed = checkNotNull(model.memberReview(firstMailId))
+            assertFalse(firstAfterFailed.failed)
+            assertEquals(MailDraftStatus.SENT, firstAfterFailed.summary?.draftStatus)
+            val secondAfterFailed = checkNotNull(model.memberReview(secondMailId))
+            assertTrue(secondAfterFailed.failed)
+            assertEquals("Second", secondAfterFailed.summary?.subject)
+            assertFalse(secondAfterFailed.canSend)
+
+            // Truncated refresh stream also preserves confirmed terminal SENT rows.
+            fixture.reviewStreamHandler = { flow {} }
+            fixture.changes.emit(ChatChanges(resync = true))
+            advanceUntilIdle()
+            assertFalse(checkNotNull(model.memberReview(firstMailId)).failed)
+            assertEquals(
+                MailDraftStatus.SENT,
+                model.memberReview(firstMailId)?.summary?.draftStatus,
+            )
+
+            // Concurrent stream item arriving while single-draft send is in flight does not
+            // overwrite the writing member or drop its in-flight state.
+            fixture.reviewStreamHandler = null
+            fixture.changes.emit(ChatChanges(resync = true))
+            advanceUntilIdle()
+            model.activate(listOf(secondMailId), reviewing = true)
+            advanceUntilIdle()
+            val loadedSecond = checkNotNull(model.state.value[secondMailId]?.draft)
+            val sendStarted = CompletableDeferred<Unit>()
+            val releaseSend = CompletableDeferred<Unit>()
+            fixture.onSend = { draft ->
+                sendStarted.complete(Unit)
+                releaseSend.await()
+                draft.copy(status = MailDraftStatus.SENT)
+            }
+            model.send(secondMailId, loadedSecond)
+            runCurrent()
+            sendStarted.await()
+            assertEquals(MailDraftModel.Write.Send, model.memberReview(secondMailId)?.writing)
+
+            val firstSummary = fixture.drafts.getValue(firstMailId).toReviewDraft()
+            val concurrentStreamDone = CompletableDeferred<Unit>()
+            fixture.reviewStreamHandler = {
+                flow {
+                    emit(MailReviewItem(firstMailId, firstSummary))
+                    emit(MailReviewItem(secondMailId, draft = null, failed = CanonicalTrue))
+                    concurrentStreamDone.complete(Unit)
+                }
+            }
+            fixture.changes.emit(ChatChanges(resync = true))
+            runCurrent()
+            assertTrue(concurrentStreamDone.isCompleted)
+            assertEquals(MailDraftModel.Write.Send, model.memberReview(secondMailId)?.writing)
+            assertFalse(checkNotNull(model.memberReview(secondMailId)).failed)
+
+            releaseSend.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftStatus.SENT,
+                model.memberReview(secondMailId)?.summary?.draftStatus,
+            )
+            assertNull(model.memberReview(secondMailId)?.writing)
+        }
+
+    @Test
+    fun batchReviewStreamHandlesSessionFailureAndUnavailableResponseCleanly() =
+        withFixture { fixture ->
+            fixture.drafts[firstMailId] = mailDraft().copy(status = MailDraftStatus.SENT)
+            fixture.onSessionFailure = {}
+            val model = fixture.model
+            model.activateBatch(mailBatchId, reviewing = true)
+            advanceUntilIdle()
+            assertEquals("Release review", model.memberReview(firstMailId)?.summary?.subject)
+
+            // 401 session failure clears cached summaries (including terminal rows) and reports.
+            fixture.reviewStreamHandler = { flow { throw ApiFailure.Http(401, null, null, null) } }
+            fixture.changes.emit(ChatChanges(resync = true))
+            advanceUntilIdle()
+            assertEquals(1, fixture.sessionFailures.size)
+            assertNull(model.memberReview(firstMailId)?.summary)
+            assertTrue(checkNotNull(model.memberReview(firstMailId)).failed)
+            assertNull(model.memberReview(secondMailId)?.summary)
+
+            // 404 on stream marks batch unavailable and clears member reviews.
+            fixture.reviewStreamHandler = { flow { throw ApiFailure.Http(404, null, null, null) } }
+            fixture.changes.emit(ChatChanges(resync = true))
+            advanceUntilIdle()
+            assertTrue(model.isBatchUnavailable(mailBatchId))
+            assertTrue(model.batches.value[mailBatchId]?.unavailable == true)
+            assertNull(model.batchMemberReviews.value[mailBatchId])
+        }
+
+    @Test
+    fun timedOutQueuedDraftSkipsAutoRetryOnReviewEntryAndDeduplicatesCheckStatusAndRetry() =
+        withFixture { fixture ->
+            fixture.drafts[firstMailId] = mailDraft().copy(status = MailDraftStatus.QUEUED)
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.QUEUED, model.state.value[firstMailId]?.draft?.status)
+
+            // Refresh hitting 409 GMAIL_DRAFT_READ_TIMEOUT preserves the queued draft.
+            fixture.readFailure = gmailTimeoutFailure()
+            model.refresh(firstMailId)
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.QUEUED, model.state.value[firstMailId]?.draft?.status)
+            assertEquals(
+                MailDraftModel.Error.GmailReadTimeout,
+                model.state.value[firstMailId]?.error,
+            )
+
+            // Opening review on a timed-out QUEUED draft does not silently auto-retry.
+            val readsBeforeEntry = fixture.reads.size
+            model.refreshOnReviewEntry(firstMailId)
+            advanceUntilIdle()
+            assertEquals(readsBeforeEntry, fixture.reads.size)
+
+            // Starting checkStatus blocks retryTimedOutDraft until the check finishes.
+            val checkStarted = CompletableDeferred<Unit>()
+            val releaseCheck = CompletableDeferred<Unit>()
+            fixture.beforeRead = {
+                checkStarted.complete(Unit)
+                releaseCheck.await()
+            }
+            model.checkStatus(firstMailId)
+            runCurrent()
+            checkStarted.await()
+            assertTrue(firstMailId in model.checking.value)
+            model.retryTimedOutDraft(firstMailId)
+            runCurrent()
+            assertFalse(firstMailId in model.retrying.value)
+            releaseCheck.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(readsBeforeEntry + 1, fixture.reads.size)
+
+            // Starting retryTimedOutDraft blocks checkStatus until the retry finishes.
+            val retryStarted = CompletableDeferred<Unit>()
+            val releaseRetry = CompletableDeferred<Unit>()
+            fixture.beforeRead = {
+                retryStarted.complete(Unit)
+                releaseRetry.await()
+            }
+            model.retryTimedOutDraft(firstMailId)
+            runCurrent()
+            retryStarted.await()
+            assertTrue(firstMailId in model.retrying.value)
+            model.checkStatus(firstMailId)
+            runCurrent()
+            assertFalse(firstMailId in model.checking.value)
+            releaseRetry.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(readsBeforeEntry + 2, fixture.reads.size)
         }
 
     private fun MailDraftModel.memberReview(id: String) =

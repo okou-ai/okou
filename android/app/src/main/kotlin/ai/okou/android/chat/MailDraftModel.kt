@@ -357,14 +357,10 @@ internal constructor(
                             } == true
                     }
             ) {
-                refreshBatch(id)
-                if (id in reviewingBatches && id !in pausedBatches) {
-                    if (batchEntries.value[id]?.batch != null) {
-                        startBatchReviewStream(id, force = true)
-                    } else {
-                        batchReviewNeedsRefresh += id
-                    }
+                if (id in reviewingBatches && id !in pausedBatches && !isBatchUnavailable(id)) {
+                    batchReviewNeedsRefresh += id
                 }
+                refreshBatch(id)
             } else if (members.isEmpty()) {
                 // The first summary will tell us which changes belong to this batch.
                 batchReads[id]?.changedDraftIds?.addAll(changes.mailDraftIds)
@@ -548,14 +544,10 @@ internal constructor(
         resumedBatches.enter(id)
         val wasPaused = pausedBatches.remove(id)
         if (refresh || wasPaused) {
-            if (id !in batchReads) refreshBatch(id)
-            if (id in reviewingBatches) {
-                if (batchEntries.value[id]?.batch != null) {
-                    startBatchReviewStream(id, force = true)
-                } else {
-                    batchReviewNeedsRefresh += id
-                }
+            if (id in reviewingBatches && !isBatchUnavailable(id)) {
+                batchReviewNeedsRefresh += id
             }
+            if (id !in batchReads) refreshBatch(id)
         }
     }
 
@@ -1148,16 +1140,18 @@ internal constructor(
 
     private fun acceptBatchReviewItem(batchId: String, memberId: String, item: MailReviewItem) {
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
+        if (existing?.busy == true || mutable.value[memberId]?.busy == true) return
         if (item.failed != null) {
+            if (existing?.summary?.draftStatus?.isTerminal == true) return
             putBatchMemberReview(
                 batchId,
                 memberId,
                 BatchMemberReview(
-                    summary = null,
+                    summary = existing?.summary,
                     unavailable = false,
                     failed = true,
                     error = unconfirmedWrites[memberId]?.unconfirmedError,
-                    writing = existing?.writing,
+                    writing = null,
                 ),
             )
             pruneBatchReviewSelections()
@@ -1173,7 +1167,7 @@ internal constructor(
                     unavailable = true,
                     failed = false,
                     error = unconfirmedWrites[memberId]?.unconfirmedError,
-                    writing = existing?.writing,
+                    writing = null,
                 ),
             )
             pruneBatchReviewSelections()
@@ -1221,7 +1215,7 @@ internal constructor(
                 unavailable = false,
                 failed = false,
                 error = error,
-                writing = existing?.writing,
+                writing = null,
             ),
         )
         syncBatchMemberStatus(
@@ -1259,13 +1253,22 @@ internal constructor(
                 val memberId = member.mailDraftId
                 if (memberId.lowercase() in deliveredLowercase) continue
                 val existing = current[memberId]
-                if (existing?.busy == true || existing?.unavailable == true) continue
+                if (
+                    existing?.busy == true ||
+                        mutable.value[memberId]?.busy == true ||
+                        existing?.unavailable == true ||
+                        (!clearCached && existing?.summary?.draftStatus?.isTerminal == true)
+                ) {
+                    continue
+                }
                 val next =
                     BatchMemberReview(
                         summary = existing?.summary.takeUnless { clearCached },
                         unavailable = false,
                         failed = true,
-                        error = unconfirmedWrites[memberId]?.unconfirmedError ?: existing?.error,
+                        error =
+                            unconfirmedWrites[memberId]?.unconfirmedError
+                                ?: existing?.error.takeUnless { clearCached },
                         writing = null,
                     )
                 if (next != existing) {
@@ -1377,6 +1380,7 @@ internal constructor(
         if (
             !entry.busy &&
                 !drafts.hasJob(id) &&
+                entry.error != Error.GmailReadTimeout &&
                 (entry.error == Error.ReadFailed ||
                     entry.error == Error.RateLimited ||
                     entry.error == Error.SendTemporarilyRejected ||
@@ -1424,7 +1428,8 @@ internal constructor(
             !drafts.isVisible(id) ||
                 id in pausedDrafts ||
                 mutable.value[id]?.busy == true ||
-                id in mutableChecking.value
+                id in mutableChecking.value ||
+                id in mutableRetrying.value
         ) {
             return
         }
@@ -1440,7 +1445,8 @@ internal constructor(
                 id in pausedDrafts ||
                 current?.busy == true ||
                 current?.error != Error.GmailReadTimeout ||
-                id in mutableRetrying.value
+                id in mutableRetrying.value ||
+                id in mutableChecking.value
         ) {
             return
         }
@@ -1935,17 +1941,17 @@ internal constructor(
                     for (id in refreshIds) {
                         if (drafts.isVisible(id)) refresh(id)
                     }
-                    if (
+                    val refreshBatchAfterSend =
+                        queued == 0 && awaitingConfirmation == 0 && batchId in visibleBatches.keys
+                    val needsReviewStream =
                         (refreshIds.isNotEmpty() || batchReviewNeedsRefresh.remove(batchId)) &&
                             batchId in reviewingBatches &&
                             batchId !in pausedBatches
-                    ) {
-                        startBatchReviewStream(batchId, force = true)
-                    }
-                    if (
-                        queued == 0 && awaitingConfirmation == 0 && batchId in visibleBatches.keys
-                    ) {
+                    if (refreshBatchAfterSend) {
+                        if (needsReviewStream) batchReviewNeedsRefresh += batchId
                         refreshBatch(batchId)
+                    } else if (needsReviewStream) {
+                        startBatchReviewStream(batchId, force = true)
                     }
                 }
             }
@@ -2187,14 +2193,16 @@ internal constructor(
                     for (id in refreshIds) {
                         if (drafts.isVisible(id)) refresh(id)
                     }
-                    if (
+                    val needsReviewStream =
                         (refreshIds.isNotEmpty() || batchReviewNeedsRefresh.remove(batchId)) &&
                             batchId in reviewingBatches &&
                             batchId !in pausedBatches
-                    ) {
+                    if (batchId in visibleBatches.keys) {
+                        if (needsReviewStream) batchReviewNeedsRefresh += batchId
+                        refreshBatch(batchId)
+                    } else if (needsReviewStream) {
                         startBatchReviewStream(batchId, force = true)
                     }
-                    if (batchId in visibleBatches.keys) refreshBatch(batchId)
                 }
             }
         }

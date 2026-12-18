@@ -246,9 +246,12 @@ internal fun MailReviewCard(
     val retrying =
         if (model != null && single != null) {
             val retryingIds = model.retrying.collectAsStateWithLifecycle()
+            val checkingIds = model.checking.collectAsStateWithLifecycle()
             val isRetrying by
-                remember(retryingIds, single.id) {
-                    derivedStateOf { single.id in retryingIds.value }
+                remember(retryingIds, checkingIds, single.id) {
+                    derivedStateOf {
+                        single.id in retryingIds.value || single.id in checkingIds.value
+                    }
                 }
             isRetrying
         } else false
@@ -1555,20 +1558,26 @@ private fun mailBatchRowStatusLabel(
 ): Int {
     val summary = item?.summary
     val status = member.effectiveReviewStatus(summary)
+    val unconfirmed = item?.error == Error.SendUnconfirmed || item?.error == Error.DeleteUnconfirmed
     return when {
         item?.unavailable == true || !member.isAvailable -> R.string.mail_review_unavailable
         item?.writing == MailDraftModel.Write.Send -> R.string.mail_review_sending
         item?.writing == MailDraftModel.Write.Delete -> R.string.mail_review_deleting
-        item?.failed == true -> R.string.mail_review_read_failed
+        item?.failed == true ->
+            if (unconfirmed) R.string.mail_review_batch_row_unconfirmed
+            else R.string.mail_review_read_failed
         status == null ->
-            if (item == null) R.string.mail_review_loading else R.string.mail_review_read_failed
+            when {
+                unconfirmed -> R.string.mail_review_batch_row_unconfirmed
+                item == null -> R.string.mail_review_loading
+                else -> R.string.mail_review_read_failed
+            }
         showBounces &&
             status == MailDraftStatus.SENT &&
             (member.bounced == true || !summary?.bounces.isNullOrEmpty()) ->
             R.string.mail_review_bounced
         member.reviewNeedsReconnect(summary) -> SettingsR.string.settings_account_reconnect
-        item?.error == Error.SendUnconfirmed || item?.error == Error.DeleteUnconfirmed ->
-            R.string.mail_review_batch_row_unconfirmed
+        unconfirmed -> R.string.mail_review_batch_row_unconfirmed
         status == MailDraftStatus.DRAFT && item?.error == Error.RateLimited ->
             R.string.mail_review_batch_row_rate_limited
         status == MailDraftStatus.DRAFT && item?.error == Error.WriteRejected ->

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
@@ -271,6 +272,47 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
                 assertTrue(secondMailId !in fixture.reads)
                 assertTrue(thirdId !in fixture.reads)
             }
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun unconfirmedBatchRowKeepsOutcomeUnknownAcrossFailedReviewRefresh() {
+        val fixture =
+            Fixture(batchEnabled = true).apply {
+                onSendBatch = { throw ApiFailure.Network(IOException("Lost batch send response")) }
+            }
+        try {
+            content(fixture)
+            openBatch()
+            waitMatcher(batchRow("Quarterly follow-up"))
+
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
+            compose.onNode(hasText("Send 1") and inPanel).performClick()
+            compose.onNode(hasText("Send 1") and !inPanel).performClick()
+            waitMatcher(batchRow("Quarterly follow-up", "Outcome unknown"))
+
+            // A subsequent stream failure for this row must keep Outcome unknown visible instead
+            // of masking it with a generic read failure.
+            val refreshDone = CompletableDeferred<Unit>()
+            compose.runOnIdle {
+                fixture.reviewStreamHandler = {
+                    flow {
+                        emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
+                        emit(MailReviewItem(secondMailId, draft = null, failed = CanonicalTrue))
+                        emit(MailReviewItem(unavailableMailId, draft = null))
+                        refreshDone.complete(Unit)
+                    }
+                }
+                fixture.resync()
+            }
+            compose.waitUntil(5_000) {
+                refreshDone.isCompleted && mailBatchId !in fixture.model.batchReviewStreaming.value
+            }
+            compose.onNode(batchRow("Quarterly follow-up", "Outcome unknown")).assertIsDisplayed()
+            compose.onNode(hasText("Couldn’t load this draft.") and inPanel).assertDoesNotExist()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsNotEnabled()
         } finally {
             compose.runOnIdle { fixture.close() }
         }
