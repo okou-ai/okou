@@ -161,17 +161,17 @@ async function serveManifest(
 }
 
 function resolveOrigin(env: Env): string {
-  const origin = env.NODE_UPDATES_ORIGIN.trim().replace(/\/+$/u, "");
+  let origin = env.NODE_UPDATES_ORIGIN.trim();
+  while (origin.endsWith("/")) {
+    origin = origin.slice(0, -1);
+  }
   if (origin.length === 0) {
     throw new Error("NODE_UPDATES_ORIGIN must be configured");
   }
   return origin;
 }
 
-export async function handleRequest(
-  request: Request,
-  env: Env,
-): Promise<Response> {
+async function handleRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (env.ALLOWED_HOSTNAME && url.hostname !== env.ALLOWED_HOSTNAME) {
     return new Response(null, { status: 404 });
