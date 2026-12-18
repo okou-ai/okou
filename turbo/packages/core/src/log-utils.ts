@@ -351,9 +351,15 @@ function serializeNestedErrorsInArray(
   state: NestedErrorScanState,
   depth: number,
 ): readonly unknown[] {
+  const length = safeReadValue(() => {
+    return value.length;
+  });
+  if (typeof length !== "number") {
+    return value;
+  }
   const items: unknown[] = [];
   let changed = false;
-  for (let index = 0; index < value.length; index += 1) {
+  for (let index = 0; index < length; index += 1) {
     const child = safeReadValue(() => {
       return value[index];
     });

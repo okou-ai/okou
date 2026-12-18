@@ -195,13 +195,34 @@ describe("extractFields", () => {
     expect(extracted.self).toBe(cyclic);
   });
 
-  it("bounds diamond-DAG traversal and tolerates throwing proxies inside fields", () => {
+  it("bounds diamond-DAG traversal, null-prototype records, and throwing proxies inside fields", () => {
     let dag: Record<string, unknown> = { leaf: new Error("leaf error") };
     for (let level = 0; level < 25; level += 1) {
       dag = { left: dag, right: dag };
     }
     const extractedDag = extractFields(["dag", dag]);
-    expect(extractedDag).toBeTypeOf("object");
+    let cursor: unknown = extractedDag;
+    for (let level = 0; level < 25; level += 1) {
+      cursor = (cursor as Record<string, unknown>).left;
+    }
+    expect(cursor).toMatchObject({
+      leaf: {
+        name: "Error",
+        message: "leaf error",
+      },
+    });
+
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto.error = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("dns failure"), { code: "EAI_AGAIN" }),
+    });
+    expect(extractFields(["null-proto", nullProto])).toMatchObject({
+      error: {
+        name: "TypeError",
+        message: "fetch failed",
+        cause: { code: "EAI_AGAIN" },
+      },
+    });
 
     const { proxy: revoked, revoke } = Proxy.revocable({}, {});
     revoke();

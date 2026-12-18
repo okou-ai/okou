@@ -3175,8 +3175,22 @@ describe("DB-backed subscription usage cache", () => {
     });
     expect(usageHeaders).toHaveLength(8);
 
-    // 6. Profile 429 + usage transport failure still honors profile 429 cooldown.
-    const tProfile429UsageNet = tBoth429 + HOUR_MS + CACHE_TTL_MS;
+    // 6. Both profile 429 (9000s -> 60m) and usage 429 (180s) prioritize usage Retry-After.
+    const tUsagePrecedence = tBoth429 + HOUR_MS + CACHE_TTL_MS;
+    mockNow(tUsagePrecedence);
+    profileMode = "429";
+    usageMode = { kind: "429", retryAfter: "180" };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(usageHeaders).toHaveLength(9);
+    mockNow(tUsagePrecedence + 179_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(9);
+
+    // 7. Profile 429 + usage transport failure falls back to profile 429 cooldown.
+    const tProfile429UsageNet = tUsagePrecedence + 180_000;
     mockNow(tProfile429UsageNet);
     profileMode = "429";
     usageMode = { kind: "network" };
@@ -3184,12 +3198,12 @@ describe("DB-backed subscription usage cache", () => {
       planType: "pro",
       subscriptionUsage: null,
     });
-    expect(usageHeaders).toHaveLength(9);
+    expect(usageHeaders).toHaveLength(10);
     mockNow(tProfile429UsageNet + HOUR_MS - 1000);
     await firstProvider();
-    expect(usageHeaders).toHaveLength(9);
+    expect(usageHeaders).toHaveLength(10);
 
-    // 7. Simultaneous profile + usage transport failures apply no cooldown and recover immediately.
+    // 8. Simultaneous profile + usage transport failures apply no cooldown and recover immediately.
     const tBothNet = tProfile429UsageNet + HOUR_MS;
     mockNow(tBothNet);
     profileMode = "network";
@@ -3198,7 +3212,7 @@ describe("DB-backed subscription usage cache", () => {
       planType: "pro",
       subscriptionUsage: null,
     });
-    expect(usageHeaders).toHaveLength(10);
+    expect(usageHeaders).toHaveLength(11);
 
     profileMode = "pro";
     usageMode = { kind: "ok", utilization: 27 };
@@ -3206,7 +3220,7 @@ describe("DB-backed subscription usage cache", () => {
       planType: "pro",
       subscriptionUsage: { fiveHour: { usedPercent: 27 } },
     });
-    expect(usageHeaders).toHaveLength(11);
+    expect(usageHeaders).toHaveLength(12);
   });
 
   it("seeds Claude Code 429 backoff on device sign-in while preserving profile metadata", async () => {
