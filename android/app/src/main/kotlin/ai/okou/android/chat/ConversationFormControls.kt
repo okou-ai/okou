@@ -30,16 +30,16 @@ internal fun ConversationFieldCheckbox(
     label: String,
     checked: Boolean,
     enabled: Boolean,
-    supportingText: String? = null,
     modifier: Modifier = Modifier,
+    supportingText: String? = null,
     onChange: (Boolean) -> Unit,
 ) {
     ConversationFieldChoiceRow(
         label,
         checked,
         enabled,
-        supportingText,
         modifier = modifier,
+        supportingText = supportingText,
         onChange = onChange,
     )
 }
@@ -67,8 +67,8 @@ private fun ConversationFieldChoiceRow(
     label: String,
     selected: Boolean,
     enabled: Boolean,
-    supportingText: String? = null,
     modifier: Modifier = Modifier,
+    supportingText: String? = null,
     onChange: ((Boolean) -> Unit)?,
     select: () -> Unit = {},
 ) {

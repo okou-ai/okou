@@ -78,8 +78,8 @@ internal fun BrowserInputField(
     change: (BrowserFieldEdit) -> Unit,
     pickFiles: (List<Uri>) -> Unit,
     pickerUnavailable: () -> Unit,
-    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
     val label =
         if (field.isRequired) stringResource(UiR.string.browser_input_required_label, field.label)
@@ -207,7 +207,7 @@ private fun BrowserTextField(
     state: TextFieldState,
     enabled: Boolean,
     issue: String?,
-    focusModifier: Modifier,
+    modifier: Modifier,
 ) {
     val length =
         when (field.fieldKind) {
@@ -222,7 +222,7 @@ private fun BrowserTextField(
         OkouOutlinedSecureTextField(
             state = state,
             label = label,
-            modifier = focusModifier,
+            modifier = modifier,
             enabled = enabled,
             trailingIcon = {
                 IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
@@ -274,7 +274,7 @@ private fun BrowserTextField(
             state = state,
             label = label,
             modifier =
-                focusModifier.then(
+                modifier.then(
                     if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode }
                     else Modifier,
                 ),
@@ -305,7 +305,7 @@ private fun BrowserSelect(
     edit: BrowserFieldEdit.Select?,
     enabled: Boolean,
     issue: String?,
-    focusModifier: Modifier,
+    modifier: Modifier,
     change: (BrowserFieldEdit) -> Unit,
 ) {
     val options = field.control.options.orEmpty()
@@ -325,7 +325,7 @@ private fun BrowserSelect(
                 browserOptionLabel(option.label),
                 checked,
                 enabled && !option.disabled && (!field.isRequired || !option.empty || checked),
-                modifier = if (option.index == focusIndex) focusModifier else Modifier,
+                modifier = if (option.index == focusIndex) modifier else Modifier,
             ) {
                 val mutableSelected =
                     selected.filterTo(linkedSetOf()) { idx -> idx in enabledIndexes }
@@ -348,7 +348,7 @@ private fun BrowserSelect(
                     ?: stringResource(R.string.browser_input_choose_option),
             enabled = enabled && hasSelectableOption,
             issue = issue,
-            modifier = focusModifier,
+            modifier = modifier,
         ) { close ->
             options.map { option ->
                 WorkspaceMenuItem(
@@ -385,7 +385,7 @@ private fun BrowserRadio(
     label: String,
     edit: BrowserFieldEdit.Radio?,
     enabled: Boolean,
-    focusModifier: Modifier,
+    modifier: Modifier,
     change: (BrowserFieldEdit) -> Unit,
 ) {
     val options = field.control.radioOptions.orEmpty()
@@ -400,7 +400,7 @@ private fun BrowserRadio(
                 browserOptionLabel(option.label),
                 selected = current == option.index,
                 enabled = enabled && !option.disabled,
-                modifier = if (option.index == focusIndex) focusModifier else Modifier,
+                modifier = if (option.index == focusIndex) modifier else Modifier,
             ) {
                 change(BrowserFieldEdit.Radio(option.index))
             }
@@ -530,7 +530,7 @@ private fun BrowserFileField(
     label: String,
     edit: BrowserFieldEdit.File?,
     enabled: Boolean,
-    focusModifier: Modifier,
+    modifier: Modifier,
     change: (BrowserFieldEdit) -> Unit,
     pickFiles: (List<Uri>) -> Unit,
     pickerUnavailable: () -> Unit,
@@ -581,7 +581,7 @@ private fun BrowserFileField(
                     pickerUnavailable()
                 }
             },
-            modifier = focusModifier,
+            modifier = modifier,
             enabled = enabled,
         ) {
             Text(

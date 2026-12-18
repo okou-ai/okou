@@ -45,8 +45,8 @@ internal fun ElicitationActionField(
     issue: ElicitationIssue?,
     change: (JsonElement?) -> Unit,
     toggleOption: (String, Boolean) -> Unit,
-    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
     val title = field.title ?: key
     val label =
@@ -170,7 +170,7 @@ private fun ElicitationSingleChoice(
     value: String?,
     enabled: Boolean,
     issue: String?,
-    focusModifier: Modifier,
+    modifier: Modifier,
     select: (String) -> Unit,
 ) {
     if (options.size <= ElicitationRadioLimit) {
@@ -183,7 +183,7 @@ private fun ElicitationSingleChoice(
                     option.label,
                     option.value == value,
                     enabled,
-                    modifier = if (option.value == focusValue) focusModifier else Modifier,
+                    modifier = if (option.value == focusValue) modifier else Modifier,
                 ) {
                     select(option.value)
                 }
@@ -197,7 +197,7 @@ private fun ElicitationSingleChoice(
         value = selected?.label ?: stringResource(R.string.elicitation_select),
         enabled = enabled,
         issue = issue,
-        modifier = focusModifier,
+        modifier = modifier,
     ) { close ->
         options.map { option ->
             WorkspaceMenuItem(
@@ -219,7 +219,7 @@ private fun ElicitationTextField(
     format: ElicitationStringFormat?,
     enabled: Boolean,
     issue: String?,
-    focusModifier: Modifier,
+    modifier: Modifier,
 ) {
     val keyboard =
         when (format) {
@@ -237,7 +237,7 @@ private fun ElicitationTextField(
     OkouOutlinedTextField(
         state = state,
         label = label,
-        modifier = focusModifier,
+        modifier = modifier,
         enabled = enabled,
         placeholder = hint?.let { { Text(it) } },
         supportingText = issue,

@@ -519,15 +519,15 @@ class ConversationTurnFeedbackTest {
                 }
             }
         }
-        val label = compose.onNodeWithText("Model account")
-        val value = compose.onNodeWithText(account)
-        val nextLabel = compose.onNodeWithText("Resets available")
+        val label = compose.onNodeWithText("Model account", useUnmergedTree = true)
+        val value = compose.onNodeWithText(account, useUnmergedTree = true)
+        val nextLabel = compose.onNodeWithText("Resets available", useUnmergedTree = true)
         val regularLabel = label.getUnclippedBoundsInRoot()
         val regularValue = value.getUnclippedBoundsInRoot()
-        assertEquals(8.dp, regularValue.left - regularLabel.right)
+        assertEquals(12.dp, regularValue.left - regularLabel.right)
         assertEquals(regularLabel.top, regularValue.top)
         assertEquals(
-            4.dp,
+            8.dp,
             nextLabel.getUnclippedBoundsInRoot().top -
                 maxOf(regularLabel.bottom, regularValue.bottom),
         )
