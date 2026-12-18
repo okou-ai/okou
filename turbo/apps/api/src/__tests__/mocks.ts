@@ -17,7 +17,6 @@ import type {
   ClientOptions,
 } from "ably";
 import { ws } from "msw";
-import { Buffer } from "node:buffer";
 import type StripeSDK from "stripe";
 import { vi, type Mock } from "vitest";
 import {
@@ -101,8 +100,8 @@ type BrowserUseCdpCommandMock = Mock<
   (command: BrowserUseCdpCommand) => unknown
 >;
 interface RequestOptionsLike {
+  readonly agent?: boolean;
   readonly headers?: RequestInit["headers"];
-  readonly maxHeaderSize?: number;
   readonly method?: string;
   readonly signal?: AbortSignal;
 }
@@ -1066,7 +1065,7 @@ function isBoundedRequest(
     url instanceof URL &&
     typeof options === "object" &&
     options !== null &&
-    typeof (options as RequestOptionsLike).maxHeaderSize === "number" &&
+    (options as RequestOptionsLike).agent === false &&
     typeof callback === "function"
   );
 }
@@ -1105,18 +1104,6 @@ async function mockBoundedRequestModule<TModule extends object>(
           const headers: Record<string, string> = {};
           for (const [key, value] of fetched.headers) {
             headers[key] = value;
-          }
-          const responseHeaderBytes = Object.entries(headers).reduce(
-            (bytes, [name, value]) => {
-              return bytes + Buffer.byteLength(`${name}: ${value}\r\n`);
-            },
-            2,
-          );
-          if (
-            options.maxHeaderSize !== undefined &&
-            responseHeaderBytes > options.maxHeaderSize
-          ) {
-            throw new Error("Parse Error: Header overflow");
           }
           const rawBody = fetched.body
             ? Readable.from(fetched.body, { objectMode: false })

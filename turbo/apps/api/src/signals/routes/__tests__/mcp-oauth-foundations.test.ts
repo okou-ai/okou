@@ -830,7 +830,7 @@ describe("MCP OAuth foundations", () => {
     expect(streamOpened).toBeTruthy();
   });
 
-  it("decompresses gzip-encoded OAuth discovery metadata", async () => {
+  it("handles empty and gzip-encoded OAuth discovery responses", async () => {
     const provider = installProvider({
       registration: "cimd",
       authentication: "oauth",
@@ -846,6 +846,15 @@ describe("MCP OAuth foundations", () => {
       ),
     );
     server.use(
+      http.post(provider.endpoint, () => {
+        return new HttpResponse(null, {
+          status: 401,
+          headers: {
+            "www-authenticate": `Bearer resource_metadata="${prmUrl}", scope="read write"`,
+            "content-encoding": "gzip",
+          },
+        });
+      }),
       http.get(prmUrl, () => {
         return new HttpResponse(new Uint8Array(compressed), {
           status: 200,

@@ -3,7 +3,14 @@ import { resolve4, resolve6 } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Readable } from "node:stream";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import {
+  brotliDecompress,
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+  gunzip,
+  inflate,
+} from "node:zlib";
 
 import type { FetchLike } from "@modelcontextprotocol/client";
 import { validateBaseUrlHostPolicy } from "@okouai/connectors/firewall-types";
@@ -269,8 +276,9 @@ async function validateObservedPublicDestination(
   return undefined;
 }
 
+type CompressedContentEncoding = "gzip" | "deflate" | "br";
 type SupportedContentEncoding =
-  "gzip" | "deflate" | "br" | "identity" | "unsupported";
+  CompressedContentEncoding | "identity" | "unsupported";
 
 function responseContentEncoding(
   raw: string | string[] | undefined,
@@ -293,6 +301,12 @@ function responseContentEncoding(
   return "unsupported";
 }
 
+function isCompressedEncoding(
+  encoding: SupportedContentEncoding,
+): encoding is CompressedContentEncoding {
+  return encoding === "gzip" || encoding === "deflate" || encoding === "br";
+}
+
 function isEventStreamResponse(status: number, headers: Headers): boolean {
   if (status !== 200) {
     return false;
@@ -302,12 +316,27 @@ function isEventStreamResponse(status: number, headers: Headers): boolean {
   return mediaType === "text/event-stream";
 }
 
+function decodeBufferedBody(
+  wireBody: Buffer,
+  encoding: CompressedContentEncoding,
+  onDone: (error: Error | null, decoded?: Buffer) => void,
+): void {
+  const options = { maxOutputLength: MCP_OAUTH_MAX_RESPONSE_BYTES };
+  if (encoding === "gzip") {
+    gunzip(wireBody, options, onDone);
+  } else if (encoding === "deflate") {
+    inflate(wireBody, options, onDone);
+  } else {
+    brotliDecompress(wireBody, options, onDone);
+  }
+}
+
 function createDecodedResponseStream(
   response: IncomingMessage,
   encoding: SupportedContentEncoding,
-): { readonly stream: Readable; readonly decoded: boolean } {
-  if (encoding === "identity" || encoding === "unsupported") {
-    return { stream: response, decoded: false };
+): Readable {
+  if (!isCompressedEncoding(encoding)) {
+    return response;
   }
   const decoder =
     encoding === "gzip"
@@ -320,7 +349,7 @@ function createDecodedResponseStream(
     compressedBytes += chunk.byteLength;
     if (compressedBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
       const error = new Error("MCP OAuth response is too large");
-      response.destroy(error);
+      response.destroy();
       decoder.destroy(error);
     }
   });
@@ -335,7 +364,7 @@ function createDecodedResponseStream(
     }
   });
   response.pipe(decoder);
-  return { stream: decoder, decoded: true };
+  return decoder;
 }
 
 function createBoundedEventStream(
@@ -469,15 +498,13 @@ function collectBoundedResponse(
   const encoding = responseContentEncoding(
     response.headers["content-encoding"],
   );
-  const { stream: decodedStream, decoded } = createDecodedResponseStream(
-    response,
-    encoding,
-  );
-  if (decoded) {
+  const compressed = isCompressedEncoding(encoding);
+  if (compressed) {
     headers.delete("content-encoding");
     headers.delete("content-length");
   }
   if (isEventStreamResponse(status, headers)) {
+    const decodedStream = createDecodedResponseStream(response, encoding);
     settleOutcome({
       ok: true,
       response: new Response(
@@ -488,45 +515,64 @@ function collectBoundedResponse(
     return;
   }
   const chunks: Buffer[] = [];
-  let responseBytes = 0;
-  decodedStream.on("data", (chunk: Buffer) => {
+  let wireBytes = 0;
+  response.on("data", (chunk: Buffer) => {
     if (isSettled()) {
       return;
     }
-    responseBytes += chunk.byteLength;
-    if (responseBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
+    wireBytes += chunk.byteLength;
+    if (wireBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
       const error = new Error("MCP OAuth response is too large");
       settleOutcome({ ok: false, error });
-      decodedStream.destroy(error);
-      if (!response.destroyed) {
-        response.destroy(error);
-      }
+      response.destroy();
       return;
     }
     chunks.push(Buffer.from(chunk));
   });
-  decodedStream.on("error", (error) => {
+  response.on("error", (error) => {
     settleOutcome({ ok: false, error });
-    if (!response.destroyed) {
-      response.destroy();
-    }
   });
-  if (decodedStream === response) {
-    response.on("aborted", () => {
-      settleOutcome({
-        ok: false,
-        error: new Error("MCP OAuth response was aborted"),
-      });
-    });
-  }
-  decodedStream.on("end", () => {
+  response.on("aborted", () => {
     settleOutcome({
-      ok: true,
-      response: new Response(Buffer.concat(chunks), {
-        status,
-        statusText: response.statusMessage,
-        headers,
-      }),
+      ok: false,
+      error: new Error("MCP OAuth response was aborted"),
+    });
+  });
+  response.on("end", () => {
+    if (isSettled()) {
+      return;
+    }
+    const wireBody = Buffer.concat(chunks);
+    if (!compressed || wireBody.byteLength === 0) {
+      settleOutcome({
+        ok: true,
+        response: new Response(wireBody, {
+          status,
+          statusText: response.statusMessage,
+          headers,
+        }),
+      });
+      return;
+    }
+    decodeBufferedBody(wireBody, encoding, (error, decodedBody) => {
+      if (isSettled() || signal.aborted) {
+        return;
+      }
+      if (error || decodedBody === undefined) {
+        settleOutcome({
+          ok: false,
+          error: error ?? new Error("MCP OAuth response decompression failed"),
+        });
+        return;
+      }
+      settleOutcome({
+        ok: true,
+        response: new Response(decodedBody, {
+          status,
+          statusText: response.statusMessage,
+          headers,
+        }),
+      });
     });
   });
 }
@@ -558,13 +604,14 @@ async function boundedRequest(
     signal.addEventListener("abort", settleDeferredFromAbort, { once: true });
   }
   return await (async () => {
+    // Cloudflare Workers' nodejs_compat node:https throws ERR_OPTION_NOT_IMPLEMENTED
+    // on `maxHeaderSize`; collectBoundedResponse enforces the 16 KiB header cap.
     const request = httpsRequest(
       url,
       {
         agent: false,
         method: requestData.method,
         headers: outgoingRequestHeaders(requestData.headers),
-        maxHeaderSize: MCP_OAUTH_MAX_HEADER_BYTES,
         signal,
         ...(family ? { family } : {}),
       },
