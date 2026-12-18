@@ -37,7 +37,6 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
 import { HttpResponse } from "msw";
@@ -588,33 +587,11 @@ test("chat-composer-presentation-options-005 removing presentation discards the 
   ]);
 });
 
-test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when the feature switch is off", async () => {
-  await setupPage({
-    context,
-    path: "/",
-    host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.NewTemplate]: false,
-    },
-  });
-  click(await findAction("button", "Presentation"));
-  await findAction("button", deck.title);
-  expect(queryAction("button", "Chalkboard")).toBeNull();
-  expect(queryAction("button", "Mediterranean")).toBeNull();
-  expect(queryAction("button", "Tide")).toBeNull();
-  expect(screen.queryByText("In Motion")).toBeNull();
-  expect(queryAction("button", "Bold Signal")).toBeNull();
-  expect(queryAction("button", "Fluted Glass")).toBeNull();
-});
-
 test("presentation tabs filter the available designs and keep import in All", async () => {
   await setupPage({
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.NewTemplate]: true,
-    },
   });
   click(await findAction("button", "Presentation"));
   await findAction("button", "Tide");
@@ -696,9 +673,6 @@ test("an Ambient preview has one isolated player and accepts status only from th
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.NewTemplate]: true,
-    },
   });
   click(await findAction("button", "Presentation"));
   const preview = await findAction("button", "Preview template Prism");
@@ -781,7 +755,6 @@ test("the selected Ambient scene reaches the request as its own template", async
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
   });
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the coastal survey.");
@@ -812,7 +785,6 @@ test("selecting Chalkboard submits its fixed-theme HTML template without a color
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
   });
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Explain gravitational time dilation.");
@@ -842,7 +814,6 @@ test("CMF templates appear in Signature Styles with hover motion, live preview p
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
   });
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the architectural glass monograph.");
@@ -924,9 +895,6 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template pres
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.NewTemplate]: true,
-    },
   });
   const editor = await screen.findByLabelText("Message");
   const prompt = "Create a Mediterranean coastal brand deck.";
@@ -992,7 +960,6 @@ test("Chalkboard template preview steps through data-beat elements on stage clic
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
   });
   click(await findAction("button", "Presentation"));
   click(await findAction("button", "Preview template " + chalkboard.title));

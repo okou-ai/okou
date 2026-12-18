@@ -132,13 +132,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Check emails sent through Gmail for bounced recipients.",
     enabled: true,
   },
-  [FeatureSwitchKey.NewTemplate]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show new presentation templates in the composer template shelf.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
     description:

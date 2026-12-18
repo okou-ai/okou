@@ -23,17 +23,12 @@ import {
 
 const context = testContext();
 
-async function openHome(
-  extraSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
-) {
+async function openHome() {
   await setupPage({
     context,
     path: "/",
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
-      ...extraSwitches,
-    },
+    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
   });
   return screen.findByLabelText("Message");
 }
@@ -219,7 +214,7 @@ test("presentation-template-page-008 loading categorized templates keeps the gri
     return respond(200, payload);
   });
 
-  await openHome({ [FeatureSwitchKey.NewTemplate]: true });
+  await openHome();
   click(await findAction("button", "Presentation"));
   const page = await screen.findByRole("region", { name: "Presentation" });
   const group = await within(page).findByRole("group", {
@@ -241,7 +236,7 @@ test("presentation-template-page-008 loading categorized templates keeps the gri
 });
 
 test("presentation-template-page-009 ambient motion clips stay inactive until hover and deactivate on leave", async () => {
-  await openHome({ [FeatureSwitchKey.NewTemplate]: true });
+  await openHome();
   click(await findAction("button", "Presentation"));
   const page = await screen.findByRole("region", { name: "Presentation" });
   const cover = await findAction("button", "Fluted Glass", page);

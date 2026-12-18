@@ -303,7 +303,7 @@ test("capability-home-page-012 An advanced workflow recommendation adds Morning 
 });
 async function applyPresentation() {
   await cover("Create");
-  const tray = await screen.findByRole("tabpanel");
+  const tray = await screen.findByRole("tabpanel", { name: "Presentation" });
   const select = await findFastControl(
     "button",
     /^(?:Select template )?Sunburst playroom$/,
@@ -327,7 +327,7 @@ test("capability-home-page-011 Discovery and Presentation alternate while the gr
   expect(screen.queryByRole("tabpanel")).toBeNull();
   expect(screen.getByTestId("chat-greeting")).toBeVisible();
   await cover("Create");
-  await screen.findByRole("tabpanel");
+  await screen.findByRole("tabpanel", { name: "Presentation" });
   expect(editor).toHaveTextContent("Keep my launch brief.");
   expect(
     editor.querySelector("[data-composer-inline-template]"),

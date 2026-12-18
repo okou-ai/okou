@@ -172,7 +172,7 @@ interface CapabilityTrayProps {
  * panel's top edge or from the foot of that line, never from a strip of empty
  * tint below it (see `CapabilityTrayBody`). The panel clips to its own
  * corners, so a cover scrolled into a rounded corner follows the curve.
- * Document always has categories. Presentation, Image and Website each use
+ * Document and Presentation always have categories. Image and Website each use
  * their own switch.
  */
 export function CapabilityTray({
@@ -185,10 +185,7 @@ export function CapabilityTray({
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
   // Wait only for panels whose initial layout depends on a rollout switch.
-  if (
-    switches.state === "loading" &&
-    ["image", "website", "presentation"].includes(selected)
-  ) {
+  if (switches.state === "loading" && ["image", "website"].includes(selected)) {
     return null;
   }
   const imageCategories =
@@ -214,6 +211,8 @@ export function CapabilityTray({
       <HomeExploreSuggestions signals={signals} kind={selected} />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} />
+    ) : selected === "presentation" ? (
+      <ComposerPresentationRecommendations signals={signals} />
     ) : selected === "image" && imageCategories ? (
       <ComposerImageTemplateCategories signals={signals} />
     ) : selected === "website" && websiteCategories ? (
@@ -390,14 +389,12 @@ function CapabilityChoices({
   under,
 }: {
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<HomeTask, HomeExploreKind | "document">;
+  readonly selected: Exclude<
+    HomeTask,
+    HomeExploreKind | "document" | "presentation"
+  >;
   readonly under: "edge" | "title";
 }) {
-  if (selected === "presentation") {
-    return (
-      <ComposerPresentationRecommendations signals={signals} under={under} />
-    );
-  }
   return (
     <CapabilityTrayBody key={selected} under={under}>
       {selected === "workflow" ? (
