@@ -1,4 +1,7 @@
-import { activityCursorSchema } from "../validators/run-diagnostics";
+import {
+  activityCursorSchema,
+  runActivitySchema,
+} from "../validators/run-diagnostics";
 import {
   array,
   boolean,
@@ -172,6 +175,17 @@ const sandboxOfferSchema = object({
 });
 
 export const nodeTunnelContract = initContract().router({
+  saveSandboxActivity: {
+    method: "PUT",
+    path: "/api/node-tunnel/sandbox/activity",
+    headers: authHeadersSchema,
+    body: runActivitySchema,
+    responses: {
+      200: object({ saved: boolean() }),
+      ...sandboxErrors,
+    },
+    summary: "Save the latest activity for the calling sandbox's running chat",
+  },
   sandboxActivity: {
     method: "POST",
     path: "/api/node-tunnel/sandbox/activity",

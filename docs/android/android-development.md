@@ -39,7 +39,7 @@ in `android/scripts/check.sh` and CI):
 | --- | --- | --- |
 | `app` | `:app` | `:core:*`, `:feature:*` |
 | `feature` | `:feature:<name>` | `:core:*` only (no feature-to-feature edges) |
-| `core` | `:core:<name>` | `:core:*` only |
+| `core` | `:core:<name>` | `:core:*` only (within `:core:api*`, `:core:api-common` declares none, `:core:api-<domain>` may depend only on `:core:api-common`, and `:core:api` must not depend directly or transitively on `:core:api-<domain>`) |
 | `checks` | `:checks` | None (isolated build/test check module) |
 
 All declared `project(...)` dependencies—across main, test, androidTest, and KSP

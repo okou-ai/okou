@@ -189,6 +189,8 @@ def inventory(blob, path):
         return Counter()
     if path.endswith((".pbxproj", ".xcconfig")):
         data = re.sub(rb"\bMARKETING_VERSION\b", b"", data)
+    if PurePosixPath(path).name == "Info.plist":
+        data = data.replace(b"$(MARKETING_VERSION)", b"")
     if path.startswith(MIGRATIONS) and path.endswith(".sql"):
         data = RENAME.sub(rb"\1", DROP.sub(b"", data))
     return names(data)

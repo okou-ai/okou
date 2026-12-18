@@ -1,4 +1,3 @@
-import { reflectionEnabled } from "./proactive-reflection";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import {
   proactiveOccurrences,
@@ -52,7 +51,7 @@ export const revokeStaleProactiveInputs$ = command(
           or(
             sql`${proactiveSchedules.preferenceRevision} IS DISTINCT FROM ${proactiveOccurrences.preferenceRevision}`,
             eq(proactiveSchedules.enabled, false),
-            sql`${proactiveOccurrences.task}='reflection' AND NOT ${reflectionEnabled(proactiveOccurrences.orgId, proactiveOccurrences.userId)}`,
+            eq(proactiveOccurrences.task, "reflection"),
             eq(proactiveSchedules.intendedEnabled, false),
             sql`${proactiveSchedules.chatThreadId} IS DISTINCT FROM ${proactiveOccurrences.chatThreadId}`,
           ),

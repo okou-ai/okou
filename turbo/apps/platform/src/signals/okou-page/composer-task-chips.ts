@@ -1,3 +1,4 @@
+import type { SocialImageChip } from "./composer-social-image.ts";
 import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
 import { command, computed, state } from "ccstate";
@@ -138,6 +139,9 @@ export function createComposerTaskChipsSignals(
     clearSubmittedTask$,
     home,
     task$,
+    socialChoices$: state<ReadonlyMap<string, SocialImageChip["selection"]>>(
+      new Map(),
+    ),
     customTemplates$,
     selectTask$,
     selectTemplate$,

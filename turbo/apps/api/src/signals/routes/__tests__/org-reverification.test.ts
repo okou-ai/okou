@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -55,19 +52,6 @@ async function workspace(tier: "team" | "pro" | "free") {
   };
 }
 
-async function enableComputerAccessRollout() {
-  const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-    featureSwitchesContract,
-  );
-  await accept(
-    switches.update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
-    }),
-    [200],
-  );
-}
-
 function change(enabled: boolean) {
   return org.setReverification({ headers, body: { enabled } });
 }
@@ -88,7 +72,6 @@ test.each(["free", "pro"] as const)(
   async (tier) => {
     const signIn = await workspace(tier);
     signIn();
-    await enableComputerAccessRollout();
     const limit = await accept(
       org.setComputerAccessLimit({ headers, body: { limit: "1h" } }),
       [403],
@@ -219,7 +202,6 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
 test("changing a computer limit requires and records the Team identity check", async () => {
   const signIn = await workspace("team");
   signIn();
-  await enableComputerAccessRollout();
   await accept(change(true), [200]);
   const limit = () => {
     return org.setComputerAccessLimit({ headers, body: { limit: "1h" } });

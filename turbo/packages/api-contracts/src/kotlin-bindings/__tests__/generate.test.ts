@@ -8,6 +8,7 @@ import {
   enum as zEnum,
 } from "zod";
 import {
+  generatedKotlinArtifactsRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
@@ -227,13 +228,19 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("splits production Kotlin bindings into common, connectors, push, remote-devices, and core domains without duplication", () => {
+  it("splits production Kotlin bindings into common, artifacts, connectors, push, remote-devices, and core domains without duplication", () => {
     const files = renderKotlinProductionFiles();
     const commonModels = files.get(
       `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
     )!;
     const commonHeaders = files.get(
       `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
+    )!;
+    const artifactsApi = files.get(
+      `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsApi.kt`,
+    )!;
+    const artifactsModels = files.get(
+      `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsModels.kt`,
     )!;
     const connectorsApi = files.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
@@ -270,6 +277,30 @@ describe("selected Kotlin wire generation", () => {
     expect(commonModels).toContain("data class AndroidUpgradeRequired(");
     expect(commonModels).toContain("data object CanonicalTrue");
     expect(commonModels).toContain("sealed interface CanonicalOptional<out T>");
+
+    expect(artifactsApi).toContain(
+      "package ai.okou.android.api.generated.artifacts",
+    );
+    expect(artifactsApi).toContain("interface ArtifactsApi {");
+    expect(artifactsApi).toContain('@GET("/api/artifacts/catalog")');
+    expect(artifactsApi).toContain(
+      '@GET("/api/artifact-references/{reference}/download")',
+    );
+    expect(artifactsApi).toContain(
+      '@GET("/api/host/sites/{publicSlug}/preview")',
+    );
+    expect(artifactsApi).toContain(
+      '@PATCH("/api/artifacts/{artifactId}/visibility")',
+    );
+    expect(artifactsModels).toContain(
+      "package ai.okou.android.api.generated.artifacts",
+    );
+    expect(artifactsModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalTrue",
+    );
+    expect(artifactsModels).toContain("sealed interface ArtifactDownload");
+    expect(artifactsModels).toContain("data class ArtifactCatalog(");
+    expect(artifactsModels).not.toContain("data object CanonicalTrue");
 
     expect(connectorsApi).toContain(
       "package ai.okou.android.api.generated.connectors",
@@ -325,6 +356,11 @@ describe("selected Kotlin wire generation", () => {
     expect(remoteModels).not.toContain("data object CanonicalTrue");
 
     expect(coreApi).toContain('@GET("/api/connectors/connected")');
+    expect(coreApi).toContain('@GET("/api/web/file-url")');
+    expect(coreApi).not.toContain("/api/artifacts/catalog");
+    expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
+    expect(coreApi).not.toContain("/api/artifact-references");
+    expect(coreApi).not.toContain("/api/host/sites");
     expect(coreApi).not.toContain("/api/connector-catalog");
     expect(coreApi).not.toContain("/api/connector-accounts");
     expect(coreApi).not.toContain("/api/connector-account-access");
@@ -335,9 +371,12 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/remote-devices");
     expect(coreApi).not.toContain("/remote-connection-approval");
     expect(coreModels).toContain("data class ConnectedConnectors(");
+    expect(coreModels).toContain("data class ChatUploadedFile(");
     expect(coreModels).not.toContain("data class ApiError(");
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
+    expect(coreModels).not.toContain("data class ArtifactCatalog(");
+    expect(coreModels).not.toContain("sealed interface ArtifactDownload");
     expect(coreModels).not.toContain("data class ConnectorDiscovery(");
     expect(coreModels).not.toContain(
       "sealed interface CustomConnectorOauthStart",

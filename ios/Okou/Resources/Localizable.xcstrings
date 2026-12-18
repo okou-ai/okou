@@ -1,6 +1,80 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Shared on this device: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Auf diesem Gerät geteilt: %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Compartido en este dispositivo: %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Partagé sur cet appareil : %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस डिवाइस पर शेयर किया गया: %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Dibagikan di perangkat ini: %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Condiviso su questo dispositivo: %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このデバイスで共有：%@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 기기에서 공유됨: %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Compartilhado neste dispositivo: %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "在此设备上共享：%@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "在此裝置上分享：%@" }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Hinzufügen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Añadir" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Ajouter" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "जोड़ें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tambahkan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Aggiungi" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "追加" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "추가" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Adicionar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "添加" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "加入" }
+        }
+      }
+    },
     "Action required": {
       "localizations": {
         "de": {

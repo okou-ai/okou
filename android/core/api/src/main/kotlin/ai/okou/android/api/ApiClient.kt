@@ -1,8 +1,6 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.ActivateModelAccountRequest
-import ai.okou.android.api.generated.ArtifactCatalogQuery
-import ai.okou.android.api.generated.ArtifactDetailQuery
 import ai.okou.android.api.generated.CanonicalApi
 import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
@@ -36,7 +34,6 @@ import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.ResolveArtifactReferenceQuery
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
@@ -57,12 +54,9 @@ import ai.okou.android.api.generated.UpdateWorkflowRequest
 import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.WorkflowsQuery
-import ai.okou.android.api.generated.artifactCatalog
-import ai.okou.android.api.generated.artifactDetail
 import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
-import ai.okou.android.api.generated.resolveArtifactReference
 import ai.okou.android.api.generated.subscriptionTokenUsage
 import ai.okou.android.api.generated.workflows
 import ai.okou.android.chat.HistoryCursor
@@ -349,26 +343,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun relatedCommunicatingChats(threadId: String) = read {
         relatedCommunicatingChats(it, threadId)
-    }
-
-    suspend fun artifactCatalog(query: ArtifactCatalogQuery) = read {
-        artifactCatalog(it, query)
-    }
-
-    suspend fun artifactDetail(id: String) = read {
-        artifactDetail(it, id, ArtifactDetailQuery())
-    }
-
-    suspend fun resolveArtifactReference(reference: String) = read {
-        resolveArtifactReference(it, reference, ResolveArtifactReferenceQuery())
-    }
-
-    suspend fun artifactDownload(reference: String) = read {
-        artifactDownload(it, reference)
-    }
-
-    suspend fun artifactSitePreview(slug: String, host: String) = read {
-        artifactSitePreview(it, slug, host)
     }
 
     suspend fun searchChatMessages(keyword: String) = read {

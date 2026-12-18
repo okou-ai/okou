@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import {
+  generatedKotlinArtifactsRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
@@ -75,13 +76,18 @@ describe("Android generated consumption CLI", () => {
     expect(await lint()).toBe(1);
   });
 
-  it("rejects drift across generated common, connectors, push, and remote-devices domain files", async () => {
+  it("rejects drift across generated common, artifacts, connectors, push, and remote-devices domain files", async () => {
     const production = renderKotlinProductionFiles();
     const cases: [string, string, string][] = [
       [
         `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
         'SerialName("ANDROID_UPDATE_REQUIRED")',
         'SerialName("DRIFTED")',
+      ],
+      [
+        `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsApi.kt`,
+        '@GET("/api/artifacts/catalog")',
+        '@POST("/api/artifacts/catalog")',
       ],
       [
         `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,

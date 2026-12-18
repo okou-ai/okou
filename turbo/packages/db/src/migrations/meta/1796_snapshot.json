@@ -1,5 +1,5 @@
 {
-  "id": "bd729d6e-b321-4000-bada-5c5ce21a89f5",
+  "id": "741f1fdf-0cc2-446c-9ad3-f6376340ad78",
   "prevId": "95fbed30-55c6-484c-87ca-1b62fe74e869",
   "version": "7",
   "dialect": "postgresql",
@@ -44,6 +44,12 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true
+        },
+        "activity": {
+          "name": "activity",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "summary": {
           "name": "summary",
@@ -19657,6 +19663,24 @@
           "primaryKey": false,
           "notNull": true
         },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "activity": {
+          "name": "activity",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "runner_group": {
           "name": "runner_group",
           "type": "varchar(255)",
@@ -19701,7 +19725,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "last_thread_run_meta_user_org_idx": {
+          "name": "last_thread_run_meta_user_org_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "last_thread_run_meta_chat_thread_id_chat_threads_id_fk": {
           "name": "last_thread_run_meta_chat_thread_id_chat_threads_id_fk",
@@ -20350,12 +20396,6 @@
         "connector_id": {
           "name": "connector_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "connector_slug": {
-          "name": "connector_slug",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

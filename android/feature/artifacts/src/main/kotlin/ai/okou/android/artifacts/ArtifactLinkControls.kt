@@ -12,7 +12,6 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
@@ -280,7 +279,7 @@ private fun ArtifactLinkPanel(
     artifactTitle: String,
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
-    selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
+    selectRole: (ArtifactAudienceRole) -> Unit,
     save: () -> Unit,
     onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     dismiss: () -> Unit,
@@ -423,13 +422,13 @@ private fun ArtifactAccessChoices(
     confirmed: ArtifactLink,
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
-    selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
+    selectRole: (ArtifactAudienceRole) -> Unit,
 ) {
     val draft = state.draft ?: return
     val privateHint =
         if (
             confirmed.audience == ArtifactAudience.PUBLIC &&
-                confirmed.audienceRole == ArtifactVisibilityAudienceRole.VIEWER
+                confirmed.audienceRole == ArtifactAudienceRole.VIEWER
         )
             R.string.artifact_private_from_public_viewer_hint
         else R.string.artifact_private_link_hint
@@ -479,7 +478,7 @@ private fun ArtifactAccessChoices(
             choices =
                 listOf(
                     ShareLinkChoice(
-                        ArtifactVisibilityAudienceRole.VIEWER,
+                        ArtifactAudienceRole.VIEWER,
                         R.string.artifact_role_viewer,
                         stringResource(
                             if (draft.audience == ArtifactAudience.ORGANIZATION)
@@ -488,7 +487,7 @@ private fun ArtifactAccessChoices(
                         ),
                     ),
                     ShareLinkChoice(
-                        ArtifactVisibilityAudienceRole.EDITOR,
+                        ArtifactAudienceRole.EDITOR,
                         R.string.artifact_role_editor,
                         stringResource(R.string.artifact_role_editor_hint),
                     ),
@@ -510,8 +509,8 @@ private fun ArtifactLink.accessLabel(): String {
     if (audience == ArtifactAudience.PRIVATE || audienceRole == null) return scope
     val role =
         when (audienceRole) {
-            ArtifactVisibilityAudienceRole.VIEWER -> R.string.artifact_role_viewer
-            ArtifactVisibilityAudienceRole.EDITOR -> R.string.artifact_role_editor
+            ArtifactAudienceRole.VIEWER -> R.string.artifact_role_viewer
+            ArtifactAudienceRole.EDITOR -> R.string.artifact_role_editor
         }
     val roleLabel =
         stringResource(

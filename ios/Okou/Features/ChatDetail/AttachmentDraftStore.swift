@@ -186,12 +186,15 @@ final class AttachmentDraftStore {
   var isReady: Bool { snapshot.isReady }
   var uploaded: [ChatAttachment] { snapshot.uploaded }
 
-  func importFiles(_ urls: [URL]) {
+  func importFiles(_ urls: [URL], fromInbox inbox: ShareInbox? = nil) {
     startImport {
       for url in urls {
         try Task.checkCancellation()
         do {
           let file = try await AttachmentFileImporter.shared.copy(url)
+          if let inbox, !Task.isCancelled, !self.closed {
+            do { try inbox.discard(url) } catch { self.report(error) }
+          }
           self.add(file)
         } catch { self.report(error) }
       }
