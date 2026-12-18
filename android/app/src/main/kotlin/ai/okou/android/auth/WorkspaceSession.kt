@@ -231,7 +231,7 @@ class CanonicalWorkspaceSession(
     override val builtInTools: BuiltInToolsService
         get() = builtInToolsService
 
-    override val connectors = ConnectorService(api)
+    override val connectors = ConnectorService(transport, api::reverify)
     override val conversationActions = WorkspaceConversationActionService(api)
     override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)

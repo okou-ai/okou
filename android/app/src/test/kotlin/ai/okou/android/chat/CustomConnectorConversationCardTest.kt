@@ -4,7 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
-import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorModel
@@ -428,14 +428,14 @@ class CustomConnectorConversationCardTest {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use { verify(ConnectorService(api)) }
+            transport.use { verify(ConnectorService(transport) {}) }
         }
     }
 

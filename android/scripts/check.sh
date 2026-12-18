@@ -32,10 +32,10 @@ python3 scripts/check-module-layers.py
 python3 ../.github/scripts/checks/android_launcher.py ..
 
 checks=(
-  spotlessCheck :checks:test :core:api:test :core:api-common:test :core:api-push:test
-  :core:api-remote-devices:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest
-  :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest
-  :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest
+  spotlessCheck :checks:test :core:api:test :core:api-common:test :core:api-connectors:test
+  :core:api-push:test :core:api-remote-devices:test :core:auth:testDebugUnitTest
+  :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test
+  :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest
   :feature:connectors:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
   :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest
 )

@@ -12,7 +12,6 @@ import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
-import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -534,7 +533,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     ?.enabled
 
             withLatch({ fixture.policyWriteReplyGate = it }) {
-                model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+                model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
                 assertNull(model.uiState.value.action)
                 assertTrue(model.uiState.value.canChangeAccounts)
                 assertEquals(false, displayedDirectoryEnabled())
@@ -549,7 +548,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val id = CONNECTOR_CALENDAR_PRIMARY
             fixture.rejectPolicyWrite = 403
-            model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+            model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
             val forbidden = model.memberPolicies.awaitPolicyFailure()
             assertEquals(CONNECTOR_CALENDAR, forbidden.value.slug)
             assertNull(model.uiState.value.action)
@@ -561,7 +560,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.await { it.account(CONNECTOR_CALENDAR, id).policy?.enabled == true }
 
             fixture.removeAccount(id)
-            model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+            model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
             val missing = model.memberPolicies.awaitPolicyFailure()
             assertEquals(CONNECTOR_CALENDAR, missing.value.slug)
             model.await { it.accountsFor(CONNECTOR_CALENDAR).none { account -> account.id == id } }
@@ -573,7 +572,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             val id = CONNECTOR_CALENDAR_PRIMARY
             fixture.rejectPolicyWrite = 400
             withLatch({ fixture.policyWriteReplyGate = it }) {
-                model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+                model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
                 fixture.policyWriteReplyStarted.awaitReady()
                 model.select(null)
             }

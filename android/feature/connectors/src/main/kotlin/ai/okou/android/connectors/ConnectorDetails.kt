@@ -597,7 +597,7 @@ private fun ConnectorAccountActions(
     account: ConnectorSavedAccount,
     canModify: Boolean,
     action: ConnectorAction?,
-    onPolicy: (ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy) -> Unit,
+    onPolicy: (ConnectorAccountPolicyChoice) -> Unit,
     renameFocus: FocusRequester,
     primaryAccountFocus: FocusRequester,
     disconnectFocus: FocusRequester,

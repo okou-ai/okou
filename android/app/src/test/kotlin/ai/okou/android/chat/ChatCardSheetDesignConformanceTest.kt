@@ -8,22 +8,22 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItem
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
-import ai.okou.android.api.generated.CustomConnectorAuthMode
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
+import ai.okou.android.connectors.ConnectorAuthGrantKind
+import ai.okou.android.connectors.ConnectorAuthMethod
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorManualField
+import ai.okou.android.connectors.ConnectorManualFieldInputType
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorServiceDetail
+import ai.okou.android.connectors.CustomConnectorAuthMode
 import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationState
@@ -102,13 +102,11 @@ class ChatCardSheetDesignConformanceTest {
                         entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
                         methods =
                             listOf(
-                                ConnectorDetailConnectorAuthMethodsItem(
+                                ConnectorAuthMethod(
                                     id = "oauth",
                                     label = "OAuth",
                                     description = null,
-                                    supportsRefresh = true,
-                                    grantKind =
-                                        ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTH_CODE,
+                                    grantKind = ConnectorAuthGrantKind.AuthCode,
                                     manualFields = emptyList(),
                                     startOptions = emptyList(),
                                 ),
@@ -201,7 +199,7 @@ class ChatCardSheetDesignConformanceTest {
                         slug = "_crm",
                         displayName = "Internal CRM",
                         iconDataUrl = null,
-                        authMode = CustomConnectorAuthMode.OAUTH,
+                        authMode = CustomConnectorAuthMode.OAuth,
                         fields = emptyList(),
                         integrationManaged = false,
                         managedStatus = null,
@@ -443,32 +441,28 @@ class ChatCardSheetDesignConformanceTest {
     fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose() {
         ConnectorApiFixture().use { fixture ->
             val oauthMethod =
-                ConnectorDetailConnectorAuthMethodsItem(
+                ConnectorAuthMethod(
                     id = "oauth",
                     label = "OAuth",
                     description = null,
-                    supportsRefresh = true,
-                    grantKind = ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTH_CODE,
+                    grantKind = ConnectorAuthGrantKind.AuthCode,
                     manualFields = emptyList(),
                     startOptions = emptyList(),
                 )
             val manualPasswordMethod =
-                ConnectorDetailConnectorAuthMethodsItem(
+                ConnectorAuthMethod(
                     id = "manual",
                     label = "API Key",
                     description = null,
-                    supportsRefresh = false,
-                    grantKind = ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL,
+                    grantKind = ConnectorAuthGrantKind.Manual,
                     manualFields =
                         listOf(
-                            ConnectorDetailConnectorAuthMethodsItemManualFieldsItem(
+                            ConnectorManualField(
                                 id = "api_key",
                                 label = "API Key",
                                 required = true,
                                 placeholder = null,
-                                inputType =
-                                    ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
-                                        .PASSWORD,
+                                inputType = ConnectorManualFieldInputType.Password,
                             ),
                         ),
                     startOptions = emptyList(),

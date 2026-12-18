@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
-import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
@@ -25,6 +23,8 @@ import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
+import ai.okou.android.connectors.ConnectorAuthGrantKind
+import ai.okou.android.connectors.ConnectorAuthMethod
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorModel
@@ -416,22 +416,19 @@ class FormAndChoiceControlsTest {
                     entry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
                     methods =
                         listOf(
-                            ConnectorDetailConnectorAuthMethodsItem(
+                            ConnectorAuthMethod(
                                 id = "oauth",
                                 label = "OAuth sign-in",
                                 description = null,
-                                supportsRefresh = true,
-                                grantKind =
-                                    ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTH_CODE,
+                                grantKind = ConnectorAuthGrantKind.AuthCode,
                                 manualFields = emptyList(),
                                 startOptions = emptyList(),
                             ),
-                            ConnectorDetailConnectorAuthMethodsItem(
+                            ConnectorAuthMethod(
                                 id = "token",
                                 label = "API key",
                                 description = null,
-                                supportsRefresh = false,
-                                grantKind = ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
+                                grantKind = ConnectorAuthGrantKind.None,
                                 manualFields = emptyList(),
                                 startOptions = emptyList(),
                             ),

@@ -64,6 +64,8 @@ export const generatedKotlinCommonRelativeDirectory =
   "android/core/api-common/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinRelativeDirectory =
   "android/core/api/src/main/kotlin/ai/okou/android/api/generated";
+export const generatedKotlinConnectorsRelativeDirectory =
+  "android/core/api-connectors/src/main/kotlin/ai/okou/android/api/generated/connectors";
 export const generatedKotlinPushRelativeDirectory =
   "android/core/api-push/src/main/kotlin/ai/okou/android/api/generated/push";
 export const generatedKotlinRemoteDevicesRelativeDirectory =
@@ -86,6 +88,14 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "ApiModels.kt",
     apiFile: "CanonicalApi.kt",
     interfaceName: "CanonicalApi",
+  },
+  {
+    domain: "connectors",
+    directory: generatedKotlinConnectorsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.connectors`,
+    modelsFile: "ConnectorsModels.kt",
+    apiFile: "ConnectorsApi.kt",
+    interfaceName: "ConnectorsApi",
   },
   {
     domain: "push",

@@ -1,10 +1,6 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.CustomConnectorAuthMode
-import ai.okou.android.api.generated.CustomConnectorFieldKind
-import ai.okou.android.api.generated.CustomConnectorValuesRequestValuesItem
-import ai.okou.android.api.generated.CustomConnectorValuesRequestValuesItemKind
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
@@ -28,33 +24,27 @@ import okhttp3.HttpUrl
 internal fun normalizedCustomConnectorValues(
     connector: CustomConnectorDefinition,
     rawValues: Map<String, String>,
-): List<CustomConnectorValuesRequestValuesItem> =
+): List<CustomConnectorFieldValue> =
     connector.fields.mapNotNull { field ->
         val raw = rawValues[field.key] ?: return@mapNotNull null
         val normalized = raw.trim()
         if (normalized.isEmpty()) return@mapNotNull null
-        CustomConnectorValuesRequestValuesItem(
+        CustomConnectorFieldValue(
             key = field.key,
-            kind =
-                when (field.kind) {
-                    CustomConnectorFieldKind.SECRET ->
-                        CustomConnectorValuesRequestValuesItemKind.SECRET
-                    CustomConnectorFieldKind.VARIABLE ->
-                        CustomConnectorValuesRequestValuesItemKind.VARIABLE
-                },
+            kind = field.kind,
             value = normalized,
         )
     }
 
 internal fun canSubmitCustomConnectorValues(
     connector: CustomConnectorDefinition,
-    values: List<CustomConnectorValuesRequestValuesItem>,
+    values: List<CustomConnectorFieldValue>,
     missingRequiredFields: List<String>,
 ): Boolean {
     val submittedKeys = values.mapTo(mutableSetOf()) { it.key }
     val hasRequired = missingRequiredFields.all { it in submittedKeys }
     return hasRequired &&
-        (connector.authMode == CustomConnectorAuthMode.NONE || values.isNotEmpty())
+        (connector.authMode == CustomConnectorAuthMode.None || values.isNotEmpty())
 }
 
 sealed interface CustomConnectorAuthorizationStep {
@@ -171,10 +161,10 @@ class CustomConnectorAuthorization(
             return
         }
         val mode = current.connector.authMode
-        if (mode != CustomConnectorAuthMode.OAUTH && mode != CustomConnectorAuthMode.AUTOMATIC) {
+        if (mode != CustomConnectorAuthMode.OAuth && mode != CustomConnectorAuthMode.Automatic) {
             return
         }
-        runAction(mayAuthorize = mode == CustomConnectorAuthMode.AUTOMATIC) {
+        runAction(mayAuthorize = mode == CustomConnectorAuthMode.Automatic) {
             when (
                 val result = service.startCustomOAuth(current.connector.id, current.connectionId)
             ) {
@@ -211,7 +201,7 @@ class CustomConnectorAuthorization(
             return
         }
         val mode = current.connector.authMode
-        if (mode != CustomConnectorAuthMode.MANUAL && mode != CustomConnectorAuthMode.NONE) {
+        if (mode != CustomConnectorAuthMode.Manual && mode != CustomConnectorAuthMode.None) {
             return
         }
         val values = normalizedCustomConnectorValues(current.connector, rawValues)

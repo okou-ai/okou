@@ -139,7 +139,8 @@ import {
 } from "../contracts/custom-connectors";
 import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
 
-export type KotlinApiDomain = "common" | "core" | "push" | "remote-devices";
+export type KotlinApiDomain =
+  "common" | "core" | "connectors" | "push" | "remote-devices";
 
 export interface KotlinRouteBinding {
   readonly authenticated?: boolean;
@@ -241,140 +242,165 @@ const historyReadBindings = [
 const connectorBindings = [
   {
     name: "connectorDiscovery",
+    domain: "connectors",
     response: "ConnectorDiscovery",
     route: connectorCatalogContract.discovery,
   },
   {
     name: "connectorDetail",
+    domain: "connectors",
     response: "ConnectorDetail",
     route: connectorCatalogContract.get,
   },
   {
     name: "connectorPermissions",
+    domain: "connectors",
     response: "ConnectorPermissions",
     route: connectorCatalogContract.permissions,
   },
   {
     name: "memberConnectorOverview",
+    domain: "connectors",
     response: "ConnectorOverview",
     route: chatConnectorAccessContract.memberOverview,
   },
   {
     name: "connectorAccountPolicies",
+    domain: "connectors",
     response: "ConnectorAccountPolicies",
     route: chatConnectorAccessContract.accountPolicies,
   },
   {
     name: "connectorAccountPolicyUpdate",
+    domain: "connectors",
     response: "ConnectorAccountPolicy",
     request: "ConnectorAccountPolicyRequest",
     route: chatConnectorAccessContract.updateAccountPolicy,
   },
   {
     name: "approveConnectorAccount",
+    domain: "connectors",
     response: "ConnectorAccountPolicy",
     request: "ApproveConnectorAccountRequest",
     route: chatConnectorAccessContract.approveAccount,
   },
   {
     name: "connectorPermissionGrants",
+    domain: "connectors",
     response: "ConnectorPermissionGrants",
     route: connectorPermissionsContract.get,
   },
   {
     name: "patchConnectorPermissionGrants",
+    domain: "connectors",
     request: "ConnectorPermissionPatch",
     response: "ConnectorPermissionGrants",
     route: connectorPermissionsContract.apply,
   },
   {
     name: "connectorAccounts",
+    domain: "connectors",
     response: "ConnectorAccounts",
     route: connectorAccountsContract.connections,
   },
   {
     name: "connectorAccount",
+    domain: "connectors",
     response: "ConnectorAccount",
     route: connectorAccountsContract.connection,
   },
   {
     name: "connectorAccountInspect",
+    domain: "connectors",
     response: "ConnectorAccountInspection",
     request: "ConnectorAccountInspectionRequest",
     route: connectorAccountsContract.inspect,
   },
   {
     name: "connectorAccountRename",
+    domain: "connectors",
     response: "ConnectorAccount",
     request: "ConnectorAccountRenameRequest",
     route: connectorAccountsContract.rename,
   },
   {
     name: "connectorAccountImpact",
+    domain: "connectors",
     response: "ConnectorAccountImpact",
     route: connectorAccountsContract.deletionImpact,
   },
   {
     name: "connectorAccountDelete",
+    domain: "connectors",
     response: "ConnectorAccountDeletion",
     request: "ConnectorAccountTargetRequest",
     route: connectorAccountsContract.delete,
   },
   {
     name: "connectorOauthCompletion",
+    domain: "connectors",
     response: "ConnectorOauthCompletion",
     route: connectorAccountsContract.oauthCompletion,
   },
   {
     name: "connectorOauthStart",
+    domain: "connectors",
     response: "ConnectorOauthStart",
     request: "ConnectorOauthStartRequest",
     route: builtinConnectorOauthStartContract.start,
   },
   {
     name: "connectorOpenIdStart",
+    domain: "connectors",
     response: "ConnectorOauthStart",
     request: "ConnectorOpenIdStartRequest",
     route: builtinConnectorOpenIdStartContract.start,
   },
   {
     name: "connectorAutomaticStart",
+    domain: "connectors",
     response: "ConnectorAutomaticStart",
     request: "ConnectorAutomaticStartRequest",
     route: builtinConnectorAutomaticContract.start,
   },
   {
     name: "connectorNoAuth",
+    domain: "connectors",
     response: "ConnectorGrant",
     request: "ConnectorNoAuthRequest",
     route: builtinConnectorNoAuthGrantContract.connect,
   },
   {
     name: "connectorManual",
+    domain: "connectors",
     response: "ConnectorGrant",
     request: "ConnectorManualRequest",
     route: builtinConnectorManualGrantContract.connect,
   },
   {
     name: "connectorDeviceStart",
+    domain: "connectors",
     response: "ConnectorDeviceStart",
     request: "ConnectorDeviceStartRequest",
     route: builtinConnectorOauthDeviceAuthSessionContract.create,
   },
   {
     name: "connectorDevicePoll",
+    domain: "connectors",
     response: "ConnectorDevicePoll",
     request: "ConnectorDevicePollRequest",
     route: builtinConnectorOauthDeviceAuthSessionContract.poll,
   },
   {
     name: "connectorExternalStart",
+    domain: "connectors",
     response: "ConnectorExternalStart",
     request: "ConnectorExternalStartRequest",
     route: builtinConnectorExternalCodeSessionContract.create,
   },
   {
     name: "connectorExternalComplete",
+    domain: "connectors",
     response: "ConnectorExternalComplete",
     request: "ConnectorExternalCompleteRequest",
     route: builtinConnectorExternalCodeSessionContract.complete,
@@ -1082,17 +1108,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     name: "customConnectors",
+    domain: "connectors",
     response: "CustomConnectors",
     route: customConnectorsContract.list,
   },
   {
     name: "customConnectorOauthStart",
+    domain: "connectors",
     request: "CustomConnectorOauthStartRequest",
     response: "CustomConnectorOauthStart",
     route: customConnectorOAuth2Contract.start,
   },
   {
     name: "customConnectorValuesSet",
+    domain: "connectors",
     request: "CustomConnectorValuesRequest",
     response: "CustomConnectorValues",
     route: customConnectorValuesContract.set,
@@ -1147,6 +1176,7 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
   (binding): KotlinTypeBinding[] => {
     const response = {
       name: binding.response,
+      domain: binding.domain,
       schema: binding.route.responses[200],
       direction: "output",
     } as const;
@@ -1157,6 +1187,7 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
       response,
       {
         name: binding.request,
+        domain: binding.domain,
         schema: binding.route.body,
         direction: "input",
       },
@@ -1185,30 +1216,35 @@ const customConnectorReadSchema = object({
 const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "CustomConnectorAuthMode",
+    domain: "connectors",
     schema: customConnectorAuthModeSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
     name: "CustomConnectorField",
+    domain: "connectors",
     schema: customConnectorFieldSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
     name: "CustomConnectorOauthConfig",
+    domain: "connectors",
     schema: customConnectorOauthConfigReadSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
     name: "CustomConnector",
+    domain: "connectors",
     schema: customConnectorReadSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
     name: "CustomConnectors",
+    domain: "connectors",
     schema: customConnectorsContract.list.responses[200],
     readSchema: object({
       connectors: array(customConnectorReadSchema),
@@ -1217,11 +1253,13 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     name: "CustomConnectorOauthStartRequest",
+    domain: "connectors",
     schema: customConnectorOAuth2Contract.start.body,
     direction: "input",
   },
   {
     name: "CustomConnectorOauthStart",
+    domain: "connectors",
     schema: customConnectorOAuth2Contract.start.responses[200],
     readSchema: discriminatedUnion("result", [
       object({
@@ -1240,11 +1278,13 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     name: "CustomConnectorValuesRequest",
+    domain: "connectors",
     schema: customConnectorValuesContract.set.body,
     direction: "input",
   },
   {
     name: "CustomConnectorValues",
+    domain: "connectors",
     schema: customConnectorValuesContract.set.responses[200],
     readSchema: customConnectorReadSchema.extend({
       connectionId: uuid(),
