@@ -72,7 +72,7 @@ insets, `titleLarge` card heading, `bodyMedium` reason, `12dp` section gaps,
     unavailable [Project targets](composer.md#project-target), which require
     re-selection).
   - Supports attachments, drafts (preserved when collapsing the editor),
-    `Chat Options` (`Attachments`, `Record voice`, `Workflows`—model settings
+    `Chat options` (`Attachments`, `Record voice`, `Workflows`—model settings
     stay scoped to chats), slash workflows, `@` mentions (mention-only sends
     allowed), and **dictation-only** [voice input](composer.md#voice-input)
     (hold shows `Release to transcribe` with no slide targets; audio is
@@ -99,9 +99,10 @@ the editor closes.
 ## Feedback
 
 `Feedback` opens the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-listing single-line transparent `ListItem` rows (`check_circle` Already done,
-`block` Unplanned, `schedule` Later, `thumb_down` Fewer similar, `close`
-Dismiss per [color exceptions](../shared/foundations.md#color-exceptions)). Tap
+listing single-line transparent `ListItem` rows (`check_circle` `I’ve already
+done this`, `block` `I’m not planning to do this`, `schedule` `Later`,
+`thumb_down` `Less like this`, `close` `Dismiss this suggestion` per
+[color exceptions](../shared/foundations.md#color-exceptions)). Tap
 submits and disables the row; success closes and advances. Failure keeps the
 panel open and places the Snackbar between reasons and pinned `Cancel`
 (scrolling reasons clear of the Snackbar, or scrolling the panel when tight).

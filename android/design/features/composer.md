@@ -52,7 +52,7 @@ upload issues) opening the attachment sheet (`96dp` image previews + `Done`).
 Share the trailing `48dp` action slot between microphone and `Send` across Home
 New Chat, Project New Chat, conversation replies, reply forks, and For You
 (any text, mention, quote, file, or voice clip switches the slot to `Send`;
-`Record voice` also lives in Chat Options to append without clearing).
+`Record voice` also lives in Chat options to append without clearing).
 
 - **Permission & limits:** Request microphone permission only after an explicit
   tap/hold (requiring a fresh hold after granting; linking to app settings if
@@ -181,14 +181,15 @@ chevron.
   Project, chat, and first message as one submission. If the selected Project
   becomes unavailable, disable `Send` until the user selects another target.
 
-## Chat Options and references
+## Chat options and references
 
-`+` opens the shared adaptive panel grouped in order: **Attachments** (`Photos
-and videos`, `Take photo` when camera exists, `Files`), **References**
-(`Workflow`, plus `Record voice`), and **Chat Settings** (`Model`—hidden when
-`Okou` is the sole selectable choice and selected; omitted in For You).
+`+` opens the shared adaptive panel titled `Chat options`, grouped in order:
+**Attachments** (`Photos and videos`, `Take photo` when camera exists, `Files`,
+`Record voice`), **References** (`Workflows`), and **Conversation settings**
+(`Model`—hidden when `Okou` is the sole selectable choice and selected; omitted
+in For You).
 
-Drill-down to `Workflow` and `Model` runs inside the same adaptive panel using
+Drill-down to `Workflows` and `Model` runs inside the same adaptive panel using
 [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
@@ -307,8 +308,8 @@ edits, and show one Snackbar `8dp` above `Send to`:
 Show `Queue` (`24dp` icon + upper-end `Primary`/`OnPrimary` numeric `Badge`,
 `99+` cap with exact TalkBack count) beside `More` (`4dp` gap) whenever
 automation triggers are queued. Opens the shared adaptive Queue panel (fixed
-height across edits, `schedule` icon, up to two-line summary, trailing `Close`
-skip button, `No queued items` when empty). Skipping a trigger removes it
+height across edits, `schedule` icon, up to two-line summary, trailing `close`
+skip button (`Skip this automation`), `No queued items` when empty). Skipping a trigger removes it
 optimistically (`Couldn’t skip the automation.` on failure); stopping a run
 hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 

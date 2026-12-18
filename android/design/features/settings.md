@@ -14,7 +14,7 @@ active chat, draft, or list. Web account management uses
 
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Workspace      | Workspace switcher row; [Credits](models-and-usage.md#credit-balance). Switching workspaces returns to the new list.       |
+| Workspace      | Workspace switcher row; [Credit balance](models-and-usage.md#credit-balance). Switching workspaces returns to the new list. |
 | Model          | [Default model](models-and-usage.md#model-panel), [Model accounts](models-and-usage.md#model-accounts-and-quota), and [Model usage](models-and-usage.md#model-usage) (when enabled for the workspace). |
 | Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                     |
 | My Okou        | Personal Instructions and Proactive services.                                                                              |
@@ -32,7 +32,7 @@ active chat, draft, or list. Web account management uses
   `ListItem` padding, `20dp` leading icon, `24dp` trailing chevron, and
   end-aligned `bodyMedium` values stacking below the title at narrow widths or
   large text sizes. Disabled content uses `38%` `OnSurface`. Overview and
-  Developer Options keep their own scroll positions; Personal Instructions
+  Developer options keep their own scroll positions; Personal Instructions
   opens as a sheet over Overview.
 - **Proactive services:** Opens from My Okou with workspace scope above one
   Settings group of switch rows (`20dp` icons): `Morning Brief` (`wb_twilight`),
@@ -115,22 +115,23 @@ restore the confirmed zone with Settings feedback.
 
 ## Built-in tools and image model
 
-Group in order: **Web Search**, **Data Tools** (using the
+State workspace scope and credit usage under the title, then group in order:
+**Common tools** (`Web search`), **Data tools** (using the
 [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
 one switch per category with released tools, localized name/description with
-English fallback, showing first-read feedback only inside Data Tools when
-expired and clearing on access denial), and **Image Generation** (stating
-workspace scope and credit usage under the title).
+English fallback, showing first-read feedback only inside Data tools when
+expired and clearing on access denial), and **Image generation**.
 
-In Image Generation, place the switch above the image model row (disabling the
-row when off while retaining the saved choice). Confirmed unset or retired
-values default to `GPT Image 2`. The model picker lists options with relative
-price cues (`$`, `$$`, `$$$`) and decorative `20dp` monochrome vendor brand
-marks (`OpenAI`, `Google`, `ByteDance`, `Recraft`, `Alibaba`, `Black Forest
-Labs`) tinted to row content color (keeping the settings row itself on
-`memory`). Gate paid-plan choices with a `Pro` label when unconfirmed or
-ineligible (displaying `GPT Image 2` while retaining the stored choice if the
-plan disallows it). Image model saves independently of text model settings.
+In Image generation, place the `Image generation` switch above the
+`Image generation model` row (disabling the row when off while retaining the
+saved choice). Confirmed unset or retired values default to `GPT Image 2`. The
+model picker lists options with relative price cues (`$`, `$$`, `$$$`) and
+decorative `20dp` monochrome vendor brand marks (`OpenAI`, `Google Gemini`,
+`ByteDance`, `Recraft`, `Qwen`, `FLUX`) tinted to row content color (keeping
+the settings row itself on `memory`). Gate paid-plan choices with a `Pro` label
+when unconfirmed or ineligible (displaying `GPT Image 2` while retaining the
+stored choice if the plan disallows it). Image model saves independently of
+text model settings.
 
 ## Email updates
 
@@ -163,6 +164,6 @@ ID is absent).
   losing drafts/routes, and optimistic preference rollback Snackbars.
 - Verify Proactive services partial-Suggestions panel, independent source
   switches, Personal Instructions Markdown styling/discard restoration, and
-  Built-in tools plan gating + Data Tools cache expiry.
+  Built-in tools plan gating + Data tools cache expiry.
 - Verify Time zone ordering/aliases, Email updates failure handling, and Open
   source licenses search/detail wrapping at `320dp` and `200%` font scale.

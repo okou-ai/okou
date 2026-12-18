@@ -91,7 +91,7 @@ for live-underlay side-effect deferral and guarded Back routes.
 
 ## Adaptive panel transitions
 
-- **Nested panel levels** (such as Chat Options sub-panels and batch mail
+- **Nested panel levels** (such as Chat options sub-panels and batch mail
   draft drill-down): Use a `200ms` horizontal shared-axis transition (`20dp`
   translation with standard easing, `72ms` accelerating fade-out, `128ms`
   decelerating fade-in, RTL-mirrored, reversible on interruption).

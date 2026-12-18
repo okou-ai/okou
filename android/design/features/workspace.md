@@ -56,7 +56,7 @@ session or terminal preparation failure.
 | For You                         | Appears once Inbox has a usable result (cache or network confirmation), then loads its feed independently.                                                                             |
 
 In New and existing chats, keep `Send` disabled in place during preparation;
-enable `+` as soon as at least one Chat Options entry meets its prerequisites
+enable `+` as soon as at least one Chat options entry meets its prerequisites
 (disabling unready items in place, or keeping `+` disabled when none are
 ready). Preserve route, scroll, draft, focus, cursor, and keyboard when
 readiness settles, and send only on explicit user action. System shares

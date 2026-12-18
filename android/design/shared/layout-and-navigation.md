@@ -107,7 +107,7 @@ from workspace root leaves the app. Keep system edge gestures unobstructed.
   covers an in-progress authorization panel, keep verification attached to the
   original attempt and reachable from its source.
 - **Nested adaptive panels:** In multi-level adaptive panels (such as Chat
-  Options and batch mail review), Back returns one level within the panel and
+  options and batch mail review), Back returns one level within the panel and
   restores originating focus (after dismissing IME and honoring any discard
   guard). At the panel root, Back dismisses the modal natively (including
   Android 14+ predictive sheet dismiss); active write locks hold the panel open.

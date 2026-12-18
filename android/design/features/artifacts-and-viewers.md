@@ -31,7 +31,7 @@ Resources, and chat cards (recognizing canonical artifact links, authenticated
 uploads, hosted/published sites, and official template previews while rejecting
 path traversal and serving published/public files without account credentials).
 Show a static server cover plus `Open in browser` for published static HTML
-sites without embedding a `WebView`.
+sites without an embedded web view.
 
 | Category                | Container & viewport rule                                                                                                                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -57,7 +57,7 @@ sites without embedding a `WebView`.
   centered `bodyMedium` `Couldn’t load preview`, `No preview is available for
   this file`, or `Source unavailable` on terminal failure while keeping
   authorized export and source actions available. Overlay export progress
-  (`Saving…` / `Preparing to share…` / `Preparing to open…`) and Snackbars at
+  (`Saving file…` / `Preparing to share…` / `Preparing to open…`) and Snackbars at
   the bottom without shifting reading content.
 
 ## Continuous browsing
@@ -172,8 +172,8 @@ access revocation) and the
   original-dependent actions while retaining Back and paging.
 - **Gestures & accessibility:** Native double-tap zoom/fit, pinch, pan, and
   inertia (image owns pan while zoomed; pager owns swipe at fit); preserve zoom
-  point across expand/rotate. Provide TalkBack custom actions (`Zoom In`,
-  `Zoom Out`, `Reset to Fit`, pan directions, adjacent pages) and keyboard
+  point across expand/rotate. Provide TalkBack custom actions (`Zoom in`,
+  `Zoom out`, `Fit image`, pan directions, adjacent pages) and keyboard
   arrow paging/panning.
 
 ### Video and audio playback

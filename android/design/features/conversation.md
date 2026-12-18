@@ -288,7 +288,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | Selected model unavailable or restricted                | Offer `Change model`; expose `Retry` once an eligible replacement saves.                                                    |
 | Usage limit on model account                            | Show affected account, known renewal times, and eligible reset count; offer `Change model` or (Codex-eligible) `Reset usage and continue` (Google AI offers `Continue` without paid reset). |
 | Provider out of quota / Credential expired              | Explain condition; show `Open Model accounts` (returns directly to the chat and preserved draft on Back).                   |
-| Okou credits insufficient                               | Show known balance and open Credits.                                                                                        |
+| Okou credits insufficient                               | Show known balance and offer `Open Credits`.                                                                                |
 | Claude terms required                                   | Offer `Open Claude` via [External links](../shared/layout-and-navigation.md#external-links).                                |
 | Conversation/context length limit                       | Explain limit and offer `New chat`.                                                                                         |
 | Oversized input or image / Safety refusal               | Explain constraint; keep composer available for revision.                                                                   |

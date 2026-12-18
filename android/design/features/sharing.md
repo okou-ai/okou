@@ -91,7 +91,7 @@ selected messages in conversation order.
 | Manage access              | Available only with management permission; shows object, confirmed scope, and supported role/audience options; updates effective scope and address on confirmation.                                                |
 | Open with                  | Verify original/export access and reject Android package installer payloads (`.apk`/`.xapk`/`.apkm`/`.apks`). Stage an authorized read-only copy with resolved MIME type (`Preparing to open…`), cancel/delete temp files on leave or error, and report `No app available to open this file.`, `Couldn’t open this file.`, or `Couldn’t prepare this file to open.` in the viewer Snackbar. |
 | Share image & Share file   | Verify original/export access; hand off readable local draft original or authorized remote original via temporary read-only content grant to Android's share chooser.                                               |
-| Save image & Save file     | Confirm export access and save via Android's system file picker (`Saving…`); show `File saved` once when still on that preview if no system confirmation is shown.                                                 |
+| Save image & Save file     | Confirm export access and save via Android's system file picker (`Saving file…`); show `File saved` once when still on that preview if no system confirmation is shown.                                            |
 
 - **Access preloading & revalidation:** Prefetch link visibility when an
   interactive artifact preview becomes active (not on adjacent pager pages or

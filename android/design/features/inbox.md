@@ -163,7 +163,7 @@ errors stay silent while preserving in-memory state.
 - **Concurrency:** Pending deletion of one Project blocks only conflicting
   actions on that same Project and hides `Move chat` for its member chats until
   settled, leaving other Projects editable.
-- **Create & rename:** `New Project` and `Rename Project` / `Rename Chat` open
+- **Create & rename:** `New Project` and `Rename Project` / `Rename chat` open
   the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   with an outlined `Project name` (or `New name`) field focused on open. Trim
   ends, require nonblank input, and enforce `<= 120` characters
