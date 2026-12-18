@@ -22,7 +22,7 @@ function chooseOption(trigger: HTMLElement, name: string) {
   click(screen.getByRole("option", { name }));
 }
 
-test("an owner sets scope and workspace role with paired selects and confirms withdrawing access", async () => {
+test("an owner sets scope and workspace role and retries a failed private-access confirmation", async () => {
   const work = salesWorkflow(context);
   serveWorkflows(context, () => {
     return [work];
@@ -33,12 +33,23 @@ test("an owner sets scope and workspace role with paired selects and confirms wi
     canManage: true,
     canEdit: true,
   };
+  const privateStarted = context.mocks.deferred<void>();
+  const privateGate = context.mocks.deferred<void>();
+  let failPrivate = true;
   context.mocks.api(workflowVisibilityContract.getAccess, ({ respond }) => {
     return respond(200, access);
   });
   context.mocks.api(
     workflowVisibilityContract.updateAccess,
-    ({ body, respond }) => {
+    async ({ body, respond }) => {
+      if (body.visibility === "private" && failPrivate) {
+        failPrivate = false;
+        privateStarted.resolve();
+        await privateGate.promise;
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Please retry" },
+        });
+      }
       access = { ...access, ...body };
       work.visibility =
         body.visibility === "organization" ? "public" : "private";
@@ -87,7 +98,19 @@ test("an owner sets scope and workspace role with paired selects and confirms wi
 
   chooseOption(audience, "Only me");
   const confirm = await screen.findByRole("dialog");
-  click(await findAction("button", "Make private", confirm));
+  const confirmButton = await findAction("button", "Make private", confirm);
+  const cancelButton = await findAction("button", "Cancel", confirm);
+  click(confirmButton);
+  await privateStarted.promise;
+  expect(confirmButton).toBeDisabled();
+  expect(cancelButton).toBeDisabled();
+  privateGate.resolve();
+  await waitFor(() => {
+    expect(confirmButton).toBeEnabled();
+  });
+  expect(confirm).toBeInTheDocument();
+  expect(audience).toHaveTextContent("Default Org");
+  click(confirmButton);
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
