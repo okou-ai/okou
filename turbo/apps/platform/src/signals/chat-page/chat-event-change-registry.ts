@@ -65,3 +65,20 @@ export const notifyChatEventsChanged$ = command(
     signal.throwIfAborted();
   },
 );
+
+// Delivery changes affect the projection even without an incoming chat event.
+// Only refresh mounted timelines that still contain this optimistic input.
+export const notifyInputDeliveryChanged$ = command(
+  async ({ get, set }, inputId: string, signal: AbortSignal) => {
+    for (const events$ of get(registrations$).keys()) {
+      if (
+        get(events$).some((event) => {
+          return event.id === inputId;
+        })
+      ) {
+        await set(notifyChatEventsChanged$, events$, signal);
+        signal.throwIfAborted();
+      }
+    }
+  },
+);

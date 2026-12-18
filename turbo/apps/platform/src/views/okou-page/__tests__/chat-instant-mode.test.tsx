@@ -13,6 +13,7 @@ import {
   chatThreadInstantContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -216,6 +217,74 @@ test("Sending an edit while its preview is pending never reveals the old answer"
   release.resolve();
   await screen.findByText("Preview of Green");
   expect(screen.queryByText("Preview of Blue")).toBeNull();
+});
+
+test("Retrying a failed prompt restores its Instant reply without regenerating it", async () => {
+  const thread = continuityThread(882, 1, "Retry");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 882,
+    chatEventRows: [],
+    threads: [thread],
+  });
+  const fail = context.mocks.deferred<void>();
+  const previews: string[] = [];
+  context.mocks.api(chatThreadInstantContract.preview, ({ body, respond }) => {
+    previews.push(body.text);
+    const header = JSON.stringify({
+      inputId: body.inputId,
+      eventId: crypto.randomUUID(),
+    });
+    return respond(
+      200,
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              header + "\n" + JSON.stringify("Four sides.") + "\n",
+            ),
+          );
+          controller.close();
+        },
+      }),
+    );
+  });
+  const requests: unknown[] = [];
+  context.mocks.http.post("*/api/chat/events", async ({ request }) => {
+    requests.push(await request.json());
+    if (requests.length === 1) {
+      await fail.promise;
+      return HttpResponse.error();
+    }
+    return HttpResponse.json(
+      { threadId: thread.id, createdAt: "2026-12-18T00:00:00.000Z" },
+      { status: 201 },
+    );
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + thread.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.InstantMode]: true },
+  });
+  const prompt = "How many sides does a square have?";
+  await fill(await findComposerEditor(), prompt);
+  await waitFor(() => {
+    expect(previews).toStrictEqual([prompt]);
+  });
+  click(await findFastControl("button", "Send"));
+  await screen.findByText("Four sides.");
+  fail.resolve();
+  const retry = await findFastControl("button", "Retry sending message");
+  await waitFor(() => {
+    expect(screen.queryByText("Four sides.")).toBeNull();
+  });
+  click(retry);
+  await screen.findByText("Four sides.");
+  await waitFor(() => {
+    expect(requests).toHaveLength(2);
+  });
+  expect(requests[1]).toStrictEqual(requests[0]);
+  expect(previews).toStrictEqual([prompt]);
 });
 
 test("Unsent text stays out of preview requests when Instant mode is disabled", async () => {

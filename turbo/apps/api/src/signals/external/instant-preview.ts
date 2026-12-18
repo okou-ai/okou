@@ -74,6 +74,7 @@ export function previewTextStream(
           }
           const part = chunk.safeParse(safeJsonParse(data));
           if (!part.success) {
+            await handoff?.settle("");
             controller.error(new Error("Invalid instant preview"));
             return;
           }

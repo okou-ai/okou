@@ -1,3 +1,4 @@
+import { isStaffOrg } from "@okouai/core/staff-org";
 import { createHash } from "node:crypto";
 import { chatThreadInstantContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -7,7 +8,7 @@ import { command } from "ccstate";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { delay } from "signal-timers";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { httpError, notFound } from "../../lib/error";
+import { httpError, notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
@@ -42,6 +43,9 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Instant requires a Run");
   }
   const { runId, userId, orgId } = auth;
+  if (!isStaffOrg(orgId)) {
+    return resourceUnavailable("Instant requires a staff organization");
+  }
   const request = await get(body$);
   signal.throwIfAborted();
   if (!request.ok) {

@@ -1,3 +1,6 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { randomUUID } from "node:crypto";
 import { chatThreadInstantContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { object, uuid } from "zod";
@@ -54,7 +57,9 @@ test.each(["complete", "truncated", "pending"] as const)(
         );
       }),
     );
-    const { actor } = await fixture.entitledNativeChatActor();
+    const { actor } = await fixture.entitledNativeChatActor({
+      orgId: createUniqueStaffOrgIdFixture(),
+    });
     const first = await fixture.sendChatRun(actor, {
       prompt: "Prepare the launch plan",
     });
@@ -174,5 +179,50 @@ test.each(["complete", "truncated", "pending"] as const)(
         return e.runId === next.runId && e.eventType === "output.message";
       }),
     ).toMatchObject([{ id: eventId, content: text }]);
+  },
+);
+
+test(
+  "non-staff cannot generate, inject or accept Instant replies in their own Web chat",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { actor } = await fixture.entitledNativeChatActor();
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.InstantMode]: true,
+    });
+    const first = await fixture.sendChatRun(actor, {
+      prompt: "Prepare an outline",
+    });
+    const execution = await fixture.runExecution(first.runId);
+    await fixture.completeChatRunOk(first.runId, execution.sandboxHeaders);
+    await flushWaitUntilForTest();
+    const params = { id: first.threadId };
+    const prompt = "What is next?";
+    const clientEventId = randomUUID();
+    await accept(
+      client.preview({
+        headers: fixture.sessionHeaders(actor),
+        params,
+        body: { text: prompt, streamEvents: true, inputId: clientEventId },
+      }),
+      [403],
+    );
+    const next = await fixture.sendChatRun(actor, {
+      threadId: first.threadId,
+      clientEventId,
+      prompt,
+      instantPreview: "Injected opening",
+    });
+    const run = await fixture.runExecution(next.runId);
+    expect(run.execution.prompt).toContain(prompt);
+    expect(run.execution.prompt).not.toContain("Injected opening");
+    expect(run.execution.appendSystemPrompt).not.toContain("okou wait");
+    const headers = {
+      authorization: "Bearer " + okouTokenFromExecution(run.execution),
+    };
+    for (const action of ["wait", "finish"] as const) {
+      await accept(client.resolve({ headers, body: { action } }), [403]);
+    }
+    await fixture.completeChatRunOk(next.runId, run.sandboxHeaders);
   },
 );

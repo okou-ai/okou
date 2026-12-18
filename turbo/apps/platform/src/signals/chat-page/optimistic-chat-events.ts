@@ -27,7 +27,7 @@ export function createOptimisticChatEventEntry(
 type SessionOutputPreview = Extract<
   OptimisticChatEvent,
   { readonly eventType: "output.message" }
->;
+> & { readonly instantInputId?: string };
 
 const localChatEvents$ = state<OptimisticChatEventEntry[]>([]);
 // Each thread holds at most one live streaming preview. A new preview's
@@ -36,19 +36,8 @@ const sessionOutputPreviews$ = state<ReadonlyMap<string, SessionOutputPreview>>(
   new Map(),
 );
 
-export const discardSessionOutput$ = command(
-  ({ get, set }, threadId: string, eventId: string) => {
-    const previews = get(sessionOutputPreviews$);
-    if (previews.get(threadId)?.id !== eventId) {
-      return;
-    }
-    const next = new Map(previews);
-    next.delete(threadId);
-    set(sessionOutputPreviews$, next);
-  },
-);
-
 type DraftDelta = Omit<SessionOutputDelta, "runId" | "runEventId"> & {
+  readonly instantInputId: string;
   readonly runId?: never;
   readonly runEventId?: never;
 };
@@ -76,12 +65,18 @@ export const appendOptimisticSessionOutput$ = command(
       set(sessionOutputPreviews$, next);
       return true;
     }
-    if (chunk.chunkIndex !== 0 || (chunk.runId === undefined && existing)) {
+    if (
+      chunk.chunkIndex !== 0 ||
+      (chunk.runId === undefined && existing?.runId !== undefined)
+    ) {
       return false;
     }
     const next = new Map(previews);
     next.set(chunk.threadId, {
       id: chunk.eventId,
+      ...(chunk.runId === undefined
+        ? { instantInputId: chunk.instantInputId }
+        : {}),
       threadId: chunk.threadId,
       runId: chunk.runId,
       runEventId: chunk.runEventId,
@@ -105,11 +100,7 @@ export const userMessageDelivery$ = computed((get) => {
 });
 
 export const markUserMessageFailed$ = command(
-  ({ get, set }, request: UserMessageRequest) => {
-    const preview = get(sessionOutputPreviews$).get(request.body.threadId);
-    if (preview?.runId === undefined && preview) {
-      set(discardSessionOutput$, preview.threadId, preview.id);
-    }
+  ({ set }, request: UserMessageRequest) => {
     // The stream can confirm the event before its POST rejects. Only transition
     // an existing entry, never recreate an already reconciled message.
     set(localChatEvents$, (entries) => {
@@ -152,7 +143,16 @@ export function createOptimisticChatEventsForThread(threadId: string) {
 
 export function createSessionOutputPreviewForThread(threadId: string) {
   return computed((get): SessionOutputPreview | undefined => {
-    return get(sessionOutputPreviews$).get(threadId);
+    const preview = get(sessionOutputPreviews$).get(threadId);
+    // A failed input can be retried with the same ID or confirmed by a
+    // delayed server event. Keep its reply until the stream is superseded.
+    if (
+      preview?.instantInputId &&
+      get(userMessageDelivery$).get(preview.instantInputId) === "failed"
+    ) {
+      return undefined;
+    }
+    return preview;
   });
 }
 

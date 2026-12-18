@@ -1,3 +1,4 @@
+import { isStaffOrg } from "@okouai/core/staff-org";
 import { randomUUID } from "node:crypto";
 import { chatInstant } from "@okouai/db/schema/chat-instant";
 import { instantHash, resolveInstantRoutes } from "./run-instant";
@@ -11,6 +12,7 @@ import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import {
   chatThreadNotFound,
   httpError,
+  resourceUnavailable,
   providerUnavailable,
 } from "../../lib/error";
 import { nowDate } from "../../lib/time";
@@ -28,7 +30,8 @@ import { projectUserMessage } from "../services/chat-user-message.service";
 import { openRouterKey$ } from "../services/openrouter-key";
 import { OKOU_IDENTITY_PROMPT } from "../services/personal-scope-prompt";
 import { RESTRICTED_EXPLICIT_CONTENT_PROMPT } from "../services/thread-run-prompt/runtime";
-import { settleIncludingAbort } from "../utils";
+import { waitUntil } from "../context/wait-until";
+import { createDeferredPromise, settleIncludingAbort } from "../utils";
 
 const preview = chatThreadInstantContract.preview;
 const body$ = bodyResultOf(preview);
@@ -107,10 +110,27 @@ const reservePreview$ = command(async ({ get, set }) => {
   return rows.length > 0;
 });
 
+// The stream only resolves a value. The command owns the write, including
+// when the provider aborts before a complete answer is available.
+const storeAnswer$ = command(
+  async ({ set }, inputId: string, result: Promise<string>) => {
+    const answer = await settleIncludingAbort(result);
+    await set(writeDb$)
+      .update(chatInstant)
+      .set({ answer: answer.ok ? answer.value : "" })
+      .where(eq(chatInstant.inputId, inputId));
+  },
+);
+
 const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store, no-transform");
-  if (get(organizationAuthContext$).tokenType !== "session") {
+  const { orgId, userId, tokenType } = get(organizationAuthContext$);
+  if (tokenType !== "session") {
     return chatThreadNotFound();
+  }
+  // This is a spend boundary. Lab overrides never grant provider access.
+  if (!isStaffOrg(orgId)) {
+    return resourceUnavailable("Instant requires a staff organization");
   }
   const body = await get(body$);
   signal.throwIfAborted();
@@ -131,12 +151,10 @@ const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!(await set(reservePreview$))) {
     return httpError(429, "RATE_LIMITED", "Daily preview limit reached");
   }
-  const { orgId, userId } = get(organizationAuthContext$);
-  const db = set(writeDb$);
   const inputId = body.data.inputId ?? randomUUID();
   const eventId = randomUUID();
   if (body.data.streamEvents) {
-    const [inserted] = await db
+    const [inserted] = await set(writeDb$)
       .insert(chatInstant)
       .values({
         inputId,
@@ -154,23 +172,32 @@ const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
       return httpError(409, "CONFLICT", "Instant input already used");
     }
   }
-  const handoff = body.data.streamEvents
-    ? {
-        inputId,
-        eventId,
-        async settle(answer: string) {
-          await db
-            .update(chatInstant)
-            .set({ answer })
-            .where(eq(chatInstant.inputId, inputId));
-        },
-      }
-    : undefined;
   const owner = AbortSignal.any([
     signal,
     get(request$).raw.signal,
     AbortSignal.timeout(10_000),
   ]);
+  const answer = body.data.streamEvents
+    ? createDeferredPromise<string>(owner)
+    : undefined;
+  const stored = answer
+    ? set(storeAnswer$, inputId, answer.promise)
+    : undefined;
+  if (stored) {
+    waitUntil(stored);
+  }
+  const handoff = answer
+    ? {
+        inputId,
+        eventId,
+        async settle(text: string) {
+          if (!answer.settled()) {
+            answer.resolve(text);
+          }
+          await stored;
+        },
+      }
+    : undefined;
   const result = await settleIncludingAbort(
     requestInstantPreview(
       key,

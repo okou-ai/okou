@@ -1,3 +1,4 @@
+import { notifyInputDeliveryChanged$ } from "./chat-event-change-registry.ts";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type { ClientInferRequest } from "@okouai/api-contracts/client/types";
 import type { ChatEventSendBody } from "@okouai/api-contracts/contracts/chat-threads";
@@ -82,6 +83,9 @@ export const sendRawEvent$ = command(
     signal.throwIfAborted();
     if (sent.status === "rejected") {
       set(markUserMessageFailed$, { body, direction });
+      if ("instantPreview" in body) {
+        await set(notifyInputDeliveryChanged$, body.clientEventId, signal);
+      }
       throw sent.reason;
     }
   },
@@ -92,7 +96,11 @@ export const retryUserMessage$ = command(
     signal.throwIfAborted();
     const request = set(takeFailedUserMessage$, eventId);
     if (request) {
-      await set(sendRawEvent$, request, signal);
+      await Promise.all([
+        set(sendRawEvent$, request, signal),
+        "instantPreview" in request.body &&
+          set(notifyInputDeliveryChanged$, eventId, signal),
+      ]);
     }
   },
 );

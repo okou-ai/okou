@@ -1,3 +1,4 @@
+import { isStaffOrg } from "@okouai/core/staff-org";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { findSocialImage } from "@okouai/core/social-image-templates";
@@ -2790,7 +2791,11 @@ const startNormalSendReads$ = command(
       {
         inputId,
         instantPreview:
-          auth.tokenType === "session" && body.threadId && !body.sourceRunId
+          body.instantPreview !== undefined &&
+          auth.tokenType === "session" &&
+          body.threadId &&
+          !body.sourceRunId &&
+          isStaffOrg(auth.orgId)
             ? body.instantPreview
             : undefined,
         newThread: body.threadId === undefined,

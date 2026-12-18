@@ -8,7 +8,6 @@ import { now, nowDate } from "../../lib/time.ts";
 import {
   appendOptimisticSessionOutput$,
   userMessageDelivery$,
-  discardSessionOutput$,
 } from "./optimistic-chat-events.ts";
 import { notifyChatEventsChanged$ } from "./chat-event-change-registry.ts";
 import { accept } from "../../lib/accept.ts";
@@ -112,6 +111,7 @@ function createPublish(
           {
             threadId: events.threadId,
             eventId: entry.eventId,
+            instantInputId: entry.inputId,
             createdAt: entry.submittedAt,
             chunkIndex: entry.chunks,
             delta,
@@ -145,7 +145,7 @@ function createInstantStream(
           extraHeaders: { Accept: "application/x-ndjson" },
           fetchOptions: { signal },
         }),
-        [200, 404, 409, 429, 503],
+        [200, 403, 404, 409, 429, 503],
         signal,
       );
       if (response.status !== 200) {
@@ -196,7 +196,7 @@ function createInstantStream(
   });
 }
 
-function createPrepare(events: ChatEventSignals, preview$: PreviewState) {
+function createPrepare(preview$: PreviewState) {
   return command(
     (
       { get, set },
@@ -218,9 +218,6 @@ function createPrepare(events: ChatEventSignals, preview$: PreviewState) {
         () => {
           const current = get(preview$);
           if (current?.inputId === entry.inputId) {
-            if (current.eventId && current.submittedAt) {
-              set(discardSessionOutput$, events.threadId, current.eventId);
-            }
             set(preview$, null);
           }
         },
@@ -247,7 +244,7 @@ export function createInstantPreview(
   const publish$ = createPublish(events, preview$);
   const stream$ = createInstantStream(events, preview$, publish$);
   const debounced$ = debounceCommand(stream$, 500);
-  const prepare$ = createPrepare(events, preview$);
+  const prepare$ = createPrepare(preview$);
   const changed$ = command(
     async ({ get, set }, plainChat: boolean, parent: AbortSignal) => {
       if (get(preview$)?.submittedAt) {
