@@ -72,7 +72,7 @@ type MarkdownCard = NonNullable<Data["card"]>;
 interface MarkdownParseOptions {
   /** Defer syntax highlighting while a code fence can still grow. */
   readonly streaming?: boolean;
-  readonly workflowRecap?: "chat" | "shared" | "mermaid";
+  readonly workflowRecap?: "chat" | "shared";
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
   readonly footnotes?: boolean;
@@ -542,10 +542,7 @@ export function parseMarkdownTree(
             tagName: "div",
             properties: {},
             children: [],
-            data:
-              options.workflowRecap === "mermaid"
-                ? { mermaid: { code: card.recap.mermaid } }
-                : { workflowRecap: { card, source: options.workflowRecap } },
+            data: { workflowRecap: { card, source: options.workflowRecap } },
           },
         ],
       };
