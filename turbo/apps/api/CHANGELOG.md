@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.73.0](https://github.com/okou-ai/okou/compare/api-v3.72.0...api-v3.73.0) (2026-12-18)
+
+
+### Features
+
+* enable mail batch send and bounce status by default for all workspaces ([#57381](https://github.com/okou-ai/okou/issues/57381)) ([5b9da70](https://github.com/okou-ai/okou/commit/5b9da7045b01caf60b1ce80e98c03c10b5dc756c))
+* **okou-node:** switch downloads and manifests to static.okou.io ([#57459](https://github.com/okou-ai/okou/issues/57459)) ([49fdbd5](https://github.com/okou-ai/okou/commit/49fdbd587dc750e65bcf77b4bd1e813aedd47b96))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.993.0
+    * @okouai/db bumped to 3.37.1
+    * @okouai/pi-agent-runtime bumped to 1.58.5
+
 ## [3.72.0](https://github.com/okou-ai/okou/compare/api-v3.71.0...api-v3.72.0) (2026-12-18)
 
 
