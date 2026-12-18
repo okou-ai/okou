@@ -33,7 +33,7 @@ use tokio::{
 };
 use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
 const CAPACITY: usize = 512;
 
 #[derive(Serialize, Deserialize)]
@@ -44,9 +44,6 @@ struct Request {
     managed: Option<String>,
     node_id: String,
     keys: HashMap<String, Vec<u8>>,
-    // Optional for static key sources and pre-change PROTOCOL=1 supervisors
-    // during live updates; retire omission compatibility when bumping PROTOCOL.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     keys_url: Option<String>,
 }
 
@@ -364,8 +361,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn worker_refreshes_rotated_keys_and_accepts_legacy_requests() {
-        let (t1, pk1, pk1_b64) = sign_worker_ticket(&[11u8; 32], "k1", "node-1", SCOPE_FS);
+    async fn worker_refreshes_rotated_keys() {
+        let (t1, _pk1, pk1_b64) = sign_worker_ticket(&[11u8; 32], "k1", "node-1", SCOPE_FS);
         let (t2, _pk2, pk2_b64) = sign_worker_ticket(&[22u8; 32], "k2", "node-1", SCOPE_FS);
         let initial_body = serde_json::json!({
             "keys": [
@@ -472,20 +469,6 @@ mod tests {
         assert!(resp3.starts_with("HTTP/1.1 200 OK"), "{resp3}");
         assert_eq!(hits.load(Ordering::SeqCst), 2);
 
-        // 4. Legacy supervisor request omitting `keys_url` falls back to static keys.
-        let legacy_req = serde_json::json!({
-            "scope": SCOPE_FS,
-            "link": LinkKind::WebRtc { managed: None },
-            "managed": null,
-            "node_id": "node-1",
-            "keys": { "k1": pk1 },
-        });
-        let resp4 = call_worker(&state, &legacy_req, &search_req(&t1)).await;
-        assert!(resp4.starts_with("HTTP/1.1 200 OK"), "{resp4}");
-        let resp5 = call_worker(&state, &legacy_req, &search_req(&t2)).await;
-        assert!(resp5.starts_with("HTTP/1.1 401"), "{resp5}");
-        assert_eq!(hits.load(Ordering::SeqCst), 2);
-
         drop(worker);
         worker_loop.await.unwrap();
         server.abort();
@@ -505,6 +488,7 @@ mod tests {
             "managed": null,
             "node_id": "node-1",
             "keys": { "k1": pk },
+            "keys_url": null,
         });
         let first = call_worker(
             &state,
@@ -541,6 +525,7 @@ mod tests {
             "managed": null,
             "node_id": "node-1",
             "keys": { "k1": pk },
+            "keys_url": null,
         });
         let third = call_worker(
             &state,

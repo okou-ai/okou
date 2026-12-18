@@ -358,11 +358,6 @@ chmod 755 "$STAGED_BIN"
 mv -f "$STAGED_BIN" "${INSTALL_DIR}/okou-node"
 STAGED_BIN=""
 
-# Existing services and scripts may still start the previous executable path.
-if [ -f "${INSTALL_DIR}/okou-gateway" ]; then
-  ln -sf okou-node "${INSTALL_DIR}/okou-gateway"
-fi
-
 echo "Installed okou-node to ${INSTALL_DIR}/okou-node"
 "${INSTALL_DIR}/okou-node" --version 2>/dev/null || true
 

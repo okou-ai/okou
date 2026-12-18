@@ -136,8 +136,6 @@ public actor NodeProcessManager {
   private var restartTask: Task<Void, Never>?
   public private(set) var isReady = false
   private var nodeEvents: AsyncStream<String>.Continuation?
-  public private(set) var supportsRendezvous = false
-  public private(set) var supportsTrickle = false
   public private(set) var supportsTunnelV3 = false
   public private(set) var irohTransport: JSONValue?
   private var hostId: String?
@@ -267,7 +265,6 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
-    supportsRendezvous = false
     supportsTunnelV3 = false
     irohTransport = nil
     irohRelays = []
@@ -335,7 +332,7 @@ public actor NodeProcessManager {
   }
 
   func rendezvous(_ credentials: JSONValue) -> AsyncStream<String>? {
-    guard isReady, supportsRendezvous, send(.rendezvous(credentials)) else { return nil }
+    guard isReady, send(.rendezvous(credentials)) else { return nil }
     let stream = AsyncStream<String>.makeStream()
     nodeEvents?.finish()
     nodeEvents = stream.continuation
@@ -401,8 +398,6 @@ public actor NodeProcessManager {
       return
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
-    supportsRendezvous = value["rendezvous"].bool == true
-    supportsTrickle = value["trickle"].bool == true
     supportsTunnelV3 = value["tunnelV3"].bool == true
     isReady = true
     notifyReadinessObserver()
@@ -417,7 +412,6 @@ public actor NodeProcessManager {
     nodeEvents = nil
     let wasReady = isReady
     isReady = false
-    supportsRendezvous = false
     supportsTunnelV3 = false
     irohTransport = nil
     irohRelayToken = nil

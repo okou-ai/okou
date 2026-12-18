@@ -139,7 +139,6 @@ pub async fn run_node_service(
     };
 
     let mut capabilities = supported_capabilities();
-    capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -266,15 +265,13 @@ pub async fn run_node_service(
                         &endpoint,
                         &relays,
                     );
-                    let mut state_caps = capabilities.clone();
-                    state_caps.push("node.rendezvous.v1".into());
                     let state_body = HostRuntimeBody {
                         installation_id: options.installation_id.clone(),
                         connection_generation: generation,
                         host_name: options.host_name.clone(),
                         app_version: node.node_version(),
                         os_version: os_version.clone(),
-                        supported_capabilities: state_caps,
+                        supported_capabilities: capabilities.clone(),
                         permissions: permissions.clone(),
                         iroh_transport: Some(updated_transport),
                     };
@@ -357,8 +354,6 @@ pub async fn run_node_service(
                     reason = %reason,
                     "Host iroh home relay disconnected and failed to reconnect; refreshing relay token from API"
                 );
-                let mut state_caps = capabilities.clone();
-                state_caps.push("node.rendezvous.v1".into());
                 let current_relays = relay_urls.lock().await.clone();
                 let refresh_body = HostRuntimeBody {
                     installation_id: installation_id.clone(),
@@ -366,7 +361,7 @@ pub async fn run_node_service(
                     host_name: host_name.clone(),
                     app_version: node.node_version(),
                     os_version: os_version.clone(),
-                    supported_capabilities: state_caps.clone(),
+                    supported_capabilities: capabilities.clone(),
                     permissions: permissions.clone(),
                     iroh_transport: Some(build_iroh_registration(
                         &identity,
@@ -458,7 +453,7 @@ pub async fn run_node_service(
                         host_name: host_name.clone(),
                         app_version: node.node_version(),
                         os_version: os_version.clone(),
-                        supported_capabilities: state_caps,
+                        supported_capabilities: capabilities.clone(),
                         permissions: permissions.clone(),
                         iroh_transport: Some(build_iroh_registration(
                             &identity,
@@ -504,9 +499,7 @@ pub async fn run_node_service(
         let iroh_relay_urls = iroh_runtime.relay_urls.clone();
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
-            let mut initial = capabilities.clone();
-            initial.push("node.rendezvous.v1".into());
-            let mut published = (initial, permissions);
+            let mut published = (capabilities.clone(), permissions);
             loop {
                 tokio::select! {
                     _ = cancel.cancelled() => break,
@@ -514,7 +507,6 @@ pub async fn run_node_service(
                 }
                 let mut caps = capabilities.clone();
                 let perms = refresh_screen(&node, &mut caps).await;
-                caps.push("node.rendezvous.v1".into());
                 if published.0 == caps && published.1 == perms {
                     continue;
                 }
@@ -641,6 +633,8 @@ async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> H
 pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
+        NODE_TUNNEL_V3_CAPABILITY.to_string(),
+        "node.rendezvous.v1".to_string(),
         "node.webrtc.v1".to_string(),
         "node.webrtc.trickle.v1".to_string(),
         "node.delegate.v1".to_string(),

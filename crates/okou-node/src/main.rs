@@ -629,10 +629,7 @@ fn run_status() -> Result<(), String> {
         return Ok(());
     }
     if let Some(s) = active {
-        println!(
-            "Runtime version: {}",
-            s.version.as_deref().unwrap_or("unknown")
-        );
+        println!("Runtime version: {}", s.version);
     }
     let mode = match active.map(|s| s.instance) {
         Some(Instance::Foreground) => "foreground",

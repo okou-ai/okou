@@ -162,32 +162,22 @@ pub fn default_config(home: &Path, path: &Path) -> bool {
 }
 
 pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
-    // Reuse an installed service. A lookup error must not create a second daemon.
     #[cfg(target_os = "macos")]
-    let (dir, current, previous) = (
-        home.join("Library/LaunchAgents"),
-        LAUNCHD_LABEL,
-        "ai.okou.gateway",
-    );
-    #[cfg(not(target_os = "macos"))]
-    let (dir, current, previous) = (
-        home.join(".config/systemd/user"),
-        SYSTEMD_SERVICE_NAME,
-        "okou-gateway.service",
-    );
-    let file = |name: &'static str| ServiceFile {
-        #[cfg(target_os = "macos")]
-        path: dir.join(format!("{name}.plist")),
-        #[cfg(not(target_os = "macos"))]
-        path: dir.join(name),
-        name,
-    };
-    let current = file(current);
-    let previous = file(previous);
-    if !current.path.try_exists()? && previous.path.try_exists()? {
-        return Ok(previous);
+    {
+        Ok(ServiceFile {
+            path: home
+                .join("Library/LaunchAgents")
+                .join(format!("{LAUNCHD_LABEL}.plist")),
+            name: LAUNCHD_LABEL,
+        })
     }
-    Ok(current)
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(ServiceFile {
+            path: home.join(".config/systemd/user").join(SYSTEMD_SERVICE_NAME),
+            name: SYSTEMD_SERVICE_NAME,
+        })
+    }
 }
 
 impl ServiceFile {
@@ -320,7 +310,7 @@ mod tests {
         for (manager, domain) in [("Background", "user"), ("Aqua", "gui")] {
             let session = LaunchdSession::from_manager_name(manager).unwrap();
             let plist =
-                render_launchd_plist(&opts, Path::new("/tmp"), "ai.okou.gateway", session).unwrap();
+                render_launchd_plist(&opts, Path::new("/tmp"), LAUNCHD_LABEL, session).unwrap();
             assert_eq!(session.domain, domain);
             let (_, value) = plist
                 .split_once("<key>LimitLoadToSessionType</key>")
@@ -330,7 +320,7 @@ mod tests {
                     .trim_start()
                     .starts_with(&format!("<string>{manager}</string>"))
             );
-            assert!(plist.contains("<string>ai.okou.gateway</string>"));
+            assert!(plist.contains("<string>ai.okou.node</string>"));
         }
         assert!(LaunchdSession::from_manager_name("System").is_err());
     }

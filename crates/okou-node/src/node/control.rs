@@ -207,8 +207,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let ready = serde_json::json!({
         "type": "ready",
-        "trickle": true,
-        "rendezvous": true,
         "tunnelV3": true,
         "endpointId": iroh_runtime.identity.endpoint_id_hex(),
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },

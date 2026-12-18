@@ -260,9 +260,7 @@ the first login after boot are outside this workflow.
 If startup or connection verification fails, inspect the service logs and
 run `okou-node status` again. A network timeout can leave the process
 running and retrying. On macOS use `tail -n 30 ~/Library/Logs/Okou/node.stderr.log`.
-On Linux use `journalctl --user -u okou-node.service -n 30`. Older installations
-may use `okou-gateway.service` or `ai.okou.gateway`. Check the path in
-`status` before using a service name.
+On Linux use `journalctl --user -u okou-node.service -n 30`.
 
 ### Installation options
 

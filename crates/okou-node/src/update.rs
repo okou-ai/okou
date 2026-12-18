@@ -28,7 +28,6 @@ const MANIFEST: &str =
 const RELEASES: &str = "https://github.com/okou-ai/okou/releases/download";
 const WORKFLOW: &str =
     "https://github.com/okou-ai/okou/.github/workflows/release-please.yml@refs/heads/main";
-const REQUEST: &str = ".okou-node-update-request";
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const METADATA_LIMIT: usize = 1024 * 1024;
 
@@ -124,14 +123,6 @@ async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> 
         Ok(file.into_temp_path())
     })
     .await?
-}
-
-fn remove(path: PathBuf) -> io::Result<bool> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(true),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(err),
-    }
 }
 
 // Keep the resident executable available for rollback without copying it.
@@ -285,11 +276,7 @@ pub async fn apply(generation: Option<u64>) -> io::Result<()> {
     } else {
         NODE_VERSION.to_owned()
     };
-    if !newer
-        && previous
-            .as_ref()
-            .is_none_or(|s| s.version.as_deref() == Some(NODE_VERSION))
-    {
+    if !newer && previous.as_ref().is_none_or(|s| s.version == NODE_VERSION) {
         println!("Already up to date");
         return Ok(());
     }
@@ -380,23 +367,16 @@ pub(crate) async fn supervise(
         }
         sleep(POLL_INTERVAL).await;
     };
-    let mut requested = false;
     loop {
-        // Accept requests left by older CLIs during a rolling upgrade.
-        if remove(exe.with_file_name(REQUEST))? || requested {
-            // During a rollback the previous service starts under the same
-            // lifecycle lock. Avoid immediately retrying the failed release.
-            if let Ok(_change) = lifecycle_lock(&config)
-                && let Some(state) = managed(&config, &service_file(&home_dir()?)?, &exe)?
-                && let Err(error) = crate::manager::schedule_update(&exe, state.generation)
-            {
-                tracing::warn!(%error, "Could not schedule service update");
-            }
+        requests.notified().await;
+        // During a rollback the previous service starts under the same
+        // lifecycle lock. Avoid immediately retrying the failed release.
+        if let Ok(_change) = lifecycle_lock(&config)
+            && let Some(state) = managed(&config, &service_file(&home_dir()?)?, &exe)?
+            && let Err(error) = crate::manager::schedule_update(&exe, state.generation)
+        {
+            tracing::warn!(%error, "Could not schedule service update");
         }
-        requested = tokio::select! {
-            () = requests.notified() => true,
-            () = sleep(POLL_INTERVAL) => false,
-        };
     }
 }
 
