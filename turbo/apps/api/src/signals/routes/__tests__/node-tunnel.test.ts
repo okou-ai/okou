@@ -1148,6 +1148,8 @@ describe("node tunnel routes", () => {
     );
     const issued = await accept(pair(), [200]);
     const ticket = `${owner.orgId}:${owner.userId}:owner/${sessionId}/svc:terminal/${issued.body.pairId}`;
+    const wrongUser = ticket.replace(owner.userId, randomUUID());
+    expect((await hosts.v3Pair(connection, wrongUser)).status).toBe(409);
     expect(
       (
         await hosts.v3Pair(

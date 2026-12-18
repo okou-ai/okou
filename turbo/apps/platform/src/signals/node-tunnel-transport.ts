@@ -506,8 +506,9 @@ export const acquireControl$ = command(
     if (!targetDevice) {
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      if (features[FeatureSwitchKey.NodeTunnelV3])
+      if (features[FeatureSwitchKey.NodeTunnelV3]) {
         throw new Error("Selected tunnel transport unavailable");
+      }
       return;
     }
     if (

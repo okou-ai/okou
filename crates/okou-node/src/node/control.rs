@@ -219,12 +219,14 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut ready = serde_json::json!({
         "type": "ready",
-
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });
-    if let Some(rt) = &iroh_runtime {
-        ready["tunnelV3Version"] = serde_json::json!(super::iroh::CONTROL_VERSION);
-        ready["endpointId"] = serde_json::json!(rt.identity.endpoint_id_hex());
+    if let (Some(rt), Some(fields)) = (&iroh_runtime, ready.as_object_mut()) {
+        fields.insert(
+            "tunnelV3Version".into(),
+            super::iroh::CONTROL_VERSION.into(),
+        );
+        fields.insert("endpointId".into(), rt.identity.endpoint_id_hex().into());
     }
     let mut stdout = tokio::io::stdout();
     stdout
