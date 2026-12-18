@@ -411,7 +411,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
 }
 
 #[tokio::test]
-async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
+async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
     ensure_crypto_provider();
     let signer = TestSigner::new([66u8; 32], "k-desk");
     let temp = tempfile::tempdir().unwrap();
@@ -423,53 +423,19 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
     )
     .unwrap();
 
-    // 1. Default `okou-node desktop` must NOT enable Tunnel v3.
-    let mut default_child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
-        .args([
-            "desktop",
-            "--app-version",
-            "1.0.0-test",
-            "--dev-node-id",
-            "desktop-default-off",
-            "--dev-ticket-keys",
-            keys_path.to_str().unwrap(),
-        ])
-        .env("HOME", temp.path())
-        .env_remove("OKOU_TUNNEL_V3")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut default_lines = tokio::io::BufReader::new(default_child.stdout.take().unwrap()).lines();
-    let default_ready_line =
-        tokio::time::timeout(Duration::from_secs(5), default_lines.next_line())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-    let default_ready: Value = serde_json::from_str(&default_ready_line).unwrap();
-    assert_eq!(default_ready["type"], "ready");
-    assert!(
-        default_ready.get("tunnelV3").is_none(),
-        "default desktop node must not advertise tunnelV3: {default_ready}"
-    );
-    drop(default_child.stdin.take());
-    let _ = tokio::time::timeout(Duration::from_secs(5), default_child.wait()).await;
-
-    // 2. Opt-in `okou-node desktop --enable-tunnel-v3` binds native iroh and serves svc:meta.
+    // Default `okou-node desktop` binds native iroh without any flag or env var and serves svc:meta.
     let mut v3_child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
         .args([
             "desktop",
             "--app-version",
             "1.0.0-test",
-            "--enable-tunnel-v3",
             "--dev-node-id",
             "desktop-v3-on",
             "--dev-ticket-keys",
             keys_path.to_str().unwrap(),
         ])
         .env("HOME", temp.path())
+        .env_remove("OKOU_TUNNEL_V3")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())

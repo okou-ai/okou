@@ -340,7 +340,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(raised, 256)
   }
 
-  func testTunnelV3DefaultsOffAndAdvertisesOnlyAfterIrohTransportArrives() async throws {
+  func testTunnelV3AdvertisesOnlyAfterIrohTransportArrives() async throws {
     let recorder = NodeLaunchRecorder(automaticallyReady: false)
     let manager = makeManager(recorder)
     let executor = CommandExecutor(node: manager)
@@ -352,7 +352,6 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { !recorder.processes.isEmpty }
     let node = try XCTUnwrap(recorder.processes.first)
 
-    // Ready without tunnelV3 must not advertise node.tunnel.v3.
     node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
     _ = await starting.value
 
