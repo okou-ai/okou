@@ -4,6 +4,7 @@ import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesLocale
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.ACTION_ENTRY_NEW_CHAT
 import ai.okou.android.entry.ACTION_ENTRY_PICK_FILES
 import ai.okou.android.entry.ACTION_ENTRY_PICK_PHOTOS
@@ -18,9 +19,12 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.LocaleList
+import android.util.TypedValue
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -65,9 +69,17 @@ class QuickCaptureWidgetProviderTest {
             View.MeasureSpec.makeMeasureSpec(dp(110), View.MeasureSpec.EXACTLY),
         )
         smallCard.layout(0, 0, dp(110), dp(110))
-        for (id in listOf(R.id.widget_qc_voice, R.id.widget_qc_camera, R.id.widget_qc_search)) {
+        val smallNewChat = smallCard.findViewById<View>(R.id.widget_qc_new_chat)
+        assertTrue(
+            "Expected 2x2 new chat >= 48x48dp",
+            smallNewChat.width >= dp(48) && smallNewChat.height >= dp(48),
+        )
+        for (id in listOf(R.id.widget_qc_voice, R.id.widget_qc_camera)) {
             val tile = smallCard.findViewById<ViewGroup>(id)
-            assertTrue("Expected positive 2x2 tile bounds", tile.width > 0 && tile.height > 0)
+            assertTrue(
+                "Expected 2x2 tile >= 48x48dp, was ${tile.width}x${tile.height}px",
+                tile.width >= dp(48) && tile.height >= dp(48),
+            )
             val icon = tile.getChildAt(0)
             assertEquals(dp(20), icon.width)
             assertEquals(dp(20), icon.height)
@@ -88,6 +100,11 @@ class QuickCaptureWidgetProviderTest {
             View.MeasureSpec.makeMeasureSpec(dp(110), View.MeasureSpec.EXACTLY),
         )
         mediumCard.layout(0, 0, dp(220), dp(110))
+        val mediumNewChat = mediumCard.findViewById<View>(R.id.widget_qc_new_chat)
+        assertTrue(
+            "Expected 4x2 new chat >= 48x48dp",
+            mediumNewChat.width >= dp(48) && mediumNewChat.height >= dp(48),
+        )
         for (id in
             listOf(
                 R.id.widget_qc_voice,
@@ -96,7 +113,10 @@ class QuickCaptureWidgetProviderTest {
                 R.id.widget_qc_search,
             )) {
             val tile = mediumCard.findViewById<ViewGroup>(id)
-            assertTrue("Expected positive 4x2 tile height", tile.height > 0)
+            assertTrue(
+                "Expected 4x2 tile >= 48x48dp, was ${tile.width}x${tile.height}px",
+                tile.width >= dp(48) && tile.height >= dp(48),
+            )
             for (index in 0 until tile.childCount) {
                 val child = tile.getChildAt(index)
                 assertTrue(
@@ -135,7 +155,6 @@ class QuickCaptureWidgetProviderTest {
                         R.id.widget_qc_new_chat to ACTION_ENTRY_NEW_CHAT,
                         R.id.widget_qc_voice to ACTION_ENTRY_VOICE_INPUT,
                         R.id.widget_qc_camera to ACTION_ENTRY_TAKE_PHOTO,
-                        R.id.widget_qc_search to ACTION_ENTRY_SEARCH,
                     ),
                 QuickCaptureWidgetSize.Size4x2 to
                     listOf(
@@ -205,6 +224,32 @@ class QuickCaptureWidgetProviderTest {
         val category = readWidgetCategory(R.xml.widget_quick_capture_info)
         assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0)
         assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD) != 0)
+    }
+
+    @Test
+    fun quickCapture5x1UsesFolderIconForFilesAndWidgetBodyLabelsUse14sp() {
+        assertEquals(
+            UiR.drawable.okou_ic_folder,
+            readLayoutSrcForId(R.layout.widget_quick_capture_5x1, R.id.widget_qc_files),
+        )
+        val expected14sp =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, app.resources.displayMetrics)
+        val inflater = LayoutInflater.from(app)
+        val qc2x1 = inflater.inflate(R.layout.widget_quick_capture_2x1, FrameLayout(app), false)
+        val qc2x1Button = qc2x1.findViewById<ViewGroup>(R.id.widget_qc_new_chat)
+        val qc2x1Label =
+            (0 until qc2x1Button.childCount)
+                .map { qc2x1Button.getChildAt(it) }
+                .filterIsInstance<TextView>()
+                .single()
+        assertEquals(expected14sp, qc2x1Label.textSize, 0.01f)
+
+        for (layoutRes in
+            listOf(R.layout.widget_status_chats_4x2, R.layout.widget_status_chats_large)) {
+            val view = inflater.inflate(layoutRes, FrameLayout(app), false)
+            val emptyLabel = view.findViewById<TextView>(R.id.widget_sc_empty)
+            assertEquals(expected14sp, emptyLabel.textSize, 0.01f)
+        }
     }
 
     @Test
@@ -284,6 +329,33 @@ class QuickCaptureWidgetProviderTest {
                     return parser.getAttributeIntValue(
                         "http://schemas.android.com/apk/res/android",
                         "widgetCategory",
+                        0,
+                    )
+                }
+                event = parser.next()
+            }
+        } finally {
+            parser.close()
+        }
+        return 0
+    }
+
+    private fun readLayoutSrcForId(layoutRes: Int, targetId: Int): Int {
+        val parser = app.resources.getLayout(layoutRes)
+        try {
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (
+                    event == XmlPullParser.START_TAG &&
+                        parser.getAttributeResourceValue(
+                            "http://schemas.android.com/apk/res/android",
+                            "id",
+                            0,
+                        ) == targetId
+                ) {
+                    return parser.getAttributeResourceValue(
+                        "http://schemas.android.com/apk/res/android",
+                        "src",
                         0,
                     )
                 }

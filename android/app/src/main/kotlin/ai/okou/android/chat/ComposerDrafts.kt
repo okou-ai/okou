@@ -351,17 +351,41 @@ internal fun Char.isWebWhitespace() =
 
 internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
+internal data class ThreadDraftFlag(
+    val dirty: Boolean,
+    val hasContent: Boolean,
+)
+
+internal fun threadDraftFlags(
+    localDrafts: Map<String, EditableComposerDraft>,
+): Map<String, ThreadDraftFlag> {
+    if (localDrafts.isEmpty()) return emptyMap()
+    return buildMap {
+        for ((key, draft) in localDrafts) {
+            if (!key.startsWith("thread:")) continue
+            put(
+                key.removePrefix("thread:"),
+                ThreadDraftFlag(dirty = draft.dirty, hasContent = draft.hasContent),
+            )
+        }
+    }
+}
+
+internal fun draftThreadIdsFromFlags(
+    confirmedIds: Set<String>?,
+    localThreadDrafts: Map<String, ThreadDraftFlag>,
+): Set<String> = buildSet {
+    addAll(confirmedIds.orEmpty())
+    for ((threadId, draft) in localThreadDrafts) {
+        if (!draft.dirty && confirmedIds != null) continue
+        if (draft.hasContent) add(threadId) else remove(threadId)
+    }
+}
+
 internal fun draftThreadIdsForList(
     confirmedIds: Set<String>?,
     localDrafts: Map<String, EditableComposerDraft>,
-): Set<String> = buildSet {
-    addAll(confirmedIds.orEmpty())
-    for ((key, draft) in localDrafts) {
-        if (!key.startsWith("thread:") || (!draft.dirty && confirmedIds != null)) continue
-        val id = key.removePrefix("thread:")
-        if (draft.hasContent) add(id) else remove(id)
-    }
-}
+): Set<String> = draftThreadIdsFromFlags(confirmedIds, threadDraftFlags(localDrafts))
 
 internal fun plainDraftDocument(
     text: String,

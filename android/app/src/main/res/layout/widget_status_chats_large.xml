@@ -108,6 +108,6 @@
         android:paddingEnd="4dp"
         android:text="@string/widget_empty_chats"
         android:textColor="@color/okou_widget_on_surface_variant"
-        android:textSize="13sp"
+        android:textSize="14sp"
         android:visibility="gone" />
 </LinearLayout>
