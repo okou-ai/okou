@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.40.0](https://github.com/okou-ai/okou/compare/cli-v11.39.3...cli-v11.40.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add five styles to the product & material image category ([#57380](https://github.com/okou-ai/okou/issues/57380)) ([e36a617](https://github.com/okou-ai/okou/commit/e36a617b09aa9876e89830d2d7fd5d73043fa759))
+
+
+### Bug Fixes
+
+* **connectors:** fix custom http mcp static oauth, public pkce clients, and runtime refresh ([#57489](https://github.com/okou-ai/okou/issues/57489)) ([a2e2a54](https://github.com/okou-ai/okou/commit/a2e2a544fe285ed57d984db3434249548a198178))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.70.0
+    * @okouai/core bumped to 8.996.0
+    * @okouai/pi-agent-runtime bumped to 1.58.8
+
 ## [11.39.3](https://github.com/okou-ai/okou/compare/cli-v11.39.2...cli-v11.39.3) (2026-12-18)
 
 

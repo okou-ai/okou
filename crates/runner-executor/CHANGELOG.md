@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.3...runner-executor-v0.37.0) (2026-12-18)
+
+
+### Features
+
+* **runner:** measure latency to the first llm request ([#57540](https://github.com/okou-ai/okou/issues/57540)) ([317ff6f](https://github.com/okou-ai/okou/commit/317ff6f6e9c012ad0d92a55e1fc50b9008d65d57))
+
 ## [0.36.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.2...runner-executor-v0.36.3) (2026-12-18)
 
 ## [0.36.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.1...runner-executor-v0.36.2) (2026-12-17)
