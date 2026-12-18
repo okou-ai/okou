@@ -40,6 +40,7 @@ needed=false
 scripts_needed=false
 while IFS= read -r -d '' changed_file; do
   case "$changed_file" in
+    ops/ios-simulator-runner/*.sh) scripts_needed=true ;;
     ios/scripts/* | ios/Tools/SwiftLint/build.py | ios/*.entitlements | .github/workflows/ios.yml | .github/workflows/ios-build-cache.yml | \
       .github/actions/setup-ios-build-cache/* | .github/workflows/ios-archive-proof.yml | \
       .github/workflows/ios-distribution-availability.yml | .github/scripts/checks/read-ios-availability.mjs | \
