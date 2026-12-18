@@ -491,6 +491,7 @@ function mockLiveDiagnostics(
     send: (frame: LiveRunDiagnostics) => void,
     disconnect: () => void,
   ) => void,
+  hasAgent?: (runId: string) => boolean,
 ) {
   return mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
@@ -498,6 +499,7 @@ function mockLiveDiagnostics(
       throw new Error("Unexpected filesystem request");
     },
     diagnostics,
+    hasAgent,
     onDiagnosticsOpen,
   });
 }
@@ -565,7 +567,13 @@ test("a new run never displays the previous run's speed while its agent is unava
     input(first, 1, "Read logs"),
     output(first, 2, "Reading logs"),
   ];
-  const node = mockLiveDiagnostics(speedSample(35));
+  const unavailable = context.mocks.deferred<void>();
+  const node = mockLiveDiagnostics(speedSample(35), undefined, (runId) => {
+    if (runId === second && !unavailable.settled()) {
+      unavailable.resolve();
+    }
+    return runId === first;
+  });
   createChatRunFixtures(context).installRunChat({
     chatEvents: events,
     activeRunIds: [first, second],
@@ -580,18 +588,6 @@ test("a new run never displays the previous run's speed while its agent is unava
   const user = userEvent.setup({ delay: null });
   await user.click(await findEnabledButton("Thinking...", pane));
   await screen.findByText("35.0 t/s");
-  const requested = context.mocks.deferred<string>();
-  context.mocks.api(
-    nodeTunnelContract.openAgentContext,
-    ({ body, respond }) => {
-      if (!requested.settled()) {
-        requested.resolve(body.runId);
-      }
-      return respond(404, {
-        error: { code: "NOT_FOUND", message: "No published service" },
-      });
-    },
-  );
   events.push(
     end(first, 3),
     input(second, 4, "Review results"),
@@ -599,7 +595,7 @@ test("a new run never displays the previous run's speed while its agent is unava
   );
   publishRunUpdate();
   await screen.findByText("Checking results");
-  await expect(requested.promise).resolves.toBe(second);
+  await unavailable.promise;
   await waitFor(() => {
     expect(node.activeConnections()).toBe(0);
     expect(screen.queryByRole("dialog")).toBeNull();
