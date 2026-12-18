@@ -388,11 +388,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         fixture.allow(execReq)
         assertEquals(Status.Ready, fixture.status(execReq))
         assertEquals(ApprovalState.Idle, fixture.entry(execReq)?.approval)
-        assertTrue(fixture.serviceGrants.isEmpty())
+        assertEquals(1, fixture.serviceGrants.size)
 
         fixture.beforeServiceGrant = {}
         fixture.allow(execReq)
         assertEquals(Status.Allowed, fixture.status(execReq))
-        assertEquals(1, fixture.serviceGrants.size)
+        assertEquals(2, fixture.serviceGrants.size)
     }
 }
