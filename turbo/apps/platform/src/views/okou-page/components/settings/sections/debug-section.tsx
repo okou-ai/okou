@@ -4,7 +4,7 @@ import { Button } from "@okouai/ui/components/ui/button";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Bug } from "lucide-react";
+import { Bug, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   captureNetworkBodiesRemaining$,
@@ -28,6 +28,7 @@ const CAPTURE_RUN_COUNT = 3;
 
 function DebugRunBlock() {
   const { t } = useTranslation();
+  const warningId = "debug-run-privacy-warning";
   const preferences = useLastResolved(userPreferences$);
   const format = useLastResolved(displayExactDateTimeFormat$);
   const [save, update] = useLoadableSet(updateUserPreference$);
@@ -38,49 +39,70 @@ function DebugRunBlock() {
   });
 
   return (
-    <PreferenceCardRow
-      icon={Bug}
-      title={title}
-      description={t(($) => {
-        return $.settings.preferences.debug.runLogs.description;
-      })}
-      status={
-        <div role="status" className="text-sm text-muted-foreground">
-          {until && format ? (
-            <time dateTime={until}>
-              {t(
-                ($) => {
-                  return $.settings.preferences.debug.runLogs.deadline;
-                },
-                { time: format.format(new Date(until)) },
-              )}
-            </time>
-          ) : null}
-        </div>
-      }
-    >
-      <div role="group" aria-label={title} className="flex flex-wrap gap-1">
-        {DEBUG_RUN_DURATIONS.map((duration) => {
-          return (
-            <Button
-              key={duration}
-              type="button"
-              size="xs"
-              variant="neutral"
-              disabled={!preferences || save.state === "loading"}
-              onClick={() => {
-                detach(
-                  update({ debugRunDuration: duration }, signal),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              {duration}
-            </Button>
-          );
+    <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
+      <PreferenceCardRow
+        grouped
+        icon={Bug}
+        title={title}
+        description={t(($) => {
+          return $.settings.preferences.debug.runLogs.description;
         })}
-      </div>
-    </PreferenceCardRow>
+        status={
+          <div role="status" className="text-sm text-muted-foreground">
+            {until && format ? (
+              <time dateTime={until}>
+                {t(
+                  ($) => {
+                    return $.settings.preferences.debug.runLogs.deadline;
+                  },
+                  { time: format.format(new Date(until)) },
+                )}
+              </time>
+            ) : null}
+          </div>
+        }
+      >
+        <div
+          role="group"
+          aria-label={title}
+          aria-describedby={warningId}
+          className="flex flex-wrap gap-1"
+        >
+          {DEBUG_RUN_DURATIONS.map((duration) => {
+            return (
+              <Button
+                key={duration}
+                type="button"
+                size="xs"
+                variant="neutral"
+                disabled={!preferences || save.state === "loading"}
+                onClick={() => {
+                  detach(
+                    update({ debugRunDuration: duration }, signal),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                {duration}
+              </Button>
+            );
+          })}
+        </div>
+      </PreferenceCardRow>
+      <p
+        id={warningId}
+        className="flex items-start gap-2 border-t border-surface-border bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+      >
+        <TriangleAlert
+          aria-hidden="true"
+          size={16}
+          className="mt-0.5 shrink-0"
+        />
+        {t(($) => {
+          return $.settings.preferences.debug.runLogs.warning;
+        })}
+      </p>
+    </div>
   );
 }
 

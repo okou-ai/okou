@@ -5860,7 +5860,8 @@
         "runLogs": {
           "deadline": "Fim do período: {{time}}",
           "description": "Envie os logs das execuções iniciadas no período escolhido. Cada clique reinicia o cronômetro.",
-          "title": "Logs de depuração"
+          "title": "Logs de depuração",
+          "warning": "Uso exclusivo da equipe de engenharia da Okou. Se você não faz parte da equipe da Okou, nunca ative este recurso. Ao ativá-lo, você abre mão da retenção zero de dados (ZDR) até o fim do período. A Okou registra nos logs o conteúdo de todas as execuções iniciadas nesse intervalo."
         },
         "welcomeThread": {
           "create": "Criar conversa de boas-vindas",

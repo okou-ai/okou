@@ -59,6 +59,11 @@ test("Debug renews logging from the server deadline on each duration click", asy
     featureSwitches: { [FeatureSwitchKey.OkouDebug]: true },
   });
   const group = await screen.findByRole("group", { name: "Run debug logs" });
+  const warning = screen.getByText(/For Okou engineers only/u);
+  expect(warning).toBeVisible();
+  expect(group).toHaveAccessibleDescription(
+    /never enable.*Zero Data Retention \(ZDR\).*contents of every run/iu,
+  );
   for (const label of ["1min", "5min", "1h", "24h", "7d"]) {
     expect(getAction("button", label, group)).toBeEnabled();
   }
@@ -66,6 +71,7 @@ test("Debug renews logging from the server deadline on each duration click", asy
   await screen.findByText(/Cutoff time.*12:05:00/u);
   click(getAction("button", "5min", group));
   await screen.findByText(/Cutoff time.*12:06:00/u);
+  expect(warning).toBeVisible();
 });
 
 test("preferences-page-004 a workspace without a custom palette saves Golden hour only when selected", async () => {

@@ -5860,7 +5860,8 @@
         "runLogs": {
           "deadline": "Fin del periodo: {{time}}",
           "description": "Sube los registros de las ejecuciones iniciadas durante el periodo seleccionado. Cada clic reinicia el temporizador.",
-          "title": "Registros de depuración"
+          "title": "Registros de depuración",
+          "warning": "Solo para el equipo de ingeniería de Okou. Si no formas parte de Okou, nunca actives esta función. Al activarla, renuncias a la retención cero de datos (ZDR) hasta que termine el periodo. Okou registra el contenido de todas las ejecuciones iniciadas durante ese tiempo."
         },
         "welcomeThread": {
           "create": "Crear chat de bienvenida",

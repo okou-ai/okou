@@ -5794,7 +5794,8 @@
         "runLogs": {
           "deadline": "Cutoff time: {{time}}",
           "description": "Upload debug logs for runs started during the selected period. Each click resets the timer.",
-          "title": "Run debug logs"
+          "title": "Run debug logs",
+          "warning": "For Okou engineers only. If you’re not on the Okou team, never enable this feature. Enabling it waives Zero Data Retention (ZDR) until the cutoff time. Okou logs the contents of every run started during that period."
         },
         "welcomeThread": {
           "create": "Create welcome thread",
