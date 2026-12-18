@@ -380,23 +380,6 @@ function createChatPageShortcutBindings({
   };
 }
 
-export const chatThreadContainerElement$ = command(
-  ({ get }, threadId: string) => {
-    const leftThread = get(currentLeftThread$);
-    const rightThread = get(currentRightThread$);
-    const thread =
-      threadId === rightThread?.threadId
-        ? rightThread
-        : threadId === leftThread?.threadId
-          ? leftThread
-          : null;
-    if (!thread) {
-      return null;
-    }
-    return get(thread.containerEl$);
-  },
-);
-
 export const setChatKeyboardScrollRoot$ = onRef(
   command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
     let activeThreadId: string | null = null;

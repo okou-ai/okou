@@ -77,7 +77,7 @@ const openConnectors = (root: ParentNode = document.body) => {
 };
 async function choices(root: ParentNode = document.body) {
   const trigger = await openConnectors(root);
-  click(trigger);
+  await userEvent.click(trigger);
   const row = await findFastControl("button", /GitHub/);
   click(row);
   const panel = await screen.findByRole("dialog", { name: "GitHub" });

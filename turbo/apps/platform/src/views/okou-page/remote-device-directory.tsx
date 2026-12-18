@@ -440,13 +440,7 @@ function RenameRemoteDevice({
         }
       }}
     >
-      <DialogContent
-        maxWidth="md"
-        showCloseButton={false}
-        finalFocus={() => {
-          return document.getElementById(`device-options-${device.id}`);
-        }}
-      >
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -557,7 +551,6 @@ function DeviceMenuTrigger({
     <DropdownMenuTrigger
       ref={mount}
       data-device-id={device.id}
-      id={`device-options-${device.id}`}
       render={
         <IconButton
           className="size-8 shrink-0"
@@ -718,13 +711,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <DialogContent
-        maxWidth="md"
-        showCloseButton={false}
-        finalFocus={() => {
-          return document.getElementById(`device-options-${device.id}`);
-        }}
-      >
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(

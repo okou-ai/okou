@@ -1324,11 +1324,7 @@ function RowConfirmActionMenu({
         >
           <Ellipsis size={15} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className={menuClassName}
-          finalFocus={open ? false : undefined}
-        >
+        <DropdownMenuContent align="end" className={menuClassName}>
           {menuItems}
         </DropdownMenuContent>
       </DropdownMenu>

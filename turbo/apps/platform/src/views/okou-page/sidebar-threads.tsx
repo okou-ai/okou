@@ -22,7 +22,6 @@ import { ProjectThreadDragHint } from "../projects/project-thread-drag-hint.tsx"
 import { useProjectThreadDropTarget } from "../projects/project-thread-drop-target.tsx";
 import {
   openProjectMembership$,
-  projectDialog$,
   projectThreadMenuOpenChanged$,
 } from "../../signals/projects/project-ui.ts";
 import type {
@@ -516,13 +515,10 @@ function ChatThreadMenuPopup({
   signals,
   touch = false,
 }: Pick<ChatThreadMenuProps, "signals" | "touch">) {
-  const projectDialog = useGet(projectDialog$);
   return (
     <DropdownMenuContent
       align="end"
       className={chatThreadMenuContentClassName(touch)}
-      // The Project picker/editor owns focus after this menu hands it off.
-      finalFocus={projectDialog ? false : undefined}
       data-chat-thread-menu-thread-id={signals.threadId}
     >
       <ChatThreadMenuItems signals={signals} />
@@ -857,7 +853,7 @@ function ChatThreadRenameDialog() {
         }
       }}
     >
-      <DialogContent finalFocus={false}>
+      <DialogContent>
         <ChatThreadRenameDialogBody />
       </DialogContent>
     </Dialog>

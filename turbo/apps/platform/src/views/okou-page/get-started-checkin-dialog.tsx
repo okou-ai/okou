@@ -13,7 +13,6 @@ import {
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   checkinConfirmation$,
-  checkinConfirmationFinalFocus$,
   closeCheckinConfirmation$,
   getStartedStreak$,
 } from "../../signals/okou-page/get-started.ts";
@@ -24,7 +23,6 @@ export function GetStartedCheckinDialog() {
   const { t } = useTranslation();
   const confirmation = useGet(checkinConfirmation$);
   const close = useSet(closeCheckinConfirmation$);
-  const finalFocus = useSet(checkinConfirmationFinalFocus$);
   const numberFormat = useGet(numberFormat$);
   if (!confirmation) {
     return null;
@@ -40,7 +38,7 @@ export function GetStartedCheckinDialog() {
         }
       }}
     >
-      <DialogContent smMaxWidth={680} finalFocus={finalFocus}>
+      <DialogContent smMaxWidth={680}>
         <div className="-m-6 flex min-h-72 items-stretch">
           <div className="hidden sm:contents">
             <QuestFigure art="checkinWeek" />

@@ -6,6 +6,7 @@ import {
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { nowDate } from "../../../lib/time.ts";
@@ -306,11 +307,11 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
   await waitFor(() => {
     expect(picker).toBeEnabled();
   });
-  click(picker);
+  await userEvent.click(picker);
   const restricted = await screen.findByRole("option", {
     name: /GPT Image 2\.5 Sunburst/u,
   });
-  click(within(restricted).getByText("Pro"));
+  await userEvent.click(within(restricted).getByText("Pro"));
   return picker;
 }
 
@@ -329,4 +330,8 @@ test("A free member can open the existing upgrade dialog from an image model wit
     expect(picker).toHaveFocus();
   });
   expect(picker).toHaveTextContent("GPT Image 2");
+  await userEvent.keyboard("{Enter}");
+  await expect(
+    screen.findByRole("option", { name: /GPT Image 2\.5 Sunburst/u }),
+  ).resolves.toBeVisible();
 });

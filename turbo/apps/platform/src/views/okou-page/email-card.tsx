@@ -19,8 +19,6 @@ import {
   addEmailConnection$,
   emailLinkStatus$,
   setEmailConnectDialogOpen$,
-  emailConnectDialogOpen$,
-  emailConnectionTriggerRef$,
 } from "../../signals/okou-page/email.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -33,8 +31,6 @@ export function EmailCard() {
   const setConnectOpen = useSet(setEmailConnectDialogOpen$);
   const addEmail = useSet(addEmailConnection$);
   const signal = useGet(pageSignal$);
-  const dialogOpen = useGet(emailConnectDialogOpen$);
-  const setTrigger = useSet(emailConnectionTriggerRef$);
   const emails = status.state === "hasData" ? status.data.emails : [];
   const email = emails[0];
   const address =
@@ -78,7 +74,6 @@ export function EmailCard() {
                     <PopoverTrigger
                       render={
                         <Button
-                          ref={setTrigger}
                           showTooltip
                           type="button"
                           variant="quiet"
@@ -95,8 +90,6 @@ export function EmailCard() {
                     <PopoverContent
                       align="end"
                       className="flex w-40 flex-col gap-0.5 p-2"
-                      // Manage hands focus to the dialog, which returns to the card action.
-                      finalFocus={dialogOpen ? false : undefined}
                     >
                       {address ? (
                         <PopoverClose
@@ -128,7 +121,6 @@ export function EmailCard() {
                 </>
               ) : status.state === "hasData" && status.data.configured ? (
                 <Button
-                  ref={setTrigger}
                   showTooltip
                   type="button"
                   variant="quiet"
