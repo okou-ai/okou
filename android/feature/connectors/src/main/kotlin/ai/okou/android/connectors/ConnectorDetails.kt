@@ -164,7 +164,8 @@ fun ConnectorDetails(
     val busy =
         action?.busy == true ||
             activeCustomAuth?.busy == true ||
-            activeCustomAuth?.reconciling == true
+            activeCustomAuth?.reconciling == true ||
+            activeCustomAuth?.authorizedConnectionId != null
     val canModify = actionsEnabled && state.canChangeAccounts
     val customDefinition =
         detail?.customDefinition
@@ -234,16 +235,18 @@ fun ConnectorDetails(
             }
         }
     }
-    LaunchedWhenInteractive(awaitingCustomAuth, customDefinition) {
+    LaunchedWhenInteractive(awaitingCustomAuth, customDefinition, accountId, account) {
         if (awaitingCustomAuth && customDefinition != null) {
             awaitingCustomAuth = false
-            model.openCustomAuthorization(
-                connectionId = accountId,
-                addingAccount = accountId == null && accounts.isNotEmpty(),
-                proactiveReconnect =
-                    accountId != null &&
-                        displayedAccount?.status != ConnectorAccountStatus.Reauthorize,
-            )
+            if (accountId == null || account != null) {
+                model.openCustomAuthorization(
+                    connectionId = accountId,
+                    addingAccount = accountId == null && accounts.isNotEmpty(),
+                    proactiveReconnect =
+                        accountId != null &&
+                            displayedAccount?.status != ConnectorAccountStatus.Reauthorize,
+                )
+            }
         }
     }
 
@@ -590,8 +593,10 @@ fun ConnectorDetails(
                                 cancel = ::dismissPanel,
                             )
                         } else {
+                            val targetAccountMissing = accountId != null && account == null
                             val titleAction =
                                 when {
+                                    targetAccountMissing -> R.string.connector_reconnect
                                     account == null && accounts.isNotEmpty() ->
                                         R.string.connector_add
                                     account == null -> R.string.connector_connect
@@ -633,6 +638,10 @@ fun ConnectorDetails(
                             ) {
                                 ConnectorAuthorizationAccount(account?.label())
                                 when {
+                                    targetAccountMissing ->
+                                        ConnectorStatusBanner(
+                                            R.string.connector_account_unavailable,
+                                        )
                                     detailFailure != null ->
                                         ConnectorStatusBanner(
                                             R.string.connector_load_failed,

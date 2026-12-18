@@ -210,6 +210,7 @@ class ConnectorApiFixture(
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     val overviewRequests = AtomicInteger()
     @Volatile var accountsReplyGate: CountDownLatch? = null
+    @Volatile var accountsReplyStarted: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
@@ -372,8 +373,14 @@ class ConnectorApiFixture(
                                 url.encodedPath to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/connector-accounts/connections")
-                        accountsReplyGate?.await()
+                    if (url.encodedPath == "/api/connector-accounts/connections") {
+                        val gate = accountsReplyGate
+                        accountsReplyStarted?.countDown()
+                        gate?.await()
+                    }
+                    if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
+                        customConnectorsReplyGate?.await()
+                    }
                     if (
                         request.method == "GET" &&
                             url.pathSegments.getOrNull(1) == "connector-catalog" &&
@@ -720,10 +727,9 @@ class ConnectorApiFixture(
             path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/custom-connectors" && request.method == "GET" -> {
                 customConnectorRequests.incrementAndGet()
-                customConnectorsReplyGate?.await()
                 if (denyCustomConnectors) return rejected(403)
                 if (failCustomConnectors) return rejected(503).setHeader("Retry-After", 0)
-                val snapshot = synchronized(accounts) { customConnectors.values.toList() }
+                val snapshot = customConnectors.values.toList()
                 json(
                     buildJsonObject {
                         put(
@@ -739,8 +745,7 @@ class ConnectorApiFixture(
                 request.method == "GET" -> {
                 if (denyCustomConnectors) return rejected(403)
                 if (failCustomConnectors) return rejected(503).setHeader("Retry-After", 0)
-                val connector =
-                    synchronized(accounts) { customConnectors[parts[2]] } ?: return rejected(404)
+                val connector = customConnectors[parts[2]] ?: return rejected(404)
                 json(connector.toJson())
             }
             parts.size == 4 &&
@@ -748,8 +753,7 @@ class ConnectorApiFixture(
                 parts[1] == "custom-connectors" &&
                 parts[3] == "values" &&
                 request.method == "PUT" -> {
-                val connector =
-                    synchronized(accounts) { customConnectors[parts[2]] } ?: return rejected(404)
+                val connector = customConnectors[parts[2]] ?: return rejected(404)
                 val requestBody = body(request)
                 customValuesWrites += connector.id to requestBody
                 val accountSpec = requestBody["account"]?.jsonObject ?: return rejected(400)
@@ -759,42 +763,40 @@ class ConnectorApiFixture(
                         it.jsonObject["key"]?.jsonPrimitive?.contentOrNull
                     }
                 val connectionId =
-                    synchronized(accounts) {
-                        if (intent == "reconnect") {
-                            val existingId =
-                                accountSpec["connectionId"]?.jsonPrimitive?.contentOrNull
-                                    ?: return rejected(400)
-                            val existing = accounts[existingId] ?: return rejected(404)
-                            accounts[existingId] =
-                                existing.copy(
-                                    expired = false,
-                                    reconnectReason = null,
-                                    missingRequiredFields = emptyList(),
-                                    configuredFieldKeys =
-                                        (existing.configuredFieldKeys + submittedKeys).distinct(),
-                                )
-                            existingId
-                        } else {
-                            val seq = nextCustomAccountSequence.incrementAndGet()
-                            val newId = "30000000-0000-4000-8000-%012d".format(seq)
-                            accounts[newId] =
-                                FixtureAccount(
-                                    slug = connector.id,
-                                    name =
-                                        accountSpec["displayName"]?.jsonPrimitive?.contentOrNull
-                                            ?: connector.displayName,
-                                    email = "",
-                                    enabled = true,
-                                    authMethod = connector.authMode,
-                                    isDefault =
-                                        accounts.values.none {
-                                            it.customConnectorId == connector.id && it.isDefault
-                                        },
-                                    customConnectorId = connector.id,
-                                    configuredFieldKeys = submittedKeys,
-                                )
-                            newId
-                        }
+                    if (intent == "reconnect") {
+                        val existingId =
+                            accountSpec["connectionId"]?.jsonPrimitive?.contentOrNull
+                                ?: return rejected(400)
+                        val existing = accounts[existingId] ?: return rejected(404)
+                        accounts[existingId] =
+                            existing.copy(
+                                expired = false,
+                                reconnectReason = null,
+                                missingRequiredFields = emptyList(),
+                                configuredFieldKeys =
+                                    (existing.configuredFieldKeys + submittedKeys).distinct(),
+                            )
+                        existingId
+                    } else {
+                        val seq = nextCustomAccountSequence.incrementAndGet()
+                        val newId = "30000000-0000-4000-8000-%012d".format(seq)
+                        accounts[newId] =
+                            FixtureAccount(
+                                slug = connector.id,
+                                name =
+                                    accountSpec["displayName"]?.jsonPrimitive?.contentOrNull
+                                        ?: connector.displayName,
+                                email = "",
+                                enabled = true,
+                                authMethod = connector.authMode,
+                                isDefault =
+                                    accounts.values.none {
+                                        it.customConnectorId == connector.id && it.isDefault
+                                    },
+                                customConnectorId = connector.id,
+                                configuredFieldKeys = submittedKeys,
+                            )
+                        newId
                     }
                 json(connector.toJson(mapOf("connectionId" to JsonPrimitive(connectionId))))
             }

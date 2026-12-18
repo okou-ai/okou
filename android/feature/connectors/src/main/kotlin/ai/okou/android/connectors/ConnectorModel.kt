@@ -245,11 +245,11 @@ class ConnectorModel(
         viewModelScope.launch {
             customAuthorization.state.collect { snapshot ->
                 val receipt = snapshot?.authorizedConnectionId ?: return@collect
+                val target = ConnectorTarget.Custom(snapshot.connector.id)
                 if (!authorized()) {
-                    customAuthorization.clear()
+                    if (isCurrentCustomReceipt(target, receipt)) customAuthorization.clear()
                     return@collect
                 }
-                val target = ConnectorTarget.Custom(snapshot.connector.id)
                 val refreshedAccounts =
                     try {
                         readAccounts(target)
@@ -257,31 +257,38 @@ class ConnectorModel(
                         if (error is CancellationException) throw error
                         if (error is ApiFailure && error.isWorkspaceSessionFailure()) {
                             reportSessionFailure(error)
-                            customAuthorization.clear()
+                            if (isCurrentCustomReceipt(target, receipt)) customAuthorization.clear()
                             return@collect
                         }
                         null
                     }
+                val stillCurrent = isCurrentCustomReceipt(target, receipt)
                 if (!authorized()) {
-                    customAuthorization.clear()
+                    if (stillCurrent) customAuthorization.clear()
                     return@collect
                 }
-                invalidateConnectionReads()
+                if (mutableState.value.target == target) {
+                    invalidateConnectionReads()
+                } else {
+                    invalidateDirectoryConnectionReads()
+                }
                 recentServices.remove(target)
                 memberPolicies.cancelAccount(target, receipt)
                 if (refreshedAccounts != null) {
                     publishAccounts(target, refreshedAccounts)
                 }
-                mutableState.update {
-                    it.copy(
-                        action =
-                            ConnectorAction(
-                                ConnectorAccountTarget(target, receipt),
-                                result = ConnectorResult.Authorized,
-                            ),
-                    )
+                if (stillCurrent) {
+                    mutableState.update {
+                        it.copy(
+                            action =
+                                ConnectorAction(
+                                    ConnectorAccountTarget(target, receipt),
+                                    result = ConnectorResult.Authorized,
+                                ),
+                        )
+                    }
+                    customAuthorization.clear()
                 }
-                customAuthorization.clear()
                 onAccountChanged?.invoke(target, receipt)
                 if (canLoad()) {
                     refreshDirectory(browse = false)
@@ -796,7 +803,7 @@ class ConnectorModel(
     }
 
     fun prepareDisconnect(id: String) {
-        if (!authorization.canStart() || mutableState.value.currentAccount(id) == null) return
+        if (!canStartAction() || mutableState.value.currentAccount(id) == null) return
         impactJob?.cancel()
         impactJob = null
         mutableState.update { it.copy(impact = ConnectorImpact(id, ConnectorRead())) }
@@ -830,7 +837,7 @@ class ConnectorModel(
     }
 
     fun openRename(id: String, fallbackName: String) {
-        if (!authorization.canStart()) return
+        if (!canStartAction()) return
         val state = mutableState.value
         val target = state.target ?: return
         if (state.detail.failure == ConnectorReadFailure.Unavailable) return
@@ -860,6 +867,7 @@ class ConnectorModel(
     }
 
     fun rename(id: String, name: String): Boolean {
+        if (!canStartAction()) return false
         val label = normalizedRenameName(name)
         if (label.isEmpty() || label.length > CONNECTOR_ACCOUNT_NAME_LIMIT) return false
         val state = mutableState.value
@@ -876,7 +884,7 @@ class ConnectorModel(
 
     fun setMemberPolicy(id: String, choice: ConnectorAccountPolicyChoice) {
         val target = mutableState.value.currentAccount(id) ?: return
-        if (!authorization.canStart()) return
+        if (!canStartAction()) return
         val account = mutableState.value.accountsFor(target.target).find { it.id == id } ?: return
         val key = ConnectorAccountKey(target.target, id)
         if (account.policy == null && key !in memberPolicies.state.value.pendingPolicies) return
@@ -884,6 +892,7 @@ class ConnectorModel(
     }
 
     fun disconnect(id: String) {
+        if (!canStartAction()) return
         val target = mutableState.value.currentAccount(id) ?: return
         val impact = mutableState.value.impact ?: return
         if (impact.accountId != id || impact.read.data == null) return
@@ -898,7 +907,7 @@ class ConnectorModel(
         addingAccount: Boolean = false,
         proactiveReconnect: Boolean = false,
     ) {
-        if (!authorization.canStart()) return
+        if (!canStartAction()) return
         val state = mutableState.value
         val definition =
             state.detail.data?.customDefinition
@@ -932,8 +941,19 @@ class ConnectorModel(
         customAuthorization.clear()
     }
 
-    fun startAuthorization(id: String?, methodId: String, values: Map<String, String>) =
+    fun startAuthorization(id: String?, methodId: String, values: Map<String, String>) {
+        if (!customAuthorization.canDismiss) return
         authorization.startAuthorization(id, methodId, values)
+    }
+
+    private fun canStartAction(): Boolean =
+        authorization.canStart() && customAuthorization.canDismiss
+
+    private fun isCurrentCustomReceipt(target: ConnectorTarget.Custom, receipt: String): Boolean {
+        val active = customAuthorization.state.value ?: return false
+        return ConnectorTarget.Custom(active.connector.id) == target &&
+            active.authorizedConnectionId == receipt
+    }
 
     fun openBrowser(launch: (HttpUrl) -> Boolean) = authorization.openBrowser(launch)
 
@@ -949,10 +969,16 @@ class ConnectorModel(
     fun dismissAction() = authorization.dismissAction()
 
     private fun invalidateConnectionReads() {
+        detailJob?.cancel()
+        accountsJob?.cancel()
+        invalidateDirectoryConnectionReads()
+    }
+
+    private fun invalidateDirectoryConnectionReads() {
         browseJob?.cancel()
         customConnectorsJob?.cancel()
-        detailJob?.cancel()
-        cancelAccountReads()
+        connectedJob?.cancel()
+        inspectionJob?.cancel()
         mutableState.update {
             if (
                 it.browse.startedAt == null &&
@@ -1137,6 +1163,7 @@ class ConnectorModel(
         val selectedAffected = resync || accountAccessChanged || selectedTarget in targets
         if (resync || accountAccessChanged) {
             recentServices.clear()
+            selectedTarget?.let(authorization::invalidateReceiptAccountRead)
         } else {
             for (target in targets) {
                 recentServices.remove(target)

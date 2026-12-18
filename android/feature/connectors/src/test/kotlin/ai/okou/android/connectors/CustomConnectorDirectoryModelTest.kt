@@ -11,7 +11,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -373,4 +375,85 @@ internal class CustomConnectorDirectoryModelTest {
             assertNotNull(reloaded.customConnectors.data)
         }
     }
+
+    @Test
+    fun switchingTargetsDuringCustomReceiptReadbackDoesNotClobberNewSession() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        authMode = "none",
+                        fields = emptyList(),
+                    ),
+                )
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_MCP_ID,
+                        slug = "_docs_mcp",
+                        displayName = "Docs MCP",
+                        kind = "mcp",
+                        endpoint = "https://mcp.internal/sse",
+                        prefixTemplates = emptyList(),
+                        authMode = "none",
+                        fields = emptyList(),
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val firstTarget = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            val secondTarget = ConnectorTarget.Custom(CUSTOM_MCP_ID)
+            model.select(firstTarget)
+            model.await {
+                it.target == firstTarget &&
+                    it.detail.data != null &&
+                    it.accounts.data != null &&
+                    it.connected.data != null &&
+                    it.customConnectors.data != null
+            }
+
+            // Hold post-receipt readAccounts(firstTarget) while switching to secondTarget and
+            // opening a fresh customAuthorization session there.
+            val readbackStarted = CountDownLatch(1)
+            val readbackGate = CountDownLatch(1)
+            fixture.accountsReplyStarted = readbackStarted
+            fixture.accountsReplyGate = readbackGate
+            try {
+                model.openCustomAuthorization(connectionId = null, addingAccount = false)
+                model.customAuthorization.submitValues(emptyMap())
+                withContext(Dispatchers.IO) {
+                    assertTrue(readbackStarted.await(10, TimeUnit.SECONDS))
+                }
+                assertFalse(model.customAuthorization.canDismiss)
+                val pendingReceipt =
+                    checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
+                // Concurrent account actions stay blocked while custom receipt readback runs.
+                model.openCustomAuthorization(connectionId = null, addingAccount = false)
+                assertEquals(
+                    pendingReceipt,
+                    model.customAuthorization.state.value?.authorizedConnectionId,
+                )
+
+                model.select(secondTarget)
+                model.await { it.target == secondTarget && it.detail.data != null }
+                model.openCustomAuthorization(connectionId = null, addingAccount = false)
+                assertEquals(CUSTOM_MCP_ID, model.customAuthorization.state.value?.connector?.id)
+
+                fixture.accountsReplyStarted = null
+                fixture.accountsReplyGate = null
+                readbackGate.countDown()
+
+                // First target's directory entry is published, while second target's active
+                // customAuthorization session stays intact and no stale Authorized action leaks.
+                model.await { it.visibleConnected?.containsKey(firstTarget) == true }
+                assertEquals(CUSTOM_MCP_ID, model.customAuthorization.state.value?.connector?.id)
+                assertNull(model.uiState.value.action)
+            } finally {
+                fixture.accountsReplyStarted = null
+                fixture.accountsReplyGate = null
+                readbackGate.countDown()
+            }
+        }
 }
