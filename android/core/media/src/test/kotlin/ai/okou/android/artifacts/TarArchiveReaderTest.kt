@@ -409,10 +409,11 @@ class TarArchiveReaderTest {
     @Test
     fun supportsGnuBase256SizeAndLegacySignedHeaderChecksums() {
         val payload = "base256-ok".toByteArray()
-        val base256Size = ByteArray(12).apply {
-            this[0] = 0x80.toByte()
-            this[11] = payload.size.toByte()
-        }
+        val base256Size =
+            ByteArray(12).apply {
+                this[0] = 0x80.toByte()
+                this[11] = payload.size.toByte()
+            }
         val tar =
             writeFile(
                 "legacy.tar",
@@ -589,9 +590,10 @@ class TarArchiveReaderTest {
                     ),
                 ),
             )
-        val flippedCrc = validGzip.copyOf().also {
-            it[it.lastIndex - 5] = (it[it.lastIndex - 5].toInt() xor 0xFF).toByte()
-        }
+        val flippedCrc =
+            validGzip.copyOf().also {
+                it[it.lastIndex - 5] = (it[it.lastIndex - 5].toInt() xor 0xFF).toByte()
+            }
         val corruptCrcFile = writeFile("bad-crc.tar.gz", flippedCrc)
         assertEquals(
             ZipInspectResult.Corrupt,
@@ -667,9 +669,13 @@ class TarArchiveReaderTest {
     @Test
     fun enforcesEntryCountAndUncompressedStreamCeilingVersusGzipBomb() {
         // Legitimate small-file tarball has high zero-padding compression ratio (>100x).
-        val manySmall = (1..200).map { i ->
-            RawTarEntry(name = "src/file-$i.txt".toByteArray(), payload = "item-$i".toByteArray())
-        }
+        val manySmall =
+            (1..200).map { i ->
+                RawTarEntry(
+                    name = "src/file-$i.txt".toByteArray(),
+                    payload = "item-$i".toByteArray(),
+                )
+            }
         val smallTarGz = writeFile("small-files.tar.gz", gzipBytes(buildTarBytes(manySmall)))
         assertEquals(
             ZipInspectResult.TooManyEntries,

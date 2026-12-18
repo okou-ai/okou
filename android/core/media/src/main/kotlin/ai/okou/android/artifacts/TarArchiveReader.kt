@@ -870,8 +870,8 @@ internal object TarArchiveReader {
     }
 
     /**
-     * Counts compressed bytes read while preserving [available] delegation so
-     * [GZIPInputStream] continues seamlessly across multi-member (concatenated) gzip archives.
+     * Counts compressed bytes read while preserving [available] delegation so [GZIPInputStream]
+     * continues seamlessly across multi-member (concatenated) gzip archives.
      */
     private class AvailableCountingInputStream(private val delegate: InputStream) : InputStream() {
         var bytesRead: Long = 0L
