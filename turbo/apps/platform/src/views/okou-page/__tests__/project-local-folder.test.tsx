@@ -150,7 +150,7 @@ async function openComputerFolders(): Promise<HTMLElement> {
   return dialog;
 }
 
-test("creates a local-folder Project from the sidebar dialog", async () => {
+test("creates a new Project from the sidebar even when another Project uses the same folder", async () => {
   installDesktopDevice();
   let createdId: string | undefined;
   let capturedBody: {
@@ -159,7 +159,12 @@ test("creates a local-folder Project from the sidebar dialog", async () => {
     readonly path?: string;
   } | null = null;
 
-  await projectEditor(context, [], { path: "chat" });
+  const existing = {
+    ...project("Okou Repo"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/dev/okou-app",
+  };
+  await projectEditor(context, [existing], { path: "chat" });
   context.mocks.api(projectsContract.create, ({ body, respond }) => {
     createdId = body.id;
     capturedBody = {
@@ -197,6 +202,7 @@ test("creates a local-folder Project from the sidebar dialog", async () => {
   click(await findFastControl("button", "Create project", dialog));
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + createdId);
+    expect(createdId).not.toBe(existing.id);
     expect(capturedBody).toStrictEqual({
       name: "okou-app",
       connectionId: CONNECTION_ID,
@@ -465,41 +471,6 @@ test("suggests the local folder's files for an @ mention through the node tunnel
     within(menu).findByText("README.md"),
   ).resolves.toBeInTheDocument();
   expect(within(menu).getByText("docs/readme")).toBeInTheDocument();
-});
-
-test("offers the existing project instead of creating a duplicate when selecting a folder already linked to an existing Project", async () => {
-  installDesktopDevice();
-  const existing = {
-    ...project("Okou Repo"),
-    connectionId: CONNECTION_ID,
-    path: "/Users/ethan/dev/okou",
-  };
-  await projectEditor(context, [existing], { path: "chat" });
-
-  click(await findFastControl("button", "Create Project"));
-  const dialog = await screen.findByRole("dialog", { name: "Create Project" });
-
-  click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(
-    await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" }),
-  );
-  click(await findFastControl("button", "Enter path", dialog));
-  await fill(
-    within(dialog).getByLabelText("Folder path"),
-    "/Users/ethan/dev/okou",
-  );
-  click(await findFastControl("button", "Select folder", dialog));
-
-  const alert = await within(dialog).findByRole("alert");
-  expect(alert).toHaveTextContent(
-    'This folder is already linked to "Okou Repo".',
-  );
-  expect(queryFastControl("button", "Create project", dialog)).toBeNull();
-
-  click(await findFastControl("button", "Open project", dialog));
-  await waitFor(() => {
-    expect(location.pathname).toBe(`/projects/${existing.id}`);
-  });
 });
 
 test("renders a segmented Project and read-only local folder chip on a new chat and clears both on remove", async () => {

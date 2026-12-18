@@ -9,7 +9,6 @@ import {
   text,
   timestamp,
   unique,
-  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { WorkspaceSkillsColumn } from "@okouai/db/jsonb-contracts/workspace";
@@ -52,9 +51,6 @@ export const projects = pgTable(
         "projects_local_folder_pair_check",
         sql`(${table.connectionId} IS NULL AND ${table.path} IS NULL) OR (${table.connectionId} IS NOT NULL AND ${table.path} IS NOT NULL AND char_length(${table.path}) > 0)`,
       ),
-      uniqueIndex("uq_projects_org_user_connection_path")
-        .on(table.orgId, table.userId, table.connectionId, table.path)
-        .where(sql`${table.connectionId} IS NOT NULL`),
       index("idx_projects_connection_active")
         .on(table.connectionId)
         .where(

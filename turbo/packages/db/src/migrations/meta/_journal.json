@@ -5055,6 +5055,13 @@
       "when": 1797593907805,
       "tag": "1800_live_thread_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 1801,
+      "version": "7",
+      "when": 1797604487854,
+      "tag": "1801_allow_shared_project_folders",
+      "breakpoints": true
     }
   ]
 }

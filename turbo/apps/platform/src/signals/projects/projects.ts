@@ -408,8 +408,7 @@ export const createProject$ = command(
       [201],
       signal,
     );
-    // A rejected folder binding must leave the selection editable, without
-    // publishing a provisional project that would block a retry as a duplicate.
+    // Keep the selection editable until the server confirms the folder binding.
     const binding = folder ? await confirmation : null;
     signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {

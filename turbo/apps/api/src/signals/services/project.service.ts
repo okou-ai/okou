@@ -161,7 +161,6 @@ export function captureProjectOrder(
       await get(rawSqlReadDb$).execute(sql`
         SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
           'id',p.id,'name',p.name,'sortOrder',p.sort_order,
-          'connectionId',p.connection_id,'path',p.path,
           'createdAt',to_char(p.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'updatedAt',to_char(p.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
           FROM projects p WHERE ${scopeSql(owner)}),'[]'::jsonb) AS projects,
@@ -343,7 +342,7 @@ function projectMutationAvailability(
     validConnection: boolean;
     projects: Project[];
   },
-): "missing" | "conflict" | "duplicate_folder" | null {
+): "missing" | "conflict" | null {
   if (
     !captured.validThread ||
     !captured.validConnection ||
@@ -358,19 +357,6 @@ function projectMutationAvailability(
   ) {
     return "missing";
   }
-  if (
-    input.kind === "created" &&
-    input.connectionId !== undefined &&
-    input.path !== undefined &&
-    captured.projects.some((project) => {
-      return (
-        project.connectionId === input.connectionId &&
-        project.path === input.path
-      );
-    })
-  ) {
-    return "duplicate_folder";
-  }
   return input.kind === "sort_updated" &&
     (input.targetId === input.id || !input.targetId || !input.side)
     ? "conflict"
@@ -383,39 +369,15 @@ const resolvePostConflictOutcome$ = command(
     owner: ProjectOwner,
     input: ProjectMutation,
     signal: AbortSignal,
-  ): Promise<"written" | "conflict" | "duplicate_folder"> => {
-    const read = get(db$);
-    const [accepted] = await read
+  ): Promise<"written" | "conflict"> => {
+    const [accepted] = await get(db$)
       .select()
       .from(projectEvents)
       .where(eq(projectEvents.id, input.eventId));
     signal.throwIfAborted();
-    if (accepted) {
-      return receiptMatches(owner, input, accepted) ? "written" : "conflict";
-    }
-    if (
-      input.kind === "created" &&
-      input.connectionId !== undefined &&
-      input.path !== undefined
-    ) {
-      const [duplicate] = await read
-        .select({ id: projects.id })
-        .from(projects)
-        .where(
-          and(
-            eq(projects.orgId, owner.orgId),
-            eq(projects.userId, owner.userId),
-            eq(projects.connectionId, input.connectionId),
-            eq(projects.path, input.path),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (duplicate) {
-        return "duplicate_folder";
-      }
-    }
-    return "conflict";
+    return accepted && receiptMatches(owner, input, accepted)
+      ? "written"
+      : "conflict";
   },
 );
 
@@ -426,7 +388,7 @@ export const mutateProject$ = command(
     owner: ProjectOwner,
     input: ProjectMutation,
     signal: AbortSignal,
-  ): Promise<"written" | "missing" | "conflict" | "duplicate_folder"> => {
+  ): Promise<"written" | "missing" | "conflict"> => {
     if (!validProjectMutation(input)) {
       return "conflict";
     }

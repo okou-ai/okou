@@ -5,7 +5,7 @@ import { localStorageSignals } from "../external/local-storage.ts";
 import { jsonParseOr } from "../utils.ts";
 
 // Only the device knows its home. Never change the absolute workspace
-// binding used for file search, duplicate checks and remote execution.
+// binding used for file search and remote execution.
 const homesStorage$ = computed(async (get) => {
   const { orgId, userId } = await get(authenticatedIdentity$);
   return localStorageSignals(`project-device-homes:${orgId}:${userId}`);
