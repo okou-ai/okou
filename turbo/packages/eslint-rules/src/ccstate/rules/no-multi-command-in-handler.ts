@@ -81,8 +81,15 @@ interface ComponentInfo {
   readonly propsObjects: Map<string, ReadonlySet<string>>;
   readonly propEdges: JsxPropEdge[];
   readonly spreadEdges: JsxSpreadEdge[];
+  jsxEdgesScanned: boolean;
   readonly trackedIdents: Set<string>;
   readonly trackedProps: Set<string>;
+}
+
+interface ScopeScanContext {
+  readonly visitorKeys: VisitorKeys;
+  readonly hasVarKeyword: boolean;
+  readonly fnScopeCache: Map<FunctionNode, ReadonlySet<string>>;
 }
 
 interface TrackedScope {
@@ -410,23 +417,62 @@ function parseObjectPatternProps(
   return { propBindings, destructuredNames, restName };
 }
 
+const SKIP_VISITOR_KEYS = new Set([
+  "typeAnnotation",
+  "typeParameters",
+  "typeArguments",
+  "returnType",
+  "superTypeArguments",
+  "implements",
+]);
+
+const SKIP_NODE_TYPES = new Set<string>([
+  AST_NODE_TYPES.TSInterfaceDeclaration,
+  AST_NODE_TYPES.TSTypeAliasDeclaration,
+  AST_NODE_TYPES.TSDeclareFunction,
+  AST_NODE_TYPES.ImportDeclaration,
+  AST_NODE_TYPES.ExportAllDeclaration,
+]);
+
+const RUNTIME_VISITOR_KEYS_CACHE = new WeakMap<VisitorKeys, VisitorKeys>();
+const EMPTY_KEYS: readonly string[] = [];
+
+function getRuntimeVisitorKeys(visitorKeys: VisitorKeys): VisitorKeys {
+  const cached = RUNTIME_VISITOR_KEYS_CACHE.get(visitorKeys);
+  if (cached) {
+    return cached;
+  }
+  const filtered: Record<string, readonly string[]> = {};
+  for (const [nodeType, keys] of Object.entries(visitorKeys)) {
+    if (!keys || keys.length === 0 || SKIP_NODE_TYPES.has(nodeType)) {
+      filtered[nodeType] = EMPTY_KEYS;
+      continue;
+    }
+    const kept = keys.filter((key) => !SKIP_VISITOR_KEYS.has(key));
+    filtered[nodeType] = kept.length === 0 ? EMPTY_KEYS : kept;
+  }
+  RUNTIME_VISITOR_KEYS_CACHE.set(visitorKeys, filtered);
+  return filtered;
+}
+
 function visitChildren(
   node: TSESTree.Node,
   visitorKeys: VisitorKeys,
   visit: (child: TSESTree.Node) => void,
 ): void {
   const keys = visitorKeys[node.type];
-  if (!keys) {
+  if (!keys || keys.length === 0) {
     return;
   }
   const record = node as unknown as Record<string, unknown>;
-  for (const key of keys) {
-    const value = record[key];
+  for (let i = 0; i < keys.length; i += 1) {
+    const value = record[keys[i]!];
     if (!value) {
       continue;
     }
     if (Array.isArray(value)) {
-      for (const item of value) {
+      for (let j = 0; j < value.length; j += 1) {
+        const item: unknown = value[j];
         if (item && typeof item === "object" && "type" in item) {
           visit(item as TSESTree.Node);
         }
@@ -439,8 +485,12 @@ function visitChildren(
 
 function collectFunctionScopeNames(
   fn: FunctionNode,
-  visitorKeys: VisitorKeys,
-): Set<string> {
+  scanCtx: ScopeScanContext,
+): ReadonlySet<string> {
+  const cached = scanCtx.fnScopeCache.get(fn);
+  if (cached) {
+    return cached;
+  }
   const names = new Set<string>();
   for (const param of fn.params) {
     extractPatternIdentifiers(param, names);
@@ -448,21 +498,24 @@ function collectFunctionScopeNames(
   if (fn.type === AST_NODE_TYPES.FunctionExpression && fn.id) {
     names.add(fn.id.name);
   }
-  function scanHoistedVars(node: TSESTree.Node): void {
-    if (node !== fn.body && isFunctionNode(node)) {
-      return;
-    }
-    if (
-      node.type === AST_NODE_TYPES.VariableDeclaration &&
-      node.kind === "var"
-    ) {
-      for (const decl of node.declarations) {
-        extractPatternIdentifiers(decl.id, names);
+  if (scanCtx.hasVarKeyword) {
+    const scanHoistedVars = (node: TSESTree.Node): void => {
+      if (node !== fn.body && isFunctionNode(node)) {
+        return;
       }
-    }
-    visitChildren(node, visitorKeys, scanHoistedVars);
+      if (
+        node.type === AST_NODE_TYPES.VariableDeclaration &&
+        node.kind === "var"
+      ) {
+        for (const decl of node.declarations) {
+          extractPatternIdentifiers(decl.id, names);
+        }
+      }
+      visitChildren(node, scanCtx.visitorKeys, scanHoistedVars);
+    };
+    scanHoistedVars(fn.body);
   }
-  scanHoistedVars(fn.body);
+  scanCtx.fnScopeCache.set(fn, names);
   return names;
 }
 
@@ -676,8 +729,6 @@ function buildComponentInfo(
   node: FunctionNode,
   name: string | null,
   hooks: HookBindings,
-  isTsxFile: boolean,
-  visitorKeys: VisitorKeys,
 ): ComponentInfo {
   const directSetters = new Set<string>();
   const localAliases: Array<{
@@ -768,20 +819,44 @@ function buildComponentInfo(
     });
   }
 
-  const propEdges: JsxPropEdge[] = [];
-  const spreadEdges: JsxSpreadEdge[] = [];
+  return {
+    name,
+    node,
+    localAliases,
+    propToLocals,
+    propsObjects,
+    propEdges: [],
+    spreadEdges: [],
+    jsxEdgesScanned: false,
+    trackedIdents: new Set(directSetters),
+    trackedProps: new Set<string>(),
+  };
+}
+
+function ensureComponentJsxEdges(
+  comp: ComponentInfo,
+  componentNodes: ReadonlySet<FunctionNode>,
+  scanCtx: ScopeScanContext,
+): void {
+  if (comp.jsxEdgesScanned) {
+    return;
+  }
+  comp.jsxEdgesScanned = true;
+  const { node, propEdges, spreadEdges } = comp;
+  const rootRenderScope: RenderScope = {
+    shadowed: new Set(),
+    aliases: new Map(),
+    propsObjects: comp.propsObjects,
+  };
 
   function scanJsxEdges(current: TSESTree.Node, scope: RenderScope): void {
     if (current !== node && isFunctionNode(current)) {
-      if (resolveComponentOrHookName(current, isTsxFile).isTarget) {
+      if (componentNodes.has(current)) {
         return;
       }
       scanJsxEdges(
         current.body,
-        shadowRenderScope(
-          scope,
-          collectFunctionScopeNames(current, visitorKeys),
-        ),
+        shadowRenderScope(scope, collectFunctionScopeNames(current, scanCtx)),
       );
       return;
     }
@@ -850,24 +925,12 @@ function buildComponentInfo(
       }
     }
 
-    visitChildren(current, visitorKeys, (child) => {
+    visitChildren(current, scanCtx.visitorKeys, (child) => {
       scanJsxEdges(child, nextScope);
     });
   }
 
   scanJsxEdges(node.body, rootRenderScope);
-
-  return {
-    name,
-    node,
-    localAliases,
-    propToLocals,
-    propsObjects,
-    propEdges,
-    spreadEdges,
-    trackedIdents: new Set(directSetters),
-    trackedProps: new Set<string>(),
-  };
 }
 
 function propagateAliases(info: ComponentInfo): boolean {
@@ -909,7 +972,11 @@ function markTrackedProp(info: ComponentInfo, propName: string): boolean {
   return changed;
 }
 
-function propagateSameFileProps(components: readonly ComponentInfo[]): void {
+function propagateSameFileProps(
+  components: readonly ComponentInfo[],
+  componentNodes: ReadonlySet<FunctionNode>,
+  scanCtx: ScopeScanContext,
+): void {
   const byName = new Map<string, ComponentInfo[]>();
   for (const comp of components) {
     propagateAliases(comp);
@@ -931,6 +998,10 @@ function propagateSameFileProps(components: readonly ComponentInfo[]): void {
       if (propagateAliases(comp)) {
         changed = true;
       }
+      if (comp.trackedIdents.size === 0 && comp.trackedProps.size === 0) {
+        continue;
+      }
+      ensureComponentJsxEdges(comp, componentNodes, scanCtx);
       for (const edge of comp.propEdges) {
         const isTracked =
           edge.source.kind === "ident"
@@ -1681,12 +1752,13 @@ export default createRule<[], MessageIds>({
   },
   defaultOptions: [],
   create(context) {
+    const sourceText = context.sourceCode.text;
+    if (!sourceText.includes("ccstate-react")) {
+      return {};
+    }
+
     return {
       "Program:exit"(program: TSESTree.Program): void {
-        if (!context.sourceCode.text.includes("ccstate-react")) {
-          return;
-        }
-
         const hooks = collectHookBindings(program);
         if (
           hooks.useSetIds.size === 0 &&
@@ -1696,7 +1768,14 @@ export default createRule<[], MessageIds>({
           return;
         }
 
-        const visitorKeys = context.sourceCode.visitorKeys;
+        const visitorKeys = getRuntimeVisitorKeys(
+          context.sourceCode.visitorKeys,
+        );
+        const scanCtx: ScopeScanContext = {
+          visitorKeys,
+          hasVarKeyword: /\bvar\b/u.test(sourceText),
+          fnScopeCache: new Map(),
+        };
         const isTsxFile = context.filename.endsWith(".tsx");
         const components: ComponentInfo[] = [];
         const componentNodes = new Set<FunctionNode>();
@@ -1709,9 +1788,7 @@ export default createRule<[], MessageIds>({
             );
             if (isTarget) {
               componentNodes.add(node);
-              components.push(
-                buildComponentInfo(node, name, hooks, isTsxFile, visitorKeys),
-              );
+              components.push(buildComponentInfo(node, name, hooks));
             }
           }
           visitChildren(node, visitorKeys, discoverComponents);
@@ -1722,7 +1799,7 @@ export default createRule<[], MessageIds>({
           return;
         }
 
-        propagateSameFileProps(components);
+        propagateSameFileProps(components, componentNodes, scanCtx);
 
         for (const comp of components) {
           if (comp.trackedIdents.size === 0 && comp.trackedProps.size === 0) {
@@ -1744,7 +1821,7 @@ export default createRule<[], MessageIds>({
               }
               const fnScope = shadowTrackedScope(
                 scope,
-                collectFunctionScopeNames(node, visitorKeys),
+                collectFunctionScopeNames(node, scanCtx),
               );
               const violation = analyzeHandlerBody(
                 node,

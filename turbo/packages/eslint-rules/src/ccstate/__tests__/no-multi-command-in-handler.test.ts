@@ -478,6 +478,26 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         }
       `,
     },
+    // Hoisted var inside handler shadows outer useSet setter across the handler scope
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ flag }: { flag: boolean }) {
+          const save = useSet(save$);
+          return (
+            <button onClick={() => {
+              if (flag) {
+                var save = () => {};
+              }
+              save();
+              save();
+            }}>
+              Save
+            </button>
+          );
+        }
+      `,
+    },
   ],
   invalid: [
     // Two sequential useSet commands in an inline handler
