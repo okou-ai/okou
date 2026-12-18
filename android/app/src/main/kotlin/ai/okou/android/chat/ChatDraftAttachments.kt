@@ -177,19 +177,14 @@ internal fun ChatDraftAttachments(
                     model.readableDraftImages(attachments)
                 else null
             val start = images?.indexOf(preview.key) ?: -1
-            val localFileSize =
-                if (images != null || !preview.staged) null
-                else
-                    withContext(Dispatchers.IO) {
-                        if (file.isFile && file.canRead()) file.length() else null
-                    }
-            val available = if (images != null) start >= 0 else localFileSize != null
+            val available =
+                if (images != null) start >= 0
+                else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
             val previewKind =
                 if (request != null && images == null && available) {
                     localFilePreviewKind(
                         contentType = resolvedType,
                         filename = preview.filename,
-                        fileSizeBytes = localFileSize,
                     )
                 } else null
             if (request != requestedKey) return@LaunchedWhenInteractive

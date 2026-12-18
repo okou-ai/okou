@@ -525,4 +525,98 @@ class ZipArchiveReaderTest {
             ZipArchiveReader.extractEntryToText(valid, validEntry),
         )
     }
+
+    @Test
+    fun extractEntryToTextTruncatesOversizedStoredAndDeflatedEntriesCleanlyAtUtf8Boundary() {
+        val prefix =
+            "line1\n" + "a".repeat(22) + "中" // 6 + 22 + 3 = 31 bytes (cut at 30 splits '中')
+        val payload = (prefix + "\nline-tail-that-exceeds-limit").encodeToByteArray()
+        val zip =
+            writeRawZip(
+                "oversized-text.zip",
+                listOf(
+                    RawZipEntrySpec(
+                        nameBytes = "stored.log".toByteArray(Charsets.UTF_8),
+                        payload = payload,
+                        gpbf = 0x0800,
+                        method = ZipEntry.STORED,
+                    ),
+                    RawZipEntrySpec(
+                        nameBytes = "deflated.log".toByteArray(Charsets.UTF_8),
+                        payload = payload,
+                        gpbf = 0x0800,
+                        method = ZipEntry.DEFLATED,
+                    ),
+                ),
+            )
+        val index = (ZipArchiveReader.inspect(zip) as ZipInspectResult.Ready).index
+        for (entry in index.entries) {
+            val result =
+                ZipArchiveReader.extractEntryToText(
+                    archiveFile = zip,
+                    entry = entry,
+                    maxBytes = 30L,
+                ) as ZipTextExtractResult.Ready
+            assertTrue(entry.filename, result.truncated)
+            assertEquals(30L, result.previewBytes)
+            assertEquals(payload.size.toLong(), result.totalBytes)
+            assertEquals("line1\n" + "a".repeat(22), result.text)
+        }
+    }
+
+    @Test
+    fun extractEntryToTextRejectsBinaryPrefixAndSpoofedOrPrematurelyEndedOversizedEntries() {
+        val binaryPayload = ByteArray(64) { if (it == 10) 0 else 'x'.code.toByte() }
+        val binaryZip = writeStandardZip("oversized-bin.zip", listOf("fake.log" to binaryPayload))
+        val binaryEntry =
+            (ZipArchiveReader.inspect(binaryZip) as ZipInspectResult.Ready).index.entries.single()
+        assertEquals(
+            ZipTextExtractResult.Binary,
+            ZipArchiveReader.extractEntryToText(binaryZip, binaryEntry, maxBytes = 32L),
+        )
+
+        val shortPayload = "short".encodeToByteArray()
+        val prematureZip =
+            writeRawZip(
+                "premature.zip",
+                listOf(
+                    RawZipEntrySpec(
+                        nameBytes = "corrupt.log".toByteArray(Charsets.UTF_8),
+                        payload = shortPayload,
+                        gpbf = 0x0800,
+                        method = ZipEntry.DEFLATED,
+                        uncompressedSizeOverride = 1024,
+                    ),
+                ),
+            )
+        val prematureEntry =
+            (ZipArchiveReader.inspect(prematureZip) as ZipInspectResult.Ready)
+                .index
+                .entries
+                .single()
+        assertEquals(
+            ZipTextExtractResult.Failed,
+            ZipArchiveReader.extractEntryToText(prematureZip, prematureEntry, maxBytes = 32L),
+        )
+
+        val spoofedZip =
+            writeRawZip(
+                "spoofed.zip",
+                listOf(
+                    RawZipEntrySpec(
+                        nameBytes = "spoof.log".toByteArray(Charsets.UTF_8),
+                        payload = "a".repeat(128).encodeToByteArray(),
+                        gpbf = 0x0800,
+                        method = ZipEntry.DEFLATED,
+                        uncompressedSizeOverride = 16,
+                    ),
+                ),
+            )
+        val spoofedEntry =
+            (ZipArchiveReader.inspect(spoofedZip) as ZipInspectResult.Ready).index.entries.single()
+        assertEquals(
+            ZipTextExtractResult.TooLarge,
+            ZipArchiveReader.extractEntryToText(spoofedZip, spoofedEntry, maxBytes = 32L),
+        )
+    }
 }
