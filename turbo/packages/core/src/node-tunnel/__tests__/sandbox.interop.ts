@@ -16,7 +16,11 @@ import {
 import { fileURLToPath } from "node:url";
 import { it, expect } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
-import { dialProcessIrohV3, type IrohV3Target } from "../v3/local";
+import {
+  dialGuestIrohV3,
+  dialProcessIrohV3,
+  type IrohV3Target,
+} from "../v3/local";
 import { dialGuestRelay } from "../guest-relay";
 import { localChannel } from "../local-channel";
 import { openRelayTunnel } from "../index";
@@ -351,4 +355,41 @@ it("ends a live native session when its V3 Sandbox publication is released", asy
   socket.destroy();
   await session.closed;
   expect(child.exitCode).toBeNull();
+});
+
+it("returns a safe V3 dial cause to the CLI without echoing private address hints", async () => {
+  const runId = randomUUID();
+  const child = spawn(binary, ["sandbox", runId], {
+    env: { ...process.env, OKOU_TOKEN: "sandbox-test" },
+  });
+  const exit = once(child, "exit");
+  try {
+    await once(child.stdout, "data");
+    await expect(
+      dialGuestIrohV3(runId)({
+        client: { kind: "cli", version: "1" },
+        expectedNodeId: "node",
+        ticket: "private-ticket",
+        target: {
+          endpointId: Buffer.from(
+            generateKeyPairSync("ed25519").publicKey.export({
+              type: "spki",
+              format: "der",
+            }),
+          )
+            .subarray(-32)
+            .toString("hex"),
+          relayUrls: ["https://user:secret@relay.example"],
+          directAddrs: ["10.0.0.1:4444"],
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_address",
+      message: "Invalid relay or direct address",
+    });
+  } finally {
+    child.stdin.end();
+    await exit;
+  }
 });

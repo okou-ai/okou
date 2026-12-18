@@ -4,6 +4,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use iroh::EndpointId;
+use iroh::endpoint::{ConnectError, ConnectingError, ConnectionError};
 
 use super::{
     frame::write_json,
@@ -37,56 +38,67 @@ pub(super) struct DialV3Target {
 /// accepted connection on the private `streams.sock` directly to a native QUIC
 /// bidirectional stream (zero Yamux, zero WebRTC).
 pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Result<(), String> {
-    let result = connect_v3(&mut control, target).await;
-    if let Err(message) = &result {
-        let _ = write_json(&mut control, &serde_json::json!({"error":message})).await;
-    }
-    result
-}
-
-async fn connect_v3(control: &mut UnixStream, target: DialV3Target) -> Result<(), String> {
-    let target_id = EndpointId::from_str(&target.endpoint_id)
-        .map_err(|err| format!("Invalid target endpoint ID '{}': {err}", target.endpoint_id))?;
-    let identity = IrohIdentity::ephemeral();
-    let endpoint = build_endpoint(
-        &identity,
-        &IrohEndpointConfig {
-            relay_urls: target.relay_urls.clone(),
-            relay_auth_token: target.relay_token.clone(),
-            relay_only: false,
-            bind_addr: None,
-            accept_inbound: false,
-        },
-    )
-    .await?;
-
-    let addr = build_endpoint_addr(target_id, &target.relay_urls, &target.direct_addrs)?;
-    let conn = tokio::select! {
-        _ = control.read_u8() => {
-            let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;
-            return Ok(());
-        }
-        res = tokio::time::timeout(Duration::from_secs(15), endpoint.connect(addr, TUNNEL_V3_ALPN)) => {
-            match res {
-                Ok(Ok(conn)) => conn,
-                Ok(Err(err)) => {
-                    let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;
-                    return Err(format!("Failed dialing iroh v3 endpoint: {err}"));
-                }
-                Err(_) => {
-                    let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;
-                    return Err("Timed out dialing iroh v3 endpoint".into());
-                }
+    // Only fixed diagnostic codes cross the Guest boundary. Upstream errors
+    // can contain target addresses, tokens or peer-controlled close reasons.
+    let setup = async {
+        let target_id =
+            EndpointId::from_str(&target.endpoint_id).map_err(|_| "invalid_endpoint")?;
+        let addr = build_endpoint_addr(target_id, &target.relay_urls, &target.direct_addrs)
+            .map_err(|_| "invalid_address")?;
+        let endpoint = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: target.relay_urls,
+                relay_auth_token: target.relay_token,
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|_| "endpoint_setup")?;
+        let conn = tokio::time::timeout(
+            Duration::from_secs(15),
+            endpoint.connect(addr, TUNNEL_V3_ALPN),
+        )
+        .await
+        .map_err(|_| "dial_timeout")?
+        .map_err(|error| match error {
+            ConnectError::Connecting {
+                source: ConnectingError::HandshakeFailure { .. },
+                ..
+            } => "handshake_failed",
+            ConnectError::Connecting {
+                source:
+                    ConnectingError::ConnectionError {
+                        source: ConnectionError::TimedOut,
+                        ..
+                    },
+                ..
+            }
+            | ConnectError::Connection {
+                source: ConnectionError::TimedOut,
+                ..
+            } => "dial_timeout",
+            ConnectError::Connect { .. } => "connect_start",
+            _ => "connection_failed",
+        })?;
+        let dir = tempfile::tempdir().map_err(|_| "stream_socket")?;
+        let path = dir.path().join("streams.sock");
+        let listener = UnixListener::bind(&path).map_err(|_| "stream_socket")?;
+        Ok::<_, &'static str>((endpoint, conn, dir, path, listener))
+    };
+    let (endpoint, conn, _dir, path, listener) = tokio::select! {
+        _ = control.read_u8() => return Ok(()),
+        result = setup => match result {
+            Ok(ready) => ready,
+            Err(code) => {
+                let _ = write_json(&mut control, &serde_json::json!({"error": code})).await;
+                return Err(format!("Guest QUIC dial failed: {code}"));
             }
         }
     };
-
-    let dir = tempfile::tempdir().map_err(|_| "Cannot create stream directory")?;
-    let path = dir.path().join("streams.sock");
-    let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind stream socket")?;
     let path_info = describe_connection_path(&conn);
     write_json(
-        control,
+        &mut control,
         &serde_json::json!({
             "streamProtocol": 3,
             "path": path,

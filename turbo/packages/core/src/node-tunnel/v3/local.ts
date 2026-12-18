@@ -10,6 +10,17 @@ import {
 } from "../session";
 import { ByteStreamChannel } from "./mux";
 
+const guestDialErrors = new Map([
+  ["invalid_endpoint", "Invalid target endpoint ID"],
+  ["invalid_address", "Invalid relay or direct address"],
+  ["endpoint_setup", "Could not initialize the local QUIC endpoint"],
+  ["dial_timeout", "Timed out connecting to the QUIC endpoint"],
+  ["handshake_failed", "QUIC handshake authentication failed"],
+  ["connect_start", "Could not initiate the QUIC connection"],
+  ["connection_failed", "QUIC connection failed during dial"],
+  ["stream_socket", "Could not create the local stream socket"],
+]);
+
 const readySchema = object({ path: string(), streamProtocol: literal(3) });
 const MAX_RECORD = 64 * 1024;
 
@@ -116,8 +127,13 @@ export function dialGuestIrohV3(runId: string): IrohV3Dial {
         directAddrs: [...options.target.directAddrs],
       });
       const reply = await channel.readHeader();
-      if (typeof reply.error === "string")
-        throw new NodeTunnelError("iroh_dial_failed", reply.error);
+      if (typeof reply.error === "string") {
+        const detail = guestDialErrors.get(reply.error);
+        throw new NodeTunnelError(
+          detail ? reply.error : "dial_failed",
+          detail ?? "Guest QUIC dial failed",
+        );
+      }
       const { path } = readySchema.parse(reply);
       control.resume();
       const session = await startTunnelSession(
