@@ -139,6 +139,8 @@ pub async fn run_node_service(
     };
 
     let mut capabilities = supported_capabilities();
+    capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
+    capabilities.push("node.rendezvous.v1".to_string());
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -633,8 +635,6 @@ async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> H
 pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
-        NODE_TUNNEL_V3_CAPABILITY.to_string(),
-        "node.rendezvous.v1".to_string(),
         "node.webrtc.v1".to_string(),
         "node.webrtc.trickle.v1".to_string(),
         "node.delegate.v1".to_string(),
