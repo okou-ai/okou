@@ -10,7 +10,9 @@ use sandbox_firecracker::PREWARM_SCRIPT;
 const CLAUDE_COMMAND: &str = r#"#!/bin/sh
 stdin_line=""
 if IFS= read -r stdin_line; then stdin_state="DATA:$stdin_line"; else stdin_state="EOF"; fi
-printf 'CLAUDE|args=%s|stdin=%s|agy_env=%s\n' "$*" "$stdin_state" "${AGY_CLI_DISABLE_AUTO_UPDATE:-}" >> "$PREWARM_TRACE"
+printf 'CLAUDE|args=%s|stdin=%s|agy_env=%s|disable_telemetry=%s|disable_errors=%s|disable_nonessential=%s\n' \
+    "$*" "$stdin_state" "${AGY_CLI_DISABLE_AUTO_UPDATE:-}" \
+    "${DISABLE_TELEMETRY:-}" "${DISABLE_ERROR_REPORTING:-}" "${CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:-}" >> "$PREWARM_TRACE"
 printf 'claude stdout noise\n'
 printf 'claude stderr noise\n' >&2
 exit "$CLAUDE_EXIT"
@@ -117,8 +119,7 @@ fn run_prewarm(setup: FrameworkSetup) -> TestResult<(Output, String)> {
     Ok((output, trace))
 }
 
-const EXPECTED_CLAUDE_LINE: &str =
-    "CLAUDE|args=--print --verbose --output-format stream-json hi|stdin=EOF|agy_env=";
+const EXPECTED_CLAUDE_LINE: &str = "CLAUDE|args=--print --verbose --output-format stream-json hi|stdin=EOF|agy_env=|disable_telemetry=1|disable_errors=1|disable_nonessential=1";
 const EXPECTED_CODEX_LINE: &str = "CODEX|args=-c check_for_update_on_startup=false -c analytics.enabled=false -c features.plugins=false -c features.apps=false -c features.goals=false app-server --listen stdio://|stdin=EOF|agy_env=";
 const EXPECTED_OKOU_LINE: &str = "OKOU|args=__agent-loop --help|stdin=EOF|agy_env=";
 const EXPECTED_AGY_LINE: &str = "AGY|args=acp --disable-telemetry --include-default-customizations=false|stdin=EOF|agy_env=true";

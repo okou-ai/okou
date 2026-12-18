@@ -648,9 +648,6 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
     assert_eq!(meta["kind"], "desktop");
     assert_eq!(meta["nodeId"], "desktop-v3-on");
 
-    session.close();
-    client_ep.close().await;
-
     // Request an on-demand proof refresh and verify fresh proofTimestamp emission.
     let initial_ts = transport["proofTimestamp"].as_u64().unwrap();
     v3_stdin
@@ -680,34 +677,73 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         let alternate = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
             .await
             .unwrap();
-        let relay_cfg = serde_json::json!({
-            "type": "configure",
-            "hostId": "desktop-v3-on",
-            "installationId": "install-desktop-v3",
-            "workspaces": [],
-            "permissions": { "accessibility": false, "screenRecording": false },
-            "irohRelays": [local_relay.url(), alternate.url()],
-        });
-        v3_stdin
-            .write_all(format!("{relay_cfg}\n").as_bytes())
+        let mut send_relays = async |urls: &[String]| {
+            let mut cfg = configure.clone();
+            cfg["irohRelays"] = json!(urls);
+            v3_stdin
+                .write_all(format!("{cfg}\n").as_bytes())
+                .await
+                .unwrap();
+            v3_stdin.flush().await.unwrap();
+        };
+        let mut wait_for_relays = async |urls: &[String]| {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let line = v3_lines.next_line().await.unwrap().unwrap();
+                    let msg: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(msg["type"], "irohTransport");
+                    let advertised: Vec<String> =
+                        serde_json::from_value(msg["irohTransport"]["relayUrls"].clone()).unwrap();
+                    if advertised.len() == urls.len()
+                        && urls.iter().all(|url| advertised.contains(url))
+                    {
+                        break advertised;
+                    }
+                }
+            })
+            .await
+            .expect("desktop must publish the configured relays")
+        };
+        let both = [local_relay.url(), alternate.url()];
+        send_relays(&both).await;
+        let initial = wait_for_relays(&both).await;
+
+        // Split a real HTTP request across reordering, removing the home relay and
+        // adding it back. Rebinding with the same endpoint ID still breaks the stream.
+        assert!(session.path_info().is_direct);
+        let mut stream = session
+            .open_target(&OpenPayload {
+                target: SCOPE_META.into(),
+                pair_id: None,
+                operation: None,
+                address: None,
+                reason: None,
+                thread_id: None,
+                thread_title: None,
+            })
             .await
             .unwrap();
-        v3_stdin.flush().await.unwrap();
-        let relay_transport_line =
-            tokio::time::timeout(Duration::from_secs(10), v3_lines.next_line())
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap();
-        let relay_transport_msg: Value = serde_json::from_str(&relay_transport_line).unwrap();
-        assert_eq!(relay_transport_msg["type"], "irohTransport");
-        let advertised_relays: Vec<String> = relay_transport_msg["irohTransport"]["relayUrls"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect();
-        assert_eq!(advertised_relays.len(), 2);
+        stream
+            .write_all(b"GET /v1/meta HTTP/1.1\r\nHost: node\r\n")
+            .await
+            .unwrap();
+        send_relays(&[alternate.url(), local_relay.url()]).await;
+        let remaining = [initial[1].clone()];
+        send_relays(&remaining).await;
+        wait_for_relays(&remaining).await;
+        send_relays(&both).await;
+        let advertised_relays = wait_for_relays(&both).await;
+        stream
+            .write_all(
+                format!("Authorization: Bearer {ticket}\r\nConnection: close\r\n\r\n").as_bytes(),
+            )
+            .await
+            .unwrap();
+        stream.shutdown().await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        assert!(response.starts_with(b"HTTP/1.1 200 OK"));
+
         let (active, standby) = if advertised_relays[0] == local_relay.url() {
             (local_relay, alternate)
         } else {
@@ -759,6 +795,8 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         let _ = standby.shutdown().await;
     }
 
+    session.close();
+    client_ep.close().await;
     drop(v3_stdin);
     let _ = tokio::time::timeout(Duration::from_secs(5), v3_child.wait()).await;
 }

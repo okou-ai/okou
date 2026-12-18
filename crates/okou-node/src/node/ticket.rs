@@ -50,6 +50,15 @@ impl Service {
     }
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessVersion {
+    pub generation: u64,
+    pub member_id: Option<String>,
+    pub control: u64,
+    pub network: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
     pub service: Option<Service>,
@@ -57,6 +66,7 @@ pub struct TicketClaims {
     pub sub: String,
     pub scope: Vec<String>,
     pub exp: u64,
+    pub access_version: Option<AccessVersion>,
     pub access_exp: Option<u64>,
     pub jti: String,
     /// Issued without Remote Device approval; valid only on the loopback link.
@@ -71,6 +81,29 @@ impl TicketClaims {
         self.managed_link
             .as_deref()
             .is_some_and(super::policy::is_delegated_link)
+    }
+
+    // Interactive sessions retain their share identity but do not depend on
+    // agent grants. An unrelated service change must not break a renewal.
+    pub(super) fn uses_control_grant(&self) -> bool {
+        !self.owner && self.scope.iter().any(|s| s != SCOPE_TCP)
+    }
+
+    pub(super) fn uses_network_grant(&self) -> bool {
+        !self.owner && self.allows(SCOPE_TCP)
+    }
+
+    pub(super) fn same_grant(&self, next: &Self) -> bool {
+        match (&self.access_version, &next.access_version) {
+            (Some(a), Some(b)) => {
+                a.generation == b.generation
+                    && a.member_id == b.member_id
+                    && (!self.uses_control_grant() || a.control == b.control)
+                    && (!self.uses_network_grant() || a.network == b.network)
+            }
+            (None, None) => true,
+            _ => false,
+        }
     }
 
     pub fn allows(&self, scope: &str) -> bool {
@@ -115,6 +148,7 @@ struct Payload {
     scope: Vec<String>,
     operations: Option<Vec<String>>,
     exp: u64,
+    access_version: Option<AccessVersion>,
     access_exp: Option<u64>,
     jti: String,
     /// `"loopback"` restricts the ticket to the loopback link.
@@ -243,6 +277,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         sub: payload.sub,
         scope,
         exp: payload.exp,
+        access_version: payload.access_version,
         access_exp: payload.access_exp,
         jti: payload.jti,
         loopback_only,

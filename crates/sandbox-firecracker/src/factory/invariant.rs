@@ -22,9 +22,9 @@ const HASH_VSOCK_PATH: &str = "/vsock";
 /// snapshot.
 ///
 /// - `claude --print --verbose --output-format stream-json hi`:
-///   exercises the full CLI initialization path matching the real guest-agent
-///   invocation (module loading, config parsing, API client setup) so all
-///   relevant memory pages are captured in the snapshot. Fails with
+///   disables telemetry, error reporting and nonessential traffic as in the
+///   guest agent. Warms module loading, config parsing and API client setup
+///   so the snapshot captures the relevant memory pages. Fails with
 ///   "Invalid API key" but still loads the complete module graph. The claude
 ///   binary is a Bun-compiled executable (not Node.js), so
 ///   `NODE_COMPILE_CACHE` has no effect.
@@ -49,7 +49,8 @@ const HASH_VSOCK_PATH: &str = "/vsock";
 /// runs in its own `(... || true)` sub-shell so a missing binary or failure on
 /// one framework does not block the others from warming.
 pub const PREWARM_SCRIPT: &str = "\
-    (claude --print --verbose --output-format stream-json hi </dev/null >/dev/null 2>&1 || true); \
+    (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 \
+        claude --print --verbose --output-format stream-json hi </dev/null >/dev/null 2>&1 || true); \
     (codex -c check_for_update_on_startup=false -c analytics.enabled=false -c features.plugins=false -c features.apps=false -c features.goals=false app-server --listen stdio:// </dev/null >/dev/null 2>&1 || true); \
     (okou __agent-loop --help </dev/null >/dev/null 2>&1 || true); \
     (AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp --disable-telemetry --include-default-customizations=false </dev/null >/dev/null 2>&1 || true)";

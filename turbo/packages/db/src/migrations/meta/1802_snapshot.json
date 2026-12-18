@@ -1,5 +1,5 @@
 {
-  "id": "baa210f7-a8e8-478c-a7f2-46cbfa644ab3",
+  "id": "e94b04c9-5a3a-4ebe-87ca-ba463d2d682d",
   "prevId": "de3c9e64-b05b-46b6-b367-37c93d8dde36",
   "version": "7",
   "dialect": "postgresql",
@@ -7749,26 +7749,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "draft_ydoc": {
-          "name": "draft_ydoc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "draft_epoch": {
-          "name": "draft_epoch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "draft_revision": {
-          "name": "draft_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -8903,26 +8883,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "draft_ydoc": {
-          "name": "draft_ydoc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "draft_epoch": {
-          "name": "draft_epoch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "draft_revision": {
-          "name": "draft_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -26749,6 +26709,74 @@
           "value": "\"remote_member_grants\".\"action\" IN ('allow','deny','ask') AND (\"remote_member_grants\".\"action\" = 'allow' OR \"remote_member_grants\".\"expires_at\" IS NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.remote_member_versions": {
+      "name": "remote_member_versions",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "control": {
+          "name": "control",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "network": {
+          "name": "network",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "remote_member_versions_share_fk": {
+          "name": "remote_member_versions_share_fk",
+          "tableFrom": "remote_member_versions",
+          "tableTo": "remote_shares",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "connection_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "remote_member_versions_connection_id_user_id_pk": {
+          "name": "remote_member_versions_connection_id_user_id_pk",
+          "columns": [
+            "connection_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.remote_pipes": {

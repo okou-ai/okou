@@ -1,6 +1,7 @@
 import { sharedConnection, recipientAccess } from "./remote-audience";
 import {
   remoteMemberGrants as memberGrants,
+  remoteMemberVersions as versions,
   remoteShares as shares,
 } from "@okouai/db/schema/remote-sharing";
 import { mayUseSharedHost$ } from "./remote-sharing";
@@ -216,16 +217,11 @@ function supportsTarget(
 
 // Advance revocations atomically with the grant change. A regrant between
 // notification and fetch must never resurrect a session closed by this write.
-function saveHostAccess(
-  policy: ReturnType<typeof servicePolicyChange>,
-  managed: boolean,
-) {
-  const control =
-    !managed &&
-    policy.targets.some((target) => {
-      return target !== "forward";
-    });
-  const network = !managed && policy.targets.includes("forward");
+function saveHostAccess(policy: ReturnType<typeof servicePolicyChange>) {
+  const control = policy.targets.some((target) => {
+    return target !== "forward";
+  });
+  const network = policy.targets.includes("forward");
   return sql`previous AS (
       SELECT owned.*, ${policy.revoked} AS revoked FROM owned
     ), saved AS (
@@ -235,6 +231,30 @@ function saveHostAccess(
       FROM previous WHERE ${hosts.id}=previous.id
       RETURNING previous.*
     )`;
+}
+
+// The sibling CTE reads the previous grant snapshot. Only a lost or
+// shortened operation advances its group, once even for a batch decision.
+function advanceMemberVersions(owner: RemoteDeviceOwner) {
+  return sql`revoked AS (
+         SELECT changed.connection_id,
+           bool_or(changed.service <> 'forward')::int AS control,
+           bool_or(changed.service = 'forward')::int AS network
+         FROM changed
+         JOIN ${memberGrants} previous ON previous.connection_id=changed.connection_id
+           AND previous.user_id=${owner.userId} AND previous.service=changed.service
+         WHERE previous.action='allow' AND (
+           changed.action <> 'allow' OR (changed.expires_at IS NOT NULL AND
+             (previous.expires_at IS NULL OR previous.expires_at > changed.expires_at))
+         )
+         GROUP BY changed.connection_id
+       ), advanced AS (
+         INSERT INTO ${versions} (connection_id,user_id,control,network)
+         SELECT connection_id,${owner.userId},control,network FROM revoked
+         ON CONFLICT(connection_id,user_id) DO UPDATE SET
+           control=${versions.control}+excluded.control,
+           network=${versions.network}+excluded.network
+       )`;
 }
 
 export const changeRemoteService$ = command(
@@ -308,8 +328,8 @@ export const changeRemoteService$ = command(
           CROSS JOIN (VALUES ${policy.selected}) AS target(service)
           ON CONFLICT(connection_id,user_id,service) DO UPDATE SET action=excluded.action,expires_at=excluded.expires_at
           WHERE NOT ${approval} OR ${memberGrants.action}='ask' OR ${memberGrants.expiresAt}<=${policy.replaceThrough}
-          RETURNING connection_id,service,expires_at
-       ) SELECT ${policy.result} FROM saved WHERE EXISTS (SELECT 1 FROM changed)
+          RETURNING connection_id,service,action,expires_at
+       ), ${advanceMemberVersions(owner)} SELECT ${policy.result} FROM saved WHERE EXISTS (SELECT 1 FROM changed)
       `),
       );
       return rows[0]
@@ -318,6 +338,7 @@ export const changeRemoteService$ = command(
             services: policy.targets,
             revoked: false,
             managed: true,
+            hostOwnerId: host.userId,
           }
         : undefined;
     }
@@ -334,7 +355,7 @@ export const changeRemoteService$ = command(
         AND ${eq(hosts.connectionGeneration, host.generation)}
         AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE
-    ), ${saveHostAccess(policy, managed)}, changed AS (
+    ), ${saveHostAccess(policy)}, changed AS (
       INSERT INTO ${grants} (connection_id,service,action,expires_at)
       SELECT id,target.service,${action}::text,${expiry} FROM saved
       CROSS JOIN (VALUES ${policy.selected}) AS target(service)
@@ -358,7 +379,12 @@ export const changeRemoteService$ = command(
     );
     signal.throwIfAborted();
     return rows[0]
-      ? { ...rows[0], services: policy.targets, managed }
+      ? {
+          ...rows[0],
+          services: policy.targets,
+          managed,
+          hostOwnerId: host.userId,
+        }
       : undefined;
   },
 );
