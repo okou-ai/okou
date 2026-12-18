@@ -635,13 +635,16 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         let local_relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
             .await
             .unwrap();
+        let alternate = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+            .await
+            .unwrap();
         let relay_cfg = serde_json::json!({
             "type": "configure",
             "hostId": "desktop-v3-on",
             "installationId": "install-desktop-v3",
             "workspaces": [],
             "permissions": { "accessibility": false, "screenRecording": false },
-            "irohRelays": [local_relay.url()],
+            "irohRelays": [local_relay.url(), alternate.url()],
         });
         v3_stdin
             .write_all(format!("{relay_cfg}\n").as_bytes())
@@ -662,8 +665,56 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
             .collect();
-        assert_eq!(advertised_relays, vec![local_relay.url().to_string()]);
-        let _ = local_relay.shutdown().await;
+        assert_eq!(advertised_relays.len(), 2);
+        let (active, standby) = if advertised_relays[0] == local_relay.url() {
+            (local_relay, alternate)
+        } else {
+            (alternate, local_relay)
+        };
+        assert_eq!(advertised_relays, [active.url(), standby.url()]);
+        // No Configure, token refresh, direct route or periodic proof refresh.
+        let _ = active.shutdown().await;
+        let switched = tokio::time::timeout(Duration::from_secs(35), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                if msg["irohTransport"]["relayUrls"][0] == standby.url() {
+                    break msg;
+                }
+            }
+        })
+        .await
+        .expect("desktop must report a new home relay");
+        assert_eq!(switched["irohTransport"]["endpointId"], endpoint_id_hex);
+        let urls = vec![standby.url()];
+        let dialer = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: urls.clone(),
+                relay_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let addr = build_endpoint_addr(target_id, &urls, &[]).unwrap();
+        let ticket =
+            signer.sign_node_ticket("desktop-v3-on", Some(&endpoint_id_hex), &[SCOPE_META]);
+        let reconnected = IrohSession::connect(&dialer, addr, &ticket, "web")
+            .await
+            .unwrap();
+        assert_eq!(reconnected.path_info().transport_path, "relay");
+        assert_eq!(
+            reconnected
+                .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+                .await
+                .unwrap()
+                .0,
+            200
+        );
+        reconnected.close();
+        dialer.close().await;
+        let _ = standby.shutdown().await;
     }
 
     drop(v3_stdin);

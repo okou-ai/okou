@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt;
+use iroh::Watcher;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{
@@ -175,6 +177,7 @@ pub async fn run_node_service(
         }
     };
 
+    let mut published_transport = None;
     let registration = register_once(
         &api,
         || {
@@ -190,6 +193,7 @@ pub async fn run_node_service(
                 &ep,
                 &relays,
             ));
+            published_transport.clone_from(&iroh_transport);
             HostRegisterBody {
                 installation_id: options.installation_id.clone(),
                 liveness_mode: "presence",
@@ -306,6 +310,8 @@ pub async fn run_node_service(
                             error = %err,
                             "Failed to publish API-delivered iroh relay state immediately"
                         );
+                    } else {
+                        published_transport = state_body.iroh_transport;
                     }
                 }
             }
@@ -340,7 +346,9 @@ pub async fn run_node_service(
         })
     });
 
-    let relay_recovery_task = {
+    // Use a single writer for permission changes, address updates and token
+    // refreshes so a slow request cannot overwrite a newer home relay.
+    let state_task = {
         let api = api.clone();
         let node = node.clone();
         let host_id = host_id.clone();
@@ -353,66 +361,88 @@ pub async fn run_node_service(
         let fatal = fatal_tx.clone();
         let identity = iroh_runtime.identity.clone();
         let endpoint_tx = iroh_runtime.endpoint_tx.clone();
-        let mut endpoint_rx = iroh_runtime.endpoint_tx.subscribe();
         let relay_urls = iroh_runtime.relay_urls.clone();
         let server_slot = iroh_runtime.server.clone();
         let iroh_shutdown = iroh_runtime.shutdown.clone();
 
         tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            let mut observed = (capabilities.clone(), permissions.clone());
+            let mut watch_auth = true;
             loop {
-                let current_ep = endpoint_rx.borrow().clone();
-                let failure = tokio::select! {
-                    _ = cancel.cancelled() => break,
-                    reason = wait_relay_auth_failure(&current_ep) => reason,
-                };
-                let Some(reason) = failure else {
-                    if tokio::select! {
-                        _ = cancel.cancelled() => true,
-                        changed = endpoint_rx.changed() => changed.is_err(),
-                    } {
-                        break;
-                    }
-                    continue;
-                };
-                tracing::warn!(
-                    reason = %reason,
-                    "Relay rejected authentication, requesting new credentials"
-                );
+                let current_ep = endpoint_tx.borrow().clone();
+                let mut addresses = current_ep.watch_addr().stream();
+                let auth = wait_relay_auth_failure(&current_ep);
+                tokio::pin!(auth);
                 let current_relays = relay_urls.lock().await.clone();
-                let refresh_body = HostRuntimeBody {
-                    installation_id: installation_id.clone(),
-                    connection_generation: generation,
-                    host_name: host_name.clone(),
-                    app_version: node.node_version(),
-                    os_version: os_version.clone(),
-                    supported_capabilities: capabilities.clone(),
-                    permissions: permissions.clone(),
-                    iroh_transport: Some(build_iroh_registration(
+                let refreshed = loop {
+                    let renew = tokio::select! {
+                        _ = cancel.cancelled() => return,
+                        reason = &mut auth, if watch_auth => {
+                            watch_auth = false;
+                            if reason.is_none() {
+                                continue;
+                            }
+                            tracing::warn!("Relay rejected authentication, requesting new credentials");
+                            true
+                        }
+                        Some(_) = addresses.next() => false,
+                        _ = interval.tick() => false,
+                    };
+                    #[cfg(target_os = "macos")]
+                    let (caps, perms) = {
+                        let mut caps = capabilities.clone();
+                        let perms = refresh_screen(&node, &mut caps).await;
+                        (caps, perms)
+                    };
+                    #[cfg(not(target_os = "macos"))]
+                    let (caps, perms) = (capabilities.clone(), permissions.clone());
+                    let transport = build_iroh_registration(
                         &identity,
                         &installation_id,
                         &current_ep,
                         &current_relays,
-                    )),
-                };
-                let refreshed = match api.publish_state(&host_id, &refresh_body).await {
-                    Ok(resp) => resp,
-                    Err(err) if is_fatal_authority(&err) => {
-                        *fatal.lock().await = Some(err.to_string());
-                        cancel.cancel();
-                        break;
+                    );
+                    if !renew
+                        && observed.0 == caps
+                        && observed.1 == perms
+                        && published_transport.as_ref().is_some_and(|old| {
+                            old.relay_urls == transport.relay_urls
+                                && old.direct_addrs == transport.direct_addrs
+                        })
+                    {
+                        continue;
                     }
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            "Failed fetching fresh iroh relay token from API"
-                        );
-                        break;
+                    let body = HostRuntimeBody {
+                        installation_id: installation_id.clone(),
+                        connection_generation: generation,
+                        host_name: host_name.clone(),
+                        app_version: node.node_version(),
+                        os_version: os_version.clone(),
+                        supported_capabilities: caps,
+                        permissions: perms,
+                        iroh_transport: Some(transport),
+                    };
+                    match api.publish_state(&host_id, &body).await {
+                        Ok(response) => {
+                            observed = (body.supported_capabilities, body.permissions);
+                            published_transport = body.iroh_transport;
+                            if renew
+                                && !response.iroh_relays.is_empty()
+                                && response.iroh_relay_token.is_some()
+                            {
+                                break response;
+                            }
+                        }
+                        Err(err) if is_fatal_authority(&err) => {
+                            *fatal.lock().await = Some(err.to_string());
+                            cancel.cancel();
+                            return;
+                        }
+                        Err(err) => tracing::warn!(error = %err, "Publishing host state failed"),
                     }
                 };
                 let next_relays = refreshed.iroh_relays;
-                if next_relays.is_empty() || refreshed.iroh_relay_token.is_none() {
-                    break;
-                }
                 // Upstream `iroh 1.7.0` keeps an inactive `ActiveRelayActor` (with the old
                 // token) alive for 60 s after `remove_relay`, so `insert_relay` reuses the
                 // expired token. Rebinding `Endpoint` with the same `IrohIdentity` preserves
@@ -435,7 +465,7 @@ pub async fn run_node_service(
                             error = %err,
                             "Failed rebuilding iroh endpoint with refreshed relay token"
                         );
-                        break;
+                        continue;
                     }
                 };
                 let new_server = spawn_server(new_ep.clone(), node.clone(), iroh_shutdown.clone());
@@ -447,98 +477,12 @@ pub async fn run_node_service(
                 }
                 let _ = tokio::time::timeout(Duration::from_secs(2), current_ep.close()).await;
 
-                if wait_relay_online(&new_ep, Duration::from_secs(5)).await {
-                    tracing::info!("Host iroh endpoint reconnected to relay with fresh token");
-                    let updated_body = HostRuntimeBody {
-                        installation_id: installation_id.clone(),
-                        connection_generation: generation,
-                        host_name: host_name.clone(),
-                        app_version: node.node_version(),
-                        os_version: os_version.clone(),
-                        supported_capabilities: capabilities.clone(),
-                        permissions: permissions.clone(),
-                        iroh_transport: Some(build_iroh_registration(
-                            &identity,
-                            &installation_id,
-                            &new_ep,
-                            &next_relays,
-                        )),
-                    };
-                    if let Err(err) = api.publish_state(&host_id, &updated_body).await {
-                        tracing::warn!(
-                            error = %err,
-                            "Failed publishing refreshed iroh endpoint state"
-                        );
-                    }
-                } else {
-                    tracing::warn!("Rebound iroh endpoint did not come online within 5 s");
-                    break;
-                }
+                // A rejected replacement must not cause an API refresh loop.
+                // Its address watcher still starts even if it comes online late.
+                watch_auth = wait_relay_online(&new_ep, Duration::from_secs(5)).await;
             }
         })
     };
-    #[cfg(target_os = "macos")]
-    let state_task = {
-        let api = api.clone();
-        let node = node.clone();
-        let host_id = host_id.clone();
-        let installation_id = options.installation_id.clone();
-        let host_name = options.host_name.clone();
-        let os_version = os_version.clone();
-        let capabilities = capabilities.clone();
-        let permissions = permissions.clone();
-        let cancel = runtime_cancel.clone();
-        let fatal = fatal_tx.clone();
-        let iroh_identity = iroh_runtime.identity.clone();
-        let iroh_endpoint_rx = iroh_runtime.endpoint_tx.subscribe();
-        let iroh_relay_urls = iroh_runtime.relay_urls.clone();
-        Some(tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(15));
-            let mut observed = (capabilities.clone(), permissions);
-            loop {
-                tokio::select! {
-                    _ = cancel.cancelled() => break,
-                    _ = interval.tick() => {}
-                }
-                let mut caps = capabilities.clone();
-                let perms = refresh_screen(&node, &mut caps).await;
-                if observed.0 == caps && observed.1 == perms {
-                    continue;
-                }
-                let ep = iroh_endpoint_rx.borrow().clone();
-                let relay_list = iroh_relay_urls.lock().await.clone();
-                let iroh_transport = Some(build_iroh_registration(
-                    &iroh_identity,
-                    &installation_id,
-                    &ep,
-                    &relay_list,
-                ));
-                let body = HostRuntimeBody {
-                    installation_id: installation_id.clone(),
-                    connection_generation: generation,
-                    host_name: host_name.clone(),
-                    app_version: node.node_version(),
-                    os_version: os_version.clone(),
-                    supported_capabilities: caps,
-                    permissions: perms,
-                    iroh_transport,
-                };
-                let result = api.publish_state(&host_id, &body).await;
-                observed = (body.supported_capabilities, body.permissions);
-                match result {
-                    Ok(_) => {}
-                    Err(err) if is_fatal_authority(&err) => {
-                        *fatal.lock().await = Some(err.to_string());
-                        cancel.cancel();
-                        break;
-                    }
-                    Err(err) => tracing::warn!(error = %err, "Publishing host state failed"),
-                }
-            }
-        }))
-    };
-    #[cfg(not(target_os = "macos"))]
-    let state_task: Option<tokio::task::JoinHandle<()>> = None;
 
     // Losing the legacy socket stops V2 only. V3 has its own subscription.
     let mut wakes = WakeDispatcher::new(node.clone(), true);
@@ -604,10 +548,7 @@ pub async fn run_node_service(
     node.shutdown();
     iroh_runtime.shutdown().await;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
-    if let Some(state_task) = state_task {
-        let _ = state_task.await;
-    }
-    let _ = relay_recovery_task.await;
+    let _ = state_task.await;
 
     if let Err(err) = api.stop_host(&host_id, generation).await {
         tracing::warn!(error = %err, "Failed to report host stop");

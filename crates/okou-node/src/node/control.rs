@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt;
+use iroh::Watcher;
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
@@ -225,6 +227,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
 
+    let mut addresses = iroh_runtime.endpoint.watch_addr().stream().skip(1);
     let mut installation_id = options.installation_id.clone();
 
     let emit_iroh_transport = |rt: &DesktopIrohRuntime, install_id: &str| {
@@ -259,7 +262,12 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     proof_refresh.tick().await;
     loop {
         let line = tokio::select! {
-            _ = proof_refresh.tick(), if installation_id.is_some() => {
+            _ = async {
+                tokio::select! {
+                    _ = proof_refresh.tick() => {}
+                    Some(_) = addresses.next() => {}
+                }
+            }, if installation_id.is_some() => {
                 if let Some(install_id) = installation_id.as_deref() {
                     let msg = emit_iroh_transport(&iroh_runtime, install_id);
                     stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
@@ -415,6 +423,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                                 .await
                             {
                                 Ok(()) => {
+                                    addresses = iroh_runtime.endpoint.watch_addr().stream().skip(1);
                                     let _ = wait_relay_online(
                                         &iroh_runtime.endpoint,
                                         Duration::from_secs(2),

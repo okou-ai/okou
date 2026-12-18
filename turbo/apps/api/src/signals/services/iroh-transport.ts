@@ -423,7 +423,14 @@ async function selectDialerRelayUrls(
   } = params;
   if (cn2Allowed && targetHomeUsesConfiguredCn2 && targetHomeRelay !== null) {
     if (!isChinaCaller && config.usUrl !== null) {
-      return dedupeAllowedRelayUrls([config.usUrl, targetHomeRelay]);
+      // The home relay may change between registration and dial. Keep
+      // advertised alternatives only while they are still configured.
+      return dedupeAllowedRelayUrls([
+        config.usUrl,
+        ...normalizedTargetRelays.filter((url) => {
+          return url === config.usUrl || url === config.apUrl;
+        }),
+      ]);
     }
     const cfRelays = await fetchOkouRelayUrls(signal);
     if (!cfRelays || cfRelays.length === 0) {
@@ -507,7 +514,7 @@ function analyzeRelayRoutingContext(
  * - Entitled mainland China hosts (`cf-ipcountry: CN`) receive `[ap-cn2, us-cn2, ...CF]`
  *   with matching `scopes` so `ap-cn2` wins as home relay while preserving CF fallback.
  * - Entitled non-CN dialers (e.g. US Sandboxes) dialing a host whose home relay is
- *   on CN2 are pinned to `[us-cn2, targetHomeRelay]` (omitting CF) when `us-cn2` is
+ *   on CN2 receive US first and advertised, enabled CN2 candidates when US is
  *   configured so bulk return traffic stays on US CN2 GIA-E rather than CF or AP.
  * - Entitled CN dialers dialing a CN2 host receive `[targetHomeRelay, ap-cn2, us-cn2, ...CF]`.
  * - Non-entitled callers or callers dialing non-CN2 hosts have any CN2 URLs stripped

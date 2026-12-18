@@ -1939,6 +1939,44 @@ describe("node tunnel routes", () => {
         .scopes,
     ).toBeUndefined();
 
+    // A dial can race a home relay change. Keep the advertised AP candidate
+    // even when the last signed registration still lists US first.
+    await computerUse.heartbeatComputerUseHost(cnHost.connection, {
+      installationId: cnInstall,
+      hostName: "Entitled CN DGX",
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...cnIdentity.transport,
+        relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
+      },
+      headers: { "cf-ipcountry": "CN" },
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
+    });
+    createRouteMocks(context).clerk.session(
+      entitledOwner.userId,
+      entitledOwner.orgId,
+    );
+    const duringSwitch = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        extraHeaders: { "cf-ipcountry": "US" },
+        body: { connectionId: cnHost.hostId, services: ["svc:meta"] },
+      }),
+      [200],
+    );
+    expect(duringSwitch.body.target.relayUrls).toStrictEqual([
+      US_CN2_URL,
+      AP_CN2_URL,
+    ]);
+    expect(
+      verifyRelayToken(
+        duringSwitch.body.target.relayToken ?? "",
+        entitledPubKey,
+      ).scopes,
+    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+
     // 2f. Circuit breaker removes ap-cn2: CN host heartbeat drops ap-cn2 and cn2-ap scope;
     // when the host switches home relay to us-cn2, US dialer gets [us-cn2] + cn2-us only.
     mockEnv("OKOU_RELAY_CN2_AP_URL", undefined);
