@@ -746,7 +746,7 @@ describe("connector catalog preparation", () => {
         }),
       ]);
 
-      async function launchAndComplete(prompt: string) {
+      async function launchRun(prompt: string) {
         const sent = await owner.run(() => {
           return fixture.chat.requestSendEvent(
             actor,
@@ -762,6 +762,12 @@ describe("connector catalog preparation", () => {
         expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
           sent.body.threadId,
         );
+        return execution;
+      }
+
+      async function completeRun(
+        execution: Awaited<ReturnType<typeof launchRun>>,
+      ) {
         await fixture.webhooks.requestAgentComplete(
           {
             runId: execution.runId,
@@ -773,6 +779,11 @@ describe("connector catalog preparation", () => {
           { authorization: `Bearer ${execution.sandboxToken}` },
           [200],
         );
+      }
+
+      async function launchAndComplete(prompt: string) {
+        const execution = await launchRun(prompt);
+        await completeRun(execution);
         return execution;
       }
 
@@ -880,7 +891,7 @@ describe("connector catalog preparation", () => {
         unknownPolicy: "allow",
       });
 
-      const thirdExecution = await launchAndComplete(
+      const thirdExecution = await launchRun(
         "Run 3 warm reuse on the same generation",
       );
       expect(thirdExecution.networkPolicies?.figma).toStrictEqual(
@@ -949,6 +960,7 @@ describe("connector catalog preparation", () => {
         }),
       };
       const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
+      context.mocks.ably.batchPublish.mockClear();
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -957,6 +969,33 @@ describe("connector catalog preparation", () => {
         outcome: "accepted",
         failureCode: null,
       });
+      expect(context.mocks.ably.batchPublish).toHaveBeenCalledTimes(1);
+      const [wakeupBatch] = context.mocks.ably.batchPublish.mock.calls[0] ?? [];
+      expect(wakeupBatch?.channels).toStrictEqual([
+        `runner-group:${runnerGroup}`,
+      ]);
+      expect(wakeupBatch?.messages).toHaveLength(2);
+      expect(wakeupBatch?.messages).toStrictEqual(
+        expect.arrayContaining([
+          {
+            name: "connector-runtime-sync",
+            data: JSON.stringify({
+              runId: thirdExecution.runId,
+              target: { kind: "builtin", connectorSlug: "figma" },
+            }),
+            encoding: "json",
+          },
+          {
+            name: "connector-runtime-sync",
+            data: JSON.stringify({
+              runId: thirdExecution.runId,
+              target: { kind: "builtin", connectorSlug: "runtime" },
+            }),
+            encoding: "json",
+          },
+        ]),
+      );
+      await completeRun(thirdExecution);
       expect(catalogStorage.snapshotUploads).toStrictEqual([
         {
           hash: initialDigest,
@@ -1124,11 +1163,13 @@ describe("connector catalog preparation", () => {
         context,
         routes: cronConnectorCatalogRoutes,
       })(cronConnectorCatalogContract);
+      context.mocks.ably.batchPublish.mockClear();
       const initialSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
       );
       expect(initialSync.body.outcome).toBe("accepted");
+      expect(context.mocks.ably.batchPublish).not.toHaveBeenCalled();
       await flushWaitUntilForTest();
       expect(catalogStorage.snapshotUploads).toStrictEqual([
         {
