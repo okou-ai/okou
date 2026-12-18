@@ -6,7 +6,7 @@ import Foundation
 /// One draft's original read Task and explicit, conversation-owned mail operation.
 @MainActor
 final class MailDraftCardStore {
-  static let rateLimitedCode = "MAIL_RATE_LIMITED"
+  nonisolated static let rateLimitedCode = "MAIL_RATE_LIMITED"
   typealias Attempt = MailDraftAttempt
   typealias Review = MailDraftReview
   typealias Presentation = MailDraftPresentation
@@ -98,12 +98,14 @@ final class MailDraftCardStore {
       guard try context.get(available) else { throw CancellationError() }
       if try !context.get(demand) { try context.set(demand, true) }
       if refresh {
-        try context.set(reviewState, update: { state in
-          var next = state
-          next.isCurrent = false
-          next.loadFailed = false
-          return next
-        })
+        try context.set(
+          reviewState,
+          update: { state in
+            var next = state
+            next.isCurrent = false
+            next.loadFailed = false
+            return next
+          })
         try context.set(source, .remote)
         try context.set(revision, update: { $0 + 1 })
       }

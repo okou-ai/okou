@@ -337,11 +337,10 @@ private struct MailDraftBatchCard: View {
   private var confirmationTitle: String {
     switch confirmation {
     case .send(let ids):
-      ids.count == 1
-        ? String(localized: "Send this email?")
-        : String(localized: "Send \(ids.count) emails?")
-    case .discard: String(localized: "Discard this draft?")
-    case nil: ""
+      if ids.count == 1 { return String(localized: "Send this email?") }
+      return String(localized: "Send \(ids.count) emails?")
+    case .discard: return String(localized: "Discard this draft?")
+    case nil: return ""
     }
   }
 
@@ -509,7 +508,8 @@ private struct MailDraftBatchRow: View {
             .textSelection(.enabled)
           if !draft.attachments.isEmpty {
             OkouApprovalDetailRow(
-              title: "Attachments", value: draft.attachments.map(\.filename).joined(separator: ", "))
+              title: "Attachments",
+              value: draft.attachments.map(\.filename).joined(separator: ", "))
           }
         }
         if let link = providerLink(draft) {
@@ -654,8 +654,12 @@ private func mailBatchConfirmationRecipients(
   guard !summaries.isEmpty else { return nil }
   if summaries.count == 1, let only = summaries.first {
     var lines: [String] = []
-    if !only.to.isEmpty { lines.append(String(localized: "To: \(only.to.joined(separator: ", "))")) }
-    if !only.cc.isEmpty { lines.append(String(localized: "Cc: \(only.cc.joined(separator: ", "))")) }
+    if !only.to.isEmpty {
+      lines.append(String(localized: "To: \(only.to.joined(separator: ", "))"))
+    }
+    if !only.cc.isEmpty {
+      lines.append(String(localized: "Cc: \(only.cc.joined(separator: ", "))"))
+    }
     if !only.bcc.isEmpty {
       lines.append(String(localized: "Bcc: \(only.bcc.joined(separator: ", "))"))
     }
