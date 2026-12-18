@@ -471,6 +471,74 @@ class SelectionTests(unittest.TestCase):
             self.evaluate(mode="--finish")
         self.assertNotIn(path, self.requests)
 
+    def test_shutdown_is_bounded_and_never_targets_another_device(self):
+        device = "12345678-1234-1234-1234-123456789ABC"
+        with (
+            patch.object(selector.subprocess, "check_output") as inventory,
+            patch.object(selector.subprocess, "run") as stop,
+        ):
+            with self.assertRaises(ValueError):
+                selector.shutdown("all")
+            inventory.assert_not_called()
+            inventory.return_value = b'{"devices":{"iOS":[{"udid":"other"}]}}'
+            selector.shutdown(device)
+            stop.assert_not_called()
+            inventory.assert_called_once_with(
+                ["xcrun", "simctl", "list", "devices", "booted", "--json"], timeout=15
+            )
+            inventory.return_value = json.dumps(
+                {"devices": {"iOS": [{"udid": device}]}}
+            )
+            stop.side_effect = subprocess.TimeoutExpired("simctl", 45)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                selector.shutdown(device)
+            stop.assert_called_once_with(
+                ["xcrun", "simctl", "shutdown", device], check=True, timeout=45
+            )
+            inventory.side_effect = subprocess.TimeoutExpired("simctl", 15)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                selector.shutdown(device)
+            self.assertEqual(stop.call_count, 1)
+
+    def test_shutdown_failure_cannot_hide_a_test_or_evidence_failure(self):
+        statuses = {
+            selector.DEVICE_STEP: "success",
+            selector.TEST_STEP: "success",
+            "Transfer simulator inputs and evidence": "success",
+            selector.STOP_STEP: "failure",
+        }
+
+        def finish():
+            self.job.update(
+                status="completed",
+                conclusion="failure",
+                steps=[{"name": k, "conclusion": v} for k, v in statuses.items()],
+            )
+            return self.evaluate(mode="--finish")
+
+        self.assertEqual(finish(), "route=hosted\n")
+        for change in (
+            {selector.TEST_STEP: "failure"},
+            {selector.TEST_STEP: "cancelled"},
+            {"Transfer simulator inputs and evidence": "failure"},
+            {"Transfer simulator inputs and evidence": "skipped"},
+            {"Check Swift formatting and property lists": "failure"},
+            {selector.STOP_STEP: "cancelled"},
+        ):
+            with self.subTest(change=change), patch.dict(statuses, change):
+                with self.assertRaises(RuntimeError):
+                    finish()
+                self.assertEqual(self.output.read_text(), "")
+        with patch.dict(
+            statuses,
+            {
+                selector.DEVICE_STEP: "failure",
+                selector.TEST_STEP: "skipped",
+                "Transfer simulator inputs and evidence": "skipped",
+            },
+        ):
+            self.assertEqual(finish(), "route=hosted\n")
+
     def test_only_confirmed_destination_loss_can_override_a_failed_test_command(self):
         device = {"name": selector.DEVICE_STEP, "conclusion": "success"}
         tests = {"name": selector.TEST_STEP, "conclusion": "failure"}
@@ -749,6 +817,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("steps.tests.outputs.exit_code == '70'", proof["if"])
         self.assertIn("xcresulttool get object", proof["run"])
         self.assertIn("--destination-failure", proof["run"])
+        stop = named(worker, selector.STOP_STEP)
+        self.assertIn("--shutdown", stop["run"])
+        self.assertIn("always()", stop["if"])
+        self.assertEqual(stop["timeout-minutes"], 2)
+        self.assertEqual(stop["env"]["DEVICE"], "${{ steps.device.outputs.id }}")
         self.assertIn(
             "actions/upload-artifact@",
             named(worker, "Transfer simulator inputs and evidence")["uses"],
