@@ -1,12 +1,14 @@
 name: iOS Release Archive Cache Experiment
 
+run-name: "iOS experiment · ${{ inputs.mode }} · ${{ inputs.label }}"
+
 on:
   workflow_dispatch:
     inputs:
       mode:
         description: Cold seed, warm reuse, or uncached baseline
         type: choice
-        options: [seed, warm, baseline]
+        options: [seed, warm, baseline, runner-simulator, runner-compiler]
         default: warm
       label:
         description: Measurement label
@@ -35,6 +37,7 @@ env:
 
 jobs:
   measure:
+    if: "!startsWith(inputs.mode, 'runner-')"
     name: ${{ inputs.label }}
     concurrency:
       group: ${{ inputs.mode == 'seed' && github.ref == 'refs/heads/main' && 'ios-archive-cache-main' || format('ios-measure-{0}-{1}', github.run_id, inputs.label) }}
@@ -108,3 +111,385 @@ jobs:
           path: ${{ runner.temp }}/ios-archive-cache-measurement
           if-no-files-found: error
           retention-days: 7
+
+  # Branch-only replays. Never publish, sign, seed caches or contribute main evidence.
+  pilot:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.mode == 'runner-simulator' || inputs.mode == 'runner-compiler') &&
+      github.repository == 'okou-ai/okou' && github.ref == 'refs/heads/ci/ios-mq-mini-benchmark' &&
+      github.actor_id == '1206841' && github.triggering_actor == 'lancy' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - &pinned-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fbe8190f73b8137b4e39064c8aecb27bef9ebdcb
+          persist-credentials: false
+      - name: Verify the trusted iOS source tree
+        run: |
+          test "$(git rev-parse HEAD:ios)" = 2c6b5ed24df123276999e040eca5ef008d88150b
+          EVENT_NAME=workflow_dispatch bash ios/scripts/ci-changed.sh
+
+  prepare-package-sources:
+    needs: pilot
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
+    steps:
+      - *pinned-checkout
+      - name: Fetch locked package revisions
+        id: sources
+        run: |
+          mkdir "$RUNNER_TEMP/package-inputs"
+          sources=$(python3 ios/scripts/prepare-package-sources.py ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/package-inputs")
+          echo "path=$sources" >> "$GITHUB_OUTPUT"
+      - name: Transfer locked source repositories
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Sources remain identical when only failed downstream jobs are rerun.
+          name: ios-package-sources-${{ github.sha }}
+          overwrite: true
+          path: ${{ steps.sources.outputs.path }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  swiftlint:
+    needs: pilot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      # The same toolchain runs the built binary; source and rules are receipt-bound.
+      image: swift:6.4.2-noble@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *pinned-checkout
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tool-cache
+        with:
+          path: ios/.tools/swiftlint
+          key: native-swiftlint-linux-6.4.2-${{ hashFiles('ios/.swiftlint-version') }}-${{ hashFiles('ios/Tools/SwiftLint/Rules/*.swift', 'ios/Tools/SwiftLint/build.py') }}
+          restore-keys: |
+            native-swiftlint-linux-6.4.2-${{ hashFiles('ios/.swiftlint-version') }}-
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Build the pinned native-rule SwiftLint
+        run: bash ios/scripts/install-swiftlint.sh
+      - name: Check native-rule formatting
+        run: swift-format lint --strict --recursive ios/Tools/SwiftLint/Rules
+      - name: Verify native rules through the real CLI
+        run: python3 ios/Tools/SwiftLint/Tests/rules.test.py
+      - name: Verify SwiftLint scope and failure handling
+        run: bash ios/scripts/test-lint.sh
+      - name: Lint owned Swift sources
+        run: bash ios/scripts/lint.sh
+
+  build-archive:
+    needs: pilot
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env: &native-env
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_ARCHIVE_CACHE_ENABLED: "true"
+      IOS_BUILD_CACHE_ENABLED: "true"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
+    steps:
+      - &hosted-cache
+        name: Authorize read-only cache downloads on the hosted image
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          case "$GITHUB_JOB" in
+            build-archive) target=archive ;;
+            hosted-packages) target=simulator ;;
+            *) exit 1 ;;
+          esac
+          for cache in "$target-dependencies" "$target-compilation"; do
+            for slot in a b; do
+              url=$(aws s3 presign "s3://$R2_BUCKET_NAME/ios-build-cache/v1/$cache/$slot.tar.zst" \
+                --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 900)
+              echo "::add-mask::$url"
+              printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/ios-r2-$cache-$slot.curl"
+            done
+          done
+      - *pinned-checkout
+      - name: Configure archive workspace
+        run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+      - name: Restore Release archive caches
+        id: cache
+        uses: ./.github/actions/setup-ios-build-cache
+        with:
+          target: archive
+      - name: Capture archive toolchain
+        run: |
+          mkdir -p "$IOS_ARCHIVE_DIR"
+          cp "${{ steps.cache.outputs.toolchain-file }}" "$IOS_ARCHIVE_DIR/toolchain.json"
+      - name: Build unsigned device Release archive
+        run: |
+          bash ios/scripts/build-archive.sh
+          python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/inputs.json"
+      - name: Transfer unsigned archive and inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-trial-archive-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.IOS_ARCHIVE_DIR }}/archive.tar.gz
+            ${{ env.IOS_ARCHIVE_DIR }}/archive-sha256.txt
+            ${{ env.IOS_ARCHIVE_DIR }}/inputs.json
+          if-no-files-found: error
+          retention-days: 1
+
+  hosted-packages:
+    # The receiver requires exactly one producer named test-packages, including skipped jobs.
+    name: ${{ inputs.mode == 'runner-simulator' && 'test-packages' || 'inactive-hosted-producer' }}
+    needs: pilot
+    if: inputs.mode == 'runner-simulator'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env: *native-env
+    steps:
+      - *hosted-cache
+      - *pinned-checkout
+      - name: Restore native build caches for the parallel build
+        id: producer-cache
+        uses: ./.github/actions/setup-ios-build-cache
+      - &await-sources
+        name: Await locked sources from this run
+        id: producer-sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 ios/scripts/wait-ci-test-artifact.py sources
+      - &receive-sources
+        name: Receive locked sources for the parallel build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.producer-sources.outputs.name }}
+          path: ${{ runner.temp }}/ios-package-sources
+      - name: Compile the complete App test products
+        env:
+          IOS_BUILD_CACHE_ENABLED: "true"
+          IOS_PRODUCT_TOOLCHAIN: ${{ steps.producer-cache.outputs.toolchain-file }}
+          IOS_SWIFTPM_CACHE_HIT: ${{ steps.producer-cache.outputs.dependencies-hit }}
+        run: |
+          export IOS_PACKAGE_SOURCES_DIR="$RUNNER_TEMP/ios-package-sources"
+          # Xcode's system Git helper reads the locked mirrors prepared by ci-test.sh.
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/ios-global.gitconfig"
+          git config --file "$GIT_CONFIG_GLOBAL" --add include.path "$RUNNER_TEMP/okou-ios-ci/package-sources.gitconfig"
+          bash ios/scripts/ci-test.sh build
+          bash ios/scripts/transfer-ci-test-products.sh pack
+      - &transfer-products
+        name: Transfer the built App and its test specification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-ci-products-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-native-products/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - &package-tests
+        name: Run isolated Swift package tests
+        run: bash ios/scripts/ci-package-test.sh
+      - &capture-package
+        name: Capture package test inputs
+        run: |
+          python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/package-toolchain.json"
+          python3 ios/scripts/archive-promotion.py inputs --toolchain "$RUNNER_TEMP/package-toolchain.json" --output "$RUNNER_TEMP/package-inputs.json"
+      - &transfer-package
+        name: Transfer package test inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-package-tests-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package-inputs.json
+          if-no-files-found: error
+          retention-days: 1
+
+  mini-packages:
+    name: ${{ inputs.mode == 'runner-compiler' && 'test-packages' || 'inactive-mini-producer' }}
+    needs: pilot
+    if: inputs.mode == 'runner-compiler'
+    runs-on: [self-hosted, macOS, ARM64, sea-mini-1]
+    timeout-minutes: 15
+    env: *native-env
+    defaults: &mini-defaults
+      run:
+        working-directory: ios-runner-trial
+    steps:
+      - &mini-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fbe8190f73b8137b4e39064c8aecb27bef9ebdcb
+          path: ios-runner-trial
+          clean: false
+          persist-credentials: false
+      - &check-mini
+        name: Validate host, toolchain and isolated paths
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$HOME"
+          test "$RUNNER_NAME" = sea-mini-1
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$(git rev-parse HEAD)" = fbe8190f73b8137b4e39064c8aecb27bef9ebdcb
+          test -z "$(git status --porcelain --ignored -- ios .github)"
+          export PATH="$HOME/.local/opt/okou-ios-ci/bin:$PATH"
+          echo "$HOME/.local/opt/okou-ios-ci/bin" >> "$GITHUB_PATH"
+          python3 -IB -c 'import sys, hashlib, tomllib; print(sys.version); assert hasattr(hashlib,"file_digest")'
+          zstd --version
+          major=$(sw_vers -productVersion | cut -d. -f1)
+          test "$major" = 27
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | tail -1)" = "Build version 27A9275"
+          for sdk in iphoneos iphonesimulator; do
+            test "$(xcrun --sdk "$sdk" --show-sdk-build-version)" = 24A94232
+          done
+          xcrun simctl list runtimes | grep -F 'iOS 27.0 (27.0 - 24A434)'
+          echo "ImageOS=macos$major" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/ios-global.gitconfig" >> "$GITHUB_ENV"
+          echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
+      - *await-sources
+      - *receive-sources
+      - name: Compile the complete App test products
+        run: |
+          set -euo pipefail
+          export IOS_PACKAGE_SOURCES_DIR="$RUNNER_TEMP/ios-package-sources"
+          export IOS_PRODUCT_TOOLCHAIN="$RUNNER_TEMP/ios-mini-toolchain.json"
+          python3 ios/scripts/archive-promotion.py toolchain "$IOS_PRODUCT_TOOLCHAIN"
+          git config --file "$GIT_CONFIG_GLOBAL" --add include.path "$RUNNER_TEMP/okou-ios-ci/package-sources.gitconfig"
+          bash ios/scripts/ci-test.sh build
+          bash ios/scripts/transfer-ci-test-products.sh pack
+      - *transfer-products
+      - *package-tests
+      - *capture-package
+      - *transfer-package
+
+  hosted-simulator:
+    needs: prepare-package-sources
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env: *native-env
+    steps:
+      - *pinned-checkout
+      - &capture-simulator
+        name: Capture simulator inputs
+        run: |
+          python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/toolchain.json"
+          python3 ios/scripts/archive-promotion.py inputs --toolchain "$RUNNER_TEMP/toolchain.json" --output "$RUNNER_TEMP/inputs.json"
+      - &format
+        name: Check Swift formatting and property lists
+        run: |
+          xcodebuild -version
+          xcrun swift-format lint --strict --parallel --recursive ios/Okou ios/OkouTests ios/Push ios/Widgets
+          plutil -lint ios/Okou/Resources/Info.plist ios/Okou/Resources/Okou.entitlements ios/NotificationExtension/Info.plist ios/NotificationExtension/NotificationExtension.entitlements ios/Widgets/Info.plist ios/Widgets/OkouWidgets.entitlements ios/Okou.xcodeproj/project.pbxproj
+      - &simulator-tests
+        name: Build app and run isolated simulator tests
+        env:
+          IOS_PRODUCT_TOOLCHAIN: ${{ runner.temp }}/toolchain.json
+          GH_TOKEN: ${{ github.token }}
+          RUN_HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bash ios/scripts/prepare-parallel-simulator.sh
+          unset GH_TOKEN
+          bash ios/scripts/ci-test.sh run
+      - &report-test
+        name: Verify test input identity
+        run: |
+          python3 ios/scripts/archive-promotion.py inputs --toolchain "$RUNNER_TEMP/toolchain.json" --output "$RUNNER_TEMP/test-inputs.json"
+          cmp "$RUNNER_TEMP/inputs.json" "$RUNNER_TEMP/test-inputs.json"
+      - &test-proof
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-trial-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test-inputs.json
+          if-no-files-found: error
+          retention-days: 1
+
+  mini-simulator:
+    needs: prepare-package-sources
+    if: inputs.mode == 'runner-simulator'
+    runs-on: [self-hosted, macOS, ARM64, sea-mini-1]
+    timeout-minutes: 30
+    env: *native-env
+    defaults: *mini-defaults
+    steps:
+      - *mini-checkout
+      - *check-mini
+      - name: Reserve the idle test simulator
+        id: device
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, subprocess
+          output = subprocess.check_output(["xcrun","simctl","list","devices","available","--json"])
+          devices = json.loads(output)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
+          device, = [d for d in devices if d["name"] == "iPhone 18 Pro"]
+          if device["state"] != "Shutdown":
+              raise SystemExit("CI needs the dedicated simulator to be idle")
+          print("id=" + device["udid"])
+          PYTHON
+      - *capture-simulator
+      - *format
+      - *simulator-tests
+      - *report-test
+      - *test-proof
+      - name: Shut down the reserved test device
+        if: always() && steps.device.outputs.id != ''
+        env:
+          DEVICE: ${{ steps.device.outputs.id }}
+        run: |
+          if xcrun simctl list devices booted | grep -F "$DEVICE"; then
+            xcrun simctl shutdown "$DEVICE"
+          fi
+
+  verify-hosted:
+    needs: [hosted-packages, mini-packages, build-archive, swiftlint, hosted-simulator]
+    if: >-
+      !cancelled() && needs.hosted-simulator.result == 'success' &&
+      needs.swiftlint.result == 'success' && needs.build-archive.result == 'success' &&
+      (needs.hosted-packages.result == 'success' || needs.mini-packages.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CONSUMER: hosted-simulator
+    steps: &verify-trial
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-trial-archive-${{ github.sha }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-package-tests-${{ github.sha }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-trial-${{ env.CONSUMER }}-${{ github.run_attempt }}
+      - name: Verify all native inputs and the archive without publishing
+        run: |
+          cmp package-inputs.json test-inputs.json
+          cmp inputs.json test-inputs.json
+          echo "$(cat archive-sha256.txt)  archive.tar.gz" | sha256sum -c -
+
+  verify-mini:
+    needs: [hosted-packages, build-archive, swiftlint, mini-simulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CONSUMER: mini-simulator
+    steps: *verify-trial
