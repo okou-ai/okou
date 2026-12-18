@@ -736,7 +736,7 @@ internal fun ChatAttachmentFilePreview(
         )
     val packageConfirmation =
         rememberPackageOpenConfirmation(
-            activeKey = "$safeFilename:$contentType",
+            activeKey = "$safeFilename:$contentType:${readyFile?.path.orEmpty()}",
             enabled = readyFile != null && !documentSave.busy,
             canConfirm = { currentReadyFile != null && !documentSave.busy },
         )

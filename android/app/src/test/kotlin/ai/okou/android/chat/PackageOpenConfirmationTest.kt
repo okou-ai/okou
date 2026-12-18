@@ -55,6 +55,9 @@ internal class PackageOpenConfirmationTest {
         val attachmentsDir = File(compose.activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val apkFile =
             File(attachmentsDir, "release.apk").apply { writeBytes("apk-data".toByteArray()) }
+        val replacementApk =
+            File(attachmentsDir, "release-v2.apk").apply { writeBytes("apk-v2".toByteArray()) }
+        val fileState = mutableStateOf<LocalFileState>(LocalFileState.Ready(apkFile))
         try {
             compose.setContent {
                 OkouTheme(dark = false) {
@@ -63,7 +66,7 @@ internal class PackageOpenConfirmationTest {
                             filename = "release.apk",
                             contentType = "application/octet-stream",
                             size = apkFile.length(),
-                            file = LocalFileState.Ready(apkFile),
+                            file = fileState.value,
                             close = {},
                         )
                     }
@@ -87,6 +90,14 @@ internal class PackageOpenConfirmationTest {
                 .assertIsDisplayed()
 
             compose.onNodeWithText(cancel).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(title).assertDoesNotExist()
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+            // Replacing the backing file at the same display name dismisses the pending prompt.
+            compose.onNodeWithText(openLabel).assertIsEnabled().performClick()
+            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
+            compose.runOnIdle { fileState.value = LocalFileState.Ready(replacementApk) }
             compose.waitForIdle()
             compose.onNodeWithText(title).assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -115,6 +126,7 @@ internal class PackageOpenConfirmationTest {
             assertEquals("release.apk", view.clipData?.description?.label)
         } finally {
             apkFile.delete()
+            replacementApk.delete()
         }
     }
 

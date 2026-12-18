@@ -266,10 +266,18 @@ fun rememberArtifactExportControls(
             )
 
         val canOpenWith = allowOpenWith && shareableOriginal != null
+        val packageConfirmationKey =
+            listOf(
+                    id,
+                    shareableOriginal?.filename.orEmpty(),
+                    shareableOriginal?.contentType.orEmpty(),
+                )
+                .joinToString(":")
         val packageConfirmation =
             rememberPackageOpenConfirmation(
-                activeKey = id,
+                activeKey = packageConfirmationKey,
                 enabled = canOpenWith && !isSaveBusyNow() && !handoff.active,
+                canConfirm = { !isSaveBusyNow() && !handoff.active },
             )
 
         val share: (() -> Unit)? = shareableOriginal?.let { file ->

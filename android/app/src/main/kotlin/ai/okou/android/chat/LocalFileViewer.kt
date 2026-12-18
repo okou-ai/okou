@@ -455,7 +455,7 @@ internal fun LocalFileViewer(
                 pickerTarget = pickerTargetState,
                 feedbackKey = selectedItem.accessKey,
                 canStartExport = ::canExport,
-                openEnabled = canOpenSelected,
+                openEnabled = canOpenSelected && zipStack.isEmpty(),
                 isCurrentDestination = { zipStack.isEmpty() },
                 acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
                 writeSave = { key, uri ->
