@@ -423,6 +423,132 @@ describe("okou connector custom create", () => {
     expect(output).not.toContain("oauth-client-secret");
   });
 
+  it("creates a public PKCE OAuth MCP definition without a client secret", async () => {
+    const publicMcpOAuth = {
+      kind: "mcp",
+      displayName: "Acme Public OAuth MCP",
+      endpoint: "https://mcp.acme.example/mcp",
+      transport: "streamable-http",
+      fields: [],
+      headerInjections: [
+        {
+          name: "Authorization",
+          valueTemplate: "Bearer {{oauth.access_token}}",
+        },
+      ],
+      queryInjections: [],
+      authMode: "oauth",
+      oauthConfig: {
+        providerAdapter: "standard",
+        clientId: "public-pkce-client",
+        authorizationUrl: "https://acme.example/oauth/authorize",
+        tokenUrl: "https://acme.example/oauth/token",
+        tokenEndpointAuthMethod: "none",
+        pkceMethod: "S256",
+        scopes: ["mcp.read"],
+        authorizationParams: { resource: "https://mcp.acme.example/mcp" },
+      },
+    } as const;
+    const definitionPath = writeDefinition(publicMcpOAuth);
+    let createBody: unknown;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/custom-connectors",
+        async ({ request }) => {
+          createBody = await request.json();
+          return HttpResponse.json(
+            customMcpConnector({
+              id: CONNECTOR_ID,
+              displayName: publicMcpOAuth.displayName,
+              endpoint: publicMcpOAuth.endpoint,
+              authMode: "oauth",
+              fields: [],
+              headerInjections: [...publicMcpOAuth.headerInjections],
+              oauthConfig: {
+                ...publicMcpOAuth.oauthConfig,
+                scopes: [...publicMcpOAuth.oauthConfig.scopes],
+                authorizationParams: {
+                  ...publicMcpOAuth.oauthConfig.authorizationParams,
+                },
+              },
+            }),
+            { status: 201 },
+          );
+        },
+      ),
+    );
+
+    await customConnectorCommand.parseAsync([
+      "node",
+      "okou",
+      "create",
+      "--file",
+      definitionPath,
+    ]);
+
+    expect(createBody).toStrictEqual(publicMcpOAuth);
+    expect(createBody).not.toHaveProperty("oauthConfig.clientSecret");
+  });
+
+  it.each([
+    [
+      "public client without PKCE S256",
+      {
+        tokenEndpointAuthMethod: "none" as const,
+        pkceMethod: "none" as const,
+      },
+    ],
+    [
+      "public client with clientSecret",
+      {
+        tokenEndpointAuthMethod: "none" as const,
+        pkceMethod: "S256" as const,
+        clientSecret: "unexpected-secret",
+      },
+    ],
+  ])(
+    "rejects invalid %s before creating a definition",
+    async (_label, oauthOverride) => {
+      const { clientSecret: _omitted, ...baseOAuth } =
+        oauthDefinition().oauthConfig;
+      const definitionPath = writeDefinition({
+        ...oauthDefinition(),
+        oauthConfig: { ...baseOAuth, ...oauthOverride },
+      });
+      let requests = 0;
+      server.use(
+        http.post("http://localhost:3000/api/custom-connectors", () => {
+          requests += 1;
+          return HttpResponse.json(customConnector(), { status: 201 });
+        }),
+      );
+      const mockConsoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
+        return undefined as never;
+      });
+      try {
+        await customConnectorCommand.parseAsync([
+          "node",
+          "okou",
+          "create",
+          "--file",
+          definitionPath,
+        ]);
+
+        expect(requests).toBe(0);
+        expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+          "Invalid configuration input",
+        );
+        expect(mockExit).toHaveBeenCalledWith(1);
+      } finally {
+        mockConsoleError.mockRestore();
+        mockExit.mockRestore();
+      }
+    },
+  );
+
   it("requires a next step before creating a connector in Web Chat", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
     let submitted = false;

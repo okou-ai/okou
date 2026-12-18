@@ -29,7 +29,12 @@ import {
 } from "../services/connector-oauth-state.service";
 import { CustomConnectorNetworkError } from "../services/custom-connector-network-error";
 import {
+  McpOAuthUnattributedResponseError,
+  McpOAuthUnsafeUrlError,
+} from "../services/mcp-oauth-safe-fetch.service";
+import {
   CustomConnectorOAuthTokenResponseError,
+  CustomConnectorOAuthTokenTransportError,
   customConnectorOAuth2EffectiveInitialToken as effectiveInitialToken,
   customConnectorOAuthStateMatchesDefinition,
   isCustomConnectorAutomaticOAuthStateContext,
@@ -327,6 +332,44 @@ function safeOAuthErrorCodeMessage(
   }
 }
 
+function safeAutomaticOAuthCallbackErrorMessage(
+  error: McpAutomaticOAuthError,
+): string {
+  switch (error.kind) {
+    case "binding-drift": {
+      return "Automatic MCP OAuth configuration changed during authorization - please try again";
+    }
+    case "temporary": {
+      return "OAuth provider is temporarily unavailable - please try again later";
+    }
+    case "network": {
+      return "Could not reach the OAuth provider token endpoint - please try again";
+    }
+    case "unsafe": {
+      return "OAuth provider endpoint URL is not allowed or could not be resolved - check the connector configuration";
+    }
+    default: {
+      return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
+    }
+  }
+}
+
+function safeCustomConnectorNetworkCallbackErrorMessage(
+  error: CustomConnectorNetworkError,
+): string {
+  switch (error.reason) {
+    case "changed": {
+      return "Custom connector network configuration changed during authorization - please try again";
+    }
+    case "scope": {
+      return "OAuth token URL is outside the custom connector's allowed network scope";
+    }
+    case "unavailable": {
+      return "Custom connector network authentication is unavailable - check the connector network settings";
+    }
+  }
+}
+
 function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
   const oauthError =
     error instanceof OAuthError
@@ -366,23 +409,19 @@ function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
     }
   }
   if (error instanceof McpAutomaticOAuthError) {
-    switch (error.kind) {
-      case "binding-drift": {
-        return "Automatic MCP OAuth configuration changed during authorization - please try again";
-      }
-      case "temporary": {
-        return "OAuth provider is temporarily unavailable - please try again later";
-      }
-      case "network": {
-        return "Could not reach the OAuth provider token endpoint - please try again";
-      }
-      default: {
-        return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
-      }
-    }
+    return safeAutomaticOAuthCallbackErrorMessage(error);
+  }
+  if (error instanceof McpOAuthUnsafeUrlError) {
+    return "OAuth provider token URL is not allowed or could not be resolved - check the token URL";
+  }
+  if (error instanceof McpOAuthUnattributedResponseError) {
+    return error.message;
+  }
+  if (error instanceof CustomConnectorOAuthTokenTransportError) {
+    return "Could not reach the OAuth provider token endpoint - please try again";
   }
   if (error instanceof CustomConnectorNetworkError) {
-    return "Could not reach the OAuth provider token endpoint - check the connector URL and network settings";
+    return safeCustomConnectorNetworkCallbackErrorMessage(error);
   }
   return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
 }
