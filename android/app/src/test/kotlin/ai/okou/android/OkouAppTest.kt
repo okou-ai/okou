@@ -91,6 +91,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -663,11 +664,38 @@ class OkouAppTest {
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose
-            .onNodeWithTag("chat_filter_heading")
+            .onNodeWithTag("chat_filter_heading_icon")
             .assertIsDisplayed()
-            .assert(hasText("Archived"))
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        compose.onNodeWithText("Back to Inbox").assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsEqualTo(18.dp)
+            .assertHeightIsEqualTo(18.dp)
+        val heading =
+            compose
+                .onNodeWithTag("chat_filter_heading")
+                .assertIsDisplayed()
+                .assert(hasText("Archived"))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val headingLayouts = mutableListOf<TextLayoutResult>()
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(headingLayouts))
+        }
+        val headingStyle = headingLayouts.single().layoutInput.style
+        assertEquals(16.sp, headingStyle.fontSize)
+        assertEquals(24.sp, headingStyle.lineHeight)
+        assertEquals(FontWeight.Normal, headingStyle.fontWeight)
+        val backToInbox = compose.onNodeWithText("Back to Inbox")
+        backToInbox.assertIsDisplayed().assertHasClickAction()
+        val backToInboxBounds = backToInbox.getUnclippedBoundsInRoot()
+        assertTrue(backToInboxBounds.bottom - backToInboxBounds.top >= 48.dp)
+        val backToInboxLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Back to Inbox", useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(backToInboxLayouts))
+        }
+        val backToInboxStyle = backToInboxLayouts.single().layoutInput.style
+        assertEquals(16.sp, backToInboxStyle.fontSize)
+        assertEquals(24.sp, backToInboxStyle.lineHeight)
+        assertEquals(FontWeight.Normal, backToInboxStyle.fontWeight)
         compose.onNodeWithText("New chat").assertIsDisplayed()
         compose
             .onNodeWithContentDescription("Filter")
@@ -675,6 +703,7 @@ class OkouAppTest {
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNode(hasText("Archived").and(isSelected())).assertIsDisplayed()
         compose.onNodeWithText("Inbox").performClick()
+        compose.onNodeWithTag("chat_filter_heading_icon").assertDoesNotExist()
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
         compose.onNodeWithText("Back to Inbox").assertDoesNotExist()
     }

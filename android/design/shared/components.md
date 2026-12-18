@@ -92,10 +92,12 @@ or override is recorded here or in
   padding.
 - **Buttons and chips:** Use Material 3 filled `Button` (primary),
   `OutlinedButton` (secondary with boundary), and `TextButton` (tertiary) with
-  library defaults. Trailing `View all` and `New` header `TextButton` controls
-  align their label with the `16dp` outer edge. Conversation follow-up chips
-  use outlined `SuggestionChip` with `4dp` vertical inner padding to fit one-
-  and two-line labels.
+  library defaults (except where a feature records a deliberate typography
+  override such as the chat-list `Back to Inbox` filter-header action).
+  Trailing `View all` and `New` header `TextButton` controls align their label
+  with the `16dp` outer edge. Conversation follow-up chips use outlined
+  `SuggestionChip` with `4dp` vertical inner padding to fit one- and two-line
+  labels.
 - **Detail layout and tabs:** Detail titles use `headlineSmall`; section
   headings and prose use `bodyLarge`. Anchor bottom action bars to the page
   surface with a `1dp` `OutlineVariant` divider (full content width in one

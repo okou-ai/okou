@@ -1452,7 +1452,8 @@ private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit)
                 Icon(
                     painterResource(filter.icon()),
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier =
+                        Modifier.size(ChatListLeadingIconSize).testTag("chat_filter_heading_icon"),
                     tint = colors.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(ChatListLeadingIconGap))
@@ -1460,7 +1461,7 @@ private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit)
                     stringResource(filter.label()),
                     Modifier.semantics { heading() }.testTag("chat_filter_heading"),
                     color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.bodyLarge,
                 )
             }
             WithButtonFocusOutline(colors.onSurface) {
@@ -1468,7 +1469,11 @@ private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit)
                     onClick = showInbox,
                     modifier = Modifier.widthIn(max = actionMaxWidth).heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.chat_back_to_inbox), textAlign = TextAlign.End)
+                    Text(
+                        stringResource(R.string.chat_back_to_inbox),
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
             }
         }
