@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.275.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.275.8...runner-rs-v0.275.9) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mitm-addon:** preserve upstream tls sni and target host on transparent reconnect ([#57516](https://github.com/okou-ai/okou/issues/57516)) ([42258c7](https://github.com/okou-ai/okou/commit/42258c7df2b5a1627ba5c22c4bff89c52983f996))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.275.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.275.7...runner-rs-v0.275.8) (2026-12-18)
 
 ### Release Dependencies

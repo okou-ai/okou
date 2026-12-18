@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1322.2](https://github.com/okou-ai/okou/compare/app-v0.1322.1...app-v0.1322.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **app:** wait for loaded presentation preview frames before repainting themes ([#57519](https://github.com/okou-ai/okou/issues/57519)) ([b03d550](https://github.com/okou-ai/okou/commit/b03d5508a287127a8de758b3df9d9ee016a72c10))
+* **connectors:** preserve manual secret spaces and expand web manual auth config ([#57488](https://github.com/okou-ai/okou/issues/57488)) ([2df8118](https://github.com/okou-ai/okou/commit/2df8118062f763ae48dfd3526f04768fc550243b))
+* **mail:** let users retry gmail draft reads after connection timeouts ([#57507](https://github.com/okou-ai/okou/issues/57507)) ([93de91b](https://github.com/okou-ai/okou/commit/93de91b73a6a11ffb32923dc7c62d2d74969d357))
+* **platform:** keep one live session output preview per thread ([#57536](https://github.com/okou-ai/okou/issues/57536)) ([f46273c](https://github.com/okou-ai/okou/commit/f46273c51c93dedac79a98790c3a165bed4f7a63))
+* **platform:** remove hardcoded pricing fallbacks in plan chooser ([#57504](https://github.com/okou-ai/okou/issues/57504)) ([1014a32](https://github.com/okou-ai/okou/commit/1014a32c7d820e9fefb189e40e8cf746720a1b89))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.69.0
+    * @okouai/connectors bumped to 3.34.1
+    * @okouai/core bumped to 8.995.0
+    * @okouai/ui bumped to 1.32.7
+
 ## [0.1322.1](https://github.com/okou-ai/okou/compare/app-v0.1322.0...app-v0.1322.1) (2026-12-18)
 
 
