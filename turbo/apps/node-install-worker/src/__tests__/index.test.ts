@@ -1,55 +1,87 @@
-import { describe, expect, it } from "vitest";
-import { handleRequest, type Env } from "../index";
+import { once } from "node:events";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import worker, { type Env } from "../index";
 
-const ORIGIN = "https://static.okou.io/node-updates/okou";
-const PROD_ENV: Env = {
-  NODE_UPDATES_ORIGIN: ORIGIN,
-  ALLOWED_HOSTNAME: "node.okou.ai",
-};
-
-interface RecordedRequest {
-  readonly url: string;
-  readonly init: RequestInit | undefined;
+interface UpstreamReply {
+  readonly status: number;
+  readonly body?: string;
+  readonly headers?: Record<string, string>;
 }
 
-function mockFetch(
-  responses: Record<string, () => Response | Promise<Response>>,
-) {
-  const calls: RecordedRequest[] = [];
-  const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    calls.push({ url, init });
-    const factory = responses[url];
-    if (!factory) {
-      return new Response(null, { status: 404 });
+interface RecordedUpstreamRequest {
+  readonly url: string;
+  readonly headers: IncomingHttpHeaders;
+}
+
+const activeServers: Server[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    activeServers.splice(0).map((server) => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }),
+  );
+});
+
+async function startUpstream(routes: Record<string, UpstreamReply>): Promise<{
+  readonly origin: string;
+  readonly requests: RecordedUpstreamRequest[];
+}> {
+  const requests: RecordedUpstreamRequest[] = [];
+  const server = createServer((req, res) => {
+    const pathname = req.url ?? "/";
+    requests.push({ url: pathname, headers: req.headers });
+    const match = routes[pathname];
+    if (!match) {
+      res.writeHead(404);
+      res.end();
+      return;
     }
-    return await factory();
-  }) as typeof fetch;
-  return { calls, impl };
+    res.writeHead(match.status, match.headers);
+    res.end(match.body ?? "");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  activeServers.push(server);
+  const address = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${address.port}/node-updates/okou`,
+    requests,
+  };
+}
+
+function prodEnv(origin: string): Env {
+  return {
+    NODE_UPDATES_ORIGIN: origin,
+    ALLOWED_HOSTNAME: "node.okou.ai",
+  };
 }
 
 describe("node-install-worker", () => {
   it("serves install.sh at / and /install.sh from R2 origin without forwarding client credentials", async () => {
-    const { calls, impl } = mockFetch({
-      [`${ORIGIN}/install.sh`]: () => {
-        return new Response("#!/bin/sh\necho okou-node\n", { status: 200 });
+    const upstream = await startUpstream({
+      "/node-updates/okou/install.sh": {
+        status: 200,
+        body: "#!/bin/sh\necho okou-node\n",
       },
     });
+    const env = prodEnv(upstream.origin);
 
-    const response = await handleRequest(
+    const response = await worker.fetch(
       new Request("https://node.okou.ai/", {
         headers: {
           Authorization: "Bearer secret",
           Cookie: "session=abc",
         },
       }),
-      PROD_ENV,
-      impl,
+      env,
     );
 
     expect(response.status).toBe(200);
@@ -60,17 +92,14 @@ describe("node-install-worker", () => {
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(await response.text()).toBe("#!/bin/sh\necho okou-node\n");
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe(`${ORIGIN}/install.sh`);
-    const forwardedHeaders = new Headers(calls[0]?.init?.headers);
-    expect(forwardedHeaders.get("Authorization")).toBeNull();
-    expect(forwardedHeaders.get("Cookie")).toBeNull();
-    expect(calls[0]?.init?.redirect).toBe("error");
+    expect(upstream.requests).toHaveLength(1);
+    expect(upstream.requests[0]?.url).toBe("/node-updates/okou/install.sh");
+    expect(upstream.requests[0]?.headers.authorization).toBeUndefined();
+    expect(upstream.requests[0]?.headers.cookie).toBeUndefined();
 
-    const headResponse = await handleRequest(
+    const headResponse = await worker.fetch(
       new Request("https://node.okou.ai/install.sh", { method: "HEAD" }),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(headResponse.status).toBe(200);
     expect(await headResponse.text()).toBe("");
@@ -82,26 +111,26 @@ describe("node-install-worker", () => {
       version: "1.28.0",
       pubDate: "2026-12-18T00:00:00.000Z",
     };
-    const { impl } = mockFetch({
-      [`${ORIGIN}/manifest.json`]: () => {
-        return new Response(JSON.stringify(manifestPayload), { status: 200 });
+    const upstream = await startUpstream({
+      "/node-updates/okou/manifest.json": {
+        status: 200,
+        body: JSON.stringify(manifestPayload),
       },
     });
+    const env = prodEnv(upstream.origin);
 
-    const compat = await handleRequest(
+    const compat = await worker.fetch(
       new Request("https://node.okou.ai/manifest"),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(compat.status).toBe(200);
     expect(compat.headers.get("Content-Type")).toBe("application/json");
     expect(compat.headers.get("Cache-Control")).toBe("public, max-age=60");
     expect(await compat.json()).toEqual({ "crates/okou-node": "1.28.0" });
 
-    const full = await handleRequest(
+    const full = await worker.fetch(
       new Request("https://node.okou.ai/manifest.json"),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(full.status).toBe(200);
     expect(full.headers.get("Cache-Control")).toBe("no-store");
@@ -109,49 +138,40 @@ describe("node-install-worker", () => {
   });
 
   it("rejects malformed upstream manifest with 502", async () => {
-    const { impl } = mockFetch({
-      [`${ORIGIN}/manifest.json`]: () => {
-        return new Response(
-          JSON.stringify({ schemaVersion: 1, version: "../bad" }),
-          {
-            status: 200,
-          },
-        );
+    const upstream = await startUpstream({
+      "/node-updates/okou/manifest.json": {
+        status: 200,
+        body: JSON.stringify({ schemaVersion: 1, version: "../bad" }),
       },
     });
 
-    const response = await handleRequest(
+    const response = await worker.fetch(
       new Request("https://node.okou.ai/manifest"),
-      PROD_ENV,
-      impl,
+      prodEnv(upstream.origin),
     );
     expect(response.status).toBe(502);
   });
 
   it("streams versioned release assets, checksums, and provenance with immutable caching", async () => {
-    const { calls, impl } = mockFetch({
-      [`${ORIGIN}/releases/v1.28.0/okou-node-linux-x86_64`]: () => {
-        return new Response("binary-bytes", { status: 200 });
+    const upstream = await startUpstream({
+      "/node-updates/okou/releases/v1.28.0/okou-node-linux-x86_64": {
+        status: 200,
+        body: "binary-bytes",
       },
-      [`${ORIGIN}/releases/v1.28.0/SHA256SUMS`]: () => {
-        return new Response("deadbeef  okou-node-linux-x86_64\n", {
-          status: 200,
-        });
+      "/node-updates/okou/releases/v1.28.0/SHA256SUMS": {
+        status: 200,
+        body: "deadbeef  okou-node-linux-x86_64\n",
       },
-      [`${ORIGIN}/releases/v1.28.0/provenance.sigstore.json`]: () => {
-        return new Response(
-          '{"mediaType":"application/vnd.dev.sigstore.bundle"}',
-          {
-            status: 200,
-          },
-        );
+      "/node-updates/okou/releases/v1.28.0/provenance.sigstore.json": {
+        status: 200,
+        body: '{"mediaType":"application/vnd.dev.sigstore.bundle"}',
       },
     });
+    const env = prodEnv(upstream.origin);
 
-    const binary = await handleRequest(
+    const binary = await worker.fetch(
       new Request("https://node.okou.ai/v1.28.0/okou-node-linux-x86_64"),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(binary.status).toBe(200);
     expect(binary.headers.get("Content-Type")).toBe("application/octet-stream");
@@ -160,97 +180,85 @@ describe("node-install-worker", () => {
     );
     expect(await binary.text()).toBe("binary-bytes");
 
-    const sums = await handleRequest(
+    const sums = await worker.fetch(
       new Request("https://node.okou.ai/v1.28.0/SHA256SUMS"),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(sums.status).toBe(200);
     expect(sums.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
 
-    const provenance = await handleRequest(
+    const provenance = await worker.fetch(
       new Request("https://node.okou.ai/v1.28.0/provenance.sigstore.json"),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(provenance.status).toBe(200);
     expect(provenance.headers.get("Content-Type")).toBe("application/json");
-    expect(calls).toHaveLength(3);
+    expect(upstream.requests).toHaveLength(3);
   });
 
   it("enforces hostname, method, query string, and path allowlists", async () => {
-    const { calls, impl } = mockFetch({});
+    const upstream = await startUpstream({});
+    const env = prodEnv(upstream.origin);
 
-    const wrongHost = await handleRequest(
-      new Request("https://other.example.com/"),
-      PROD_ENV,
-      impl,
-    );
-    expect(wrongHost.status).toBe(404);
+    expect(
+      (await worker.fetch(new Request("https://other.example.com/"), env))
+        .status,
+    ).toBe(404);
+    expect(
+      (await worker.fetch(new Request("https://node.okou.ai/?foo=bar"), env))
+        .status,
+    ).toBe(404);
 
-    const withQuery = await handleRequest(
-      new Request("https://node.okou.ai/?foo=bar"),
-      PROD_ENV,
-      impl,
-    );
-    expect(withQuery.status).toBe(404);
-
-    const post = await handleRequest(
+    const post = await worker.fetch(
       new Request("https://node.okou.ai/", { method: "POST" }),
-      PROD_ENV,
-      impl,
+      env,
     );
     expect(post.status).toBe(405);
     expect(post.headers.get("Allow")).toBe("GET, HEAD");
 
-    const unknownAsset = await handleRequest(
-      new Request("https://node.okou.ai/v1.28.0/unknown-binary"),
-      PROD_ENV,
-      impl,
-    );
-    expect(unknownAsset.status).toBe(404);
-    expect(calls).toHaveLength(0);
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://node.okou.ai/v1.28.0/unknown-binary"),
+          env,
+        )
+      ).status,
+    ).toBe(404);
+    expect(upstream.requests).toHaveLength(0);
   });
 
-  it("maps upstream 404 to 404 and upstream errors to 502", async () => {
-    const { impl } = mockFetch({
-      [`${ORIGIN}/releases/v1.28.0/SHA256SUMS`]: () => {
-        return new Response(null, { status: 404 });
-      },
-      [`${ORIGIN}/install.sh`]: () => {
-        return new Response(null, { status: 500 });
-      },
-      [`${ORIGIN}/manifest.json`]: () => {
-        throw new Error("network down");
+  it("maps upstream 404 to 404, rejects redirects and 5xx as 502, and fails fast without NODE_UPDATES_ORIGIN", async () => {
+    const upstream = await startUpstream({
+      "/node-updates/okou/releases/v1.28.0/SHA256SUMS": { status: 404 },
+      "/node-updates/okou/install.sh": { status: 500 },
+      "/node-updates/okou/manifest.json": {
+        status: 302,
+        headers: { Location: "https://github.com/okou-ai/okou" },
       },
     });
+    const env = prodEnv(upstream.origin);
 
     expect(
       (
-        await handleRequest(
+        await worker.fetch(
           new Request("https://node.okou.ai/v1.28.0/SHA256SUMS"),
-          PROD_ENV,
-          impl,
+          env,
         )
       ).status,
     ).toBe(404);
     expect(
-      (
-        await handleRequest(
-          new Request("https://node.okou.ai/"),
-          PROD_ENV,
-          impl,
-        )
-      ).status,
+      (await worker.fetch(new Request("https://node.okou.ai/"), env)).status,
     ).toBe(502);
     expect(
-      (
-        await handleRequest(
-          new Request("https://node.okou.ai/manifest"),
-          PROD_ENV,
-          impl,
-        )
-      ).status,
+      (await worker.fetch(new Request("https://node.okou.ai/manifest"), env))
+        .status,
     ).toBe(502);
+
+    await expect(
+      worker.fetch(new Request("https://node.okou.ai/"), {
+        NODE_UPDATES_ORIGIN: "   ",
+        ALLOWED_HOSTNAME: "node.okou.ai",
+      }),
+    ).rejects.toThrow("NODE_UPDATES_ORIGIN must be configured");
   });
 });

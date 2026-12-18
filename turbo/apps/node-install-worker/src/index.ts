@@ -1,9 +1,8 @@
 export interface Env {
-  readonly NODE_UPDATES_ORIGIN?: string;
+  readonly NODE_UPDATES_ORIGIN: string;
   readonly ALLOWED_HOSTNAME?: string;
 }
 
-const DEFAULT_ORIGIN = "https://static.okou.io/node-updates/okou";
 const SEMVER_PATTERN = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/u;
 const ASSET_PATTERN =
   /^\/v(\d{1,6}\.\d{1,6}\.\d{1,6})\/(SHA256SUMS|provenance\.sigstore\.json|okou-node-(?:darwin-(?:arm64|x86_64)|linux-(?:aarch64|x86_64)))$/u;
@@ -67,7 +66,6 @@ function buildResponse(
 async function fetchUpstream(
   url: string,
   cacheTtlSeconds: number,
-  fetchImpl: typeof fetch,
 ): Promise<Response | null> {
   const init: RequestInit = {
     method: "GET",
@@ -92,7 +90,7 @@ async function fetchUpstream(
     };
   }
   try {
-    return await fetchImpl(url, init);
+    return await fetch(url, init);
   } catch {
     return null;
   }
@@ -116,9 +114,8 @@ async function streamUpstream(
   cacheTtlSeconds: number,
   contentType: string,
   cacheControl: string,
-  fetchImpl: typeof fetch,
 ): Promise<Response> {
-  const upstream = await fetchUpstream(url, cacheTtlSeconds, fetchImpl);
+  const upstream = await fetchUpstream(url, cacheTtlSeconds);
   if (!upstream || upstream.status !== 200) {
     return mapUpstreamFailure(upstream);
   }
@@ -133,9 +130,8 @@ async function serveManifest(
   method: string,
   pathname: "/manifest" | "/manifest.json",
   origin: string,
-  fetchImpl: typeof fetch,
 ): Promise<Response> {
-  const upstream = await fetchUpstream(`${origin}/manifest.json`, 0, fetchImpl);
+  const upstream = await fetchUpstream(`${origin}/manifest.json`, 0);
   if (!upstream || upstream.status !== 200) {
     return mapUpstreamFailure(upstream);
   }
@@ -164,10 +160,17 @@ async function serveManifest(
   );
 }
 
+function resolveOrigin(env: Env): string {
+  const origin = env.NODE_UPDATES_ORIGIN.trim().replace(/\/+$/u, "");
+  if (origin.length === 0) {
+    throw new Error("NODE_UPDATES_ORIGIN must be configured");
+  }
+  return origin;
+}
+
 export async function handleRequest(
   request: Request,
   env: Env,
-  fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
   const url = new URL(request.url);
   if (env.ALLOWED_HOSTNAME && url.hostname !== env.ALLOWED_HOSTNAME) {
@@ -183,10 +186,7 @@ export async function handleRequest(
     });
   }
 
-  const origin = (env.NODE_UPDATES_ORIGIN ?? DEFAULT_ORIGIN).replace(
-    /\/+$/u,
-    "",
-  );
+  const origin = resolveOrigin(env);
   const { pathname } = url;
 
   if (pathname === "/" || pathname === "/install.sh") {
@@ -196,12 +196,11 @@ export async function handleRequest(
       300,
       "text/plain; charset=utf-8",
       "public, max-age=300",
-      fetchImpl,
     );
   }
 
   if (pathname === "/manifest" || pathname === "/manifest.json") {
-    return serveManifest(request.method, pathname, origin, fetchImpl);
+    return serveManifest(request.method, pathname, origin);
   }
 
   const assetMatch = ASSET_PATTERN.exec(pathname);
@@ -217,7 +216,6 @@ export async function handleRequest(
     3600,
     contentTypeForAsset(asset),
     "public, max-age=31536000, immutable",
-    fetchImpl,
   );
 }
 
