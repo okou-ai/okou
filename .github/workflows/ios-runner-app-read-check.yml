@@ -1,0 +1,117 @@
+name: One-time iOS runner access check
+on:
+  push:
+    branches: [ci/ios-simulator-app-read-20261218]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: >-
+      github.repository == 'okou-ai/okou' && github.repository_id == '1096175506' &&
+      github.actor_id == '1206841' && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Load only the reviewed key formatter from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4fc508bb95f1a7e682eefc51c31ed0a22e3cd1e4
+          persist-credentials: false
+          sparse-checkout: /.github/scripts/normalize-github-app-private-key.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Prepare the existing CI App for this job only
+        id: app
+        shell: bash
+        env:
+          APP_ID: ${{ vars.OKOU_CI_APP_ID }}
+          SOURCE_PRIVATE_KEY_PEM: ${{ secrets.OKOU_CI_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_ID" =~ ^[1-9][0-9]*$ ]]
+          key="$(printf '%s' "$SOURCE_PRIVATE_KEY_PEM" | bash .github/scripts/normalize-github-app-private-key.sh)"
+          printf '::add-mask::%s\n' "$key"
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+
+      - name: Request a read-only installation token for this repository only
+        id: inventory
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.OKOU_CI_APP_ID }}
+          private-key: ${{ steps.app.outputs.key }}
+          owner: okou-ai
+          repositories: okou
+          permission-administration: read
+
+      - name: Check the same runner inventory used by the selector
+        shell: python
+        env:
+          INVENTORY_TOKEN: ${{ steps.inventory.outputs.token }}
+        run: |
+          import json, os
+          from http.client import HTTPSConnection
+
+          token = os.environ.pop("INVENTORY_TOKEN")
+          if not token:
+              raise SystemExit("Missing installation token")
+          conn = HTTPSConnection("api.github.com", timeout=10)
+          conn.request("GET", "/repos/okou-ai/okou/actions/runners?per_page=100", headers={
+              "User-Agent": "okou-ios-runner-check",
+              "Authorization": "Bearer " + token,
+              "Accept": "application/vnd.github+json",
+          })
+          response = conn.getresponse()
+          print(f"Runner inventory HTTP {response.status}")
+          if response.status != 200:
+              raise SystemExit("Cannot read runner inventory")
+          page = json.load(response)
+          conn.close()
+          matches = [r for r in page["runners"] if any(
+              t["name"].lower() == "sea-mini-1" for t in r["labels"])]
+          if len(page["runners"]) != page["total_count"] or len(matches) != 1:
+              raise SystemExit("Incomplete inventory or ambiguous label")
+          runner = matches[0]
+          labels = [t["name"].lower() for t in runner["labels"]]
+          if (runner["id"] != 21 or runner["name"] != "sea-mini-1" or runner["os"] != "macOS"
+                  or sorted(labels) != ["arm64", "macos", "sea-mini-1", "self-hosted"]):
+              raise SystemExit("Unexpected runner identity")
+          print("Verified unique target. Online:", runner["status"] == "online", "Busy:", runner["busy"] is True)
+
+      - name: If issuance failed, distinguish repository access from permission scope
+        if: failure() && steps.inventory.outcome == 'failure'
+        shell: bash
+        env:
+          APP_ID: ${{ vars.OKOU_CI_APP_ID }}
+          APP_KEY: ${{ steps.app.outputs.key }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { sign } from "node:crypto";
+          const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+          const now = Math.floor(Date.now() / 1000);
+          const claims = { iss: process.env.APP_ID, iat: now - 60, exp: now + 90 };
+          const payload = encode({ alg: "RS256", typ: "JWT" }) + "." + encode(claims);
+          const key = process.env.APP_KEY.replaceAll("\\n", "\n");
+          const signature = sign("RSA-SHA256", Buffer.from(payload), key).toString("base64url");
+          const authorization = "Bearer " + payload + "." + signature;
+          async function check(label, path) {
+            const result = await fetch("https://api.github.com" + path, {
+              headers: { authorization, "User-Agent": "okou-ios-runner-check" },
+              redirect: "error", signal: AbortSignal.timeout(10000)
+            });
+            console.log(label, "HTTP", result.status);
+            if (!result.ok) return result.status;
+            const body = await result.json();
+            const canRead = ["read", "write"].includes(body.permissions?.administration);
+            console.log(label, "administration read available:", canRead);
+            if (label !== "App") console.log(label, "suspended:", Boolean(body.suspended_at));
+            return result.status;
+          }
+          if (await check("App", "/app") === 200) {
+            if (await check("Repository installation", "/repos/okou-ai/okou/installation") === 404) {
+              await check("Organization installation", "/orgs/okou-ai/installation");
+            }
+          }
+          NODE
