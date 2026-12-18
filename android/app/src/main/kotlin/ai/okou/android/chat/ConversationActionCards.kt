@@ -191,6 +191,7 @@ internal class ConnectorCardStores(
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     onPermissionsChanged: (String) -> Unit = {},
     monotonicClock: TimeSource = TimeSource.Monotonic,
+    authorized: () -> Boolean = { true },
 ) {
     private val claims = ConnectorCardClaims()
     val policy =
@@ -223,6 +224,7 @@ internal class ConnectorCardStores(
             history,
             monotonicClock,
             claims,
+            authorized,
         )
 }
 
@@ -513,6 +515,7 @@ private constructor(
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (ConnectorTarget, String?) -> Unit,
+            authorized: () -> Boolean = { true },
             recovery: AssistantRecoveryModel? = null,
             composer: ChatComposerModel? = null,
             clock: Clock = Clock.System,
@@ -554,6 +557,7 @@ private constructor(
                                     )
                                 },
                                 onConnectorChanged = onConnectorChanged,
+                                authorized = authorized,
                             )
                         },
                     browserAuthorizations =

@@ -1,0 +1,564 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_DEVICE_ACCOUNT
+import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
+import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.jsonResponse
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorAuthorizationRetryAndFencingTest {
+    private val customId = "44444444-4444-4444-8444-444444444444"
+    private val customConnectionId = "55555555-5555-4555-8555-555555555555"
+
+    private class CountingIoDispatcher : CoroutineDispatcher() {
+        val stepDone = Channel<Unit>(Channel.UNLIMITED)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            Dispatchers.IO.dispatch(context) {
+                try {
+                    block.run()
+                } finally {
+                    stepDone.trySend(Unit)
+                }
+            }
+        }
+    }
+
+    private suspend fun TestScope.withVirtualModel(
+        slug: String,
+        includeGrantExamples: Boolean = false,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+        wallClock: Clock = Clock.System,
+        configure: (ConnectorApiFixture) -> Unit = {},
+        block: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ConnectorApiFixture(
+                    includeGrantExamples = includeGrantExamples,
+                    dispatcher = dispatcher,
+                )
+                .use { fixture ->
+                    configure(fixture)
+                    val model =
+                        ViewModelProvider.create(
+                                store,
+                                viewModelFactory {
+                                    initializer {
+                                        ConnectorModel(
+                                            fixture.service,
+                                            authorized = { true },
+                                            clock = testTimeSource,
+                                            snapshotClock = testTimeSource,
+                                            wallClock = wallClock,
+                                        ) {
+                                            throw AssertionError("Unexpected session failure", it)
+                                        }
+                                    }
+                                },
+                            )[ConnectorModel::class]
+                    val modelJob = model.viewModelScope.coroutineContext.job
+                    try {
+                        model.setOpen(true)
+                        model.select(slug)
+                        model.uiState.first {
+                            it.slug == slug && it.detail.data != null && it.accounts.data != null
+                        }
+                        runCurrent()
+                        block(fixture, model)
+                    } finally {
+                        store.clear()
+                        withContext(NonCancellable) { modelJob.join() }
+                    }
+                }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun builtInVerificationUsesContinuousRetryDelaysAndHonorsRetryAfterWithoutAdvancingIndex() =
+        runTest(timeout = 15.seconds) {
+            withVirtualModel("gmail") { fixture, model ->
+                val attempts = AtomicInteger()
+                fixture.oauthCompletionHandler = {
+                    when (attempts.incrementAndGet()) {
+                        1 -> MockResponse().setResponseCode(429).setHeader("Retry-After", 10)
+                        2,
+                        3,
+                        4 -> MockResponse().setResponseCode(503)
+                        else -> {
+                            fixture.authorizeGmail()
+                            null
+                        }
+                    }
+                }
+                model.startAuthorization(null, "oauth", emptyMap())
+                model.uiState.first {
+                    it.action?.busy == false &&
+                        it.action.authorization is ConnectorAuthorization.Browser
+                }
+                model.openBrowser { true }
+                model.checkAuthorization()
+                model.uiState.first {
+                    attempts.get() == 1 &&
+                        it.action?.busy == false &&
+                        it.action.problem == ConnectorProblem.VerificationPending
+                }
+                runCurrent()
+
+                // Retry-After: 10s must govern the first retry without advancing the backoff index.
+                advanceTimeBy(9_999)
+                runCurrent()
+                assertEquals(1, attempts.get())
+                advanceTimeBy(1)
+                runCurrent()
+                model.uiState.first { attempts.get() == 2 && it.action?.busy == false }
+                runCurrent()
+
+                // Subsequent retries without Retry-After follow continuousRetryDelays (3s, 3s, 6s).
+                for ((expectedAttempt, waitMillis) in listOf(3 to 3_000L, 4 to 3_000L)) {
+                    advanceTimeBy(waitMillis - 1)
+                    runCurrent()
+                    assertEquals(expectedAttempt - 1, attempts.get())
+                    advanceTimeBy(1)
+                    runCurrent()
+                    model.uiState.first {
+                        attempts.get() == expectedAttempt && it.action?.busy == false
+                    }
+                    runCurrent()
+                }
+
+                advanceTimeBy(5_999)
+                runCurrent()
+                assertEquals(4, attempts.get())
+                advanceTimeBy(1)
+                runCurrent()
+                val authorized =
+                    model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
+                assertEquals(5, attempts.get())
+            }
+        }
+
+    @Test
+    fun devicePollHonorsRetryAfterOn429And503WithoutOverwritingSteadyInterval() =
+        runTest(timeout = 15.seconds) {
+            val io = CountingIoDispatcher()
+            val pollTimes = Channel<Long>(Channel.UNLIMITED)
+            try {
+                withVirtualModel(
+                    CONNECTOR_DEVICE_EXAMPLE,
+                    includeGrantExamples = true,
+                    dispatcher = io,
+                    configure = {
+                        it.devicePollInterval = 2
+                        it.deviceExpiresIn = 60
+                        it.devicePollStatus = "complete"
+                    },
+                ) { fixture, model ->
+                    fixture.devicePollHandler = { attempt ->
+                        pollTimes.trySend(testScheduler.currentTime)
+                        when (attempt) {
+                            1 -> MockResponse().setResponseCode(429).setHeader("Retry-After", 9)
+                            2 -> jsonResponse("""{"status":"pending","interval":2}""")
+                            3 -> MockResponse().setResponseCode(503).setHeader("Retry-After", 7)
+                            else -> null
+                        }
+                    }
+                    model.startAuthorization(null, "device-auth", emptyMap())
+                    model.uiState.first {
+                        it.action?.busy == false &&
+                            it.action.authorization is ConnectorAuthorization.Device
+                    }
+                    model.openBrowser { true }
+                    runCurrent()
+
+                    suspend fun expectPollAfter(waitMillis: Long, expectedTime: Long) {
+                        while (io.stepDone.tryReceive().isSuccess) {}
+                        advanceTimeBy(waitMillis - 1)
+                        runCurrent()
+                        assertNull(pollTimes.tryReceive().getOrNull())
+                        advanceTimeBy(1)
+                        runCurrent()
+                        assertEquals(expectedTime, pollTimes.receive())
+                        repeat(2) { io.stepDone.receive() }
+                        runCurrent()
+                    }
+
+                    expectPollAfter(2_000L, 2_000L)
+                    expectPollAfter(9_000L, 11_000L)
+                    expectPollAfter(2_000L, 13_000L)
+
+                    advanceTimeBy(6_999)
+                    runCurrent()
+                    assertNull(pollTimes.tryReceive().getOrNull())
+                    advanceTimeBy(1)
+                    runCurrent()
+                    assertEquals(20_000L, pollTimes.receive())
+                    val authorized =
+                        model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                    assertEquals(CONNECTOR_DEVICE_ACCOUNT, authorized.action?.target?.connectionId)
+                }
+            } finally {
+                pollTimes.close()
+                io.stepDone.close()
+            }
+        }
+
+    @Test
+    fun builtInReceiptReadbackIncompatibleResponseClearsReconcilingWithoutLooping() =
+        runTest(timeout = 15.seconds) {
+            withVirtualModel("gmail") { fixture, model ->
+                model.startAuthorization(null, "oauth", emptyMap())
+                model.uiState.first {
+                    it.action?.busy == false &&
+                        it.action.authorization is ConnectorAuthorization.Browser
+                }
+                model.openBrowser { true }
+                fixture.authorizeGmail()
+                val accountReads = AtomicInteger()
+                fixture.accountListHandler = {
+                    accountReads.incrementAndGet()
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("not-json")
+                }
+
+                model.checkAuthorization()
+                val settled =
+                    model.uiState.first {
+                        accountReads.get() == 1 &&
+                            it.action?.busy == false &&
+                            it.action.problem != null
+                    }
+                assertNull(settled.action?.authorization)
+                assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled.action?.problem)
+
+                advanceTimeBy(60_000)
+                runCurrent()
+                assertEquals(1, accountReads.get())
+            }
+        }
+
+    @Test
+    fun customAuthorizationUsesContinuousRetryDelaysAndHonorsRetryAfter() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            try {
+                val completionAttempts = AtomicInteger()
+                MockWebServer().use { server ->
+                    server.dispatcher =
+                        object : Dispatcher() {
+                            override fun dispatch(request: RecordedRequest): MockResponse {
+                                val path = checkNotNull(request.requestUrl).encodedPath
+                                return when {
+                                    path == "/api/custom-connectors/$customId/oauth2/start" ->
+                                        jsonResponse(
+                                            """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
+                                        )
+                                    path == "/api/connector-accounts/oauth-completions/attempt-1" ->
+                                        when (completionAttempts.incrementAndGet()) {
+                                            1 ->
+                                                MockResponse()
+                                                    .setResponseCode(429)
+                                                    .setHeader("Retry-After", 10)
+                                            2,
+                                            3,
+                                            4 -> MockResponse().setResponseCode(503)
+                                            else ->
+                                                jsonResponse(
+                                                    """{"connectionId":"$customConnectionId"}""",
+                                                )
+                                        }
+                                    path == "/api/connector-accounts/$customConnectionId" ->
+                                        jsonResponse(customAccountJson())
+                                    else -> MockResponse().setResponseCode(404)
+                                }
+                            }
+                        }
+                    server.start()
+                    ApiTransport(
+                            server.url("/"),
+                            { "fixture-token" },
+                            version = "1.0.0",
+                            allowLoopbackCleartext = true,
+                        )
+                        .use { transport ->
+                            val auth =
+                                CustomConnectorAuthorization(
+                                    ConnectorService(transport) {},
+                                    backgroundScope,
+                                    onSessionFailure = { throw AssertionError(it) },
+                                    clock = testTimeSource,
+                                )
+                            auth.open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
+                            auth.startOAuth()
+                            auth.state.first {
+                                it?.busy == false &&
+                                    it.step is CustomConnectorAuthorizationStep.Browser
+                            }
+                            auth.openBrowser { true }
+                            auth.checkAuthorization()
+                            auth.state.first {
+                                completionAttempts.get() == 1 &&
+                                    it?.busy == false &&
+                                    it.problem == ConnectorProblem.VerificationPending
+                            }
+                            runCurrent()
+
+                            advanceTimeBy(9_999)
+                            runCurrent()
+                            assertEquals(1, completionAttempts.get())
+                            advanceTimeBy(1)
+                            runCurrent()
+                            auth.state.first {
+                                completionAttempts.get() == 2 && it?.busy == false
+                            }
+                            runCurrent()
+
+                            for ((expected, waitMillis) in listOf(3 to 3_000L, 4 to 3_000L)) {
+                                advanceTimeBy(waitMillis - 1)
+                                runCurrent()
+                                assertEquals(expected - 1, completionAttempts.get())
+                                advanceTimeBy(1)
+                                runCurrent()
+                                auth.state.first {
+                                    completionAttempts.get() == expected && it?.busy == false
+                                }
+                                runCurrent()
+                            }
+
+                            advanceTimeBy(5_999)
+                            runCurrent()
+                            assertEquals(4, completionAttempts.get())
+                            advanceTimeBy(1)
+                            runCurrent()
+                            val confirmed = auth.state.first { it?.authorizedConnectionId != null }
+                            assertEquals(customConnectionId, confirmed?.authorizedConnectionId)
+                            assertEquals(5, completionAttempts.get())
+                        }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun customAuthorizationFencesUnauthorizedAndWorkspaceSessionFailures() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            try {
+                val readbackStatus = AtomicInteger(401)
+                val readbackCount = AtomicInteger()
+                MockWebServer().use { server ->
+                    server.dispatcher =
+                        object : Dispatcher() {
+                            override fun dispatch(request: RecordedRequest): MockResponse {
+                                val path = checkNotNull(request.requestUrl).encodedPath
+                                return when (path) {
+                                    "/api/custom-connectors/$customId/values" ->
+                                        jsonResponse(
+                                            """{"id":"$customId","slug":"_crm","displayName":"CRM","iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"connectionId":"$customConnectionId"}""",
+                                        )
+                                    "/api/connector-accounts/$customConnectionId" -> {
+                                        readbackCount.incrementAndGet()
+                                        when (val code = readbackStatus.get()) {
+                                            426 ->
+                                                MockResponse()
+                                                    .setResponseCode(426)
+                                                    .setHeader("Content-Type", "application/json")
+                                                    .setBody(
+                                                        """{"error":{"code":"upgrade_required","minimumSupportedVersion":"9.9.9"}}""",
+                                                    )
+                                            else -> MockResponse().setResponseCode(code)
+                                        }
+                                    }
+                                    else -> MockResponse().setResponseCode(404)
+                                }
+                            }
+                        }
+                    server.start()
+                    val manual = customConnector(CustomConnectorAuthMode.Manual)
+                    val values = mapOf("api_token" to "secret-value")
+
+                    // 1. Unauthorized session prevents opening and clears on 401 session failure.
+                    ApiTransport(
+                            server.url("/"),
+                            { "fixture-token" },
+                            version = "1.0.0",
+                            allowLoopbackCleartext = true,
+                        )
+                        .use { transport ->
+                            var authorized = false
+                            val sessionFailures = mutableListOf<ApiFailure>()
+                            val auth =
+                                CustomConnectorAuthorization(
+                                    ConnectorService(transport) {},
+                                    backgroundScope,
+                                    onSessionFailure = {
+                                        sessionFailures += it
+                                        authorized = false
+                                    },
+                                    clock = testTimeSource,
+                                    authorized = { authorized },
+                                )
+                            auth.open(manual, null, null)
+                            assertNull(auth.state.value)
+
+                            authorized = true
+                            auth.open(manual, null, null)
+                            auth.submitValues(values)
+                            auth.state.first { it == null }
+                            assertEquals(1, sessionFailures.size)
+                            advanceTimeBy(60_000)
+                            runCurrent()
+                            assertEquals(1, readbackCount.get())
+                        }
+
+                    // 2. UpdateRequired (426) is definitive even if onSessionFailure does not
+                    // cancel scope or revoke authorized().
+                    readbackStatus.set(426)
+                    readbackCount.set(0)
+                    ApiTransport(
+                            server.url("/"),
+                            { "fixture-token" },
+                            version = "1.0.0",
+                            allowLoopbackCleartext = true,
+                        )
+                        .use { transport ->
+                            val sessionFailures = mutableListOf<ApiFailure>()
+                            val auth =
+                                CustomConnectorAuthorization(
+                                    ConnectorService(transport) {},
+                                    backgroundScope,
+                                    onSessionFailure = { sessionFailures += it },
+                                    clock = testTimeSource,
+                                    authorized = { true },
+                                )
+                            auth.open(manual, null, null)
+                            auth.submitValues(values)
+                            val settled =
+                                auth.state.first {
+                                    it != null && !it.busy && it.problem != null
+                                }
+                            assertTrue(sessionFailures.single() is ApiFailure.UpdateRequired)
+                            assertNull(settled?.step)
+                            assertFalse(settled?.reconciling == true)
+                            assertEquals(ConnectorProblem.Failed, settled?.problem)
+
+                            advanceTimeBy(60_000)
+                            runCurrent()
+                            assertEquals(1, readbackCount.get())
+                        }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun connectorModelWallClockControlsPermissionsAndHasPendingPermissionChanges() =
+        runTest(timeout = 15.seconds) {
+            val permission = "读取日历与日程"
+            val base = Clock.System.now() + 10.days
+            var fakeNow = base
+            val wallClock =
+                object : Clock {
+                    override fun now(): Instant = fakeNow
+                }
+            withVirtualModel(
+                CONNECTOR_CALENDAR,
+                wallClock = wallClock,
+                configure = {
+                    it.setFirewallGrant(CONNECTOR_CALENDAR, permission, "allow", base + 1.hours)
+                },
+            ) { _, model ->
+                model.showPermissions()
+                model.uiState.first {
+                    it.slug == CONNECTOR_CALENDAR &&
+                        it.permissions.data != null &&
+                        it.permissionGrants.data != null
+                }
+                model.editPermissions(listOf(permission), ConnectorFirewallChoice.Ask)
+                assertTrue(model.hasPendingPermissionChanges())
+
+                // Advancing the injected wallClock past the grant expiry causes the grant to
+                // fall back to the Ask default even though Clock.System.now() is 10 days earlier.
+                fakeNow = base + 2.hours
+                assertFalse(model.hasPendingPermissionChanges())
+                model.editPermissions(listOf(permission), ConnectorFirewallChoice.Ask)
+                assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
+            }
+        }
+
+    private fun customConnector(mode: CustomConnectorAuthMode) =
+        CustomConnectorDefinition(
+            id = customId,
+            slug = "_crm",
+            displayName = "CRM",
+            iconDataUrl = null,
+            authMode = mode,
+            fields =
+                if (mode == CustomConnectorAuthMode.Manual) {
+                    listOf(
+                        CustomConnectorField(
+                            key = "api_token",
+                            label = "API Token",
+                            kind = CustomConnectorFieldKind.Secret,
+                            required = true,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
+            integrationManaged = false,
+            managedStatus = null,
+        )
+
+    private fun customAccountJson(): String =
+        """{"id":"$customConnectionId","target":{"kind":"custom","customConnectorId":"$customId"},"authMethod":"oauth","displayName":"CRM","isDefault":true,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"connected","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[],"configuredFieldKeys":[]}"""
+}

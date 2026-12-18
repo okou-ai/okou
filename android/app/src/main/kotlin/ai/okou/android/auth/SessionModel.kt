@@ -1122,6 +1122,7 @@ class SessionModel(
                         onConnectorChanged = { target, connectionId ->
                             entries.connectors?.invalidateExternalChange(target, connectionId)
                         },
+                        authorized = { current(ticket, snapshot) },
                         recovery = recovery,
                         composer = composer,
                     )

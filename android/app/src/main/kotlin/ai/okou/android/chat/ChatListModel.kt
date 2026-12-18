@@ -693,6 +693,7 @@ class ChatListModel(
             onFailure,
             dispatcher,
             monotonicMillis,
+            wallMillis,
             onUnavailable = history::forgetWarmedHistory,
         )
     val updates =

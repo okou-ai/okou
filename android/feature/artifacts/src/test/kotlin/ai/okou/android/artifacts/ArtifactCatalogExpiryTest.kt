@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -345,6 +346,64 @@ class ArtifactCatalogExpiryTest {
                 } finally {
                     release.countDown()
                     started.close()
+                }
+            }
+        }
+
+    @Test
+    fun relatedChatsAndPreviewReadsRecordStartFromInjectedSnapshotClock() =
+        runTest(timeout = 15.seconds) {
+            withCatalogModel { api, model, clock ->
+                val chatQuery = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                val previewId = "10000000-1000-4000-8000-000000000099"
+                val relationsStarted = Channel<Unit>(2)
+                val releaseRelations = CountDownLatch(1)
+                val previewStarted = Channel<Unit>(1)
+                val releasePreview = CountDownLatch(1)
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog" ->
+                            artifactJsonResponse(singleArtifactCatalog(previewId))
+                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children" -> {
+                            relationsStarted.trySend(Unit)
+                            check(releaseRelations.await(8, TimeUnit.SECONDS))
+                            artifactJsonResponse("""{"items":[]}""")
+                        }
+                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications" ->
+                            artifactJsonResponse("""{"items":[]}""")
+                        "/api/artifacts/catalog/$previewId" -> {
+                            previewStarted.trySend(Unit)
+                            check(releasePreview.await(8, TimeUnit.SECONDS))
+                            artifactJsonResponse(
+                                """{"id":"$previewId","title":"Spec","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null}""",
+                            )
+                        }
+                        else -> null
+                    }
+                }
+                try {
+                    model.setActive(true, chatQuery)
+                    relationsStarted.receive()
+                    runCurrent()
+                    val relatedStart =
+                        checkNotNull(model.observeCatalog(chatQuery).value.relatedChats.readStart)
+                    assertEquals(Duration.ZERO, relatedStart.elapsedNow())
+                    clock += 5.seconds
+                    assertEquals(5.seconds, relatedStart.elapsedNow())
+
+                    model.select(previewId)
+                    previewStarted.receive()
+                    runCurrent()
+                    val previewStart =
+                        checkNotNull(model.observePreview(previewId).value?.readStartedAt)
+                    assertEquals(Duration.ZERO, previewStart.elapsedNow())
+                    clock += 7.seconds
+                    assertEquals(7.seconds, previewStart.elapsedNow())
+                } finally {
+                    releaseRelations.countDown()
+                    releasePreview.countDown()
+                    relationsStarted.close()
+                    previewStarted.close()
                 }
             }
         }

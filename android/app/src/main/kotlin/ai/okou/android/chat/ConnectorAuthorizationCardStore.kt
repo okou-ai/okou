@@ -39,6 +39,7 @@ internal class ConnectorAuthorizationCardStore(
     history: StateFlow<ConversationUiState>? = null,
     monotonicClock: TimeSource = TimeSource.Monotonic,
     claims: ConnectorCardClaims = ConnectorCardClaims(),
+    authorized: () -> Boolean = { true },
 ) {
     private val book =
         ConnectorCardBook<Entry>(
@@ -59,7 +60,7 @@ internal class ConnectorAuthorizationCardStore(
         get() = overlayAuthorization.connector
 
     internal val customAuthorization =
-        CustomConnectorAuthorization(service, scope, book::report, monotonicClock)
+        CustomConnectorAuthorization(service, scope, book::report, monotonicClock, authorized)
 
     sealed interface Review {
         data class Builtin(

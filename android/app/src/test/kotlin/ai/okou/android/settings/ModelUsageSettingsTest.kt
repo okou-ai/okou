@@ -344,4 +344,43 @@ class ModelUsageSettingsTest {
             release.complete(Unit)
         }
     }
+
+    @Test
+    fun http403EvictsAllCachedRangeSnapshotsWithoutRefreshFailure() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            val model =
+                ModelUsageSettings(
+                    backgroundScope,
+                    api.service,
+                    { true },
+                    {},
+                    {},
+                    clock = TestTimeSource(),
+                )
+            model.show("UTC")
+            model.state.first { it.data.value != null }
+            model.selectRange(ModelUsageRange.Last7Days)
+            model.state.first {
+                it.selectedRange == ModelUsageRange.Last7Days && it.data.value != null
+            }
+
+            fixture.modelUsageStatus = 403
+            model.setForeground(false)
+            model.setForeground(true)
+            val denied = model.state.first { it.data.unavailable && !it.data.refreshing }
+            assertEquals(ModelUsageRange.Last7Days, denied.selectedRange)
+            assertNull(denied.data.value)
+            assertTrue(denied.data.initialFailure)
+            assertNull(denied.data.refreshFailure)
+
+            fixture.modelUsageStatus = 400
+            model.selectRange(ModelUsageRange.Today)
+            assertNull(model.state.value.data.value)
+            val todayFailed = model.state.first { it.data.unavailable && !it.data.refreshing }
+            assertNull(todayFailed.data.value)
+            assertTrue(todayFailed.data.initialFailure)
+            assertNull(todayFailed.data.refreshFailure)
+        }
+    }
 }

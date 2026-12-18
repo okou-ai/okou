@@ -1,8 +1,12 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.continuousRetryDelayMillis
+import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -119,8 +123,7 @@ internal class ConnectorAuthorizationController(
                 when {
                     error is ApiFailure.Http && error.status == 404 ->
                         target.connectionId?.let { cancelPolicyAccount(target.target, it) }
-                    error.hasUncertainResponse() && !error.connectionFailed() ->
-                        cancelPendingPolicy(target, result)
+                    error.hasUncertainResponse() -> cancelPendingPolicy(target, result)
                 }
                 throw error
             }
@@ -255,9 +258,12 @@ internal class ConnectorAuthorizationController(
                 return@launchTracked
             }
             var interval = step.interval
+            var nextWaitOverride: Duration? = null
             var outcomeUncertain = false
             while (authorized() && !deadline.hasPassedNow()) {
-                delay(minOf(interval.coerceAtLeast(1.seconds), -deadline.elapsedNow()))
+                val plannedWait = nextWaitOverride ?: interval.coerceAtLeast(1.seconds)
+                nextWaitOverride = null
+                delay(minOf(plannedWait, -deadline.elapsedNow()))
                 if (!authorized() || deadline.hasPassedNow()) break
                 try {
                     when (val result = service.pollDevice(slug, step)) {
@@ -275,13 +281,19 @@ internal class ConnectorAuthorizationController(
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     reportSessionFailure(error, coroutineContext.job)
-                    if (!error.hasUncertainResponse()) {
+                    if (!authorized()) return@launchTracked
+                    if (!error.isTransientApiFailure()) {
                         if (outcomeUncertain) break
                         endDeviceAuthorization(step, ConnectorProblem.DeviceAuthorizationFailed)
                         return@launchTracked
                     }
-                    outcomeUncertain = outcomeUncertain || !error.connectionFailed()
-                    interval = maxOf(interval, 5.seconds)
+                    outcomeUncertain = outcomeUncertain || error.hasUncertainResponse()
+                    val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())?.milliseconds
+                    if (retryAfter != null) {
+                        nextWaitOverride = retryAfter
+                    } else {
+                        interval = maxOf(interval, 5.seconds)
+                    }
                 }
             }
             if (!authorized()) return@launchTracked
@@ -363,7 +375,7 @@ internal class ConnectorAuthorizationController(
 
     fun checkAuthorization() {
         val action = mutableState.value.action ?: return
-        if (!isOpen() || action.busy || actionJob?.isActive == true) return
+        if (!authorized() || !isOpen() || action.busy || actionJob?.isActive == true) return
         when (val step = action.authorization) {
             is ConnectorAuthorization.Receipt ->
                 runAction(action) { finishAuthorization(action.target, step.connectionId) }
@@ -547,23 +559,20 @@ internal class ConnectorAuthorizationController(
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 reportSessionFailure(error, coroutineContext.job)
-                val overrideProblem = if (authorized()) customFailure(error) else null
-                val definitive =
-                    error is ApiFailure.Http &&
-                        error.status in 400..499 &&
-                        error.status != 408 &&
-                        error.status != 429
+                if (!authorized()) return@launchTracked
+                val overrideProblem = customFailure(error)
+                val definitive = error.isDefinitiveAuthorizationFailure()
                 val connectionFailed = error.connectionFailed()
                 val uncertain = error.hasUncertainResponse()
-                val throttled = error is ApiFailure.Http && error.status == 429
-                val canRetryBrowserReceipt = (uncertain || throttled) && !authorizationExpired()
+                val canRetryBrowserReceipt =
+                    error.isTransientApiFailure() && !authorizationExpired()
                 retryAfterDelayMillis(error.retryAfterSeconds())?.let {
                     verificationNotBefore = clock.markNow() + it.milliseconds
                 }
                 updateAction {
                     val checkExternalSession =
                         it.authorization is ConnectorAuthorization.External &&
-                            (action.awaitingExternalReceipt || uncertain && !connectionFailed)
+                            (action.awaitingExternalReceipt || uncertain)
                     val verifying =
                         !definitive &&
                             (it.reconciling ||
@@ -579,7 +588,7 @@ internal class ConnectorAuthorizationController(
                                         ConnectorProblem.VerificationNetwork
                                     verifying -> ConnectorProblem.VerificationPending
                                     connectionFailed -> ConnectorProblem.Network
-                                    mayAuthorize && uncertain ->
+                                    (mayAuthorize || it.reconciling) && uncertain ->
                                         ConnectorProblem.AuthorizationUnconfirmed
                                     else -> ConnectorProblem.Failed
                                 },
@@ -657,10 +666,8 @@ internal class ConnectorAuthorizationController(
         if (verificationJob?.isActive == true) return true
         val wait =
             verificationNotBefore?.let { -it.elapsedNow() }
-                ?: when (verificationFailures++) {
-                    0 -> 2.seconds
-                    1 -> 8.seconds
-                    else -> 30.seconds
+                ?: continuousRetryDelayMillis(verificationFailures).milliseconds.also {
+                    verificationFailures = nextContinuousRetryIndex(verificationFailures, null)
                 }
         val completingAction = actionJob
         reads.launchTracked({ verificationJob = it }) {
@@ -668,7 +675,7 @@ internal class ConnectorAuthorizationController(
             // Retry-After can be zero while the current action is still unwinding.
             completingAction?.join()
             if (verificationJob === coroutineContext.job) verificationJob = null
-            if (isOpen() && isForeground()) checkAuthorization()
+            if (authorized() && isOpen() && isForeground()) checkAuthorization()
         }
         return true
     }
