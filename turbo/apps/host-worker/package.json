@@ -1,6 +1,6 @@
 {
   "name": "@okouai/host-worker",
-  "version": "1.12.101",
+  "version": "1.12.102",
   "private": true,
   "type": "module",
   "scripts": {

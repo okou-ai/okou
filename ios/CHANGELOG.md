@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.109.0](https://github.com/okou-ai/okou/compare/ios-v0.108.1...ios-v0.109.0) (2026-12-18)
+
+
+### Features
+
+* **ios:** receive attachments from the system share sheet ([#57262](https://github.com/okou-ai/okou/issues/57262)) ([dcee25c](https://github.com/okou-ai/okou/commit/dcee25c64b8415ea7afe2dfec1e4980ce38caaa1))
+
 ## [0.108.1](https://github.com/okou-ai/okou/compare/ios-v0.108.0...ios-v0.108.1) (2026-12-18)
 
 
