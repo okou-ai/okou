@@ -68,7 +68,7 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     server.state.withLock {
       $0.grants = [:]
       $0.detail =
-        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","supportsUnknownEndpoints":false,"permissions":[{"name":"trash_message"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","icon":{"url":"https://icons.example.invalid/gmail.svg","invertInDarkMode":false},"supportsUnknownEndpoints":false,"permissionCount":1,"permissions":[{"name":"trash_message"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
     }
     let rejected = await resources.save()
     XCTAssertFalse(rejected)
@@ -259,7 +259,7 @@ final class PermissionEditorFixture: Sendable {
   func switchToTools() {
     state.withLock {
       $0.detail =
-        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","supportsUnknownEndpoints":false,"permissions":[{"name":"trash_message"},{"name":"create_filter"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","icon":{"url":"https://icons.example.invalid/gmail.svg","invertInDarkMode":false},"supportsUnknownEndpoints":false,"permissionCount":2,"permissions":[{"name":"trash_message"},{"name":"create_filter"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
       $0.grants["create_filter"] = Edit(
         permission: "create_filter", action: "allow", expiresIn: "always")
     }
@@ -301,7 +301,8 @@ final class PermissionEditorFixture: Sendable {
           guard let metadata = detail["permissions"] else { throw URLError(.unsupportedURL) }
           guard body.grants.allSatisfy({ metadata.contains($0.permission) }) else {
             return ChatHTTPResponse(
-              status: 400, body: #"{"error":{"message":"Unknown connector permission"}}"#)
+              status: 400,
+              body: #"{"error":{"code":"BAD_REQUEST","message":"Unknown connector permission"}}"#)
           }
           if value.writeStatus != 200 {
             return ChatHTTPResponse(
