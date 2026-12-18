@@ -65,7 +65,7 @@ internal data class OkouAppModels(
 
 @Stable
 internal data class OkouAppConfig(
-    val workspaceReady: Boolean? = null,
+    val workspaceReady: Boolean = false,
     val workflowDirectoryReadAnnouncements: PaneReadAnnouncements? = null,
     val workflowDetailReadAnnouncements: PaneReadAnnouncements? = null,
     val workflowTimezone: String = TimeZone.getDefault().id,
@@ -98,7 +98,6 @@ internal data class OkouAppHost(
     val settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
-    val dismissHostOverlays: () -> Unit = {},
     val onWorkspaceApplied: (() -> Unit)? = null,
 )
 
@@ -107,9 +106,9 @@ internal fun OkouApp(
     models: OkouAppModels,
     host: OkouAppHost,
     config: OkouAppConfig = OkouAppConfig(),
+    dismissHostOverlays: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val workspaceReady = config.workspaceReady ?: (models.composer != null)
     val startupPhase =
         if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = models.chats ?: models.cachedStartupChats
@@ -182,16 +181,16 @@ internal fun OkouApp(
             initialTarget =
                 if (config.incomingShare != null) WorkspaceTarget.NewChat(null)
                 else WorkspaceTarget.List,
-            workspaceReady = workspaceReady,
+            workspaceReady = config.workspaceReady,
             hasPendingNotification = config.pendingNotification != null,
             workflowDirectoryReadAnnouncements = config.workflowDirectoryReadAnnouncements,
             workflowDetailReadAnnouncements = config.workflowDetailReadAnnouncements,
-            dismissHostOverlays = host.dismissHostOverlays,
+            dismissHostOverlays = dismissHostOverlays,
             cancelNotificationRouting = cancelNotificationRouting,
         )
     val voicePlayback =
-        remember(models.composer, workspaceReady) {
-            if (workspaceReady)
+        remember(models.composer, config.workspaceReady) {
+            if (config.workspaceReady)
                 models.composer?.voiceService?.let {
                     VoicePlayback(
                         it,

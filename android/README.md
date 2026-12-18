@@ -553,7 +553,8 @@ catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
 `restoreArtifactPreviewMode`),
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
-connectors UI metadata (`rememberConnectorPermissionsOpen`),
+connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`,
+`rememberConnectorPermissionsOpen`),
 `feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings
 destinations, open-source license metadata, and the Personal Instructions journal text-field
 adapter (`SettingsDestination`, `rememberLicenseDetailId`, `rememberLicenseSearchInput`,

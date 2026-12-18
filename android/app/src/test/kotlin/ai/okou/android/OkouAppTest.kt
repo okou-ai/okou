@@ -337,6 +337,7 @@ class OkouAppTest {
                                 host = appHost,
                                 config =
                                     OkouAppConfig(
+                                        workspaceReady = true,
                                         feedbackInOverlay = feedbackInOverlay,
                                         updateToolbarAction =
                                             updateState()?.let {

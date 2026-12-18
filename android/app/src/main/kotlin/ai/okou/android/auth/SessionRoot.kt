@@ -364,11 +364,6 @@ internal fun SessionRoot(
                                     ConversationDebugVisibility(settingsModel, visible)
                                 },
                                 consumeIncomingShare = consumeIncomingShare,
-                                dismissHostOverlays = {
-                                    avatarDismissToken++
-                                    actionCards?.dismissOverlays()
-                                    dismissHostOverlays()
-                                },
                             ),
                         config =
                             OkouAppConfig(
@@ -392,6 +387,11 @@ internal fun SessionRoot(
                                 pendingNotification = pendingNotification,
                                 cameraCapture = cameraCapture,
                             ),
+                        dismissHostOverlays = {
+                            avatarDismissToken++
+                            actionCards?.dismissOverlays()
+                            dismissHostOverlays()
+                        },
                         snackbar = snackbar,
                     )
                 }

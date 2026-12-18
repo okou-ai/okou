@@ -24,6 +24,10 @@ import okhttp3.HttpUrl
 
 private class ReceiptAccountReadSuperseded : CancellationException()
 
+internal fun interface ConnectorDirectoryRefresher {
+    fun refresh(browse: Boolean = true)
+}
+
 internal class ConnectorAuthorizationController(
     private val service: ConnectorService,
     private val reads: ConnectorReadRunner,
@@ -38,7 +42,7 @@ internal class ConnectorAuthorizationController(
     private val publishAccounts: (String, List<ConnectorSavedAccount>) -> Unit,
     private val invalidateConnectionReads: () -> Unit,
     private val cancelAccountReads: () -> Unit,
-    private val refreshDirectory: (browse: Boolean, accounts: Boolean) -> Unit,
+    private val refreshDirectory: ConnectorDirectoryRefresher,
     private val refreshDetail: () -> Unit,
     private val cancelPolicyAccount: (slug: String, connectionId: String) -> Unit,
 ) {
@@ -97,7 +101,7 @@ internal class ConnectorAuthorizationController(
             if (!authorized()) return@runAction
             complete(target, result)
             if (isOpen() && isForeground()) {
-                refreshDirectory(true, true)
+                refreshDirectory.refresh()
                 refreshDetail()
             }
         }
@@ -405,7 +409,7 @@ internal class ConnectorAuthorizationController(
         publishAccounts(target.slug, accounts)
         complete(ConnectorAccountTarget(target.slug, receipt), ConnectorResult.Authorized)
         if (isOpen()) {
-            refreshDirectory(true, true)
+            refreshDirectory.refresh()
             refreshDetail()
         }
     }
@@ -459,7 +463,7 @@ internal class ConnectorAuthorizationController(
         if (action?.startsAuthorization == true && isOpen() && isForeground()) {
             // Complete reads deferred by authorization when the screen is still waiting for them.
             if (state.connected.data == null && state.connected.failure == null) {
-                refreshDirectory(false, true)
+                refreshDirectory.refresh(browse = false)
             }
             if (
                 state.slug == action.target.slug &&
@@ -545,7 +549,7 @@ internal class ConnectorAuthorizationController(
                     }
                 }
                 if (refreshOnFailure && isOpen() && isForeground()) {
-                    refreshDirectory(true, true)
+                    refreshDirectory.refresh()
                     refreshDetail()
                 }
             } finally {

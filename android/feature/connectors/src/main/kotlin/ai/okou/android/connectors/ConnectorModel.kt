@@ -207,7 +207,7 @@ class ConnectorModel(
             publishAccounts = { slug, accounts -> publishAccounts(slug, accounts) },
             invalidateConnectionReads = ::invalidateConnectionReads,
             cancelAccountReads = ::cancelAccountReads,
-            refreshDirectory = ::refreshDirectory,
+            refreshDirectory = { browse -> refreshDirectory(browse = browse) },
             refreshDetail = ::refreshDetail,
             cancelPolicyAccount = memberPolicies::cancelAccount,
         )
