@@ -1,3 +1,4 @@
+import type { AuthorizedConnectors } from "../authorized-connectors.service";
 import { buildReflectionInstruction } from "../proactive-reflection";
 import { proactiveInstructions } from "../proactive-run-context.service";
 import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
@@ -36,6 +37,7 @@ import { createWebThreadPrompt } from "./web";
 import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
+  readonly deferredConnectors: AuthorizedConnectors | undefined;
   readonly runContext: string;
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
@@ -242,7 +244,10 @@ function createSharedPromptSources(
     recordConnectorCatalogQuery(timing, catalogQuery, finishedAt);
     return scoped;
   });
-  const connectors$ = createConnectorsContext(authorizedConnectors$);
+  const connectors$ = createConnectorsContext(
+    authorizedConnectors$,
+    featureSwitches$,
+  );
   const templates$ = computed(async (get) => {
     const type = await get(contextType$);
     if (type === "automation" || type === "proactive") {
@@ -388,6 +393,7 @@ export function createPromptAndPackageSignals(
       now(),
     );
     return {
+      deferredConnectors: connectors.deferredConnectors,
       runContext: prompts.runContext,
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,

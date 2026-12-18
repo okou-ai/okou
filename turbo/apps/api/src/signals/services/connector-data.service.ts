@@ -21,7 +21,8 @@ import type {
   BuiltinConnectorResponse,
   ScopeDiffResponse,
 } from "@okouai/api-contracts/contracts/connector-schemas";
-import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
+import type { SearchableConnector } from "./connector-search";
+import type { BuiltinConnectorSearchResponse } from "@okouai/api-contracts/contracts/connectors";
 import { revokeConnectorAuthMethodAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
 import {
   connectorAuthMethodGrantMetadata,
@@ -2122,8 +2123,11 @@ export const builtinConnectorSearch$ = command(
       readonly orgId: string | undefined;
       readonly userId: string;
       readonly keyword: string | undefined;
+      readonly limit: number | undefined;
+      readonly custom: readonly SearchableConnector[];
+      readonly skills: ReadonlyMap<string, string | undefined>;
     },
-  ): Promise<BuiltinConnectorSearchItem[]> => {
+  ): Promise<BuiltinConnectorSearchResponse> => {
     const overrides = args.orgId
       ? await get(userFeatureSwitchOverrides(args.orgId, args.userId))
       : {};
@@ -2135,6 +2139,9 @@ export const builtinConnectorSearch$ = command(
     const catalog = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
     return connectorCatalogSearchFromSnapshot({
       keyword: args.keyword,
+      custom: args.custom,
+      skills: args.skills,
+      limit: args.limit,
       featureStates,
       catalog,
     });

@@ -1,3 +1,11 @@
+import {
+  builtinConnectorsSearchContract,
+  runConnectorSkillContract,
+} from "@okouai/api-contracts/contracts/connectors";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
+import { builtinConnectorsRoutes } from "../connectors";
+import { mockNintendoStoreExternalCodeProvider } from "./helpers/connector-auth-provider-fixtures";
 import { randomUUID } from "node:crypto";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -5,6 +13,7 @@ import { connectorCheckContract } from "@okouai/api-contracts/contracts/connecto
 import type { ConnectorRuntimeTarget } from "@okouai/api-contracts/contracts/runners";
 import { expect, test } from "vitest";
 
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -36,6 +45,9 @@ const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
+const connectorClient = setupApp({ context, routes: builtinConnectorsRoutes });
+const skills = connectorClient(runConnectorSkillContract);
+const search = connectorClient(builtinConnectorsSearchContract);
 const gitlab = { kind: "builtin", connectorSlug: "gitlab" } as const;
 const empty = Object.freeze({ builtinConnectors: [], customConnectors: [] });
 const lookupBase = "https://docs-fixture.example.com/v1";
@@ -418,6 +430,13 @@ test(
       }),
     );
     const name = `custom-${created.slug.slice(1, 49)}-${created.id.replaceAll("-", "").slice(0, 8)}`;
+    await accept(
+      skills.download({
+        headers: bearer(okouTokenFromExecution(run)),
+        query: { slug: created.slug },
+      }),
+      [404],
+    );
     const mount = run.startupInputs.contentBundles.skills.find((entry) => {
       return entry.name === name;
     });
@@ -429,5 +448,132 @@ test(
         .get("SKILL.md")
         ?.toString("utf8"),
     ).toContain(authored);
+  },
+);
+
+test(
+  "production retains the mounted skill instructions until Runner rollout is confirmed",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("ENV", "production");
+    mockOptionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY", undefined);
+    const owner = await publicChatActor(context);
+    owner.ownsFeatureSwitches();
+    await connectors.updateFeatureSwitches(owner.actor, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+    });
+    const run = await launch(owner);
+    expect(run.appendSystemPrompt).toContain(
+      "Private: skill, okou connector search.",
+    );
+  },
+);
+
+test(
+  "a beta Run pulls only admitted skills and keeps them out of startup",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("ENV", "production");
+    mockOptionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY", "true");
+    const owner = await publicChatActor(context);
+    const { actor } = owner;
+    owner.ownsFeatureSwitches();
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+    });
+    const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
+      bundlesOnly: true,
+    });
+    const custom = await connectors.createCustomConnector(actor, {
+      kind: "http",
+      displayName: "Release catalog",
+      authMode: "none",
+      prefixTemplates: [lookupBase + "/"],
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+      skillMarkdown: "Read the release catalog before answering.",
+    });
+    await connectors.setCustomConnectorValues(actor, custom.id, []);
+    mockNintendoStoreExternalCodeProvider();
+    const slug = "nintendo-store";
+    const pending = await connectors.startExternalCode(actor, slug, "api");
+    const state = new URL(pending.authorizationUrl).searchParams.get("state");
+    await connectors.completeExternalCode(actor, slug, {
+      sessionId: pending.sessionId,
+      sessionToken: pending.sessionToken,
+      code: `npf5c38e31cd085304b://auth#session_token_code=bdd-nintendo-session-token-code&state=${state}`,
+    });
+
+    const run = await launch(owner);
+    const headers = bearer(okouTokenFromExecution(run));
+    const mounted = run.startupInputs.contentBundles.skills.map((skill) => {
+      return skill.name;
+    });
+    expect(mounted).not.toContain(slug);
+    expect(mounted).not.toContain(
+      getCustomConnectorSkillName(custom.slug, custom.id),
+    );
+    expect(run.appendSystemPrompt).toContain("okou connector skill <slug>");
+    const matches = await accept(
+      search.search({
+        headers,
+        query: { keyword: `custom:${custom.id}`, includeCustom: "true" },
+      }),
+      [200],
+    );
+    expect(matches.body).toStrictEqual({
+      total: 1,
+      connectors: [
+        {
+          slug: custom.slug,
+          label: custom.displayName,
+          description: "",
+          authMethods: [],
+          custom: { id: custom.id, kind: "http", integrationManaged: false },
+          score: 100,
+          skillAvailable: true,
+        },
+      ],
+    });
+    for (const [target, text] of [
+      [slug, "Use the connected Nintendo Store account."],
+      [custom.slug, "Read the release catalog before answering."],
+    ] as const) {
+      const result = await accept(
+        skills.download({ headers, query: { slug: target } }),
+        [200],
+      );
+      expect(result.headers.get("cache-control")).toBe("no-store");
+      expect(
+        context.mocks.s3.getSignedUrl.mock.calls.at(-1)?.[2],
+      ).toMatchObject({
+        expiresIn: 60,
+      });
+      expect(
+        readExecutionContentBundle(objects, result.body)
+          .get("SKILL.md")
+          ?.toString("utf8"),
+      ).toContain(text);
+    }
+    const later = await connectors.createCustomConnector(actor, {
+      kind: "http",
+      displayName: "Added after launch",
+      authMode: "none",
+      prefixTemplates: ["https://later.example.test/"],
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+      skillMarkdown: "Only for future runs.",
+    });
+    await connectors.setCustomConnectorValues(actor, later.id, []);
+    await accept(
+      skills.download({ headers, query: { slug: later.slug } }),
+      [404],
+    );
+    await accept(
+      skills.download({ headers: session(actor), query: { slug } }),
+      [403],
+    );
   },
 );

@@ -192,6 +192,7 @@
     "src/signals/services/connector-credential-status.service.ts",
     "src/signals/services/connector-credential-storage-write.service.ts",
     "src/signals/services/connector-popularity.ts",
+    "src/signals/services/connector-search.ts",
     "src/signals/services/connector-runtime-wakeup-batches.ts",
     "src/signals/services/connector-runtime-wakeup.service.ts",
     "src/signals/services/connector-server-firewall-catalog.service.ts",

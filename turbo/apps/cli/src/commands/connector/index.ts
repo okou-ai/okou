@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { checkConnectorCommand } from "./check";
 import { connectCommand } from "./connect";
 import { listCommand } from "./list";
+import { skillCommand } from "./skill";
 import { searchCommand } from "./search";
 import { statusCommand } from "./status";
 import { customConnectorCommand } from "./custom";
@@ -19,6 +20,7 @@ export const connectorCommand = new Command()
   .addCommand(connectorOAuthCommand)
   .addCommand(listCommand)
   .addCommand(searchCommand)
+  .addCommand(skillCommand)
   .addCommand(statusCommand)
   .addCommand(permissionRequestCommand)
   .addHelpText(
@@ -43,6 +45,10 @@ Permission recovery
   Custom connector permissions are managed in Connectors settings.
   Web Chat permission requests require --callback-prompt with the next step
   after approval. Use --batch-file for multiple permissions. Return the URL verbatim.
+
+Connector skills
+  Search with okou connector search <keyword>. When a skill is available for
+  this Run, use okou connector skill <slug> and read the returned SKILL.md.
 
 Examples
   okou connector status builtin:github

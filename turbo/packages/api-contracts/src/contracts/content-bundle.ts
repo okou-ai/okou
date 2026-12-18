@@ -27,7 +27,7 @@ const bundleDownloadUrlSchema = url({ protocol: /^https$/u }).refine(
   },
 );
 
-const contentBundleDownloadSchema = object({
+export const contentBundleDownloadSchema = object({
   ...contentBundleSchema.shape,
   downloadUrl: bundleDownloadUrlSchema,
 });

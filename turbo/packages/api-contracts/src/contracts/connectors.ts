@@ -1,5 +1,11 @@
+import { contentBundleDownloadSchema } from "./content-bundle";
+import { customConnectorSlugSchema } from "../validators/custom-connectors";
 import {
   array,
+  boolean,
+  coerce,
+  number,
+  enum as zEnum,
   literal,
   object,
   record,
@@ -277,8 +283,35 @@ export const builtinConnectorExternalCodeSessionContract = c.router({
   },
 });
 
+const skillSlugSchema = connectorSlugSchema.or(customConnectorSlugSchema);
+
+export const runConnectorSkillContract = c.router({
+  download: {
+    method: "GET",
+    path: "/api/run/connector-skill",
+    headers: authHeadersSchema,
+    query: object({ slug: skillSlugSchema }).strict(),
+    responses: {
+      200: contentBundleDownloadSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Download an admitted connector skill for the authenticated Run",
+  },
+});
+
+export const CONNECTOR_SEARCH_LIMIT = 100;
 const builtinConnectorSearchItemSchema = object({
-  slug: connectorSlugSchema,
+  slug: skillSlugSchema,
+  score: number().int().nonnegative(),
+  skillAvailable: boolean(),
+  custom: object({
+    id: uuid(),
+    kind: zEnum(["http", "mcp"]),
+    integrationManaged: boolean(),
+  }).optional(),
   label: string(),
   description: string(),
   authMethods: array(connectorAuthMethodIdSchema),
@@ -286,6 +319,7 @@ const builtinConnectorSearchItemSchema = object({
 
 const builtinConnectorSearchResponseSchema = object({
   connectors: array(builtinConnectorSearchItemSchema),
+  total: number().int().nonnegative(),
 });
 
 export type BuiltinConnectorSearchItem = zInfer<
@@ -297,21 +331,32 @@ export type BuiltinConnectorSearchResponse = zInfer<
 
 /**
  * Contract for GET /api/connectors/search
- * Returns up to 100 featured connectors or slug/label search results.
+ * Returns featured connectors or ranked matches. Workspace definitions are opt-in.
  */
 export const builtinConnectorsSearchContract = c.router({
   search: {
     method: "GET",
     path: "/api/connectors/search",
     headers: authHeadersSchema,
-    query: object({ keyword: string().optional() }),
+    query: object({
+      keyword: string().optional(),
+      limit: coerce
+        .number()
+        .int()
+        .positive()
+        .max(CONNECTOR_SEARCH_LIMIT)
+        .optional(),
+      includeCustom: literal("true").optional(),
+    }),
     responses: {
       200: builtinConnectorSearchResponseSchema,
+      400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       503: apiErrorSchema,
     },
-    summary: "Search available connectors by slug or label",
+    summary:
+      "Search visible connectors by name, description, category, or tags",
   },
 });
 

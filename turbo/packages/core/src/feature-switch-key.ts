@@ -13,6 +13,7 @@ export enum FeatureSwitchKey {
   MailBounceStatus = "mailBounceStatus",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
+  OnDemandConnectorSkills = "onDemandConnectorSkills",
   AppStoreConnect = "appStoreConnect",
   DocuSignConnector = "docusignConnector",
   PayPalConnector = "payPalConnector",

@@ -1,3 +1,4 @@
+import { connectorSkillSnapshot } from "./connectors-context.service";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
@@ -1686,6 +1687,10 @@ export function createThreadClaimRunObjects(
       };
       const launchSnapshot = {
         schemaVersion: 5 as const,
+        ...connectorSkillSnapshot(
+          runPrompt.deferredConnectors,
+          connector.environment.runtimeTargets,
+        ),
         ...(input.creditSteerThreshold !== undefined
           ? { creditSteerThreshold: input.creditSteerThreshold }
           : {}),

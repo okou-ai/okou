@@ -61,16 +61,41 @@ describe("GET /api/connectors/search", () => {
     expect(connectors.length).toBeLessThanOrEqual(100);
   });
 
-  it("connectors-search-003 filters connectors by a keyword matching slug or label", async () => {
-    const connectors = await search(newMember(), "GitHub");
+  it("connectors-search-003 ranks exact names and finds descriptions and tags", async () => {
+    const member = newMember();
+    expect((await search(member, "GitHub"))[0]?.slug).toBe("github");
+    expect((await search(member, "LLM"))[0]?.slug).toBe("openai");
+    await expect(search(member, "permission behavior")).resolves.toContainEqual(
+      expect.objectContaining({ slug: "slack" }),
+    );
+  });
 
-    expect(connectors.length).toBeGreaterThanOrEqual(1);
-    for (const connector of connectors) {
-      const matches =
-        connector.slug.toLowerCase().includes("github") ||
-        connector.label.toLowerCase().includes("github");
-      expect(matches).toBeTruthy();
-    }
+  it.each(["GH_TOKEN", "GH_API_KEY"])(
+    "does not find GitHub by the private identifier %s",
+    async (keyword) => {
+      const matches = await search(newMember(), keyword);
+      expect(authMethodsOf(matches, "github")).toBeUndefined();
+    },
+  );
+
+  it("limits matches after ranking and reports the visible total", async () => {
+    const member = newMember();
+    const matches = await search(member, "google");
+    const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorsSearchContract,
+    );
+    const response = await accept(
+      client.search({
+        headers: { authorization: "Bearer clerk-session" },
+        query: { keyword: "google", limit: 1 },
+      }),
+      [200],
+    );
+    expect(matches.length).toBeGreaterThan(1);
+    expect(response.body).toStrictEqual({
+      total: matches.length,
+      connectors: [matches[0]],
+    });
   });
 
   it("connectors-search-008 shows the test OAuth device connector once the member enables it", async () => {
