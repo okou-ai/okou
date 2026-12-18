@@ -153,6 +153,6 @@
     <string name="connector_custom_share_failed">保存できませんでした。もう一度お試しください。</string>
     <string name="connector_custom_unavailable">このカスタムコネクタは利用できなくなりました。</string>
     <string name="connector_custom_delete_title">%1$s を削除しますか?</string>
-    <string name="connector_custom_delete_copy">このコネクターを削除すると、ワークスペースのメンバーはすぐにアクセスできなくなり、全員の保存済みシークレットも削除されます。この操作は取り消せません。</string>
+    <string name="connector_custom_delete_copy">このコネクタを削除すると、ワークスペースのメンバーはすぐにアクセスできなくなり、全員の保存済みシークレットも削除されます。この操作は取り消せません。</string>
     <string name="connector_custom_delete_failed">このカスタムコネクタを削除できませんでした。もう一度お試しください。</string>
 </resources>

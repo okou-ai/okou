@@ -31,6 +31,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
+import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -618,6 +620,7 @@ fun ConnectorDetails(
             selectedMode = selectedMode,
             canManage = canManageCustom,
             canSubmit = actionsEnabled && state.canChangeDefinition,
+            unavailable = detailUnavailable,
             action = action?.takeIf { it.target.connectionId == null },
             readFeedback =
                 rememberConnectorReadFeedback(
@@ -841,6 +844,7 @@ fun ConnectorDetails(
         CustomConnectorDeleteDialog(
             connectorName = connectorName,
             canDelete = actionsEnabled && canManageCustom && state.canChangeDefinition,
+            unavailable = detailUnavailable,
             action = action?.takeIf { it.target.connectionId == null },
             confirm = { customDefinition?.let { model.deleteCustomConnector(it.id) } },
             cancel = {
@@ -944,7 +948,11 @@ private fun CustomConnectorOverflowMenu(
         ) { trigger, open ->
             IconButton(
                 onClick = open,
-                modifier = trigger.focusRequester(focusRequester).testTag("connector-more-actions"),
+                modifier =
+                    trigger
+                        .focusRequester(focusRequester)
+                        .workspaceSearchFocusOutline(CircleShape)
+                        .testTag("connector-more-actions"),
                 enabled = enabled,
             ) {
                 Icon(
@@ -963,6 +971,7 @@ private fun CustomConnectorShareSheet(
     selectedMode: CustomConnectorAccessMode,
     canManage: Boolean,
     canSubmit: Boolean,
+    unavailable: Boolean,
     action: ConnectorAction?,
     readFeedback: SnackbarHostState,
     onSelectMode: (CustomConnectorAccessMode) -> Unit,
@@ -977,12 +986,12 @@ private fun CustomConnectorShareSheet(
             selectedMode == CustomConnectorAccessMode.Private
     val problem = action?.problem?.takeUnless { saving }
     val errorMessage =
-        when (problem) {
-            ConnectorProblem.ConnectorUnavailable ->
+        when {
+            problem == ConnectorProblem.ConnectorUnavailable || (!saving && unavailable) ->
                 stringResource(R.string.connector_custom_unavailable)
-            ConnectorProblem.Network -> stringResource(R.string.connector_network_failed)
-            null -> null
-            else -> stringResource(R.string.connector_custom_share_failed)
+            problem == ConnectorProblem.Network -> stringResource(R.string.connector_network_failed)
+            problem != null -> stringResource(R.string.connector_custom_share_failed)
+            else -> null
         }
     SettingsSheet(
         title = stringResource(R.string.connector_custom_share_title, connectorName),
@@ -1066,6 +1075,7 @@ private fun CustomConnectorShareSheet(
 private fun CustomConnectorDeleteDialog(
     connectorName: String,
     canDelete: Boolean,
+    unavailable: Boolean,
     action: ConnectorAction?,
     confirm: () -> Unit,
     cancel: () -> Unit,
@@ -1083,12 +1093,16 @@ private fun CustomConnectorDeleteDialog(
         pendingConfirmLabel = stringResource(R.string.connector_custom_deleting),
         confirmPending = deleting,
         actionStatus = {
-            if (problem != null) {
-                ConnectorStatusBanner(
-                    if (problem == ConnectorProblem.Network) R.string.connector_network_failed
-                    else R.string.connector_custom_delete_failed,
-                    error = true,
-                )
+            val statusRes =
+                when {
+                    problem == ConnectorProblem.ConnectorUnavailable ||
+                        (!deleting && unavailable) -> R.string.connector_custom_unavailable
+                    problem == ConnectorProblem.Network -> R.string.connector_network_failed
+                    problem != null -> R.string.connector_custom_delete_failed
+                    else -> null
+                }
+            if (statusRes != null) {
+                ConnectorStatusBanner(statusRes, error = true)
             }
         },
     ) {

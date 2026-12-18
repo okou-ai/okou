@@ -675,6 +675,8 @@ internal class CustomConnectorDirectoryModelTest {
                 assertEquals(listOf(CUSTOM_HTTP_ID), fixture.customDeleteRequests.toList())
                 assertFalse(deleted.userCustomByTarget?.containsKey(target) == true)
                 assertFalse(deleted.visibleConnected?.containsKey(target) == true)
+                assertNull(deleted.permissions.failure)
+                assertNull(deleted.permissions.confirmedAt)
                 assertEquals(listOf(target to null), changed)
             } finally {
                 accountsGate.countDown()

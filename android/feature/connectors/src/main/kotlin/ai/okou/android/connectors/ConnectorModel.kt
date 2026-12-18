@@ -924,11 +924,7 @@ class ConnectorModel(
                         (error is ApiFailure &&
                             error.hasUncertainResponse() &&
                             !error.connectionFailed()) -> {
-                        invalidateConnectionReads()
-                        if (canLoad()) {
-                            refreshDirectory(browse = false, accounts = false, custom = true)
-                            refreshDetail()
-                        }
+                        refreshCustomDefinitionAfterFailure(target)
                         ConnectorProblem.Failed
                     }
                     else -> null
@@ -960,11 +956,7 @@ class ConnectorModel(
                         (error is ApiFailure &&
                             error.hasUncertainResponse() &&
                             !error.connectionFailed()) -> {
-                        invalidateConnectionReads()
-                        if (canLoad()) {
-                            refreshDirectory(browse = false, accounts = false, custom = true)
-                            refreshDetail()
-                        }
+                        refreshCustomDefinitionAfterFailure(target)
                         ConnectorProblem.Failed
                     }
                     else -> null
@@ -1087,34 +1079,40 @@ class ConnectorModel(
         }
     }
 
-    private fun removeDeletedCustomConnector(target: ConnectorTarget.Custom) {
-        invalidateConnectionReads()
-        impactJob?.cancel()
-        impactJob = null
-        invalidateRename(target)
-        if (customAuthorization.state.value?.connector?.target == target) {
-            customAuthorization.clear()
-        }
-        memberPolicies.cancelService(target)
-        memberPolicies.dismissPolicyFailures { it.target == target }
+    private fun refreshCustomDefinitionAfterFailure(target: ConnectorTarget.Custom) {
         recentServices.remove(target)
-        mutableState.update { state ->
-            val isSelected = state.target == target
-            state.copy(
-                customConnectors =
-                    state.customConnectors.copy(
-                        data = state.customConnectors.data?.filterNot { it.target == target },
-                    ),
-                connected = state.connected.copy(data = state.connected.data?.minus(target)),
-                detail = if (isSelected) ConnectorRead() else state.detail,
-                accounts = if (isSelected) ConnectorRead() else state.accounts,
-                cachedAccounts = if (isSelected) null else state.cachedAccounts,
-                impact = if (isSelected) null else state.impact,
-            )
+        invalidateConnectionReads()
+        if (canLoad()) {
+            refreshDirectory(browse = false, accounts = false, custom = true)
+            refreshDetail()
         }
     }
 
+    private fun removeDeletedCustomConnector(target: ConnectorTarget.Custom) {
+        evictCustomConnectorState(
+            target = target,
+            detailIfSelected = ConnectorRead(),
+            clearSelectedPreview = false,
+        )
+    }
+
     private fun evictMissingCustomConnector(target: ConnectorTarget.Custom) {
+        evictCustomConnectorState(
+            target = target,
+            detailIfSelected =
+                ConnectorRead(
+                    failure = ConnectorReadFailure.Unavailable,
+                    confirmedAt = snapshotClock.markNow(),
+                ),
+            clearSelectedPreview = true,
+        )
+    }
+
+    private fun evictCustomConnectorState(
+        target: ConnectorTarget.Custom,
+        detailIfSelected: ConnectorRead<ConnectorServiceDetail>,
+        clearSelectedPreview: Boolean,
+    ) {
         invalidateConnectionReads()
         impactJob?.cancel()
         impactJob = null
@@ -1125,11 +1123,6 @@ class ConnectorModel(
         memberPolicies.cancelService(target)
         memberPolicies.dismissPolicyFailures { it.target == target }
         recentServices.remove(target)
-        val unavailable =
-            ConnectorRead<ConnectorServiceDetail>(
-                failure = ConnectorReadFailure.Unavailable,
-                confirmedAt = snapshotClock.markNow(),
-            )
         mutableState.update { state ->
             val isSelected = state.target == target
             state.copy(
@@ -1138,10 +1131,13 @@ class ConnectorModel(
                         data = state.customConnectors.data?.filterNot { it.target == target },
                     ),
                 connected = state.connected.copy(data = state.connected.data?.minus(target)),
-                detail = if (isSelected) unavailable else state.detail,
-                selectedPreview = if (isSelected) null else state.selectedPreview,
+                detail = if (isSelected) detailIfSelected else state.detail,
+                selectedPreview =
+                    if (isSelected && clearSelectedPreview) null else state.selectedPreview,
                 accounts = if (isSelected) ConnectorRead() else state.accounts,
                 cachedAccounts = if (isSelected) null else state.cachedAccounts,
+                permissions = if (isSelected) ConnectorRead() else state.permissions,
+                permissionGrants = if (isSelected) ConnectorRead() else state.permissionGrants,
                 impact = if (isSelected) null else state.impact,
             )
         }
