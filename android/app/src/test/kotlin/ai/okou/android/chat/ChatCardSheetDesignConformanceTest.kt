@@ -279,7 +279,7 @@ class ChatCardSheetDesignConformanceTest {
                                 )
                                 .apply {
                                     setOpen(true, loadBrowse = false)
-                                    select(CONNECTOR_CALENDAR)
+                                    select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                                 }
                         }
                     OkouTheme(dark = false) {
@@ -328,7 +328,7 @@ class ChatCardSheetDesignConformanceTest {
                             )
                             .apply {
                                 setOpen(true, loadBrowse = false)
-                                select(CONNECTOR_CALENDAR)
+                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                             }
                     }
                 OkouTheme(dark = false) {
@@ -364,7 +364,7 @@ class ChatCardSheetDesignConformanceTest {
                             )
                             .apply {
                                 setOpen(true, loadBrowse = false)
-                                select(CONNECTOR_CALENDAR)
+                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                             }
                     }
                 OkouTheme(dark = false) {
@@ -399,7 +399,7 @@ class ChatCardSheetDesignConformanceTest {
                             )
                             .apply {
                                 setOpen(true, loadBrowse = false)
-                                select(CONNECTOR_CALENDAR)
+                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                             }
                     }
                 OkouTheme(dark = false) {

@@ -166,10 +166,13 @@ fun ConnectorDetails(
             activeCustomAuth?.busy == true ||
             activeCustomAuth?.reconciling == true
     val canModify = actionsEnabled && state.canChangeAccounts
+    val customDefinition =
+        detail?.customDefinition
+            ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
     val showsProactiveReconnect =
         displayedAccount != null &&
             displayedAccount.status == ConnectorAccountStatus.Connected &&
-            (detail?.customDefinition != null ||
+            (customDefinition != null ||
                 detail?.methods?.any { it.id == displayedAccount.authMethod } == true)
     val color = MaterialTheme.colorScheme
     val unnamedAccount = stringResource(R.string.connector_account)
@@ -231,9 +234,6 @@ fun ConnectorDetails(
             }
         }
     }
-    val customDefinition =
-        detail?.customDefinition
-            ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
     LaunchedWhenInteractive(awaitingCustomAuth, customDefinition) {
         if (awaitingCustomAuth && customDefinition != null) {
             awaitingCustomAuth = false

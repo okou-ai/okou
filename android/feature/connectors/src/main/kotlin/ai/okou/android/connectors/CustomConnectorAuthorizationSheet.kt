@@ -185,7 +185,9 @@ fun CustomConnectorAuthorizationSheet(
             snapshotFlow { secretState.text.toString() }
                 .collect { currentSecret ->
                     if (
-                        (draft.username.text.isNotEmpty() || draft.password.text.isNotEmpty()) &&
+                        currentSecret == secretState.text.toString() &&
+                            (draft.username.text.isNotEmpty() ||
+                                draft.password.text.isNotEmpty()) &&
                             currentSecret != draft.lastEncoded
                     ) {
                         draft.clear()
