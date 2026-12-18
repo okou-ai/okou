@@ -143,7 +143,7 @@ internal class ComposerFeedbackUiTest {
 
     private fun assistantReply(
         text: String,
-        seqId: Long? = 7,
+        seqId: Long?,
         streaming: Boolean = false,
         id: String = CHAT_EVENT,
         leadingBlocks: List<HistoryBlock> = emptyList(),
@@ -165,7 +165,7 @@ internal class ComposerFeedbackUiTest {
         )
 
     private fun withComposerField(
-        draft: EditableComposerDraft = EditableComposerDraft(),
+        draft: EditableComposerDraft,
         fontScale: Float? = null,
         layoutDirection: LayoutDirection? = null,
         boxSize: DpSize? = null,

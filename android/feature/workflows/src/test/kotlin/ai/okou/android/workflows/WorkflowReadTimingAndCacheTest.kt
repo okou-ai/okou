@@ -93,9 +93,8 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
     }
 
     private suspend fun TestScope.runWithAuth(
+        service: Service,
         immediate: Boolean = false,
-        service: Service = Service(),
-        configure: (Service) -> Unit = {},
         afterClear: () -> Unit = {},
         action: suspend TestScope.(Service, WorkflowModel, AuthState) -> Unit,
     ) {
@@ -103,7 +102,6 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             if (immediate) UnconfinedTestDispatcher(testScheduler)
             else StandardTestDispatcher(testScheduler),
         )
-        configure(service)
         val store = ViewModelStore()
         val auth = AuthState()
         val model =
@@ -173,11 +171,9 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
 
     @Test
     fun unauthorizedReadsAndWritesEvictWorkflowSnapshotsAndReportAfterDeselect() = runTest {
-        lateinit var rule: WorkflowAutomationVariant1
-        runWithAuth(configure = { rule = it.installWeeklyRule(connections = setOf("gmail")) }) {
-            service,
-            model,
-            auth ->
+        val initialService = Service()
+        val rule = initialService.installWeeklyRule(connections = setOf("gmail"))
+        runWithAuth(initialService) { service, model, auth ->
             openDetail(model, service.summary.id, WorkflowTab.Automations)
             model.assertSnapshots(present = true)
             model.searchVisibilityChanged(true)
@@ -258,12 +254,10 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
     @Test
     fun siblingRead401CancelsInFlightWriteAndImmediate401ClearsReadMarks() = runTest {
         val primaryService = Service()
+        val _ = primaryService.installWeeklyRule(connections = setOf("gmail"))
         val heldSave = CompletableDeferred<WorkflowDetail>()
         runWithAuth(
-            service = primaryService,
-            configure = {
-                val _ = it.installWeeklyRule(connections = setOf("gmail"))
-            },
+            primaryService,
             afterClear = {
                 val _ = heldSave.complete(primaryService.detail)
             },
@@ -298,10 +292,8 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertEquals("New save", model.ui.detail?.displayName)
             assertFalse(model.ui.writing)
         }
-        runWithAuth(immediate = true, configure = { it.catalogRead = { throw httpError(401) } }) {
-            service,
-            model,
-            auth ->
+        val immediateService = Service().apply { catalogRead = { throw httpError(401) } }
+        runWithAuth(immediateService, immediate = true) { service, model, auth ->
             model.visibilityChanged(true)
             assertFalse(auth.authorized)
             assertNull(model.ui.catalog)

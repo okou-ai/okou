@@ -436,7 +436,7 @@ internal class WorkspaceBackStackTransitionsTest {
         visit: WorkflowConnectorVisit? = null,
         directWf: Boolean = false,
         wf: WorkflowsRoute = WorkflowsRoute(),
-        settings: SettingsDestination? = null,
+        settings: SettingsDestination?,
         wfDepth: Int = 1,
         wsDepth: Int = 0,
         search: Boolean = false,
@@ -467,7 +467,7 @@ internal class WorkspaceBackStackTransitionsTest {
         recovery: WorkspaceNavigation? = null,
         target: WorkspaceTarget,
         forYou: Boolean = false,
-        artifact: String? = null,
+        artifact: String?,
     ) = resolveContextualBackPage(linked, recovery, target, forYou, artifact, mainPage)
 
     private fun linkReturn(

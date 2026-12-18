@@ -103,7 +103,7 @@ internal class ArtifactPdfViewerTest {
 
     private fun showPdf(
         source: () -> ViewerMediaSource,
-        description: String = "PDF",
+        description: String,
         opener: (suspend (Uri, String?) -> PdfDocument)? = null,
         unlock: Boolean? = null,
         launcher: ((PdfExternalLink) -> Boolean)? = null,

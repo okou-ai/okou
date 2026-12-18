@@ -127,7 +127,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
         vararg attachments: MailDraftAttachment,
         draft: MailDraft = mailDraft().copy(attachments = attachments.toList()),
         extraProviders: List<ProvidedValue<*>> = emptyList(),
-        configure: (Fixture) -> Unit = {},
+        configure: (Fixture) -> Unit,
         onFinally: () -> Unit = {},
         block: (Fixture) -> Unit,
     ) =

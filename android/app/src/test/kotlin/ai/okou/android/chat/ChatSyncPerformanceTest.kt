@@ -29,7 +29,7 @@ class ChatSyncPerformanceTest {
     private fun ev(
         seq: Int,
         thread: String = CHAT_PERSONAL,
-        kind: String = "created",
+        kind: String,
         title: String = "Personal chat",
         extra: String = "",
         at: String? = null,

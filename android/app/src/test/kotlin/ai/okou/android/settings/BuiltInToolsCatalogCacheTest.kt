@@ -537,12 +537,8 @@ class BuiltInToolsCatalogCacheTest {
         var emailSaves = 0
         var rejectSwitch401 = false
         var failCatalog503 = false
-        lateinit var proactiveFixture: ProactiveSettingsApiFixture
         runWorkspaceTest(
             wrap = { api ->
-                SettingsApiFixture(api)
-                proactiveFixture =
-                    ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
                 object : WorkspaceSession by api.service {
                     override suspend fun updateEmailSubscription(subscribed: Boolean) = run {
                         emailSaves++
@@ -557,7 +553,10 @@ class BuiltInToolsCatalogCacheTest {
                         if (failCatalog503) throw http(503, 0) else api.service.userModels()
                 }
             },
-        ) { _, ws, _, auth ->
+        ) { api, ws, _, auth ->
+            SettingsApiFixture(api)
+            val proactiveFixture =
+                ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
             ws.visible(Dest.ModelAccounts)
             val _ = ws.uiState.first { it.accounts.value != null }
             val email = ws.emailSubscription

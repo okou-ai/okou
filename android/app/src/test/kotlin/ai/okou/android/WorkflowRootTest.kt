@@ -2329,16 +2329,17 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             return tag("content-empty-illustration").assertIsDisplayed().bounds()
         }
         val chats = emptyTabArt("Chats", "No matching chats")
-        lateinit var connectors: DpRect
-        for (tab in listOf("Messages", "Artifacts", "Workflows", "Connectors")) {
-            val bounds = emptyTabArt(tab, "No matching ${tab.lowercase()}")
-            if (tab == "Workflows") tag("workflow_create").assertDoesNotExist()
-            if (tab == "Connectors") connectors = bounds
-            assertEquals("$tab top", chats.top.value, bounds.top.value, 1f)
-            assertEquals("$tab bottom", chats.bottom.value, bounds.bottom.value, 1f)
-            assertEquals("$tab left", chats.left.value, bounds.left.value, 1f)
-            assertEquals("$tab right", chats.right.value, bounds.right.value, 1f)
-        }
+        val tabBounds =
+            listOf("Messages", "Artifacts", "Workflows", "Connectors").associateWith { tab ->
+                val bounds = emptyTabArt(tab, "No matching ${tab.lowercase()}")
+                if (tab == "Workflows") tag("workflow_create").assertDoesNotExist()
+                assertEquals("$tab top", chats.top.value, bounds.top.value, 1f)
+                assertEquals("$tab bottom", chats.bottom.value, bounds.bottom.value, 1f)
+                assertEquals("$tab left", chats.left.value, bounds.left.value, 1f)
+                assertEquals("$tab right", chats.right.value, bounds.right.value, 1f)
+                bounds
+            }
+        val connectors = tabBounds.getValue("Connectors")
         // Clearing search into another headerless empty catalog keeps the illustration anchored.
         for (option in listOf("Connected only", "Email")) {
             tag("connector_filter").performClick()

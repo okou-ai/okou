@@ -23,10 +23,7 @@ class ConnectorPolicyApprovalStoreTest {
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
     private val gmail = Permission("gmail", "读取邮件")
 
-    private class TestClock(
-        private val start: Instant = Clock.System.now(),
-        private val elapsed: () -> Long = { 0L },
-    ) : Clock {
+    private class TestClock(private val start: Instant, private val elapsed: () -> Long) : Clock {
         @Volatile var overrideNow: Instant? = null
 
         override fun now() = overrideNow ?: (start + elapsed().milliseconds)

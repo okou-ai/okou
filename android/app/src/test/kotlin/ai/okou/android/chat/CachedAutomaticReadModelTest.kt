@@ -142,14 +142,13 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
     }
 
     private fun cachedVisitTest(
-        createdAt: String = CHAT_DATE,
-        setup: HistoryService.() -> Unit = {},
+        setup: HistoryService.() -> Unit,
         beforeOpen: TestScope.(ChatListModel) -> Unit = {},
         block: suspend VisitEnv.() -> Unit,
     ) = runTest {
         val service = HistoryService().apply(setup)
         withRefreshedModel(service, settle = true) { model ->
-            model.cache.saveHistory(cachedCheckpoint(createdAt), 100L)
+            model.cache.saveHistory(cachedCheckpoint(), 100L)
             beforeOpen(model)
             val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
             model.history.open(chat)
@@ -211,7 +210,6 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
     @Test
     fun staleCacheLocallyReadChatAndPendingManualUnreadRejectCachedAdmission() {
         cachedVisitTest(
-            createdAt = CHAT_DATE,
             setup = {
                 statusRead = { unreadIndicators(CHAT_IN_PROJECT, newer) }
                 followingTerminal = newer

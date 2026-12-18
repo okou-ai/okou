@@ -373,8 +373,10 @@ class ConversationMotionRouteTest {
         waitIdle { model.uiState.value.confirmation?.cursor?.seqId == count.toLong() }
     }
 
-    private fun appear(sequence: Int) =
-        row(sequence).also { awaitNode(hasTestTag("message_${eventId(sequence)}")) }
+    private fun appear(sequence: Int): SemanticsNodeInteraction {
+        awaitNode(hasTestTag("message_${eventId(sequence)}"))
+        return row(sequence)
+    }
 
     private fun row(sequence: Int) = compose.onNodeWithTag("message_${eventId(sequence)}")
 

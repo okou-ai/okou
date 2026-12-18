@@ -1200,7 +1200,7 @@ internal class OkouLiveTransitionTest {
         }
     }
 
-    private fun setDetailAndAdvance(detail: Boolean, extraMillis: Long = 0L) {
+    private fun setDetailAndAdvance(detail: Boolean, extraMillis: Long) {
         compose.runOnIdle { showingDetail = detail }
         advanceFrameAndIdle(extraMillis)
     }

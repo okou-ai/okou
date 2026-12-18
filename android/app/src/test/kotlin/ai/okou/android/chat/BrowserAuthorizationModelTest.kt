@@ -83,7 +83,7 @@ internal class BrowserAuthorizationModelTest {
     }
 
     private fun browserTest(
-        read: suspend (String) -> BrowserAuthorizationRequest = { auth() },
+        read: suspend (String) -> BrowserAuthorizationRequest,
         allow: suspend (String) -> Unit = {},
         onSend: suspend (SendRequestVariant1) -> Unit = {},
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),

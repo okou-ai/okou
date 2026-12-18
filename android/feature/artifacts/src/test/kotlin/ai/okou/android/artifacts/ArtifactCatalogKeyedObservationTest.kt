@@ -193,7 +193,7 @@ class ArtifactCatalogKeyedObservationTest {
             val _ = awaitContent<ArtifactContent.Text>(id, clear = true)
         }
 
-        suspend fun reopenText(id: String, chat: String? = null) {
+        suspend fun reopenText(id: String, chat: String?) {
             model.setActive(false)
             model.select(id, sourceChatId = chat)
             model.setActive(true, showCatalog = false)
