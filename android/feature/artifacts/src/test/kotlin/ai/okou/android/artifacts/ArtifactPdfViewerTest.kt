@@ -389,7 +389,8 @@ internal class ArtifactPdfViewerTest {
 
         compose.runOnIdle { interactive.value = true }
         waitForSurface()
-        assertEquals(1 to false, openCalls.get() to handle.closed.get())
+        assertEquals(1, openCalls.get())
+        assertFalse(handle.closed.get())
 
         compose.runOnIdle { interactive.value = false }
         compose.waitForIdle()
@@ -603,7 +604,8 @@ internal class ArtifactPdfViewerTest {
             val view = requirePdfView()
             val bg = view.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
             assertNotNull(bg.color)
-            assertFalse(bg.canApplyTheme() || view.fastScrollVerticalThumbDrawable.canApplyTheme())
+            assertFalse(bg.canApplyTheme())
+            assertFalse(view.fastScrollVerticalThumbDrawable.canApplyTheme())
             return checkNotNull(bg.color).defaultColor to
                 checkNotNull(compose.runOnIdle { readFastScrollTextColor(view) })
         }

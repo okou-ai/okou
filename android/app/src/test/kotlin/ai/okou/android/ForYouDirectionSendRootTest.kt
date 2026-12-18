@@ -85,7 +85,8 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
         sendAndFail()
         awaitDestination("Personal chat")
-        assertTrue(sentRequests().isEmpty() && feed.composer.created.isEmpty())
+        assertTrue(sentRequests().isEmpty())
+        assertTrue(feed.composer.created.isEmpty())
 
         restore()
         input.performTextReplacement("Use the existing chat for this direction")

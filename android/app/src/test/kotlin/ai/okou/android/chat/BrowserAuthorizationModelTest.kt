@@ -27,7 +27,7 @@ internal class BrowserAuthorizationModelTest {
     private fun req(token: String, prompt: String? = "Continue") =
         ConversationWorkspaceRequest.Browser(token, thread, prompt)
 
-    private fun auth(id: String = browserId, enabled: Boolean = false) =
+    private fun auth(id: String = browserId, enabled: Boolean) =
         BrowserAuthorizationRequest(
             id = id,
             chatThreadId = thread,
@@ -300,7 +300,7 @@ internal class BrowserAuthorizationModelTest {
                     if (failSettled) throw http(404)
                     auth(enabled = true)
                 } else if (++inFlightReads == 1) {
-                    auth(inFlightId, false)
+                    auth(inFlightId, enabled = false)
                 } else {
                     holdInFlightRead.await()
                     throw http(404)

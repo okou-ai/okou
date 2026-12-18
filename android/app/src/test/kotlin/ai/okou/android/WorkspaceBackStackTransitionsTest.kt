@@ -451,7 +451,14 @@ internal class WorkspaceBackStackTransitionsTest {
                 target = ChatDraftPreviewTarget.Images(listOf("img-1"), 0),
                 restoreKeyboard = false,
             )
-        val find = ConversationFindVisit(null, emptyList(), false, false, threadId = "chat-1")
+        val find =
+            ConversationFindVisit(
+                null,
+                emptyList(),
+                artifactCards = false,
+                restoreActionsFocus = false,
+                threadId = "chat-1",
+            )
         fun resolve(
             hub: HubDetailKind? = null,
             paneCode: ConversationCodeVisit? = null,

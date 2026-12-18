@@ -165,7 +165,8 @@ class MessageArtifactResolutionTest {
             )) {
             assertTrue("Expected $p", p in seen)
         }
-        assertTrue(auth.isNotEmpty() && auth.all { it == null })
+        assertTrue(auth.isNotEmpty())
+        assertTrue(auth.all { it == null })
     }
 
     @Test
@@ -279,11 +280,8 @@ class MessageArtifactResolutionTest {
             svc.fileContent(txt.resource as ArtifactResource.File, checkNotNull(txt.resolvedAccess))
         assertEquals(payload.decodeToString(), (content as ArtifactContent.Text).text)
         assertTrue("${fileApi}file-42" in seen)
-        assertTrue(
-            seen.none {
-                it.startsWith("/api/artifact-references") || it.startsWith("/api/host/sites")
-            },
-        )
+        assertTrue(seen.none { it.startsWith("/api/artifact-references") })
+        assertTrue(seen.none { it.startsWith("/api/host/sites") })
     }
 
     @Test

@@ -384,7 +384,16 @@ class ConversationTurnsTest {
         @StringRes activity: Int? = null,
         activeMessage: ConversationMessage? = null,
         summarizeRun: String? = null,
-    ) = conversationTimeline(messages, activity, activeMessage, false, null, summarizeRun, null)
+    ) =
+        conversationTimeline(
+            messages,
+            activity,
+            activeMessage,
+            replying = false,
+            completion = null,
+            summarizeRun = summarizeRun,
+            nextModelNotice = null,
+        )
 
     private fun ConversationMessage.earlierIds() = earlier.map { it.id }
 
