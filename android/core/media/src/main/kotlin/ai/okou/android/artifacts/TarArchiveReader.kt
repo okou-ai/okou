@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
@@ -177,6 +178,56 @@ internal object TarArchiveReader {
             ZipStreamResult.Failed
         } catch (_: IllegalArgumentException) {
             ZipStreamResult.Failed
+        }
+    }
+
+    fun extractEntryTextPrefix(
+        archiveFile: File,
+        entry: ZipArchiveEntry,
+        gzip: Boolean,
+        maxBytes: Long,
+        maxUncompressedStreamBytes: Long = MAX_TAR_UNCOMPRESSED_STREAM_BYTES,
+        checkActive: () -> Unit = {},
+    ): ZipTextExtractResult {
+        require(maxBytes in 1..(Int.MAX_VALUE - 1).toLong())
+        if (entry.isEncrypted) return ZipTextExtractResult.Encrypted
+        if (normalizeTarPath(entry.zipEntryName) == null) return ZipTextExtractResult.Unsafe
+        if (entry.uncompressedSize <= maxBytes || entry.localHeaderOffset < 0L) {
+            return ZipTextExtractResult.Failed
+        }
+        if (!archiveFile.isFile || !archiveFile.canRead()) return ZipTextExtractResult.Failed
+        if (gzip && !hasGzipMagic(archiveFile)) return ZipTextExtractResult.Failed
+        return try {
+            if (gzip) {
+                extractTextPrefixFromGzipTar(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    maxBytes = maxBytes,
+                    maxUncompressedStreamBytes = maxUncompressedStreamBytes,
+                    checkActive = checkActive,
+                )
+            } else {
+                extractTextPrefixFromPlainTar(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    maxBytes = maxBytes,
+                    checkActive = checkActive,
+                )
+            }
+        } catch (_: TarStreamUnsafeException) {
+            ZipTextExtractResult.Unsafe
+        } catch (_: TarStreamOversizedException) {
+            ZipTextExtractResult.TooLarge
+        } catch (_: ZipException) {
+            ZipTextExtractResult.Failed
+        } catch (_: EOFException) {
+            ZipTextExtractResult.Failed
+        } catch (_: IOException) {
+            ZipTextExtractResult.Failed
+        } catch (_: SecurityException) {
+            ZipTextExtractResult.Failed
+        } catch (_: IllegalArgumentException) {
+            ZipTextExtractResult.Failed
         }
     }
 
@@ -570,6 +621,111 @@ internal object TarArchiveReader {
                 return ZipStreamResult.Ready(expected)
             }
         }
+    }
+
+    private fun extractTextPrefixFromPlainTar(
+        archiveFile: File,
+        entry: ZipArchiveEntry,
+        maxBytes: Long,
+        checkActive: () -> Unit,
+    ): ZipTextExtractResult {
+        RandomAccessFile(archiveFile, "r").use { raf ->
+            val fileLength = raf.length()
+            val start = entry.localHeaderOffset
+            val expected = entry.uncompressedSize
+            if (start > fileLength || expected > fileLength - start) {
+                return ZipTextExtractResult.Failed
+            }
+            raf.seek(start)
+            return decodePrefixFromReader(
+                maxBytes = maxBytes,
+                totalBytes = expected,
+                checkActive = checkActive,
+                readChunk = { buffer, len -> raf.read(buffer, 0, len) },
+            )
+        }
+    }
+
+    private fun extractTextPrefixFromGzipTar(
+        archiveFile: File,
+        entry: ZipArchiveEntry,
+        maxBytes: Long,
+        maxUncompressedStreamBytes: Long,
+        checkActive: () -> Unit,
+    ): ZipTextExtractResult {
+        val start = entry.localHeaderOffset
+        val expected = entry.uncompressedSize
+        if (Long.MAX_VALUE - start < expected || start + expected > maxUncompressedStreamBytes) {
+            return when (
+                classifyOversizedOrBomb(
+                    declaredUncompressedBytes =
+                        if (Long.MAX_VALUE - start < expected) Long.MAX_VALUE else start + expected,
+                    compressedBytes = archiveFile.length(),
+                )
+            ) {
+                ZipInspectResult.Unsafe -> ZipTextExtractResult.Unsafe
+                else -> ZipTextExtractResult.TooLarge
+            }
+        }
+        FileInputStream(archiveFile).use { raw ->
+            val buffered = BufferedInputStream(raw, STREAM_BUFFER_SIZE)
+            val counting = AvailableCountingInputStream(buffered)
+            GZIPInputStream(counting, STREAM_BUFFER_SIZE).use { gzipStream ->
+                val bounded =
+                    BoundedTarInputStream(
+                        delegate = gzipStream,
+                        countingSource = counting,
+                        maxUncompressedBytes = maxUncompressedStreamBytes,
+                        checkActive = checkActive,
+                    )
+                if (!skipStreamFully(bounded, start, checkActive)) {
+                    return ZipTextExtractResult.Failed
+                }
+                return decodePrefixFromReader(
+                    maxBytes = maxBytes,
+                    totalBytes = expected,
+                    checkActive = checkActive,
+                    readChunk = { buffer, len -> bounded.read(buffer, 0, len) },
+                )
+            }
+        }
+    }
+
+    private inline fun decodePrefixFromReader(
+        maxBytes: Long,
+        totalBytes: Long,
+        checkActive: () -> Unit,
+        readChunk: (ByteArray, Int) -> Int,
+    ): ZipTextExtractResult {
+        val probeLimit = maxBytes + 1L
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+        var kept = 0L
+        var totalRead = 0L
+        while (totalRead < probeLimit) {
+            checkActive()
+            val toRead = minOf(buffer.size.toLong(), probeLimit - totalRead).toInt()
+            val read = readChunk(buffer, toRead)
+            if (read < 0) break
+            if (read > 0) {
+                val keep = minOf(read.toLong(), maxBytes - kept).toInt()
+                if (keep > 0) {
+                    output.write(buffer, 0, keep)
+                    kept += keep
+                }
+                totalRead += read
+            }
+        }
+        if (totalRead <= maxBytes) return ZipTextExtractResult.Failed
+        val bytes = output.toByteArray()
+        val text = decodeBoundedUtf8Text(bytes, truncated = true)
+        if (text == null) return ZipTextExtractResult.Binary
+        return ZipTextExtractResult.Ready(
+            text = text,
+            truncated = true,
+            previewBytes = bytes.size.toLong(),
+            totalBytes = totalBytes,
+        )
     }
 
     private fun classifyOversizedOrBomb(

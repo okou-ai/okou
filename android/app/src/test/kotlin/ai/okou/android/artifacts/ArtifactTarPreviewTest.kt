@@ -16,6 +16,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Looper
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -376,5 +377,53 @@ class ArtifactTarPreviewTest {
         compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
         compose.onNodeWithText(shareLabel).assertIsDisplayed()
         compose.onNodeWithText(openWithLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun oversizedTarGzTextEntryShowsTruncatedPreviewWithExportNotice() {
+        val header = "targz-log-header-line\n"
+        val oversizedPayload =
+            (header + "t".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
+        val tarGzBytes = buildTarGzBytes(listOf("./logs/app.log" to oversizedPayload))
+        val tarGzFile = temporary.newFile("oversized-log.tar.gz").apply { writeBytes(tarGzBytes) }
+        val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
+        val totalLabel =
+            Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())
+
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "local-oversized-targz",
+                                    kind = LocalFilePreviewKind.Zip,
+                                    filename = "oversized-log.tar.gz",
+                                    contentType = "application/gzip",
+                                    size = tarGzFile.length(),
+                                    file = LocalFileState.Ready(tarGzFile),
+                                ),
+                            ),
+                        wide = false,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("app.log"), 5_000)
+        compose.onNodeWithText("app.log").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
+        compose
+            .onNodeWithText(
+                compose.activity.getString(
+                    ArtifactsR.string.artifact_text_truncated_of_total_exportable,
+                    previewLabel,
+                    totalLabel,
+                ),
+            )
+            .assertIsDisplayed()
+        compose.onNodeWithText("targz-log-header-line", substring = true).assertIsDisplayed()
     }
 }

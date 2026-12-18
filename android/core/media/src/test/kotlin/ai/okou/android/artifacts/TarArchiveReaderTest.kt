@@ -778,7 +778,22 @@ class TarArchiveReaderTest {
             ZipArchiveReader.extractEntryToText(tarGz, binaryEntry, format = ArchiveFormat.TarGz),
         )
         assertEquals(
-            ZipTextExtractResult.TooLarge,
+            ZipStreamResult.TooLarge,
+            ZipArchiveReader.extractEntryToStream(
+                archiveFile = tarGz,
+                entry = bigEntry,
+                maxBytes = 100L,
+                output = ByteArrayOutputStream(),
+                format = ArchiveFormat.TarGz,
+            ),
+        )
+        assertEquals(
+            ZipTextExtractResult.Ready(
+                text = "x".repeat(100),
+                truncated = true,
+                previewBytes = 100L,
+                totalBytes = 1024L,
+            ),
             ZipArchiveReader.extractEntryToText(
                 archiveFile = tarGz,
                 entry = bigEntry,
@@ -799,5 +814,79 @@ class TarArchiveReaderTest {
             cancelled = true
         }
         assertTrue(cancelled)
+    }
+
+    @Test
+    fun extractEntryToTextTruncatesOversizedTarAndTarGzCleanlyAndRejectsBinaryAndPrematureEof() {
+        val prefix = "line1\n" + "a".repeat(22) + "中"
+        val textPayload = (prefix + "\nline-tail-that-exceeds-limit").encodeToByteArray()
+        val binaryPayload = ByteArray(64) { if (it == 10) 0 else 'x'.code.toByte() }
+        val entries =
+            listOf(
+                RawTarEntry(name = "oversized.log".toByteArray(), payload = textPayload),
+                RawTarEntry(name = "fake.log".toByteArray(), payload = binaryPayload),
+            )
+        val rawTarBytes = buildTarBytes(entries)
+        val formats =
+            listOf(
+                ArchiveFormat.Tar to writeFile("oversized-text.tar", rawTarBytes),
+                ArchiveFormat.TarGz to writeFile("oversized-text.tar.gz", gzipBytes(rawTarBytes)),
+            )
+
+        for ((format, archiveFile) in formats) {
+            val inspected = ZipArchiveReader.inspect(archiveFile, format = format)
+            val index = (inspected as ZipInspectResult.Ready).index
+            val textEntry = index.entries.first { it.filename == "oversized.log" }
+            val binaryEntry = index.entries.first { it.filename == "fake.log" }
+
+            val result =
+                ZipArchiveReader.extractEntryToText(
+                    archiveFile = archiveFile,
+                    entry = textEntry,
+                    maxBytes = 30L,
+                    format = format,
+                ) as ZipTextExtractResult.Ready
+            assertTrue(result.truncated)
+            assertEquals(30L, result.previewBytes)
+            assertEquals(textPayload.size.toLong(), result.totalBytes)
+            assertEquals("line1\n" + "a".repeat(22), result.text)
+
+            assertEquals(
+                ZipTextExtractResult.Binary,
+                ZipArchiveReader.extractEntryToText(
+                    archiveFile = archiveFile,
+                    entry = binaryEntry,
+                    maxBytes = 32L,
+                    format = format,
+                ),
+            )
+
+            var prefixCancelled = false
+            try {
+                ZipArchiveReader.extractEntryToText(
+                    archiveFile = archiveFile,
+                    entry = textEntry,
+                    maxBytes = 30L,
+                    checkActive = { throw CancellationException("prefix cancelled") },
+                    format = format,
+                )
+            } catch (_: CancellationException) {
+                prefixCancelled = true
+            }
+            assertTrue(prefixCancelled)
+
+            // Premature EOF before maxBytes + 1 bytes fails cleanly for both plain and gzipped TAR.
+            val prematureLimit = rawTarBytes.size.toLong() + 100L
+            val prematureEntry = textEntry.copy(uncompressedSize = prematureLimit + 4096L)
+            assertEquals(
+                ZipTextExtractResult.Failed,
+                ZipArchiveReader.extractEntryToText(
+                    archiveFile = archiveFile,
+                    entry = prematureEntry,
+                    maxBytes = prematureLimit,
+                    format = format,
+                ),
+            )
+        }
     }
 }

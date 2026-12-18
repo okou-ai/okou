@@ -705,7 +705,26 @@ object ZipArchiveReader {
     ): ZipTextExtractResult {
         require(maxBytes in 1..(Int.MAX_VALUE - 1).toLong())
         if (entry.uncompressedSize > maxBytes) {
-            return extractEntryTextPrefix(archiveFile, entry, maxBytes, checkActive)
+            return when (format) {
+                ArchiveFormat.Zip ->
+                    extractEntryTextPrefix(archiveFile, entry, maxBytes, checkActive)
+                ArchiveFormat.Tar ->
+                    TarArchiveReader.extractEntryTextPrefix(
+                        archiveFile = archiveFile,
+                        entry = entry,
+                        gzip = false,
+                        maxBytes = maxBytes,
+                        checkActive = checkActive,
+                    )
+                ArchiveFormat.TarGz ->
+                    TarArchiveReader.extractEntryTextPrefix(
+                        archiveFile = archiveFile,
+                        entry = entry,
+                        gzip = true,
+                        maxBytes = maxBytes,
+                        checkActive = checkActive,
+                    )
+            }
         }
         val output = ByteArrayOutputStream()
         return when (
