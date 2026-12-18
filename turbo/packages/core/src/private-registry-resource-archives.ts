@@ -184,6 +184,23 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "f30952edd6dc6a2023ca3ea21c73a8e1e92f12f9547e8f4aa236ffb72d6b636a",
   "image-style:screen-print":
     "6f563d0a8287e9537e8b2bf0c614a85aa8536f44a6ec0471c90b8e2ce6c942f9",
+  // Material & Finish (Product & Material) from okou-ai/okou-skills@1b420f7.
+  "image-style:liquid-metal":
+    "4744cc9b4914268746e89e4dc054e679e2b17c77e07995307fdf74a6aeb99c1c",
+  "image-style:anodized-aluminium":
+    "936b8cc2d22426892c5928a8f95ee3e92595ada9d8d61c8479478bc746bc804b",
+  "image-style:brushed-metal":
+    "86176f6cddd45991f99436866a53f17130a4911ef44b5fae6de75050ca693c72",
+  "image-style:glazed-ceramic":
+    "8c2c19a049e091bf7e45b8546908b62277f882c1de4e1bc8e8743705047baad3",
+  "image-style:translucent-resin":
+    "5c8e4960c0fe56af86904b08eb719b25cfc97033bae10af081fed6ee8aa29f6b",
+  "image-style:fluted-glass":
+    "036f2c003b8d26344a37d1670055d5d736d4c9a56bb7db23b10c153eeb72993b",
+  "image-style:soft-textile":
+    "be97fd0ab8d3b3f72ae56d1c426dbe34330b9f0ba6886774e64848c111a70f81",
+  "image-style:carbon-fiber":
+    "eff8b92dfdffd82c73a1c25bed6f8e09fb1ca952e53ae7ad0f1f4547f753603f",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",

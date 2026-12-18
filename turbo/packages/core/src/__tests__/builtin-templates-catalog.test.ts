@@ -27,6 +27,11 @@ describe("builtin templates catalog", () => {
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
     expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
+    expect(parsed.posters.at(-1)).toMatchObject({
+      illustrationStyleId: "image-style:screen-print",
+      width: 1122,
+      height: 1402,
+    });
     expect(parsed.technicalImages).toMatchObject(
       [
         "image-style:exploded-view",
@@ -44,7 +49,14 @@ describe("builtin templates catalog", () => {
         "image-style:functional-design",
         "image-style:glassmorphism",
         "image-style:cyber-minimalism",
-        "image-style:screen-print",
+        "image-style:liquid-metal",
+        "image-style:anodized-aluminium",
+        "image-style:brushed-metal",
+        "image-style:glazed-ceramic",
+        "image-style:translucent-resin",
+        "image-style:fluted-glass",
+        "image-style:soft-textile",
+        "image-style:carbon-fiber",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1122, height: 1402 };
       }),
