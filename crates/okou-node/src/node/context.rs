@@ -63,6 +63,8 @@ pub struct NodeContext {
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
+    v2: Mutex<CancellationToken>,
+    v3: RwLock<Option<Arc<super::v3_presence::Client>>>,
     pub(super) control_revocations: watch::Sender<()>,
     pub(super) network_revocations: watch::Sender<()>,
     pub(super) agent_revocations: watch::Sender<()>,
@@ -130,6 +132,8 @@ impl NodeContext {
             agent_revocations: watch::channel(()).0,
             resources: caches.resources,
             revoke: Mutex::new(shutdown.child_token()),
+            v2: Mutex::new(shutdown.child_token()),
+            v3: RwLock::default(),
             goaway,
             shutdown,
             clock,
@@ -221,7 +225,32 @@ impl NodeContext {
         self.agent_revocations.send_replace(());
     }
 
+    pub(crate) fn v3(&self) -> Option<Arc<super::v3_presence::Client>> {
+        self.v3.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    pub(crate) fn set_v3(&self, client: Arc<super::v3_presence::Client>) {
+        if let Some(previous) = self
+            .v3
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(client)
+        {
+            previous.disconnect();
+        }
+    }
+    pub(super) fn v2_session(&self) -> CancellationToken {
+        self.v2
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .child_token()
+    }
+    pub(super) fn disconnect_v2(&self) {
+        let mut v2 = self.v2.lock().unwrap_or_else(|e| e.into_inner());
+        v2.cancel();
+        *v2 = self.shutdown.child_token();
+    }
     pub fn revoke_all(&self) {
+        self.disconnect_v2();
         self.desktops.clear();
         self.terminals.clear();
         if let Ok(mut token) = self.revoke.lock() {

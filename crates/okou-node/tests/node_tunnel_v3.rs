@@ -25,7 +25,7 @@ use okou_node::node::iroh::endpoint::{
 };
 #[cfg(feature = "dev-relay")]
 use okou_node::node::iroh::endpoint::{
-    apply_relay_urls, is_home_relay_connected, wait_home_relay_disconnected,
+    apply_relay_urls, is_home_relay_connected, wait_relay_auth_failure,
 };
 use okou_node::node::iroh::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
@@ -3289,7 +3289,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     assert_eq!(status, 200);
 
     // 2. Expire token v1 (past 10-min TTL) while connected: already-established relay
-    //    socket stays alive, `wait_home_relay_disconnected` MUST NOT fire, and active
+    //    socket stays alive, `wait_relay_auth_failure` MUST NOT fire, and active
     //    sessions keep serving without interruption.
     {
         let mut tokens = valid_tokens.lock().unwrap();
@@ -3298,7 +3298,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     }
     let premature = tokio::time::timeout(
         Duration::from_millis(400),
-        wait_home_relay_disconnected(&host_ep_v1, Duration::from_millis(150)),
+        wait_relay_auth_failure(&host_ep_v1),
     )
     .await;
     assert!(
@@ -3316,11 +3316,9 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
 
     // 3. Force-drop active relay TCP sockets (simulating network blip after token expiry).
     //    Host reconnect attempts reuse expired token v1 -> proxy returns HTTP 401 ->
-    //    `wait_home_relay_disconnected` wakes promptly so host refreshes its token.
+    //    `wait_relay_auth_failure` wakes promptly so host refreshes its token.
     let watcher_ep = host_ep_v1.clone();
-    let disconnect_watch = tokio::spawn(async move {
-        wait_home_relay_disconnected(&watcher_ep, Duration::from_secs(2)).await
-    });
+    let disconnect_watch = tokio::spawn(async move { wait_relay_auth_failure(&watcher_ep).await });
     for token in active_tunnels.lock().unwrap().drain(..) {
         token.cancel();
     }
@@ -3398,7 +3396,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     .unwrap();
     let bad_err = tokio::time::timeout(
         Duration::from_secs(5),
-        wait_home_relay_disconnected(&bad_client_ep, Duration::from_secs(1)),
+        wait_relay_auth_failure(&bad_client_ep),
     )
     .await
     .expect("expired-token client should report relay failure")

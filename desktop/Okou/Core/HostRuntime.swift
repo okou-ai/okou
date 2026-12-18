@@ -1,6 +1,5 @@
 import CoreServices
 import Foundation
-import os
 
 private final class SkillDirectoryWatcher: @unchecked Sendable {
   private let lock = NSLock()
@@ -77,7 +76,6 @@ public struct RuntimeState: Sendable {
 }
 
 public actor HostRuntime {
-  private static let logger = Logger(subsystem: "ai.okou.desktop", category: "host-runtime")
   private let api: APIClient
   private let executor: CommandExecutor
   private let enableWorkspaceIndexing: Bool
@@ -111,10 +109,11 @@ public actor HostRuntime {
   }
   private var connection: Connection?
   private var stateTask: Task<Void, Never>?
-  private var lastAdvertisedState: JSONValue?
+  private var lastObservedState: JSONValue?
   private var pendingStateRefresh = false
   private var stateDiagnostics = HostRequestDiagnostics()
   private var notificationReady = false
+  private var presenceTask: Task<Void, Never>?
   private var notificationTask: Task<Void, Never>?
   private var notificationStops = 0
   private var workspaceSyncTask: Task<Void, Never>?
@@ -123,16 +122,7 @@ public actor HostRuntime {
   private var pendingAccessSync = false
   private var skillWatcher: SkillDirectoryWatcher?
   private var watchedSkillPaths: [String] = []
-  private enum RecoverySource: Equatable {
-    case registration, state, notifications
-  }
-  private struct Recovery {
-    let source: RecoverySource
-    let message: String
-    let attempt: Int
-    let retryAt: Date?
-  }
-  private var recoveries: [Recovery] = []
+  private var presenceReady = false
   private var stopTask: Task<Void, Never>?
   private var registrationTask: (generation: Int, task: Task<Void, Error>)?
   private var state = RuntimeState()
@@ -168,9 +158,11 @@ public actor HostRuntime {
   public func refreshAdvertisement() async {
     guard let connection, running, acceptingCommands else { return }
     let current = generation
-    if advertisedFingerprint(await body(refreshIrohProof: false)) != lastAdvertisedState {
-      requestStateRefresh(generation: current, connection: connection)
-    }
+    let observed = advertisedFingerprint(await body(refreshIrohProof: false))
+    guard current == generation, observed != lastObservedState else { return }
+    // The local permission check must not resubmit a failed state change.
+    lastObservedState = observed
+    requestStateRefresh(generation: current, connection: connection)
   }
   public func refreshIrohRelay() async {
     guard let connection, running, acceptingCommands else { return }
@@ -193,6 +185,7 @@ public actor HostRuntime {
     var capabilities = await executor.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
     capabilities.append("node.rendezvous.v1")
+    capabilities.append("node.v3.presence.v1")
     var fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
@@ -210,80 +203,6 @@ public actor HostRuntime {
       let rejection = try? response.decode(ApiError.self)
     else { return false }
     return rejection.error.code == "INVALID_IROH_TRANSPORT"
-  }
-  private static func replacingIrohTransport(
-    _ payload: JSONValue, with transport: JSONValue?
-  ) -> JSONValue {
-    guard case .object(var fields) = payload else { return payload }
-    if let transport {
-      fields["irohTransport"] = transport
-    } else {
-      fields.removeValue(forKey: "irohTransport")
-    }
-    return .object(fields)
-  }
-  private static func withoutIrohTransport(_ payload: JSONValue) -> JSONValue {
-    replacingIrohTransport(payload, with: nil)
-  }
-  private func recordIrohTransportDegradation(_ context: String, response: APIResponse) {
-    let detail =
-      (try? response.decode(ApiError.self))?.error.message ?? "Invalid iroh transport proof"
-    Self.logger.warning(
-      "Tunnel v3 proof rejected during \(context, privacy: .public); continuing online without irohTransport: \(detail, privacy: .public)"
-    )
-    state.errors.insert(
-      "\(ISO8601DateFormatter().string(from: Date())) Tunnel v3 proof rejected (\(context)); continuing without irohTransport: \(detail)",
-      at: 0)
-    state.errors = Array(state.errors.prefix(50))
-  }
-  private enum IrohRecoveryTarget {
-    case registration
-    case state(Connection, APIRequestTrace)
-
-    var label: String {
-      switch self {
-      case .registration: "registration"
-      case .state: "state"
-      }
-    }
-  }
-  private func sendForIrohRecovery(
-    _ target: IrohRecoveryTarget, payload: JSONValue, generation current: Int
-  ) async throws -> APIResponse {
-    try checkGeneration(current)
-    switch target {
-    case .registration:
-      return try await api.authenticatedRequest(
-        ApiRoutes.computerUseHostRegister, body: payload, timeout: 10,
-        tokenProvider: tokenProvider)
-    case .state(let connection, let trace):
-      return try await request(
-        connection.state, connection: connection, body: payload, timeout: 10,
-        generation: current, trace: trace)
-    }
-  }
-  /// Handles `403 INVALID_IROH_TRANSPORT` without taking the host offline:
-  /// requests one freshly signed proof and retries once; if still rejected,
-  /// logs the degradation and retries without `irohTransport` so V2 stays
-  /// online while V3 clients fail closed with 503.
-  private func executeWithIrohProofRecovery(
-    _ target: IrohRecoveryTarget, payload: JSONValue, generation current: Int
-  ) async throws -> APIResponse {
-    let first = try await sendForIrohRecovery(target, payload: payload, generation: current)
-    guard Self.isInvalidIrohTransport(first), payload["irohTransport"] != .null else {
-      return first
-    }
-    var latest = first
-    if let refreshed = await executor.node.freshIrohTransport() {
-      let retryPayload = Self.replacingIrohTransport(payload, with: refreshed)
-      latest = try await sendForIrohRecovery(target, payload: retryPayload, generation: current)
-      guard Self.isInvalidIrohTransport(latest) else {
-        return latest
-      }
-    }
-    recordIrohTransportDegradation(target.label, response: latest)
-    return try await sendForIrohRecovery(
-      target, payload: Self.withoutIrohTransport(payload), generation: current)
   }
   private func parsedConnection(_ response: APIResponse) -> Connection? {
     (try? response.decode(ComputerUseHostRegistration.self)).flatMap(Connection.init(registration:))
@@ -312,7 +231,6 @@ public actor HostRuntime {
     let current = generation
     running = true
     acceptingCommands = true
-    recoveries.removeAll()
     state.status = "connecting"
     state.lastError = nil
     state.updateRequired = false
@@ -327,24 +245,20 @@ public actor HostRuntime {
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
     await publish()
-    var attempt = 0
-    while running && current == generation {
-      do {
-        let registering = Task { try await self.register(generation: current) }
-        registrationTask = (current, registering)
-        do { try await registering.value } catch {
-          if registrationTask?.generation == current { registrationTask = nil }
-          throw error
-        }
-        if registrationTask?.generation == current { registrationTask = nil }
-        return
-      } catch is CancellationError { return } catch {
-        guard running, current == generation else { return }
-        if await rejectAuthentication(error) { return }
-        attempt += 1
-        await recover(error, attempt: attempt, source: .registration)
-        try? await Task.sleep(for: .seconds(delay(attempt)))
-      }
+    guard running, current == generation else { return }
+    let registering = Task { try await self.register(generation: current) }
+    registrationTask = (current, registering)
+    defer { if registrationTask?.generation == current { registrationTask = nil } }
+    do {
+      try await registering.value
+    } catch is CancellationError { return } catch {
+      guard running, current == generation, !(await rejectAuthentication(error)) else { return }
+      running = false
+      acceptingCommands = false
+      await executor.node.stop()
+      state.status = "error"
+      state.lastError = error.localizedDescription
+      await publish()
     }
   }
   private func register(generation current: Int) async throws {
@@ -354,8 +268,10 @@ public actor HostRuntime {
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
     registrationBody["rendezvous"] = .bool(true)
-    let response = try await executeWithIrohProofRecovery(
-      .registration, payload: registrationBody, generation: current)
+    try checkGeneration(current)
+    let response = try await api.authenticatedRequest(
+      ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
+      tokenProvider: tokenProvider)
     guard running, current == generation else {
       if let lateConnection = parsedConnection(response) {
         _ = try? await api.authenticatedRequest(
@@ -366,7 +282,6 @@ public actor HostRuntime {
     }
     guard (200..<300).contains(response.status) else {
       if Self.isInvalidIrohTransport(response) {
-        recordIrohTransportDegradation("registration", response: response)
         throw DesktopFailure(
           "invalid_iroh_transport",
           "Unable to verify Tunnel v3 proof during host registration (HTTP 403)")
@@ -411,17 +326,25 @@ public actor HostRuntime {
     }
     self.connection = connection
     await executor.node.setHostId(connection.hostId)
+    if let channel = registration.v3Channel {
+      let requests = await executor.node.startPresence(channel)
+      presenceTask = Task {
+        for await message in requests {
+          guard !Task.isCancelled, generation == current, acceptingCommands else { return }
+          await handlePresenceRequest(message, generation: current, connection: connection)
+        }
+      }
+    }
     if let relays = registration.irohRelays, !relays.isEmpty {
       await executor.node.setIrohRelays(relays, token: registration.irohRelayToken)
     }
-    lastAdvertisedState = advertisedFingerprint(advertised)
+    lastObservedState = advertisedFingerprint(advertised)
     state.hostId = connection.hostId
     notificationReady = false
     state.status = "connecting"
     state.lastError = nil
     state.recoveryAttempt = 0
     state.retryAt = nil
-    recoveries.removeAll()
     await publish()
     guard running, acceptingCommands, generation == current else { return }
     await refreshAdvertisement()
@@ -429,8 +352,10 @@ public actor HostRuntime {
     notificationTask = Task {
       await self.nodeLoop(generation: current, connection: connection)
     }
-    requestWorkspaceSync(generation: current, connection: connection)
-    requestAccessSync(generation: current, connection: connection)
+    if presenceTask == nil {
+      requestWorkspaceSync(generation: current, connection: connection)
+      requestAccessSync(generation: current, connection: connection)
+    }
   }
   public func waitForUpdateWindow() async -> Bool {
     await executor.node.waitForUpdateWindow()
@@ -461,7 +386,6 @@ public actor HostRuntime {
     // A delayed registration owns its late-connection cleanup. Wait for that
     // request before allowing application termination to discard its result.
     _ = try? await registrationTask?.task.value
-    recoveries.removeAll()
     running = false
     generation += 1
     stateTask?.cancel()
@@ -475,7 +399,7 @@ public actor HostRuntime {
     skillWatcher?.stop()
     skillWatcher = nil
     watchedSkillPaths = []
-    lastAdvertisedState = nil
+    lastObservedState = nil
     pendingStateRefresh = false
     stateDiagnostics.finish(outcome: .stopped)
     if let connection {
@@ -496,34 +420,11 @@ public actor HostRuntime {
     await executor.stop()
     await publish()
   }
-  private func delay(_ attempt: Int) -> Double { min(60, 2 * pow(2, Double(min(attempt - 1, 5)))) }
-  private func setRecovery(
-    _ source: RecoverySource, message: String, attempt: Int = 0, retryAt: Date? = nil
-  ) {
-    recoveries.removeAll { $0.source == source }
-    recoveries.append(Recovery(source: source, message: message, attempt: attempt, retryAt: retryAt))
-    refreshRecoveryState()
-  }
-  private func clearRecovery(_ source: RecoverySource) {
-    recoveries.removeAll { $0.source == source }
-    refreshRecoveryState()
-  }
-  private func refreshRecoveryState() {
+  private func publishConnectionStatus() async {
     guard running, acceptingCommands else { return }
-    let recovery = recoveries.last
-    state.status = recovery != nil || !notificationReady
-      ? "recovering" : "online"
-    state.lastError = recovery?.message
-    state.recoveryAttempt = recovery?.attempt ?? 0
-    state.retryAt = recovery?.retryAt
-  }
-  private func recover(_ error: Error, attempt: Int, source: RecoverySource) async {
-    setRecovery(
-      source, message: error.localizedDescription, attempt: attempt,
-      retryAt: Date().addingTimeInterval(delay(attempt)))
-    state.errors.insert(
-      "\(ISO8601DateFormatter().string(from: Date())) \(error.localizedDescription)", at: 0)
-    state.errors = Array(state.errors.prefix(50))
+    let online = notificationReady || presenceReady
+    state.status = online ? "online" : "error"
+    state.lastError = online ? nil : "Computer offline. Reconnect to go online."
     await publish()
   }
   private func requestStateRefresh(generation current: Int, connection: Connection) {
@@ -534,14 +435,15 @@ public actor HostRuntime {
   }
   private func synchronizeState(generation current: Int, connection: Connection) async {
     defer { if generation == current { stateTask = nil } }
-    var attempt = 0
     while running && generation == current {
       let trace = APIRequestTrace()
       do {
         pendingStateRefresh = false
         let advertised = await body()
-        let response = try await executeWithIrohProofRecovery(
-          .state(connection, trace), payload: advertised, generation: current)
+        try checkGeneration(current)
+        let response = try await request(
+          connection.state, connection: connection, body: advertised, timeout: 10,
+          generation: current, trace: trace)
         let operation = await trace.snapshot()
         guard running, generation == current else { return }
         if await rejectAuthority(response) { return }
@@ -553,20 +455,17 @@ public actor HostRuntime {
           await executor.node.setIrohRelays(relays, token: hostState.irohRelayToken)
         }
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
-        lastAdvertisedState = advertisedFingerprint(advertised)
-        clearRecovery(.state)
         await publish()
-        attempt = 0
         if !pendingStateRefresh { return }
       } catch is CancellationError { return } catch {
         guard running, generation == current else { return }
         if await rejectAuthentication(error) { return }
-        attempt += 1
         let operation = await trace.snapshot()
         guard running, generation == current else { return }
-        stateDiagnostics.failed(error: error, requests: operation.requests, retryDelay: delay(attempt), operation: operation)
-        await recover(error, attempt: attempt, source: .state)
-        do { try await Task.sleep(for: .seconds(delay(attempt))) } catch { return }
+        stateDiagnostics.failed(error: error, requests: operation.requests, retryDelay: 0, operation: operation)
+        state.lastError = error.localizedDescription
+        await publish()
+        return
       }
     }
   }
@@ -588,7 +487,6 @@ public actor HostRuntime {
   private func rejectAuthority(_ response: APIResponse) async -> Bool {
     guard [401, 403, 409, 426].contains(response.status) else { return false }
     if Self.isInvalidIrohTransport(response) {
-      recordIrohTransportDegradation("authority", response: response)
       return false
     }
     stateDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
@@ -624,6 +522,9 @@ public actor HostRuntime {
   private func stopNotifications() async {
     notificationStops += 1
     defer { notificationStops -= 1 }
+    presenceReady = false
+    presenceTask?.cancel()
+    presenceTask = nil
     notificationTask?.cancel()
     let task = notificationTask
     notificationTask = nil
@@ -632,61 +533,93 @@ public actor HostRuntime {
     await executor.node.stop()
     await task?.value
   }
-  private func nodeLoop(generation current: Int, connection: Connection) async {
-    var attempt = 0
-    while running, acceptingCommands, generation == current, !Task.isCancelled {
-      do {
-        let response = try await request(
-          ApiRoutes.computerUseHostRendezvous(hostId: connection.hostId), connection: connection,
-          body: .object([:]), timeout: 10, generation: current)
-        try checkGeneration(current)
-        guard acceptingCommands, !Task.isCancelled else { return }
-        if [401, 403, 409, 426].contains(response.status) {
-          // Rejection stops the child. Do not wait on this loop from itself.
-          notificationTask = nil
-          _ = await rejectAuthority(response)
-          return
-        }
-        guard response.status == 200, let events = await executor.node.rendezvous(response.body) else {
-          throw DesktopFailure("network_error", "Node rendezvous unavailable")
-        }
-        for await event in events {
-          guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
-          switch event {
-          case "ready":
-            attempt = 0
-            notificationReady = true
-            clearRecovery(.notifications)
-            requestStateRefresh(generation: current, connection: connection)
-            requestWorkspaceSync(generation: current, connection: connection)
-            requestAccessSync(generation: current, connection: connection)
-            await publish()
-          case ApiConstants.computerUseUpdateRequestedEvent:
-            await requestUpdate?()
-          case ApiConstants.computerUseAccessChangedEvent:
-            requestAccessSync(generation: current, connection: connection)
-          case ApiConstants.computerUseWorkspacesChangedEvent:
-            requestWorkspaceSync(generation: current, connection: connection)
-          default: break
-          }
-        }
-      } catch is CancellationError { return }
-      catch {
-        guard running, acceptingCommands, generation == current else { return }
-        if (error as? DesktopFailure)?.code == "unauthenticated" {
-          notificationTask = nil
-          _ = await rejectAuthentication(error)
-          return
-        }
-        requestStateRefresh(generation: current, connection: connection)
-      }
-      guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
-      notificationReady = false
-      attempt += 1
-      await recover(DesktopFailure("network_error", "Node rendezvous disconnected"),
-        attempt: attempt, source: .notifications)
-      do { try await Task.sleep(for: .seconds(delay(attempt))) } catch { return }
+  // Only these fixed routes may be invoked by the child. The Clerk credential stays here.
+  private func handlePresenceRequest(
+    _ message: JSONValue, generation current: Int, connection: Connection
+  ) async {
+    guard let id = message["id"].string else { return }
+    let route: ApiRoute
+    var body: JSONValue = .object([:])
+    switch message["route"].string {
+    case "v3Ready":
+      presenceReady = true
+      requestWorkspaceSync(generation: current, connection: connection)
+      await publishConnectionStatus()
+      return
+    case "v3Offline":
+      presenceReady = false
+      await publishConnectionStatus()
+      return
+    case "accessChanged":
+      requestAccessSync(generation: current, connection: connection)
+      return
+    case "workspacesChanged":
+      requestWorkspaceSync(generation: current, connection: connection)
+      return
+    case "realtime-token":
+      route = ApiRoutes.computerUseHostRealtimeToken(hostId: connection.hostId)
+    case "v3-access":
+      route = ApiRoutes.computerUseHostV3Access(hostId: connection.hostId)
+    case "v3-pair":
+      route = ApiRoutes.computerUseHostV3Pair(hostId: connection.hostId)
+      body = .object(["ticketId": message["ticketId"]])
+    default: return
     }
+    let result = try? await request(
+      route, connection: connection, body: body, timeout: 10, generation: current)
+    guard generation == current, acceptingCommands, !Task.isCancelled else { return }
+    await executor.node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)
+  }
+
+  private func nodeLoop(generation current: Int, connection: Connection) async {
+    guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+    do {
+      let response = try await request(
+        ApiRoutes.computerUseHostRendezvous(hostId: connection.hostId), connection: connection,
+        body: .object([:]), timeout: 10, generation: current)
+      try checkGeneration(current)
+      guard acceptingCommands, !Task.isCancelled else { return }
+      if [401, 403, 409, 426].contains(response.status) {
+        // Rejection stops the child. Do not wait on this loop from itself.
+        notificationTask = nil
+        _ = await rejectAuthority(response)
+        return
+      }
+      guard response.status == 200, let events = await executor.node.rendezvous(response.body) else {
+        throw DesktopFailure("network_error", "Node rendezvous unavailable")
+      }
+      for await event in events {
+        guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+        switch event {
+        case "ready":
+          notificationReady = true
+          requestStateRefresh(generation: current, connection: connection)
+          if presenceTask == nil {
+            requestWorkspaceSync(generation: current, connection: connection)
+            requestAccessSync(generation: current, connection: connection)
+          }
+          await publishConnectionStatus()
+        case ApiConstants.computerUseUpdateRequestedEvent:
+          await requestUpdate?()
+        case ApiConstants.computerUseAccessChangedEvent:
+          requestAccessSync(generation: current, connection: connection)
+        case ApiConstants.computerUseWorkspacesChangedEvent:
+          requestWorkspaceSync(generation: current, connection: connection)
+        default: break
+        }
+      }
+    } catch is CancellationError { return }
+    catch {
+      guard running, acceptingCommands, generation == current else { return }
+      if (error as? DesktopFailure)?.code == "unauthenticated" {
+        notificationTask = nil
+        _ = await rejectAuthentication(error)
+        return
+      }
+    }
+    guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+    notificationReady = false
+    await publishConnectionStatus()
   }
 
   private func requestWorkspaceSync(generation current: Int, connection: Connection) {
@@ -787,7 +720,7 @@ public actor HostRuntime {
   }
 
   public func refreshAccessState() async {
-    guard let connection, running, acceptingCommands else { return }
+    guard presenceTask == nil, let connection, running, acceptingCommands else { return }
     requestAccessSync(generation: generation, connection: connection)
   }
 

@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, is_home_relay_connected,
-    validate_relay_url, wait_home_relay_disconnected, wait_relay_online,
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, validate_relay_url,
+    wait_relay_auth_failure, wait_relay_online,
 };
 use crate::node::iroh::identity::IrohIdentity;
 use crate::node::iroh::server::{IrohServerHandle, spawn_server};
@@ -26,9 +26,6 @@ use crate::runtime::build_iroh_registration;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
-/// Minimum cooldown between `irohRelayRefresh` requests emitted to Okou Desktop.
-const IROH_RELAY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
-
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
     pub app_version: String,
@@ -55,6 +52,13 @@ enum ControlMessage {
         iroh_relays: Vec<String>,
         #[serde(default)]
         iroh_relay_token: Option<String>,
+    },
+    V3Presence {
+        channel: String,
+    },
+    V3Response {
+        id: uuid::Uuid,
+        body: serde_json::Value,
     },
     RefreshIrohTransport,
     DevPipeWake {
@@ -97,21 +101,25 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         relay_watch_task: tokio::task::JoinHandle<()>,
         relay_failure_rx: tokio::sync::mpsc::Receiver<String>,
         relay_refresh_pending: bool,
-        last_relay_refresh_at: Option<tokio::time::Instant>,
     }
 
     fn spawn_relay_watcher(
         endpoint: iroh::Endpoint,
         cancel: CancellationToken,
+        renewed: bool,
     ) -> (
         tokio::task::JoinHandle<()>,
         tokio::sync::mpsc::Receiver<String>,
     ) {
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         let task = tokio::spawn(async move {
+            // A rejected replacement must not cause an API refresh loop.
+            if renewed && !wait_relay_online(&endpoint, Duration::from_secs(5)).await {
+                return;
+            }
             tokio::select! {
                 _ = cancel.cancelled() => {}
-                reason = wait_home_relay_disconnected(&endpoint, Duration::from_secs(2)) => {
+                reason = wait_relay_auth_failure(&endpoint) => {
                     if let Some(reason) = reason {
                         let _ = tx.send(reason).await;
                     }
@@ -145,7 +153,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             let old_ep = std::mem::replace(&mut self.endpoint, new_ep.clone());
             old_server.shutdown().await;
             let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
-            let (watch_task, failure_rx) = spawn_relay_watcher(new_ep, self.shutdown.clone());
+            let (watch_task, failure_rx) = spawn_relay_watcher(new_ep, self.shutdown.clone(), true);
             self.relay_watch_task = watch_task;
             self.relay_failure_rx = failure_rx;
             self.relay_urls = relay_urls;
@@ -185,7 +193,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
 
         let (relay_watch_task, relay_failure_rx) =
-            spawn_relay_watcher(endpoint.clone(), shutdown.clone());
+            spawn_relay_watcher(endpoint.clone(), shutdown.clone(), false);
         DesktopIrohRuntime {
             identity,
             endpoint,
@@ -196,7 +204,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             relay_watch_task,
             relay_failure_rx,
             relay_refresh_pending: false,
-            last_relay_refresh_at: None,
         }
     };
 
@@ -240,6 +247,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut socket = None::<super::rendezvous::Connection>;
+    let mut presence = None;
+    let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
+    let mut pending = std::collections::HashMap::new();
     let mut preparing = false;
     let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
@@ -257,28 +267,10 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 }
                 continue;
             }
-            relay_err = iroh_runtime.relay_failure_rx.recv() => {
-                if let Some(reason) = relay_err {
-                    let now_inst = tokio::time::Instant::now();
-                    let cooled_down = iroh_runtime.last_relay_refresh_at.is_none_or(|prev| {
-                        now_inst.duration_since(prev) >= IROH_RELAY_REFRESH_COOLDOWN
-                    });
-                    if cooled_down {
-                        iroh_runtime.relay_refresh_pending = true;
-                        iroh_runtime.last_relay_refresh_at = Some(now_inst);
-                        let msg = serde_json::json!({
-                            "type": "irohRelayRefresh",
-                            "reason": reason,
-                        });
-                        stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                        stdout.flush().await.map_err(|e| e.to_string())?;
-                    }
-                    // Rearm watcher in case Desktop cannot immediately reach the API.
-                    let (watch_task, failure_rx) =
-                        spawn_relay_watcher(iroh_runtime.endpoint.clone(), iroh_runtime.shutdown.clone());
-                    iroh_runtime.relay_watch_task = watch_task;
-                    iroh_runtime.relay_failure_rx = failure_rx;
-                }
+            Some(_) = iroh_runtime.relay_failure_rx.recv() => {
+                iroh_runtime.relay_refresh_pending = true;
+                stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e|e.to_string())?;
+                stdout.flush().await.map_err(|e|e.to_string())?;
                 continue;
             }
             event = async {
@@ -293,6 +285,20 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 let message = serde_json::json!({"type":"rendezvous","event":event});
                 stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                 stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
+            Some(request) = async {
+                match &mut requests {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let id = uuid::Uuid::new_v4();
+                let message = serde_json::json!({"type":"v3Request","id":id,"route":request.route,"ticketId":request.ticket});
+                pending.insert(id,request.reply);
+                pending.retain(|_,reply| !reply.is_closed());
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e|e.to_string())?;
+                stdout.flush().await.map_err(|e|e.to_string())?;
                 continue;
             }
             result = lines.next_line() => match result {
@@ -398,12 +404,12 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                                     );
                                 }
                             }
-                        } else if iroh_runtime.relay_refresh_pending
-                            || !is_home_relay_connected(&iroh_runtime.endpoint)
+                        } else if (iroh_runtime.relay_refresh_pending
+                            && iroh_relay_token.is_some()
+                            && iroh_relay_token != iroh_runtime.relay_token)
                             || iroh_runtime.relay_urls != validated_relays
                         {
-                            // Rebuild with the same IrohIdentity ONLY when disconnected/errored
-                            // or when the relay list itself changed (never on a timer while connected).
+                            // Only credential rotation or a changed relay configuration requires a rebind.
                             match iroh_runtime
                                 .rebind_endpoint(&ctx, validated_relays, iroh_relay_token)
                                 .await
@@ -423,9 +429,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                                     );
                                 }
                             }
-                        } else {
-                            // Relay is already connected; keep the active connection untouched.
-                            iroh_runtime.relay_token = iroh_relay_token;
                         }
                     }
                 }
@@ -446,6 +449,18 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                         .await
                         .map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
+                }
+            }
+            ControlMessage::V3Presence { channel } => {
+                let (client, rx, task) = super::v3_presence::Client::start(channel);
+                ctx.set_v3(client);
+                requests = Some(rx);
+                pending.clear();
+                drop(presence.replace(task));
+            }
+            ControlMessage::V3Response { id, body } => {
+                if let Some(reply) = pending.remove(&id) {
+                    let _ = reply.send(body);
                 }
             }
             ControlMessage::Rendezvous { credentials } => {

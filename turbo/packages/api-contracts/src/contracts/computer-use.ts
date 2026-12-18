@@ -283,6 +283,7 @@ export const computerUseSessionHostsContract = c.router({
         hostId: uuid(),
         commandNotifications: computerUseCommandNotificationsSchema,
         rendezvous: boolean().optional(),
+        v3Channel: string().optional(),
         livenessMode: zEnum(["heartbeat", "presence"]).optional(),
         presenceOnly: boolean().optional(),
         /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
@@ -338,6 +339,32 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Authorize a Node rendezvous socket for this host generation",
+  },
+  v3Access: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/v3-access",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema,
+    responses: {
+      200: object({ control: number().int(), network: number().int() }),
+      ...sessionHostResponses,
+    },
+    summary: "Read current revocation versions for this host generation",
+  },
+  v3Pair: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/v3-pair",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema.extend({
+      ticketId: string().min(1).max(512),
+    }),
+    responses: {
+      200: object({ pairingKey: string() }),
+      ...sessionHostResponses,
+    },
+    summary: "Redeem a one-time interactive stream pairing",
   },
   realtimeToken: {
     method: "POST",

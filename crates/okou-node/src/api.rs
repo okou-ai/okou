@@ -145,6 +145,7 @@ pub struct HostEnrollResponse {
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
     pub rendezvous: bool,
+    pub v3_channel: Option<String>,
     pub host_id: String,
     pub connection_generation: i64,
     #[serde(default)]
@@ -458,6 +459,33 @@ impl ApiClient {
         let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
+    }
+
+    pub(crate) async fn v3_request(
+        &self,
+        id: &str,
+        generation: i64,
+        request: crate::node::v3_presence::Request,
+    ) {
+        if !matches!(request.route, "realtime-token" | "v3-access" | "v3-pair") {
+            return;
+        }
+        let url = format!(
+            "{}/api/computer-use/hosts/{id}/{}",
+            self.base_url, request.route
+        );
+        let body = match request.ticket {
+            Some(ticket) => {
+                serde_json::json!({"connectionGeneration":generation,"ticketId":ticket})
+            }
+            None => serde_json::json!({"connectionGeneration":generation}),
+        };
+        if let Ok(response) = self
+            .authed_post_json(&url, &body, Duration::from_secs(10))
+            .await
+        {
+            let _ = request.reply.send(response);
+        }
     }
 
     pub(crate) async fn rendezvous(

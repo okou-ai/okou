@@ -3,7 +3,7 @@ import Foundation
 
 /// NDJSON control messages Desktop writes to `okou-node desktop` stdin.
 ///
-/// Rendezvous messages carry credentials and MUST NOT be
+/// Rendezvous and V3 response messages carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
@@ -11,6 +11,8 @@ public enum NodeControlMessage: Sendable, Equatable {
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
   case rendezvous(JSONValue)
+  case v3Presence(String)
+  case v3Response(String, JSONValue)
   case prepareUpdate
   case accessRevoked
   case goaway(reason: String)
@@ -45,6 +47,10 @@ public enum NodeControlMessage: Sendable, Equatable {
       value = .object(fields)
     case .refreshIrohTransport:
       value = .object(["type": .string("refreshIrohTransport")])
+    case .v3Presence(let channel):
+      value = .object(["type": .string("v3Presence"), "channel": .string(channel)])
+    case .v3Response(let id, let body):
+      value = .object(["type": .string("v3Response"), "id": .string(id), "body": body])
     case .rendezvous(let credentials):
       value = .object(["type": .string("rendezvous"), "credentials": credentials])
     case .prepareUpdate:
@@ -135,6 +141,8 @@ public actor NodeProcessManager {
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
   public private(set) var isReady = false
+  private var v3Channel: String?
+  private var v3Requests: AsyncStream<JSONValue>.Continuation?
   private var nodeEvents: AsyncStream<String>.Continuation?
   public private(set) var supportsTunnelV3 = false
   public private(set) var irohTransport: JSONValue?
@@ -271,6 +279,9 @@ public actor NodeProcessManager {
     irohRelayToken = nil
     nodeEvents?.finish()
     nodeEvents = nil
+    v3Channel = nil
+    v3Requests?.finish()
+    v3Requests = nil
     hostId = nil
     guard let running = process else { return }
     let generation = processGeneration
@@ -331,6 +342,19 @@ public actor NodeProcessManager {
     sendConfiguration()
   }
 
+  func startPresence(_ channel: String) -> AsyncStream<JSONValue> {
+    let stream = AsyncStream<JSONValue>.makeStream()
+    v3Requests?.finish()
+    v3Requests = stream.continuation
+    v3Channel = channel
+    if isReady { _ = send(.v3Presence(channel)) }
+    return stream.stream
+  }
+
+  func respondToNode(_ id: String, body: JSONValue) {
+    _ = send(.v3Response(id, body))
+  }
+
   func rendezvous(_ credentials: JSONValue) -> AsyncStream<String>? {
     guard isReady, send(.rendezvous(credentials)) else { return nil }
     let stream = AsyncStream<String>.makeStream()
@@ -367,6 +391,10 @@ public actor NodeProcessManager {
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "v3Request" {
+      v3Requests?.yield(value)
+      return
+    }
     if value["type"].string == "rendezvous", let event = value["event"].string {
       if event == "disconnected" {
         nodeEvents?.finish()
@@ -400,6 +428,7 @@ public actor NodeProcessManager {
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     supportsTunnelV3 = value["tunnelV3"].bool == true
     isReady = true
+    if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     notifyReadinessObserver()
   }
 
@@ -408,6 +437,9 @@ public actor NodeProcessManager {
     finishUpdateWait(ready: false)
     resumeIrohRefreshWaiters(nil)
     process = nil
+    v3Requests?.yield(.object([
+      "type": .string("v3Request"), "id": .string(UUID().uuidString), "route": .string("v3Offline"),
+    ]))
     nodeEvents?.finish()
     nodeEvents = nil
     let wasReady = isReady

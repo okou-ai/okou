@@ -170,6 +170,26 @@ export function createComputerUseBddApi(
       });
     },
 
+    v3Access(connection: ComputerUseTestConnection) {
+      return run(() => {
+        return accept(
+          sessionHostsClient().v3Access(hostRequest(connection)),
+          [200],
+        );
+      });
+    },
+    v3Pair(connection: ComputerUseTestConnection, ticketId: string) {
+      const request = hostRequest(connection);
+      return run(() => {
+        return accept(
+          sessionHostsClient().v3Pair({
+            ...request,
+            body: { ...request.body, ticketId },
+          }),
+          [200, 409],
+        );
+      });
+    },
     rendezvous(connection: ComputerUseTestConnection) {
       return run(() => {
         return accept(
