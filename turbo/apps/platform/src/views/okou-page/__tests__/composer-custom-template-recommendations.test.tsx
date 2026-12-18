@@ -13,6 +13,8 @@ import {
   deck,
 } from "./template-submission-fixtures.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
 import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
@@ -101,10 +103,21 @@ test.each([
   ["composer-custom-template-recommendations-002", choices[1]],
   ["composer-custom-template-recommendations-003", choices[2]],
 ] as const)(
-  "%s the shelf orders and sends an accessible personal template",
+  "%s the shelf orders, saves and sends an accessible personal template",
   async (_id, [task, kind, label, importLabel, builtIn]) => {
     const entries = catalog();
     const sent = captureTemplateSubmission(context);
+    const saved = context.mocks.deferred<UserMessageDocument>();
+    context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+      if (
+        body.draftUserMessage?.parts.some((part) => {
+          return part.type === "template" && part.template.type === "custom";
+        })
+      ) {
+        saved.resolve(body.draftUserMessage);
+      }
+      return respond(204);
+    });
     const brief = "Plan the summer review";
     if (kind === "presentation") {
       context.mocks.data.userPreferences({ presentationFormat: "html" });
@@ -133,22 +146,22 @@ test.each([
     await waitFor(() => {
       return expect(editor).toHaveTextContent("My " + kind);
     });
+    const selectedPart = expect.objectContaining({
+      type: "template",
+      template: {
+        type: "custom",
+        selection: {
+          userTemplateId: entries.find((e) => {
+            return e.title === "My " + kind;
+          })?.id,
+        },
+      },
+    });
+    expect((await saved.promise).parts).toContainEqual(selectedPart);
     click(await findAction("button", "Send"));
     const parts = (await sent.promise).userMessage?.parts;
     expect(parts).toContainEqual({ type: "text", text: brief });
-    expect(parts).toContainEqual(
-      expect.objectContaining({
-        type: "template",
-        template: {
-          type: "custom",
-          selection: {
-            userTemplateId: entries.find((e) => {
-              return e.title === "My " + kind;
-            })?.id,
-          },
-        },
-      }),
-    );
+    expect(parts).toContainEqual(selectedPart);
   },
 );
 test("composer-custom-template-recommendations-004 presentation shelf filters the mixed catalog and renders its custom cover", async () => {

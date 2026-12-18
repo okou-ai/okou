@@ -208,9 +208,8 @@ function ComposerTemplateRail({
   const showImport = task === "image" && category === "all";
   const leadingCount = templates.length + (showImport ? 1 : 0);
   const setMode = useSet(signals.create.setMode$);
-  const insertTemplate = useSet(signals.template.insertTemplate$);
+  const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const saveDraft = useSet(signals.draft.save$);
   const pageSignal = useGet(pageSignal$);
   return (
     <ComposerRail
@@ -237,21 +236,26 @@ function ComposerTemplateRail({
               coverUrl={template.previewAssets[0]?.url ?? null}
               ratio={ratio}
               onSelect={() => {
-                insertTemplate(
-                  {
-                    type: "custom",
-                    selection: { userTemplateId: template.id },
-                  },
-                  {
-                    type: "custom",
-                    title: template.title,
-                    category: "illustration",
-                    ...(template.coverUrl === null
-                      ? {}
-                      : { previewImageUrl: template.coverUrl }),
-                  },
+                detach(
+                  insertTemplate(
+                    {
+                      template: {
+                        type: "custom",
+                        selection: { userTemplateId: template.id },
+                      },
+                      attachment: {
+                        type: "custom",
+                        title: template.title,
+                        category: "illustration",
+                        ...(template.coverUrl === null
+                          ? {}
+                          : { previewImageUrl: template.coverUrl }),
+                      },
+                    },
+                    pageSignal,
+                  ),
+                  Reason.DomCallback,
                 );
-                detach(saveDraft(pageSignal), Reason.DomCallback);
               }}
             />
           );
@@ -282,8 +286,16 @@ function ComposerTemplateRail({
                         }
                   }
                   onSelect={() => {
-                    insertTemplate(preview.template, preview.attachment);
-                    detach(saveDraft(pageSignal), Reason.DomCallback);
+                    detach(
+                      insertTemplate(
+                        {
+                          template: preview.template,
+                          attachment: preview.attachment,
+                        },
+                        pageSignal,
+                      ),
+                      Reason.DomCallback,
+                    );
                   }}
                 />
               );
@@ -449,9 +461,8 @@ function ComposerDocumentTemplateRail({
   readonly category?: DocumentCategory;
 }) {
   const setMode = useSet(signals.create.setMode$);
-  const selectTemplate = useSet(signals.taskChips.selectTemplate$);
+  const selectTemplate = useSet(signals.taskChips.selectTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const saveDraft = useSet(signals.draft.save$);
   const pageSignal = useGet(pageSignal$);
   return (
     <ComposerRail
@@ -488,19 +499,24 @@ function ComposerDocumentTemplateRail({
                 });
               }}
               onSelect={() => {
-                selectTemplate(
-                  {
-                    type: "custom",
-                    selection: { userTemplateId: template.id },
-                  },
-                  {
-                    type: "custom",
-                    title: template.title,
-                    category: "document",
-                  },
-                  "document",
+                detach(
+                  selectTemplate(
+                    {
+                      template: {
+                        type: "custom",
+                        selection: { userTemplateId: template.id },
+                      },
+                      attachment: {
+                        type: "custom",
+                        title: template.title,
+                        category: "document",
+                      },
+                      type: "document",
+                    },
+                    pageSignal,
+                  ),
+                  Reason.DomCallback,
                 );
-                detach(saveDraft(pageSignal), Reason.DomCallback);
               }}
             />
           );
@@ -528,12 +544,20 @@ function ComposerDocumentTemplateRail({
                     });
                   }}
                   onSelect={() => {
-                    selectTemplate(toDocumentGenerationTemplate(item), {
-                      type: "document",
-                      title: item.title,
-                      category: "document",
-                    });
-                    detach(saveDraft(pageSignal), Reason.DomCallback);
+                    detach(
+                      selectTemplate(
+                        {
+                          template: toDocumentGenerationTemplate(item),
+                          attachment: {
+                            type: "document",
+                            title: item.title,
+                            category: "document",
+                          },
+                        },
+                        pageSignal,
+                      ),
+                      Reason.DomCallback,
+                    );
                   }}
                 />
               );
