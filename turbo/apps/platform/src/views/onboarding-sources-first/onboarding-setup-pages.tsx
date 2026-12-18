@@ -2,7 +2,7 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
-import { Button, RadioGroup, cn } from "@okouai/ui";
+import { BrandOpenAI, Button, RadioGroup, cn } from "@okouai/ui";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   OnboardingCompliance,
@@ -265,9 +265,8 @@ function SubscriptionConnect({
         className={cn(
           "w-full",
           !connected &&
-            (provider === "claudeCode"
-              ? "bg-[#c97d5d] text-[#fff] hover:bg-[#b57154] active:bg-[#a9694e]"
-              : "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed"),
+            provider === "claudeCode" &&
+            "bg-[#c97d5d] text-[#fff] hover:bg-[#b57154] active:bg-[#a9694e]",
         )}
         disabled={connected || connecting}
         aria-busy={connecting}
@@ -277,17 +276,11 @@ function SubscriptionConnect({
       >
         {connected ? (
           <Check size={16} aria-hidden="true" />
+        ) : provider === "codex" ? (
+          <BrandOpenAI size={16} aria-hidden="true" />
         ) : (
-          <span
-            className={cn(
-              "invert",
-              provider === "claudeCode" && "brightness-0",
-            )}
-          >
-            <ProductMark
-              name={provider === "codex" ? "openai" : "anthropic"}
-              size="mark"
-            />
+          <span className="invert brightness-0">
+            <ProductMark name="anthropic" size="mark" />
           </span>
         )}
         <SubscriptionConnectLabel status={status} providerName={providerName} />

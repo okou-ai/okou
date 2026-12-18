@@ -288,7 +288,6 @@ function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
         {isAdmin && (
           <Button
             type="button"
-            className="bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed"
             onClick={() => {
               runAuditCommand(openPlans("audit_upgrade", pageSignal));
             }}

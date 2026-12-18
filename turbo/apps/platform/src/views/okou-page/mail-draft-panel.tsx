@@ -1,8 +1,5 @@
 import { GmailSendReview } from "./gmail-send-review.tsx";
-import {
-  useGoogleRemediation,
-  approvalButtonClass,
-} from "./google-approval.tsx";
+import { useGoogleRemediation } from "./google-approval.tsx";
 import {
   ChevronDown,
   CircleAlert,
@@ -47,13 +44,8 @@ import { FileAttachmentChip } from "./attachment-chips.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
-const STANDALONE_ACTION_CLASS_NAME = approvalButtonClass;
-
-export function mailSendClass(google: boolean, standalone: boolean) {
-  if (google) {
-    return cn(approvalButtonClass, "min-w-28");
-  }
-  return standalone ? STANDALONE_ACTION_CLASS_NAME : undefined;
+export function mailSendClass(google: boolean) {
+  return google ? "min-w-28" : undefined;
 }
 
 type DeleteMailDraftCommand = Command<
@@ -188,11 +180,9 @@ function UnavailableMailDraftSidebar({
 function MailReconnectButton({
   connectionId,
   provider,
-  standalone,
 }: {
   readonly connectionId: string | undefined;
   readonly provider: MailProvider;
-  readonly standalone: boolean;
 }) {
   const { t } = useTranslation();
   const { reconnect, reconnectDisabled, reconnecting } = useMailReconnect(
@@ -203,7 +193,6 @@ function MailReconnectButton({
     <Button
       type="button"
       size="sm"
-      className={standalone ? STANDALONE_ACTION_CLASS_NAME : undefined}
       disabled={reconnectDisabled}
       onClick={reconnect}
     >
@@ -1278,12 +1267,10 @@ export function getMailDraftProviderUrl(draft: MailDraft): string | undefined {
 function MailDraftActions({
   draft,
   signals,
-  close,
   deleteDraft$,
 }: {
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
-  readonly close: (() => void) | undefined;
   readonly deleteDraft$: DeleteMailDraftCommand | undefined;
 }) {
   const { t } = useTranslation();
@@ -1371,7 +1358,7 @@ function MailDraftActions({
           <Button
             type="button"
             size="sm"
-            className={mailSendClass(google, !close)}
+            className={mailSendClass(google)}
             disabled={pending || ready.state !== "hasData" || !ready.data}
             onClick={onSend}
           >
@@ -1438,7 +1425,6 @@ function MailDraftDetail({
       <MailDraftActions
         draft={draft}
         signals={signals}
-        close={close}
         deleteDraft$={deleteDraft$}
       />
     </Container>
@@ -1490,7 +1476,6 @@ export function MailDraftPanel({
           <MailReconnectButton
             provider={draftLoadable.data.provider}
             connectionId={draftLoadable.data.reconnectConnectionId}
-            standalone={!onClose}
           />
         }
       />

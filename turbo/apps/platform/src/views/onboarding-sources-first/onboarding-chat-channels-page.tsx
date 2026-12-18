@@ -352,7 +352,6 @@ function InlineImessageConnection() {
           <AgentPhoneConnectionCodeContent
             phoneNumber={status.agentPhoneNumber}
             connectionCode={code.code}
-            inline={!mobile}
             onOpenMessages={() => {
               captureChannelClicked("imessage", true);
             }}

@@ -25,9 +25,6 @@ export function useGoogleRemediation() {
   );
 }
 
-export const approvalButtonClass =
-  "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed";
-
 // Never infer grants from the tool name or cache choices from earlier calls.
 export function workspaceChoices(payload: McpElicitationPayload) {
   const persistentScopes = new Set([
