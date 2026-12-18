@@ -1611,6 +1611,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "runner-home-backups",
+    contracts: ["runnerHomeBackupsContract"],
+    bindings: [],
+  },
+  {
     module: "runner-startup",
     contracts: ["runnersRunStartupContract"],
     bindings: [],

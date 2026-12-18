@@ -689,6 +689,10 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
+    module: "runner-home-backups",
+    contracts: ["runnerHomeBackupsContract"],
+  },
+  {
     module: "runner-startup",
     contracts: ["runnersRunStartupContract"],
   },

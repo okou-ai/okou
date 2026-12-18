@@ -204,6 +204,7 @@ import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
+import { runnerHomeBackupRoutes } from "./routes/runner-home-backups";
 import { runnersRoutes } from "./routes/runners";
 import { runsRoutes } from "./routes/runs";
 import { runsCancelRoutes } from "./routes/runs-cancel";
@@ -522,4 +523,5 @@ export const ROUTES: readonly RouteEntry[] = [
   ...usageSubscriptionTokensRoutes,
   ...runnersRoutes,
   ...runnerCancellationRoutes,
+  ...runnerHomeBackupRoutes,
 ];

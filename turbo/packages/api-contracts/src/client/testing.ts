@@ -625,6 +625,8 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
+import { runnerHomeBackupsContract as OriginalRunnerHomeBackupsContract } from "../contracts/runner-home-backups";
+import { runnerHomeBackupsContract } from "./runner-home-backups";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
 import {
@@ -1274,6 +1276,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
+  [runnerHomeBackupsContract, OriginalRunnerHomeBackupsContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [
     runnersBuiltinFirewallCatalogContract,

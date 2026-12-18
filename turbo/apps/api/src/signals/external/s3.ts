@@ -1039,6 +1039,9 @@ export function generatePresignedPutUrl(
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
+    readonly checksumSha256?: string;
+    /** Omit for unconditional writes. null requires an absent destination. */
+    readonly expectedEtag?: string | null;
   } = {},
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1254,6 +1257,8 @@ function generatePresignedPutUrlWithClient(
     readonly contentLength?: number;
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
+    readonly checksumSha256?: string;
+    readonly expectedEtag?: string | null;
   },
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1270,31 +1275,39 @@ function generatePresignedPutUrlWithClient(
     const metadataHeaders = options.metadata
       ? s3MetadataHeaders(options.metadata)
       : undefined;
+    const checksumSha256 = options.checksumSha256 ?? options.immutableChecksum;
+    const expectedEtag =
+      options.expectedEtag !== undefined
+        ? options.expectedEtag
+        : options.immutableChecksum
+          ? null
+          : undefined;
+    const conditionHeader =
+      expectedEtag === null
+        ? "if-none-match"
+        : expectedEtag
+          ? "if-match"
+          : undefined;
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
       ContentType: contentType,
       Metadata: options.metadata,
       ContentLength: options.contentLength,
-      ...(options.immutableChecksum
-        ? { IfNoneMatch: "*", ChecksumSHA256: options.immutableChecksum }
-        : {}),
+      ...(expectedEtag === null ? { IfNoneMatch: "*" } : {}),
+      ...(expectedEtag ? { IfMatch: expectedEtag } : {}),
+      ...(checksumSha256 ? { ChecksumSHA256: checksumSha256 } : {}),
     });
+    const signable = [
+      ...(options.contentLength !== undefined ? ["content-length"] : []),
+      ...(conditionHeader ? [conditionHeader, "content-type"] : []),
+    ];
     return getSignedUrl(client, command, {
       expiresIn: options.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
-      ...(options.contentLength === undefined
-        ? {}
-        : {
-            signableHeaders: new Set([
-              "content-length",
-              ...(options.immutableChecksum
-                ? ["if-none-match", "content-type"]
-                : []),
-            ]),
-          }),
+      ...(signable.length > 0 ? { signableHeaders: new Set(signable) } : {}),
       unhoistableHeaders: new Set([
         ...Object.keys(metadataHeaders ?? {}),
-        ...(options.immutableChecksum ? ["x-amz-checksum-sha256"] : []),
+        ...(checksumSha256 ? ["x-amz-checksum-sha256"] : []),
       ]),
     });
   });
@@ -1401,6 +1414,7 @@ function signPresignedGetUrl(
   key: string,
   options?: {
     readonly expiresInSeconds?: number;
+    readonly ifMatch?: string;
     readonly filename?: string;
     readonly responseCacheControl?: string;
     readonly signingDate?: Date;
@@ -1409,6 +1423,7 @@ function signPresignedGetUrl(
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: key,
+    ...(options?.ifMatch ? { IfMatch: options.ifMatch } : {}),
     ...(options?.responseCacheControl
       ? { ResponseCacheControl: options.responseCacheControl }
       : {}),
@@ -1424,6 +1439,7 @@ function signPresignedGetUrl(
   });
   return getSignedUrl(client, command, {
     expiresIn: options?.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
+    ...(options?.ifMatch ? { signableHeaders: new Set(["if-match"]) } : {}),
     ...(options?.signingDate ? { signingDate: options.signingDate } : {}),
   });
 }
@@ -1534,6 +1550,7 @@ export const signPresignedGetUrl$ = command(
       readonly key: string;
       readonly publicEndpoint: boolean;
       readonly expiresInSeconds?: number;
+      readonly ifMatch?: string;
       readonly filename?: string;
       readonly responseCacheControl?: string;
       readonly signingDate?: Date;
