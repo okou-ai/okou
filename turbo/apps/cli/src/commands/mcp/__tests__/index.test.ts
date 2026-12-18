@@ -1289,9 +1289,162 @@ describe("okou mcp command", () => {
       }),
     ).toHaveLength(1);
     const errors = outputText(consoleError);
-    expect(errors).toContain("MCP server request failed");
+    expect(errors).toContain(
+      "MCP server request failed (HTTP 500, tools/call)",
+    );
     expect(errors).not.toContain(upstreamSecret);
     expect(errors).not.toContain("Error POSTing");
+  });
+
+  it("reports a Gmail tool HTTP failure without disclosing the challenge or response body", async () => {
+    stubAccountTool(
+      () => {
+        return HttpResponse.error();
+      },
+      ["list_labels"],
+      "google-gmail-mcp",
+    );
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "list_labels", inputSchema: { type: "object" } }]],
+      callResponse: () => {
+        return HttpResponse.json(
+          {
+            error: {
+              status: "UNAUTHENTICATED",
+              message: "private-message",
+              details: [
+                {
+                  reason: "ACCESS_TOKEN_EXPIRED",
+                  metadata: { account: "private-account" },
+                },
+              ],
+            },
+          },
+          {
+            status: 401,
+            statusText: "private-status",
+            headers: {
+              "www-authenticate":
+                'Bearer error="invalid_token", error_description="private-description", realm="private-realm"',
+            },
+          },
+        );
+      },
+    });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "google-gmail-mcp",
+      "list_labels",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toEqual({
+      status: "error",
+      error: {
+        kind: "transport",
+        code: "http_401",
+        httpStatus: 401,
+        message:
+          "MCP server request failed (HTTP 401, tools/call, Bearer invalid_token, UNAUTHENTICATED, ACCESS_TOKEN_EXPIRED)",
+        retryable: false,
+      },
+    });
+    expect(outputText(consoleError)).not.toContain("private-");
+    expect(
+      seen.filter((request) => {
+        return request.method === "tools/call";
+      }),
+    ).toHaveLength(1);
+  });
+
+  it("redacts unknown authentication details when discovery fails before a tool call", async () => {
+    stubConnectorList();
+    const seen = stubMcpServer({
+      era: "modern",
+      listResponse: () => {
+        return HttpResponse.json(
+          {
+            error: {
+              status: "private-status",
+              details: [{ reason: "private-reason" }],
+            },
+          },
+          {
+            status: 403,
+            headers: { "www-authenticate": 'Bearer error="private-challenge"' },
+          },
+        );
+      },
+    });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "_acme-mcp",
+      "search",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toEqual({
+      status: "error",
+      error: {
+        kind: "transport",
+        code: "http_403",
+        httpStatus: 403,
+        message: "MCP server request failed (HTTP 403, tools/list, Bearer)",
+        retryable: false,
+      },
+    });
+    expect(
+      seen.some((request) => {
+        return request.method === "tools/call";
+      }),
+    ).toBe(false);
+  });
+
+  it("identifies a rejected server/discover probe without printing firewall context", async () => {
+    stubConnectorList();
+    server.use(
+      http.post(MCP_ENDPOINT, () => {
+        return HttpResponse.json(
+          {
+            error: "mcp_request_denied",
+            message: "private-message",
+            base: "private-base",
+          },
+          { status: 403 },
+        );
+      }),
+    );
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "_acme-mcp",
+      "search",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toEqual({
+      status: "error",
+      error: {
+        kind: "transport",
+        code: "client_http_forbidden",
+        httpStatus: 403,
+        message:
+          "MCP server request failed (HTTP 403, server/discover, mcp_request_denied)",
+        retryable: false,
+      },
+    });
   });
 
   it("requests exact-run reauthorization for a valid insufficient-scope challenge without retrying", async () => {

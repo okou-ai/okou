@@ -36,6 +36,11 @@ import {
   elicitationRequestStateSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 
+import {
+  recordMcpPost,
+  mcpHttpMessage,
+  type McpHttpContext,
+} from "./http-diagnostics";
 import { reauthorizeRunMcpConnectorOAuth } from "../../lib/api/domains/connectors";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 
@@ -56,6 +61,7 @@ export class McpCallFailure extends Error {
     readonly code: string,
     message: string,
     readonly retryable: boolean,
+    readonly httpStatus?: number,
   ) {
     super(message);
   }
@@ -324,6 +330,7 @@ function limitResponse(response: Response): Response {
 function createMcpFetch(
   connectorId: string,
   deadlineSignal: AbortSignal,
+  http: McpHttpContext,
   confirmationId?: string,
 ): FetchLike {
   return async (url: string | URL, init?: RequestInit) => {
@@ -339,6 +346,7 @@ function createMcpFetch(
     });
     const signal = AbortSignal.any([request.signal, deadlineSignal]);
     const response = await globalThis.fetch(request, { signal });
+    recordMcpPost(http, request, response);
     return limitResponse(response);
   };
 }
@@ -485,6 +493,7 @@ function sdkErrorCode(code: SdkErrorCode): string {
 async function safeMcpError(
   connector: McpConnector,
   error: unknown,
+  http: McpHttpContext,
   deadline: McpDeadline,
   signal: AbortSignal,
 ): Promise<McpCallFailure> {
@@ -519,9 +528,13 @@ async function safeMcpError(
   if (error instanceof SdkHttpError) {
     return new McpCallFailure(
       "transport",
-      sdkErrorCode(error.code),
-      "MCP server request failed",
+      // The SDK uses ClientHttpNotImplemented for any unhandled non-2xx POST.
+      error.code === SdkErrorCode.ClientHttpNotImplemented
+        ? "http_" + error.status
+        : sdkErrorCode(error.code),
+      mcpHttpMessage(error, http),
       false,
+      error.status,
     );
   }
   if (error instanceof SdkError) {
@@ -571,12 +584,14 @@ async function runMcpOperation<T>(
     );
   }
 
+  const http: McpHttpContext = {};
   const transport = new StreamableHTTPClientTransport(endpoint, {
     fetch: createMcpFetch(
       connector.target.kind === "builtin"
         ? connector.target.connectorSlug
         : connector.target.customConnectorId,
       signal,
+      http,
       options.confirmationId,
     ),
     requestInit: { redirect: "error" },
@@ -618,7 +633,7 @@ async function runMcpOperation<T>(
   } catch (error) {
     outcome = {
       ok: false,
-      error: await safeMcpError(connector, error, deadline, signal),
+      error: await safeMcpError(connector, error, http, deadline, signal),
     };
   }
 
