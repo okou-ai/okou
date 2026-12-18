@@ -35,7 +35,7 @@ internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScena
 
 internal inline fun withTestFontScale(
     scale: Float,
-    recreate: (() -> Unit)? = null,
+    noinline recreate: (() -> Unit)? = null,
     block: () -> Unit,
 ) {
     val previous = RuntimeEnvironment.getFontScale()

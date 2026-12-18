@@ -274,6 +274,7 @@ class PersonalInstructionsStorageTest {
         assertTrue(recovered.state.canSave)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun withStore(
         block:
             suspend TestScope.(

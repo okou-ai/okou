@@ -336,7 +336,9 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
     stores: (CoroutineScope) -> ConversationActionCardStores,
 ) {
     setContent {
-        val cards = viewModel { ConversationActionCards.forTesting(invalidations, stores) }
+        val cards = viewModel {
+            ConversationActionCards.forTesting(changes = invalidations, build = stores)
+        }
         val body: @Composable () -> Unit = {
             OkouTheme(dark = dark) {
                 if (includeOverlayHost) ConversationCardOverlayHost(cards)

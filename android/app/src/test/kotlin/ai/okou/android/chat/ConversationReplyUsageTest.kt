@@ -86,7 +86,7 @@ class ConversationReplyUsageTest {
                     run = run,
                 ),
             )
-        fun anchorsFor(vararg events: HistoryEvent): Map<String, String> {
+        fun anchorsFor(vararg events: HistoryEvent): Map<Any, String> {
             val transcript =
                 projectHistory(
                     HistoryCheckpoint(

@@ -1450,7 +1450,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
     fun presetRetriesConnectionFailureWhileDefinitiveRejectionReleasesAndReusesCreatedChat() =
         checkAt10s { service, _, create ->
             val model = create(false, identity)
-            service.failFirstWrite { ApiFailure.Network(ConnectException("Offline")) }
+            service.failFirstWrite(error = { ApiFailure.Network(ConnectException("Offline")) })
 
             val retried = async { model.sendPreset() }
             runCurrent()
@@ -1466,7 +1466,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
             val rejectedTarget = ComposerTarget(suggestionId = "card-rejected")
             service.creates.clear()
             service.requests.clear()
-            service.failFirstWrite { httpError(422) }
+            service.failFirstWrite(error = { httpError(422) })
 
             assertNull(model.sendPreset(rejectedTarget))
             val reusedThreadId = service.creates.single().clientThreadId
@@ -1559,7 +1559,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
             assertEquals(listOf(uploaded, failed), model.attachments(cardTarget))
             assertTrue(failedFile.exists())
 
-            service.failFirstWrite { httpError(422) }
+            service.failFirstWrite(error = { httpError(422) })
             val rejected = model.sendCustom(skip = skip)
             advanceUntilIdle()
             withContext(Dispatchers.IO) {
@@ -1605,7 +1605,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
             assertEquals("0.3.0", failure.requirement.minimumSupportedVersion)
 
             val rateLimitedTarget = ComposerTarget(suggestionId = "card-rate-limited")
-            service.failFirstWrite { httpError(429, retryAfter = 1) }
+            service.failFirstWrite(error = { httpError(429, retryAfter = 1) })
             val retried = async { model.sendPreset(rateLimitedTarget) }
             runCurrent()
             assertFalse(retried.isCompleted)

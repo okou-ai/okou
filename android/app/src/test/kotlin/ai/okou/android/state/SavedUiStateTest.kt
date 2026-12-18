@@ -64,7 +64,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -1084,7 +1084,7 @@ class HubArtifactNavigationTest {
     }
 }
 
-private fun <T> ComposeTestRule.restoreState(
+private fun <T> ComposeContentTestRule.restoreState(
     initial: T,
     actionLabel: String,
     themed: Boolean = false,

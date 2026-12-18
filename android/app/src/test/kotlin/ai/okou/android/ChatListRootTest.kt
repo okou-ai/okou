@@ -77,7 +77,6 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -520,7 +519,7 @@ internal abstract class ChatListRootTestFixture {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
     private var chatJob: Job? = null
 
-    protected val chatApp: ChatListApplication
+    internal val chatApp: ChatListApplication
         get() = compose.activity.application as ChatListApplication
 
     private fun sessionReady() =
@@ -528,7 +527,7 @@ internal abstract class ChatListRootTestFixture {
             ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
         )
 
-    protected fun readySession() = compose.runOnIdle { sessionReady() }
+    internal fun readySession() = compose.runOnIdle { sessionReady() }
 
     protected fun startList(): ChatListApplication = chatApp.also {
         it.responseGate.countDown()
@@ -611,7 +610,7 @@ internal abstract class ChatListRootTestFixture {
         }
     }
 
-    protected fun currentList() = compose.runOnIdle {
+    internal fun currentList() = compose.runOnIdle {
         ViewModelProvider(compose.activity)[SessionModel::class.java]
             .uiState
             .value
@@ -4454,18 +4453,18 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         val chat = chatRow()
         text("Research").performClick()
         val projectChild = chatRow(CHAT_IN_PROJECT)
-        val positionBeforeRejection: Dp
-        releaseLatches(releaseRename) {
-            val chats = readySession().chats
-            compose.runOnIdle { chats.renameProject(CHAT_PROJECT, "Field notes") }
-            waitFor { renameStarted.get() }
-            text("Research").assertIsDisplayed()
+        val positionBeforeRejection =
+            releaseLatchesResult(releaseRename) {
+                val chats = readySession().chats
+                compose.runOnIdle { chats.renameProject(CHAT_PROJECT, "Field notes") }
+                waitFor { renameStarted.get() }
+                text("Research").assertIsDisplayed()
 
-            scrollListTo(hasTestTag("chat_$CHAT_PERSONAL"))
-            chat.performTouchInput { swipe(center.copy(x = width * 0.8f), center) }
-            waitAnyText("Chat archived")
-            positionBeforeRejection = projectChild.assertIsDisplayed().bounds().top
-        }
+                scrollListTo(hasTestTag("chat_$CHAT_PERSONAL"))
+                chat.performTouchInput { swipe(center.copy(x = width * 0.8f), center) }
+                waitAnyText("Chat archived")
+                projectChild.assertIsDisplayed().bounds().top
+            }
         waitFor { currentList()?.projectRenameRejection?.projectId == CHAT_PROJECT }
         text("Research").assertIsDisplayed()
         assertEquals(positionBeforeRejection, projectChild.bounds().top)

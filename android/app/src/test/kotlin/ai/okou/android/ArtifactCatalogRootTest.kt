@@ -537,6 +537,11 @@ private fun ArtifactCatalogRootTestFixture.manualClock(
     block: () -> Unit,
 ) = releaseLatches(*latches) { compose.runWithManualClock(block) }
 
+private fun <T> ArtifactCatalogRootTestFixture.manualClockResult(
+    vararg latches: CountDownLatch,
+    block: () -> T,
+): T = releaseLatchesResult(*latches) { compose.runWithManualClockResult(block) }
+
 private fun ArtifactCatalogRootTestFixture.withInputMode(
     vararg latches: CountDownLatch,
     touchMode: Boolean = false,
@@ -3420,7 +3425,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         openPresentation(fixture)
         val first = checkNotNull(websiteView())
         val originalBounds = surfaceBounds()
-        val retry = manualClock {
+        val retry = manualClockResult {
             failWebsiteDocument(first, retryAfter = "1")
             advance(750)
             val waiting = websiteView()
@@ -3493,7 +3498,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         val placeholder = tag("artifact_preview_loading")
         val actionsControl = toolbarMore()
         val view =
-            manualClock(releaseGrant) {
+            manualClockResult(releaseGrant) {
                 text(fixture.slides.title).performClick()
                 advance(160)
                 placeholder.assertDoesNotExist()

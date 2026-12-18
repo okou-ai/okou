@@ -139,7 +139,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val loading = imageState(fixture.readyAlt, "Loading image…") and hasClickAction()
         val followingText = compose.onNodeWithText("The release is ready for review.")
         val (frame, textBounds) =
-            releaseLatches(decode) {
+            releaseLatchesResult(decode) {
                 openConversation()
                 awaitOne(loading)
                 compose.onNodeWithText("View original", useUnmergedTree = true).assertDoesNotExist()
