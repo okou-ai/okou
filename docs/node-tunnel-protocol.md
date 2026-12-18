@@ -22,8 +22,10 @@ Earlier experimental V3 peers used a version 2 control handshake.
 
 Flow control, FIN, STOP_SENDING and RESET_STREAM belong to QUIC. A full stdin
 queue suspends reads until there is space. The local process and Guest socket
-adapters encode a half-close as a zero-length record so that disconnects can
-cancel work. This framing stays on the local socket. The named services,
+adapters use local socket protocol 4. The adapter starts each data socket with
+a unique 32-bit big-endian stream ID. A zero-length record signals FIN.
+To cancel even under backpressure, the CLI writes the ID to the existing
+control socket or child stdin. IDs and records stay on the local machine. The named services,
 operation payloads and screen codec are application protocols shared by both
 transports.
 

@@ -98,14 +98,60 @@ impl AsyncWrite for IrohBiStream {
     }
 }
 
+/// Only the local adapter uses these IDs. An abort travels on the existing
+/// control pipe so it can interrupt a blocked data socket in either direction.
+#[cfg(unix)]
+pub(crate) async fn serve_local(
+    conn: &iroh::endpoint::Connection,
+    listener: tokio::net::UnixListener,
+    cancellations: impl futures_util::Stream<Item = u32>,
+) {
+    use crate::node::session::MAX_STREAMS;
+    use futures_util::{StreamExt, stream::FuturesUnordered};
+    use tokio::io::AsyncWriteExt;
+    use tokio_util::sync::CancellationToken;
+
+    tokio::pin!(cancellations);
+    let mut active = std::collections::HashMap::<u32, CancellationToken>::new();
+    let mut streams = FuturesUnordered::new();
+    let mut ids = 1..=u32::MAX;
+    loop {
+        tokio::select! {
+            _ = conn.closed() => break,
+            cancel = cancellations.next() => {
+                let Some(id) = cancel else { break };
+                if let Some(token) = active.get(&id) {
+                    token.cancel();
+                }
+            }
+            Some(id) = streams.next() => { active.remove(&id); }
+            accepted = listener.accept(), if active.len() <= MAX_STREAMS => {
+                let Ok((mut socket, _)) = accepted else { break };
+                // Never reuse a slot. A delayed abort cannot affect a sibling.
+                let Some(id) = ids.next() else { break };
+                let token = CancellationToken::new();
+                active.insert(id,token.clone());
+                streams.push(async move {
+                    if socket.write_u32(id).await.is_ok()
+                        && let Some(Ok((send,recv))) = token.run_until_cancelled(conn.open_bi()).await {
+                        bridge_local(socket,send,recv,token).await;
+                    }
+                    id
+                });
+            }
+        }
+    }
+}
+
 /// A Unix socket has no RESET_STREAM. A local record with length zero is
 /// an explicit FIN. Loss of the socket before that record cancels the stream.
 /// Only payload bytes cross the QUIC connection.
 #[cfg(unix)]
-pub(crate) async fn bridge_local(
+async fn bridge_local(
     mut socket: tokio::net::UnixStream,
     mut send: SendStream,
     mut recv: RecvStream,
+    cancel: tokio_util::sync::CancellationToken,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let (mut local_in, mut local_out) = socket.split();
@@ -131,7 +177,8 @@ pub(crate) async fn bridge_local(
         local_out.write_u32(0).await?;
         local_out.shutdown().await
     };
-    if tokio::try_join!(upload, download).is_err() {
+    let pump = async { tokio::try_join!(upload, download) };
+    if !matches!(cancel.run_until_cancelled(pump).await, Some(Ok(_))) {
         let code = iroh::endpoint::VarInt::from_u32(1);
         let _ = recv.stop(code);
         let _ = send.reset(code);

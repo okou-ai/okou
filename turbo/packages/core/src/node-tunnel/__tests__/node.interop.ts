@@ -288,6 +288,15 @@ it.each(["guest", "process"])(
       new TextDecoder().decode((await reader.read()).value).trim(),
     );
     expect(processRuns(pid)).toBe(true);
+    // Fill stdin while the child is not reading. A sibling must still work,
+    // and cancelling this stream must bypass its blocked data socket.
+    const upload = stalled.writeStdin(new Uint8Array(32 * 1024 * 1024));
+    const interrupted = expect(upload).rejects.toThrow();
+    const command = await openNodeExec(session, {
+      ticket: signed,
+      argv: ["wc", "-c"],
+    });
+    await command.writeStdin(new Uint8Array(4 * 1024 * 1024));
     stalled.cancel();
     await expect
       .poll(
@@ -297,11 +306,7 @@ it.each(["guest", "process"])(
         { timeout: 5000 },
       )
       .toBe(false);
-    const command = await openNodeExec(session, {
-      ticket: signed,
-      argv: ["wc", "-c"],
-    });
-    await command.writeStdin(new Uint8Array(4 * 1024 * 1024));
+    await interrupted;
     await command.closeStdin();
     expect((await readAll(command.stdout)).trim()).toBe("4194304");
     expect((await command.exit).code).toBe(0);

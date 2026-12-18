@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createConnection, type Socket } from "node:net";
+import type { Writable } from "node:stream";
 import { literal, object, string, uuid } from "zod";
 import { localChannel, readSocket } from "../local-channel";
 import {
@@ -21,16 +22,23 @@ const guestDialErrors = new Map([
   ["stream_socket", "Could not create the local stream socket"],
 ]);
 
-const readySchema = object({ path: string(), streamProtocol: literal(3) });
+const readySchema = object({ path: string(), streamProtocol: literal(4) });
 const MAX_RECORD = 64 * 1024;
 
 // A local zero-length record carries a clean half-close. A broken Unix
 // socket cancels both QUIC halves. These records never leave the device.
-function localIrohChannel(socket: Socket) {
+async function localIrohChannel(socket: Socket, control: Writable) {
+  socket.on("error", () => {
+    socket.destroy();
+  });
+  const id = await readSocket(socket, 4);
   const abort = () => {
+    if (socket.destroyed) return;
+    // The data socket may be blocked on QUIC flow control. The private
+    // control pipe carries only cancellation IDs after setup.
+    if (control.writable) control.write(id);
     socket.destroy();
   };
-  socket.on("error", abort);
   return new ByteStreamChannel({
     onClose(callback) {
       socket.once("close", callback);
@@ -149,7 +157,7 @@ export function dialGuestIrohV3(runId: string): IrohV3Dial {
             socket.once("close", () => {
               channels.delete(socket);
             });
-            return Promise.resolve(localIrohChannel(socket));
+            return localIrohChannel(socket, control);
           },
         },
         { ...options, expectedEndpointId: options.target.endpointId },
@@ -188,6 +196,9 @@ export function dialProcessIrohV3(binaryPath?: string): IrohV3Dial {
             OKOU_IROH_RELAY_TOKEN: options.target.relayToken,
           }
         : process.env,
+    });
+    child.stdin.on("error", () => {
+      child.kill();
     });
     const channels = new Set<Socket>();
     let closing = false;
@@ -298,7 +309,7 @@ export function dialProcessIrohV3(binaryPath?: string): IrohV3Dial {
             socket.once("close", () => {
               channels.delete(socket);
             });
-            return Promise.resolve(localIrohChannel(socket));
+            return localIrohChannel(socket, child.stdin);
           },
         },
         { ...options, expectedEndpointId: options.target.endpointId },

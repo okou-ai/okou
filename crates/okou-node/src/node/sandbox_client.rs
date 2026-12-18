@@ -14,7 +14,7 @@ use super::{
             IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
         },
         identity::IrohIdentity,
-        stream::bridge_local,
+        stream::serve_local,
     },
     link_relay, link_ws,
     mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
@@ -102,7 +102,7 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
     write_json(
         &mut control,
         &serde_json::json!({
-            "streamProtocol": 3,
+            "streamProtocol": 4,
             "path": path,
             "transportPath": path_info.transport_path,
             "remoteAddr": path_info.remote_addr,
@@ -111,20 +111,11 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
     .await
     .map_err(|_| "Client closed")?;
 
-    let mut streams = JoinSet::new();
-    loop {
-        tokio::select! {
-            _ = control.read_u8() => break,
-            Some(_) = streams.join_next() => {},
-            _ = conn.closed() => break,
-            result = listener.accept(), if streams.len() <= MAX_STREAMS => {
-                let Ok((socket, _)) = result else { break; };
-                let Ok((send, recv)) = conn.open_bi().await else { break; };
-                streams.spawn(bridge_local(socket,send,recv));
-            }
-        }
-    }
-    streams.shutdown().await;
+    let cancellations = futures_util::stream::unfold(control, |mut control| async move {
+        let id = control.read_u32().await.ok()?;
+        Some((id, control))
+    });
+    serve_local(&conn, listener, cancellations).await;
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"client_closed");
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.0.close()).await;
     Ok(())
