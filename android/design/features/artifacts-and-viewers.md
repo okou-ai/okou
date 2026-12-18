@@ -1,0 +1,238 @@
+# Artifacts and viewers
+
+Link sharing, access roles, saving, exporting, and `Open with` handoff are
+specified in [Sharing](sharing.md).
+
+## Artifact catalog
+
+Host the artifact catalog inside the `Artifacts` category of
+[Workspace search](workspace-search.md) using the shared search bar
+(`Search artifacts`),
+[segmented directory rows](../shared/components.md#tool-directories-and-actions),
+and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+Expose type filtering (`All`, `Files`, `Websites`, `Images`, `Presentations`)
+in the trailing `filter_list`
+[secondary-filter menu](../shared/components.md#search-bars-and-filters).
+
+- Group artifacts newest-first by local generation day (`Today`, `Yesterday`,
+  localized month/day, year when different; omitting weekdays and empty
+  groups), displaying local clock time per row. Initial loading uses a 4-row
+  segmented skeleton (`8dp` below filter strip); pagination appends a trailing
+  placeholder (`2dp` segmented gap).
+- File-kind photos, videos, and PDFs returned under `All` or `Files` keep their
+  file row type/icon and open in the image, video, or PDF viewer based on
+  resolved media type. Audio remains reachable in `All`, search, and mixed
+  message sequences.
+
+## Preview framing and containers
+
+Use identical preview and permission rules from catalog, search, Conversation
+Resources, and chat cards (recognizing canonical artifact links, authenticated
+uploads, hosted/published sites, and official template previews while rejecting
+path traversal and serving published/public files without account credentials).
+Show a static server cover plus `Open in browser` for published static HTML
+sites without embedding a `WebView`.
+
+| Category                | Container & viewport rule                                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `fullscreen` / `fullscreen_exit` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
+| Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                      |
+| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, and ZIP listings center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).           |
+| Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame with structured metadata and shared controls.                                   |
+| System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                              |
+
+- **Reading frame header:** `20dp` type icon (`8dp` gap), one-line `titleLarge`
+  title (full accessible name), `bodyMedium` metadata `4dp` below (type,
+  creation time, `Preview only` when restricted), and an optional start-aligned
+  [inline text action](conversation.md#inline-text-actions) (`arrow_forward`)
+  jumping to the source chat and restoring the exact item on Back.
+- **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions
+  (`Open with`, `Share file`/`Share image`, `Save file`/`Save image`, source
+  chat, and link/access actions). Websites place `Open in browser`
+  (`OutlinedButton`) `12dp` below metadata; unsupported/unpreviewable file
+  fallbacks place a centered `Open with` `OutlinedButton` below status copy
+  when permitted.
+- **Waiting & failure:** Hold type geometry through the `250ms` threshold; show
+  centered `bodyMedium` `Couldn’t load preview`, `No preview is available for
+  this file`, or `Source unavailable` on terminal failure while keeping
+  authorized export and source actions available. Overlay export progress
+  (`Saving…` / `Preparing to share…` / `Preparing to open…`) and Snackbars at
+  the bottom without shifting reading content.
+
+## Continuous browsing
+
+Opening an item locks a browsable sequence to its originating list, reply,
+message, draft, or document order (preserving the snapshot on screen at tap
+time, deduplicating repeated links for the same artifact to its first position,
+and returning focus to the exact tapped opener on Back even if the underlying
+list shifted).
+
+- **Scope bar:** Center a stable one-line `labelLarge` scope title in the
+  `64dp` viewer toolbar without page/total counters: `Artifacts` (or active
+  category), `Search results`, `Chat resources`, `Reply content`,
+  `Message attachments`, `Unsent images`, `Attachments`, `Document media`, or a
+  standalone diagram's name. Update item description and permitted actions
+  after each page settles.
+- **Paging & gesture handoff:** Swipe continuously between items while letting
+  zoomed images, zoomed/selecting PDFs, horizontal scroll regions (tables, code
+  cards, wide math, CSV/TSV, JSON, hosted presentations), and media scrubbers
+  own gestures that begin while scrollable in the drag direction; a fresh drag
+  started at either horizontal boundary hands off to page turning. Support
+  keyboard arrows and TalkBack previous/next actions.
+- **Neighbor loading & pagination:** Prioritize the active page and prepare
+  immediate neighbors from cache without auto-playing adjacent audio/video or
+  unsolicited remote downloads for uncached PDFs/ZIPs. Request additional
+  directory pages seamlessly at loaded boundaries with a small pill edge loader
+  (above video controls) and `Couldn’t load more` on tail failure. Revocation
+  or replacement retires restricted previews immediately while leaving valid
+  neighbors browsable.
+
+## Document and archive viewers
+
+### Markdown documents
+
+Render Markdown files from any source in the shared selectable reader using
+[Conversation content](conversation-content.md) rules (headings, GFM, inline
+HTML, math, native tables, code cards with Full Code, Mermaid diagrams, and
+static `html-preview` when enabled for workspace documents—deferring HTML
+rendering until active/settled and falling back to code cards in local
+attachments or when disabled). Keep document links inline (never message/action
+cards); open inline media galleries, Full Code, diagrams, and linked artifacts
+in a single terminal overlay level (replacing in place on chained artifact
+links rather than nesting deeper), restoring the exact document scroll position
+and focused link on Back.
+
+### Structured text, code, and configuration documents
+
+Render CSV, TSV, JSON, plain text, and common source code and configuration
+files (up to `256 KiB`, rejecting binary files containing NUL bytes and keeping
+standalone `.html`/`.htm` outside document preview so hosted/static sites keep
+their own boundary) in the centered reading frame:
+
+- **CSV & TSV:** Render bounded valid tables natively (`12dp` rounded card,
+  fixed `CSV`/`TSV` + `Copy table` header, content-aware `64–240dp` columns,
+  `SurfaceContainerHigh` SemiBold header, alternating `SurfaceContainerLow`
+  rows, text selection, boundary gesture handoff), falling back to raw
+  selectable text when empty, malformed, ragged, or over budget.
+- **Formatted JSON:** Pretty-print valid JSON (`2`-space indent, preserving key
+  order, exact literals, and compact empty containers within size/depth
+  budgets) in a `SurfaceContainerLow` syntax-highlighted card (`>= 4.5:1`
+  contrast, fixed `JSON` + `Copy code` header, LTR monospace, boundary handoff),
+  falling back to raw selectable text when invalid or over budget.
+- **Code & configuration:** Syntax-highlight recognized languages and config
+  files (`>= 4.5:1` across all eight palettes, `4`-space tab display while
+  copying original source, fixed language + `Copy code` header, boundary
+  handoff), falling back to raw selectable text when blank or over budget.
+
+### ZIP archives
+
+Inspect ZIP archives on-device (enforcing a `32 MiB` archive ceiling, entry
+and extracted-size safety limits, safe path validation, non-UTF-8 filename
+decoding, macOS metadata filtering, and encrypted-entry detection without
+failing the listing).
+
+- **Directory-grouped flat layout:** Centered reading frame with `folder_zip`
+  header and single-line `bodyMedium` `OnSurfaceVariant` summary (entry count,
+  total uncompressed size, encrypted count when present). Root files appear
+  first in a segmented card group without a heading, followed by alphabetically
+  sorted subdirectories (`folder` icon + relative path heading + segmented file
+  group; omit headings for root-only archives). Clear status states for
+  oversized, empty, corrupt, or all-encrypted archives while preserving
+  permitted original export.
+- **Recursive entry browsing:** Every listed entry opens a nested continuous
+  viewer sequence (scope title set to the archive filename, reusing standard
+  viewers and wide-pane expand/collapse). Entry overflow offers only
+  `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
+  never parent link/source actions). Nested `.zip` entries push unbounded child
+  archive layers on demand, extracting only the active settled entry and
+  cleaning temporary files immediately when swiping away, popping Back,
+  closing, or losing access—restoring scroll position and row focus on Back.
+
+## Media viewers
+
+All media viewers reuse the application-owned
+[disposable media cache](../shared/state-and-feedback.md#data-patterns)
+(ignoring rotating URL signatures while honoring canonical file versions and
+access revocation) and the
+[pulsing full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons).
+
+### Image viewer
+
+- **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
+  `0dp` image corners/elevation, clipped zoom). Uses
+  [200ms centered fade-and-scale](../shared/motion.md#in-place-transitions) on
+  phone open/close; wide expand/collapse reflows in place.
+- **States:** Show accessible thumbnail immediately while upgrading to the
+  original (preserving zoom/viewpoint); without a thumbnail, show the `250ms`
+  pulsing skeleton (`Loading image…` with animations off). Terminal failure
+  retains any thumbnail with a bottom `SurfaceContainerHigh` `Couldn’t load
+  image` pill (or shared failure illustration without thumbnail). Confirmed
+  expiry/deletion/revocation shows `Image unavailable` and removes
+  original-dependent actions while retaining Back and paging.
+- **Gestures & accessibility:** Native double-tap zoom/fit, pinch, pan, and
+  inertia (image owns pan while zoomed; pager owns swipe at fit); preserve zoom
+  point across expand/rotate. Provide TalkBack custom actions (`Zoom In`,
+  `Zoom Out`, `Reset to Fit`, pan directions, adjacent pages) and keyboard
+  arrow paging/panning.
+
+### Video and audio playback
+
+- **Full-screen video viewer:** Hosts videos and video avatars (`Avatar` rows
+  keep their label and `videocam` icon) with `0dp` stage padding above a
+  reserved bottom Material 3 control bar (keeping portrait and landscape frames
+  unobscured, poster visible until first frame, `16:9` `250ms` pulsing skeleton
+  `Loading video…` on cold reads; `Video unavailable` / `Source unavailable` /
+  `Couldn’t load preview` on errors).
+- **Shared playback bar (video & audio):** Play/Pause (`play_arrow` / `pause`,
+  replaying from start after completion), scrubbing progress slider (without
+  triggering pager swipes), and tabular elapsed/total time. Ring Play/Pause
+  with a circular spinner after `250ms` of buffering instead of swapping the
+  bar out.
+- **Playback lifecycle:** Inline/attachment video tiles start playing
+  immediately on tap; catalog, search, resource, card, swiped-neighbor, and
+  foreground-resumed videos open paused on the poster without fetching remote
+  video bytes until Play. Pause automatically on audio focus loss, headphone
+  disconnect, page swipe, or backgrounding; keep one active player on the
+  settled page and preserve visit position.
+
+### PDF viewer
+
+Render PDFs natively inside the full-screen viewer with vertical multi-page
+scroll, pinch/double-tap zoom, pan, text selection, fast-scroll page scrubber,
+and password unlocking (disabling form filling and image selection).
+
+- **States:** Cold remote reads use a `3:4` `250ms` pulsing skeleton
+  (`Loading PDF…`); terminal errors show centered `Couldn’t load PDF`,
+  `Couldn’t open PDF`, `Source unavailable`, `PDF unavailable`, or `You don’t
+  have access to this artifact` with no manual retry button. Lock pager swipe
+  and arrow paging while zoomed, selecting text, or displaying a PDF dialog.
+- **Passwords & links:** Prompt for locked PDFs via the shared confirmation
+  dialog with masked input and visibility toggle (`Incorrect password. Try
+  again.` inline; cancelling shows a locked state with `Unlock`; older devices
+  without platform support show `Password-protected PDFs aren’t supported on
+  this device`). Confirm validated `http`/`https`/`mailto:` links behind an
+  `Open link?` dialog before handing off externally.
+
+### Presentation viewer
+
+Render hosted HTML presentations full-viewport (`0dp` stage padding, `16:9`
+`250ms` pulsing skeleton `Loading preview…`, isolated HTTPS presentation
+origin with no app tokens or native bridge, same-origin navigation only,
+deferred activation behind overlays, scroll preservation across refreshes).
+File-backed `.pptx` files use the standard summary fallback card. Place
+`Open in browser` first inside `more_vert` (restoring focus to `more_vert` on
+return). Report refresh failures while a slide deck remains visible in a bottom
+`SurfaceContainerHigh` pill. Hand off horizontal swipes to the pager only at
+horizontal scroll edges (keeping vertical scroll and pinch zoom inside the
+presentation).
+
+## Verification
+
+- Verify Artifact catalog date grouping, type filter, pagination, and preview
+  framing across phones and wide two-pane expand/collapse.
+- Verify continuous browsing across mixed media/documents/tables, horizontal
+  boundary gesture handoff, ZIP recursive drill-down and cleanup, and Markdown
+  single-level overlay chaining.
+- Verify image zoom/TalkBack custom actions, video paused-on-entry vs.
+  immediate inline Play, PDF password/link confirmation, presentation
+  isolation, and pulsing vs. reduced-motion media skeletons.
