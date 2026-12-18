@@ -164,7 +164,16 @@ async fn bridge_local(
             }
             let chunk = buf.get_mut(..len).ok_or(io::ErrorKind::InvalidData)?;
             local_in.read_exact(chunk).await?;
-            send.write_all(chunk).await.map_err(io::Error::other)?;
+            match send.write_all(chunk).await {
+                Ok(()) => {}
+                // STOP_SENDING only closes this direction. A short command
+                // can stop reading stdin before its exit frame reaches us.
+                Err(iroh::endpoint::WriteError::Stopped(code)) => {
+                    let _ = send.reset(code);
+                    return Ok(());
+                }
+                Err(error) => return Err(io::Error::other(error)),
+            }
         }
     };
     let download = async {
@@ -182,5 +191,54 @@ async fn bridge_local(
         let code = iroh::endpoint::VarInt::from_u32(1);
         let _ = recv.stop(code);
         let _ = send.reset(code);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::bridge_local;
+    use crate::node::iroh::TUNNEL_V3_ALPN;
+    use iroh::endpoint::{VarInt, presets};
+    use iroh::{Endpoint, EndpointAddr};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixStream;
+    use tokio_util::sync::CancellationToken;
+
+    #[tokio::test]
+    async fn peer_stopping_input_still_delivers_response_and_fin() {
+        let host = Endpoint::builder(presets::Minimal)
+            .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let client = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let addr = EndpointAddr::new(host.id())
+            .with_ip_addr(host.bound_sockets().into_iter().next().unwrap());
+        let (connected, accepted) = tokio::join!(client.connect(addr, TUNNEL_V3_ALPN), async {
+            host.accept().await.unwrap().await
+        });
+        let (client_conn, host_conn) = (connected.unwrap(), accepted.unwrap());
+        let (mut send, recv) = client_conn.open_bi().await.unwrap();
+        send.write_all(b"request").await.unwrap();
+        let (mut reply, mut input) = host_conn.accept_bi().await.unwrap();
+        let code = VarInt::from_u32(0);
+        input.stop(code).unwrap();
+        assert_eq!(send.stopped().await.unwrap(), Some(code));
+
+        // A final stdin record arrives after the command stopped reading.
+        let (mut local, socket) = UnixStream::pair().unwrap();
+        local.write_all(&[0, 0, 0, 1, 42]).await.unwrap();
+        socket.readable().await.unwrap();
+        let bridge = bridge_local(socket, send, recv, CancellationToken::new());
+        tokio::join!(biased; bridge, async {
+            reply.write_all(b"x").await.unwrap();
+            reply.finish().unwrap();
+        });
+        let mut response = Vec::new();
+        local.read_to_end(&mut response).await.unwrap();
+        assert_eq!(response, [0, 0, 0, 1, b'x', 0, 0, 0, 0]);
     }
 }
