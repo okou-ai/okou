@@ -3027,7 +3027,7 @@
     "scopeHint": "Seules les discussions actives récentes sont affichées. D’autres tâches peuvent encore utiliser un ordinateur.",
     "team": "Partagés avec moi",
     "teamHint": "Utilisez les appareils partagés avec vous dans les limites des autorisations accordées.",
-    "title": "Ordinateurs et appareils",
+    "title": "Ordinateur",
     "usage": "{{active}} / {{limit}} actifs dans l’espace de travail",
     "view": "Voir les ordinateurs et appareils",
     "waitHint": "Tous les ordinateurs cloud sont occupés. Les nouvelles tâches démarrent automatiquement dès qu’un ordinateur se libère.",

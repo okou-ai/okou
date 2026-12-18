@@ -3027,7 +3027,7 @@
     "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
     "team": "Compartidos conmigo",
     "teamHint": "Usa los dispositivos compartidos contigo según los permisos del propietario.",
-    "title": "Ordenadores y dispositivos",
+    "title": "Ordenador",
     "usage": "{{active}} / {{limit}} activos en el espacio de trabajo",
     "view": "Ver ordenadores y dispositivos",
     "waitHint": "Todos los ordenadores en la nube están ocupados. Las tareas nuevas empiezan automáticamente cuando se libera uno.",

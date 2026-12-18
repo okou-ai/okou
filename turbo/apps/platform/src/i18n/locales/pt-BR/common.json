@@ -3027,7 +3027,7 @@
     "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
     "team": "Compartilhados comigo",
     "teamHint": "Use os dispositivos compartilhados com você conforme as permissões concedidas.",
-    "title": "Computadores e dispositivos",
+    "title": "Computador",
     "usage": "{{active}} / {{limit}} ativos no espaço de trabalho",
     "view": "Ver computadores e dispositivos",
     "waitHint": "Todos os computadores na nuvem estão ocupados. As novas tarefas começam automaticamente quando um fica livre.",
