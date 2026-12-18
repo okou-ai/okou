@@ -17,6 +17,27 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.996.0](https://github.com/okou-ai/okou/compare/core-v8.995.0...core-v8.996.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add five styles to the product & material image category ([#57380](https://github.com/okou-ai/okou/issues/57380)) ([e36a617](https://github.com/okou-ai/okou/commit/e36a617b09aa9876e89830d2d7fd5d73043fa759))
+* **app:** show inline chat forms one question at a time ([#57509](https://github.com/okou-ai/okou/issues/57509)) ([b2aaa91](https://github.com/okou-ai/okou/commit/b2aaa916efb3d44da92530c6736e3794b5c474c1))
+
+
+### Refactoring
+
+* remove newTemplate feature switch ([#57515](https://github.com/okou-ai/okou/issues/57515)) ([e5c4bd9](https://github.com/okou-ai/okou/commit/e5c4bd98e0b161f7a26dfd04faa94ec9105056c8))
+* remove workflow recap feature switch ([#57514](https://github.com/okou-ai/okou/issues/57514)) ([0640887](https://github.com/okou-ai/okou/commit/06408875b8da467d19a51ed3fcf4d8eb66469a0f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.70.0
+
 ## [8.995.0](https://github.com/okou-ai/okou/compare/core-v8.994.0...core-v8.995.0) (2026-12-18)
 
 

@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.76.0](https://github.com/okou-ai/okou/compare/api-v3.75.0...api-v3.76.0) (2026-12-18)
+
+
+### Features
+
+* **api:** diversify For You reflection lenses, locale, and dedupe ([#57557](https://github.com/okou-ai/okou/issues/57557)) ([d249f3f](https://github.com/okou-ai/okou/commit/d249f3f9a4db0974e3c49614a24683dec09d03a8))
+* **api:** keep one private r2 home backup per thread ([#57331](https://github.com/okou-ai/okou/issues/57331)) ([2cb6190](https://github.com/okou-ai/okou/commit/2cb6190fe420ffb42b822c7a90d674f16fc41f35))
+* **runner:** measure latency to the first llm request ([#57540](https://github.com/okou-ai/okou/issues/57540)) ([317ff6f](https://github.com/okou-ai/okou/commit/317ff6f6e9c012ad0d92a55e1fc50b9008d65d57))
+
+
+### Bug Fixes
+
+* **api:** attribute google drive 403 upload reasons and scope recovery ([#57554](https://github.com/okou-ai/okou/issues/57554)) ([69dc5f9](https://github.com/okou-ai/okou/commit/69dc5f92e461c1104d0e17e27165d6a3e3e23699)) [#57444](https://github.com/okou-ai/okou/issues/57444) [#57443](https://github.com/okou-ai/okou/issues/57443)
+* **connectors:** fix custom http mcp static oauth, public pkce clients, and runtime refresh ([#57489](https://github.com/okou-ai/okou/issues/57489)) ([a2e2a54](https://github.com/okou-ai/okou/commit/a2e2a544fe285ed57d984db3434249548a198178))
+
+
+### Refactoring
+
+* remove workflow recap feature switch ([#57514](https://github.com/okou-ai/okou/issues/57514)) ([0640887](https://github.com/okou-ai/okou/commit/06408875b8da467d19a51ed3fcf4d8eb66469a0f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.70.0
+    * @okouai/core bumped to 8.996.0
+    * @okouai/db bumped to 3.38.1
+    * @okouai/pi-agent-runtime bumped to 1.58.8
+
 ## [3.75.0](https://github.com/okou-ai/okou/compare/api-v3.74.0...api-v3.75.0) (2026-12-18)
 
 

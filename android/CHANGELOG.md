@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.167.1](https://github.com/okou-ai/okou/compare/android-v0.167.0...android-v0.167.1) (2026-12-18)
+
+
+### Refactoring
+
+* **android:** extract :core:api-connectors and isolate :feature:connectors ([#57524](https://github.com/okou-ai/okou/issues/57524)) ([aaf9e04](https://github.com/okou-ai/okou/commit/aaf9e04fd23b3f687389a808e7b455c0d6e3530d))
+
 ## [0.167.0](https://github.com/okou-ai/okou/compare/android-v0.166.0...android-v0.167.0) (2026-12-18)
 
 
