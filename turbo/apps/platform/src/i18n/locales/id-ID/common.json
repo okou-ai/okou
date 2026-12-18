@@ -2958,7 +2958,7 @@
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "team": "Dibagikan kepada saya",
     "teamHint": "Gunakan perangkat yang dibagikan kepada Anda sesuai izin pemiliknya.",
-    "title": "Komputer dan perangkat",
+    "title": "Komputer",
     "usage": "{{active}} / {{limit}} aktif di ruang kerja",
     "view": "Lihat komputer dan perangkat",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",

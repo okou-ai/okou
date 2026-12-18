@@ -2982,7 +2982,7 @@
     "scopeHint": "Hier siehst du nur kürzlich aktive Chats. Auch andere Aufgaben können Computer belegen.",
     "team": "Für mich freigegeben",
     "teamHint": "Nutze freigegebene Geräte im Rahmen der erteilten Berechtigungen.",
-    "title": "Computer und Geräte",
+    "title": "Computer",
     "usage": "{{active}} / {{limit}} im Arbeitsbereich aktiv",
     "view": "Computer und Geräte anzeigen",
     "waitHint": "Alle Cloud-Computer sind belegt. Neue Aufgaben starten automatisch, sobald ein Computer frei ist.",
