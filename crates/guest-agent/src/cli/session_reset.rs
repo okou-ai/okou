@@ -81,10 +81,49 @@ fn remove_named_entries(dir: &Dir, names: &[&str]) -> io::Result<u64> {
 }
 
 fn clear_claude_sessions(claude_config_dir: &Path) -> io::Result<u64> {
-    let Some(dir) = open_existing_dir(claude_config_dir)? else {
+    let Some(claude_dir) = open_existing_dir(claude_config_dir)? else {
         return Ok(0);
     };
-    remove_named_entries(&dir, &["projects"])
+    let identity = claude_dir.identity()?;
+    let projects_name = OsStr::new("projects");
+    let projects_dir = match claude_dir.open_child_dir(projects_name) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+            return Ok(u64::from(
+                claude_dir.remove_child_entry_if_present(projects_name, identity)?,
+            ));
+        }
+        Err(error) => return Err(error),
+    };
+    projects_dir.identity()?.ensure_same_mount(identity)?;
+
+    let mut project_entries: Vec<OsString> = Vec::new();
+    for entry in projects_dir.read_dir()? {
+        project_entries.push(entry?.file_name());
+    }
+
+    // Claude Code stores managed per-project memory under projects/<key>/memory.
+    // Remove all session transcripts, subagent directories, and indexes while
+    // keeping each project's memory directory intact.
+    let excluded_memory = [OsString::from("memory")];
+    let mut removed = 0;
+    for name in project_entries {
+        match projects_dir.open_child_dir(&name) {
+            Ok(project_dir) => {
+                project_dir.identity()?.ensure_same_mount(identity)?;
+                removed += project_dir.remove_children_except(&excluded_memory, identity, &[])?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+                if projects_dir.remove_child_entry_if_present(&name, identity)? {
+                    removed += 1;
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(removed)
 }
 
 fn is_codex_state_sqlite_entry(name: &OsStr) -> bool {
@@ -199,21 +238,28 @@ mod tests {
     }
 
     #[test]
-    fn clears_claude_projects_and_preserves_other_config() {
+    fn clears_claude_projects_and_preserves_memory_and_other_config() {
         let home = tempfile::tempdir().unwrap();
         let claude = home.path().join(".claude");
-        let session = claude.join("projects/-home-user-workspace/old.jsonl");
+        let project = claude.join("projects/-home-user-workspace");
+        let session = project.join("old.jsonl");
+        let subagent = project.join("old/subagents/worker.jsonl");
+        let index = project.join("sessions-index.json");
+        let memory = project.join("memory/MEMORY.md");
         let skill = claude.join("skills/demo/SKILL.md");
-        fs::create_dir_all(session.parent().unwrap()).unwrap();
-        fs::create_dir_all(skill.parent().unwrap()).unwrap();
-        fs::write(&session, "{}\n").unwrap();
-        fs::write(&skill, "# skill\n").unwrap();
+        for path in [&session, &subagent, &index, &memory, &skill] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "data\n").unwrap();
+        }
 
         let env = HashMap::new();
         let runtime = test_runtime(home.path(), Framework::ClaudeCode, false, "", &env);
         clear_framework_session_state(&runtime).unwrap();
 
-        assert!(!claude.join("projects").exists());
+        assert!(!session.exists());
+        assert!(!project.join("old").exists());
+        assert!(!index.exists());
+        assert!(memory.exists());
         assert!(skill.exists());
     }
 

@@ -77,6 +77,8 @@ case "$OKOU_PRESSURE" in
         cat > "$OKOU_HOME/cli" <<'CLI'
 #!/bin/sh
 read -r input
+mkdir -p /home/user/.claude/projects/-home-user-workspace
+printf '%s' '{"sessionId":"session-1","body":"intact"}' > /home/user/.claude/projects/-home-user-workspace/session-1.jsonl
 printf '%s\n' '{"type":"system","subtype":"init","session_id":"session-1"}'
 dd if=/dev/zero of=/home/user/workspace/large-output bs=1M count=128 2>/dev/null
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'
