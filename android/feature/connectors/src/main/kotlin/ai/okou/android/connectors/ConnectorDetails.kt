@@ -593,10 +593,8 @@ fun ConnectorDetails(
                                 cancel = ::dismissPanel,
                             )
                         } else {
-                            val targetAccountMissing = accountId != null && account == null
                             val titleAction =
                                 when {
-                                    targetAccountMissing -> R.string.connector_reconnect
                                     account == null && accounts.isNotEmpty() ->
                                         R.string.connector_add
                                     account == null -> R.string.connector_connect
@@ -637,22 +635,17 @@ fun ConnectorDetails(
                                     ),
                             ) {
                                 ConnectorAuthorizationAccount(account?.label())
-                                when {
-                                    targetAccountMissing ->
-                                        ConnectorStatusBanner(
-                                            R.string.connector_account_unavailable,
-                                        )
-                                    detailFailure != null ->
-                                        ConnectorStatusBanner(
-                                            R.string.connector_load_failed,
-                                            error = true,
-                                        )
-                                    rememberContentReadSkeleton(state.detail.startedAt) ->
-                                        ConnectorSkeleton(
-                                            stringResource(R.string.connector_loading),
-                                            rows = 1,
-                                            visible = true,
-                                        )
+                                if (detailFailure != null) {
+                                    ConnectorStatusBanner(
+                                        R.string.connector_load_failed,
+                                        error = true,
+                                    )
+                                } else if (rememberContentReadSkeleton(state.detail.startedAt)) {
+                                    ConnectorSkeleton(
+                                        stringResource(R.string.connector_loading),
+                                        rows = 1,
+                                        visible = true,
+                                    )
                                 }
                             }
                         }

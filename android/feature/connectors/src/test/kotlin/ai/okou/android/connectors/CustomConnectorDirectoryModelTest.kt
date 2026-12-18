@@ -13,12 +13,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -416,16 +415,17 @@ internal class CustomConnectorDirectoryModelTest {
 
             // Hold post-receipt readAccounts(firstTarget) while switching to secondTarget and
             // opening a fresh customAuthorization session there.
-            val readbackStarted = CountDownLatch(1)
+            val readbackStarted = CompletableDeferred<Unit>()
             val readbackGate = CountDownLatch(1)
-            fixture.accountsReplyStarted = readbackStarted
-            fixture.accountsReplyGate = readbackGate
+            fixture.onAccountListReply = {
+                readbackStarted.complete(Unit)
+                readbackGate.await()
+            }
             try {
                 model.openCustomAuthorization(connectionId = null, addingAccount = false)
                 model.customAuthorization.submitValues(emptyMap())
-                withContext(Dispatchers.IO) {
-                    assertTrue(readbackStarted.await(10, TimeUnit.SECONDS))
-                }
+                withTimeout(10.seconds) { readbackStarted.await() }
+                fixture.onAccountListReply = null
                 assertFalse(model.customAuthorization.canDismiss)
                 val pendingReceipt =
                     checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
@@ -437,22 +437,25 @@ internal class CustomConnectorDirectoryModelTest {
                 )
 
                 model.select(secondTarget)
-                model.await { it.target == secondTarget && it.detail.data != null }
+                model.await {
+                    it.target == secondTarget && it.detail.data != null && it.accounts.data != null
+                }
                 model.openCustomAuthorization(connectionId = null, addingAccount = false)
                 assertEquals(CUSTOM_MCP_ID, model.customAuthorization.state.value?.connector?.id)
 
-                fixture.accountsReplyStarted = null
-                fixture.accountsReplyGate = null
                 readbackGate.countDown()
 
                 // First target's directory entry is published, while second target's active
                 // customAuthorization session stays intact and no stale Authorized action leaks.
                 model.await { it.visibleConnected?.containsKey(firstTarget) == true }
                 assertEquals(CUSTOM_MCP_ID, model.customAuthorization.state.value?.connector?.id)
+                assertEquals(
+                    emptyList<ConnectorSavedAccount>(),
+                    model.uiState.value.accounts.data,
+                )
                 assertNull(model.uiState.value.action)
             } finally {
-                fixture.accountsReplyStarted = null
-                fixture.accountsReplyGate = null
+                fixture.onAccountListReply = null
                 readbackGate.countDown()
             }
         }

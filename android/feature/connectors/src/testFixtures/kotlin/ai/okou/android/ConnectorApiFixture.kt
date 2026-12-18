@@ -210,7 +210,6 @@ class ConnectorApiFixture(
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     val overviewRequests = AtomicInteger()
     @Volatile var accountsReplyGate: CountDownLatch? = null
-    @Volatile var accountsReplyStarted: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
@@ -374,9 +373,7 @@ class ConnectorApiFixture(
                             )
                     }
                     if (url.encodedPath == "/api/connector-accounts/connections") {
-                        val gate = accountsReplyGate
-                        accountsReplyStarted?.countDown()
-                        gate?.await()
+                        accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
                         customConnectorsReplyGate?.await()
