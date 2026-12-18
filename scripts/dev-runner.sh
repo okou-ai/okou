@@ -143,21 +143,22 @@ cmd_deploy() {
 
   runner_guest_binaries_load
   local release_dir="${CARGO_TARGET_DIR:-target}/$TARGET/release"
-  local guest_cargo_args=()
   local guest_env=(
     "GUEST_CLI_PATH=$CLI_DIR/package.tgz"
     "GUEST_CLI_MANIFEST_PATH=$CLI_DIR/manifest.json"
   )
   local index
   for index in "${!RUNNER_GUEST_PACKAGES[@]}"; do
-    guest_cargo_args+=("-p" "${RUNNER_GUEST_PACKAGES[$index]}")
     guest_env+=("${RUNNER_GUEST_PATH_ENVS[$index]}=$release_dir/${RUNNER_GUEST_BINARIES[$index]}")
   done
 
-  # Build guests
+  # Build each guest package separately so Cargo does not unify features across guests
   log "Building guest binaries..."
   cd "$CRATES_DIR"
-  cargo build --locked --release --target "$TARGET" "${guest_cargo_args[@]}"
+  local package
+  for package in "${RUNNER_GUEST_PACKAGES[@]}"; do
+    cargo build --locked --release --target "$TARGET" -p "$package"
+  done
 
   # Build runner
   log "Building runner with embedded guests..."

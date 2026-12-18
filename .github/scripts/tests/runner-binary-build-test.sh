@@ -617,4 +617,83 @@ cp "$cli_manifest_base" "$cli_manifest"
 rm "$cli_package"
 assert_cli_digest_fails "explicitly provided missing CLI package"
 
+# compile.sh must build each guest package in its own cargo invocation so Cargo
+# does not unify transitive features across independent guest binaries.
+per_package_context="${TMPDIR}/per-package-context"
+mkdir -p \
+  "${per_package_context}/.github/scripts/runner" \
+  "${per_package_context}/crates/runner"
+cp -a \
+  "${REPO_ROOT}/.github/scripts/runner/runner-binary-build" \
+  "${per_package_context}/.github/scripts/runner/runner-binary-build"
+cat > "${per_package_context}/crates/runner/guest-binaries.json" <<'JSON'
+[
+  {
+    "package": "guest-alpha",
+    "binary": "guest-alpha",
+    "pathEnv": "GUEST_ALPHA_PATH",
+    "bundledEnv": "BUNDLED_GUEST_ALPHA",
+    "destination": "/usr/local/bin/guest-alpha"
+  },
+  {
+    "package": "guest-beta",
+    "binary": "guest-beta",
+    "pathEnv": "GUEST_BETA_PATH",
+    "bundledEnv": "BUNDLED_GUEST_BETA",
+    "destination": "/usr/local/bin/guest-beta"
+  },
+  {
+    "package": "guest-gamma",
+    "binary": "guest-gamma",
+    "pathEnv": "GUEST_GAMMA_PATH",
+    "bundledEnv": "BUNDLED_GUEST_GAMMA",
+    "destination": "/usr/local/bin/guest-gamma"
+  }
+]
+JSON
+cat > "${TMPDIR}/bin/cargo-per-package" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_CARGO_LOG"
+target=""
+profile=""
+packages=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --target) target=$2; shift 2 ;;
+    --profile) profile=$2; shift 2 ;;
+    -p) packages+=("$2"); shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ "${#packages[@]}" -eq 1 ] || {
+  echo "expected exactly one -p package per cargo invocation, got: ${packages[*]}" >&2
+  exit 1
+}
+mkdir -p "${CARGO_TARGET_DIR}/${target}/${profile}"
+printf '%s\n' "${packages[0]}" > "${CARGO_TARGET_DIR}/${target}/${profile}/${packages[0]}"
+BASH
+chmod +x "${TMPDIR}/bin/cargo-per-package"
+mkdir -p "${TMPDIR}/bin-per-package"
+ln -sf "${TMPDIR}/bin/cargo-per-package" "${TMPDIR}/bin-per-package/cargo"
+PATH="${TMPDIR}/bin-per-package:${PATH}" \
+FAKE_CARGO_LOG="${TMPDIR}/per-package-cargo.log" \
+TARGET_TRIPLE=aarch64-unknown-linux-musl \
+CARGO_TARGET_DIR="${TMPDIR}/per-package-target" \
+RUNNER_BINARY_ACTUAL_TOOLCHAIN_IMAGE="$RUNNER_BINARY_TOOLCHAIN_IMAGE" \
+RUNNER_BINARY_INPUT_DIGEST="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+RUNNER_BINARY_METADATA_PATH="${TMPDIR}/per-package-metadata.json" \
+  "${per_package_context}/.github/scripts/runner/runner-binary-build/compile.sh" >/dev/null
+[ "$(wc -l < "${TMPDIR}/per-package-cargo.log" | tr -d ' ')" -eq 4 ] \
+  || fail "expected one Cargo invocation per guest package plus runner"
+[ "$(grep -c -- '--locked' "${TMPDIR}/per-package-cargo.log")" -eq 4 ] \
+  || fail "every per-package Cargo build must use --locked"
+for expected_pkg in guest-alpha guest-beta guest-gamma runner; do
+  grep -Eq -- "(^| )-p ${expected_pkg}($| )" "${TMPDIR}/per-package-cargo.log" \
+    || fail "expected dedicated Cargo build for ${expected_pkg}"
+done
+jq -e '(.guestSha256 | keys | sort) == ["guest-alpha", "guest-beta", "guest-gamma"]' \
+  "${TMPDIR}/per-package-metadata.json" >/dev/null \
+  || fail "per-package compile metadata must include all guest binaries"
+
 echo "runner-binary-build-test: ok"

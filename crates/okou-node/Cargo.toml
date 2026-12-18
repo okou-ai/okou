@@ -25,7 +25,7 @@ hyper-util = { workspace = true, features = ["tokio"] }
 iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath", "platform-verifier"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 libc = { workspace = true, features = ["std"] }
-reqwest = { workspace = true, features = ["json", "rustls"] }
+reqwest = { workspace = true, features = ["http2", "json", "rustls"] }
 rustix = { workspace = true, features = ["fs", "std"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }
 semver = { workspace = true, features = ["std"] }
