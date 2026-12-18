@@ -235,11 +235,15 @@ function homeStorage(key: string) {
   };
 }
 
-async function completedHome(entitled: EntitledChatActor) {
+async function completedHome(
+  entitled: EntitledChatActor,
+  existingThreadId?: string,
+) {
   const { actor, runnerGroup } = entitled;
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor);
   const { runId, threadId } = await chat.sendChatRun(actor, {
+    threadId: existingThreadId,
     prompt: "Prepare a workspace",
   });
   const { runnerId, heartbeatGeneration, profile, executionContext } =
@@ -986,6 +990,29 @@ describe("Runner Home backups", () => {
       await accept(pending, [409]);
       await accept(access(next.commit), [200]);
       expect(home.storage.deletedKeys).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "purges a late backup when a create retry reuses the deleted Thread ID",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const create = { clientThreadId: randomUUID() };
+      const original = await chat.chat.createThread(entitled.actor, create);
+      const home = await completedHome(entitled, original.id);
+      const file = await home.upload();
+      file.finish();
+      const gate = pauseCompletion("disconnected");
+      const pending = access(file.commit);
+      await gate.started;
+      const recreate = async () => {
+        await home.remove();
+        return chat.chat.createThread(entitled.actor, create);
+      };
+      const recreated = await recreate().finally(gate.resume);
+      expect(recreated.id).toBe(original.id);
+      await accept(pending, [404]);
+      expect(home.storage.current()).toBeUndefined();
     },
   );
 

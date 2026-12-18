@@ -6,8 +6,9 @@ import {
   type HomeBackupScope,
 } from "@okouai/api-contracts/contracts/runner-home-backups";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { number, object, string, type infer as zInfer } from "zod";
 import { env } from "../../lib/env";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
@@ -219,11 +220,23 @@ const prepare$ = command(
 
 const purgeIfDeleted$ = command(
   async ({ get, set }, scope: HomeBackupScope, signal: AbortSignal) => {
-    // A newer Run shares the key. Losing the assignment alone never permits deletion.
+    // A create retry can reuse a deleted Thread ID. Deletion cascades to the
+    // terminal Run row required for every backup. A successor updates that row
+    // in place, so keep the owner's key regardless of which Run is latest.
     const [thread] = await get(db$)
       .select({ id: chatThreads.id })
       .from(chatThreads)
-      .where(eq(chatThreads.id, scope.threadId));
+      .innerJoin(
+        lastThreadRunMeta,
+        eq(lastThreadRunMeta.chatThreadId, chatThreads.id),
+      )
+      .where(
+        and(
+          eq(chatThreads.id, scope.threadId),
+          eq(chatThreads.orgId, scope.orgId),
+          eq(chatThreads.userId, scope.userId),
+        ),
+      );
     signal.throwIfAborted();
     if (!thread) {
       await set(deleteThreadHomeBackup$, scope, signal);
