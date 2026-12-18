@@ -5299,6 +5299,16 @@
       "network": "網路",
       "relay": "中繼",
       "relayNode": "中繼節點",
+      "relayRegions": {
+        "ap-cn2": "亞太 CN2",
+        "apac": "亞太",
+        "eeur": "東歐",
+        "enam": "北美東部",
+        "sam": "南美",
+        "us-cn2": "美國 CN2",
+        "weur": "西歐",
+        "wnam": "北美西部"
+      },
       "unavailable": "暫時無法取得資源資訊",
       "unknownLocation": "未知",
       "upload": "↑ 上傳"

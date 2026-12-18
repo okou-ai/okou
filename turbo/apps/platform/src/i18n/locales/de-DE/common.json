@@ -5330,6 +5330,16 @@
       "network": "Netzwerk",
       "relay": "Relay",
       "relayNode": "Relay-Standort",
+      "relayRegions": {
+        "ap-cn2": "Asien-Pazifik CN2",
+        "apac": "Asien-Pazifik",
+        "eeur": "Osteuropa",
+        "enam": "Nordamerika Ost",
+        "sam": "Südamerika",
+        "us-cn2": "USA CN2",
+        "weur": "Westeuropa",
+        "wnam": "Nordamerika West"
+      },
       "unavailable": "Ressourcen nicht verfügbar",
       "unknownLocation": "Unbekannt",
       "upload": "↑ Upload"

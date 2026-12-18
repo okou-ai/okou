@@ -5299,6 +5299,16 @@
       "network": "Jaringan",
       "relay": "Relai",
       "relayNode": "Simpul relai",
+      "relayRegions": {
+        "ap-cn2": "Asia Pasifik CN2",
+        "apac": "Asia Pasifik",
+        "eeur": "Eropa Timur",
+        "enam": "Amerika Utara Timur",
+        "sam": "Amerika Selatan",
+        "us-cn2": "AS CN2",
+        "weur": "Eropa Barat",
+        "wnam": "Amerika Utara Barat"
+      },
       "unavailable": "Sumber daya tidak tersedia",
       "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"

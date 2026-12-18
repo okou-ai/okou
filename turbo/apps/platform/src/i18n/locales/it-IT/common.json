@@ -5390,6 +5390,16 @@
       "network": "Rete",
       "relay": "Relay",
       "relayNode": "Nodo relay",
+      "relayRegions": {
+        "ap-cn2": "Asia Pacifico CN2",
+        "apac": "Asia Pacifico",
+        "eeur": "Europa orientale",
+        "enam": "Nord America orientale",
+        "sam": "Sud America",
+        "us-cn2": "USA CN2",
+        "weur": "Europa occidentale",
+        "wnam": "Nord America occidentale"
+      },
       "unavailable": "Risorse non disponibili",
       "unknownLocation": "Sconosciuto",
       "upload": "↑ Caricamento"

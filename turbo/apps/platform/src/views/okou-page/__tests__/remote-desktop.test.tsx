@@ -808,31 +808,43 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   const panel = within(
     await screen.findByRole("dialog", { name: "Connection stats" }),
   );
-  expect(panel.getByText("Tunnel v3 · iroh QUIC · Relay")).toBeInTheDocument();
+  expect(panel.getByText("QUIC")).toBeInTheDocument();
+  expect(panel.getByText("browser.example.org")).toAppearBefore(
+    panel.getByText("Computer"),
+  );
   expect(
-    panel.getByText("Browser home relay").nextElementSibling,
-  ).toHaveTextContent("browser.example.org");
-  expect(
-    panel.getByText("Computer home relay").nextElementSibling,
-  ).toHaveTextContent("—");
-  expect(
-    panel.getByText("Selected path relay").nextElementSibling,
+    panel.getByText("Selected path relay", { exact: false }),
   ).toHaveTextContent("path.example.org");
   await control.peer.sendHeader({
     type: "homeRelay",
-    host: "computer.example.org",
+    host: "eeur.relay.okou.site",
   });
   network = {
     direct: false,
-    homeRelay: "new.example.org",
-    pathRelay: "next.example.org",
+    homeRelay: "us-cn2.relay.okou.site",
+    pathRelay: "eeur.relay.okou.site",
     rttMs: 51,
   };
   elapsed = 1000;
   await panel.findByText("51 ms");
-  expect(panel.getByText("new.example.org")).toBeInTheDocument();
-  expect(panel.getByText("computer.example.org")).toBeInTheDocument();
-  expect(panel.getByText("next.example.org")).toBeInTheDocument();
+  expect(panel.getByText("Browser")).toAppearBefore(panel.getByText("US CN2"));
+  expect(panel.getByText("us-cn2")).toAppearBefore(
+    panel.getByText("Eastern Europe"),
+  );
+  expect(panel.getByText("eeur")).toAppearBefore(panel.getByText("Computer"));
+  network = {
+    ...network,
+    homeRelay: "eeur.relay.okou.site",
+    pathRelay: "weur.relay.okou.site",
+    rttMs: 44,
+  };
+  elapsed = 2000;
+  await panel.findByText("44 ms");
+  expect(panel.getByText("eeur")).toBeInTheDocument();
+  expect(
+    panel.getByText("Selected path relay", { exact: false }),
+  ).toHaveTextContent("Western Europe");
+  expect(panel.queryByText("us-cn2")).not.toBeInTheDocument();
   await control.peer.sendHeader({ type: "homeRelay", host: null });
   network = {
     direct: false,
@@ -840,22 +852,22 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
     pathRelay: undefined,
     rttMs: undefined,
   };
-  elapsed = 2000;
-  await panel.findByText("Tunnel v3 · iroh QUIC");
-  expect(panel.getByText("Round trip").nextElementSibling).toHaveTextContent(
-    "—",
-  );
-  expect(
-    panel.getByText("Computer home relay").nextElementSibling,
-  ).toHaveTextContent("—");
+  elapsed = 3000;
+  await waitFor(() => {
+    expect(panel.getByText("Round trip").nextElementSibling).toHaveTextContent(
+      "—",
+    );
+  });
+  expect(panel.queryByText("eeur")).not.toBeInTheDocument();
+  expect(panel.queryByText("weur")).not.toBeInTheDocument();
   network = {
     direct: true,
     homeRelay: undefined,
     pathRelay: undefined,
     rttMs: 4,
   };
-  elapsed = 3000;
-  await panel.findByText("Tunnel v3 · iroh QUIC · Direct");
+  elapsed = 4000;
+  await panel.findByText("Direct");
   expect(panel.getByText("4 ms")).toBeInTheDocument();
 });
 

@@ -5299,6 +5299,16 @@
       "network": "ネットワーク",
       "relay": "中継",
       "relayNode": "中継ノード",
+      "relayRegions": {
+        "ap-cn2": "アジア太平洋 CN2",
+        "apac": "アジア太平洋",
+        "eeur": "東欧",
+        "enam": "北米東部",
+        "sam": "南米",
+        "us-cn2": "米国 CN2",
+        "weur": "西欧",
+        "wnam": "北米西部"
+      },
       "unavailable": "リソース情報を取得できません",
       "unknownLocation": "不明",
       "upload": "↑ アップロード"

@@ -14,6 +14,7 @@ import { Activity, ArrowDown, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DesktopSignals } from "../../signals/remote-desktop.ts";
 import type { DesktopStats } from "../../signals/remote-desktop-stats.ts";
+import { NetworkRoute } from "./network-route.tsx";
 
 function bandwidth(rate: number | null | undefined) {
   if (rate === null || rate === undefined) {
@@ -188,13 +189,7 @@ export function DesktopMenuStats({
     if (stats.transport !== "iroh") {
       return `WebRTC ${stats.transport}`;
     }
-    const protocol = "Tunnel v3 · iroh QUIC";
-    if (network?.direct) {
-      return `${protocol} · ${t(($) => {
-        return $.remoteDevices.usage.direct;
-      })}`;
-    }
-    return network?.pathRelay ? `${protocol} · ${relay}` : protocol;
+    return "QUIC";
   }
   const rows: StatRow[] = [
     [
@@ -209,32 +204,6 @@ export function DesktopMenuStats({
       }),
       transport(),
     ],
-    ...(stats?.transport === "iroh"
-      ? ([
-          [
-            t(($) => {
-              return $.remoteDesktop.browserRelay;
-            }),
-            network?.homeRelay ?? "—",
-          ],
-          [
-            t(($) => {
-              return $.remoteDesktop.computerRelay;
-            }),
-            network?.computerRelay ?? "—",
-          ],
-          ...(!network?.direct
-            ? ([
-                [
-                  t(($) => {
-                    return $.remoteDesktop.pathRelay;
-                  }),
-                  network?.pathRelay ?? "—",
-                ],
-              ] as const)
-            : []),
-        ] as const)
-      : []),
     ...(stats?.transport === "RTP"
       ? ([
           [
@@ -280,7 +249,12 @@ export function DesktopMenuStats({
       bandwidth(stats?.upload),
     ],
   ];
-  return <StatList rows={rows} />;
+  return (
+    <div className="grid min-w-0 gap-3">
+      <StatList rows={rows} />
+      {stats?.transport === "iroh" && <NetworkRoute network={network} />}
+    </div>
+  );
 }
 
 type StatRow = readonly [label: string, value: string];
