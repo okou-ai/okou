@@ -7,6 +7,7 @@ import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.auth.WorkspaceIdentity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -14,8 +15,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertArrayEquals
@@ -24,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +38,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     private val sampleJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+    private val home = ComposerTarget()
+    private val project = ComposerTarget(projectId = CHAT_PROJECT)
 
     private fun createCaptureFile(
         cacheDir: File,
@@ -46,28 +52,95 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         return file
     }
 
+    private fun makeOversized(file: File) {
+        RandomAccessFile(file, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
+    }
+
+    private fun TestScope.openIdle(
+        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
+        target: ComposerTarget = home,
+        text: String? = null,
+    ) =
+        create(false, identity).also {
+            it.open(target)
+            advanceUntilIdle()
+            if (text != null) it.edit(target, text)
+        }
+
+    private fun ViewModelStore.createComposer(
+        service: ChatComposerService?,
+        store: ComposerJournalStore,
+        authorized: () -> Boolean = { true },
+    ): ChatComposerModel =
+        ViewModelProvider(
+            this,
+            viewModelFactory {
+                initializer { ChatComposerModel(service, store, identity, authorized, {}, {}) }
+            },
+        )[ChatComposerModel::class.java]
+
+    private suspend fun ChatComposerModel.awaitAttachment(
+        target: ComposerTarget = home,
+        match: (DraftChatAttachment) -> Boolean,
+    ): ComposerState = uiState.first { it.attachments(target).singleOrNull()?.let(match) == true }
+
+    private fun TestScope.startProjectFollowUpInHome(
+        service: Service,
+        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
+        followUp: String,
+    ): Triple<ChatComposerModel, CompletableDeferred<Unit>, Pair<String, DraftInput>> {
+        service.enableAttachments()
+        val receipt = service.holdFirstInput()
+        val model = openModel(create, project)
+        editAndSend(model, project, "First")
+        val id = service.firstInputs.single().clientThreadId
+        model.edit(project, followUp)
+        model.open(home)
+        runCurrent()
+        val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
+        return Triple(model, receipt, id to capture)
+    }
+
+    private inline fun <reified E : Throwable> assertFailsWith(block: () -> Any?) {
+        try {
+            val _ = block()
+        } catch (error: Throwable) {
+            assertTrue("Expected ${E::class.simpleName}, got $error", error is E)
+            return
+        }
+        fail("Expected ${E::class.simpleName}")
+    }
+
+    private fun assertInvalidPhotoIgnored(
+        bytes: ByteArray?,
+        checkBeforeAdd: (File, File) -> Unit = { _, _ -> },
+    ) = check { service, store, create ->
+        service.enableAttachments()
+        val composer = openIdle(create, text = "Keep draft")
+        val tempFile = createCaptureFile(store.cacheDir, bytes = bytes)
+        val tempDir = checkNotNull(tempFile.parentFile)
+        checkBeforeAdd(tempFile, tempDir)
+        composer.addCapturedPhoto(DraftInput(home.key), tempFile, tempFile.name)
+        advanceUntilIdle()
+        assertTrue(composer.attachments(home).isEmpty())
+        assertEquals("Keep draft", composer.entry(home).text)
+        assertFalse(tempDir.exists())
+    }
+
     @Test
     fun capturedPhotoMovesIntoAttachmentCacheDeletesTempDirectoryAndUploads() =
-        check { service, store, model ->
+        check { service, store, create ->
             service.enableAttachments()
-            val composer = model(false, identity)
-            val target = ComposerTarget()
-            composer.open(target)
-            advanceUntilIdle()
-            composer.edit(target, "Inspect whiteboard")
-
+            val composer = openIdle(create, text = "Inspect whiteboard")
             val filename = "Photo 2026-12-13 20-00-00.jpg"
             val tempFile = createCaptureFile(store.cacheDir, filename)
             val tempDir = checkNotNull(tempFile.parentFile)
 
-            assertTrue(composer.addCapturedPhoto(DraftInput(target.key), tempFile, filename))
-            val state =
-                composer.uiState.first {
-                    it.attachments(target).singleOrNull()?.reference != null
-                }
+            assertTrue(composer.addCapturedPhoto(DraftInput(home.key), tempFile, filename))
+            val state = composer.awaitAttachment { it.reference != null }
             advanceUntilIdle()
 
-            val attachment = state.attachments(target).single()
+            val attachment = state.attachments(home).single()
             assertEquals(filename, attachment.filename)
             assertEquals("image/jpeg", attachment.contentType)
             assertEquals(sampleJpeg.size.toLong(), attachment.size)
@@ -76,32 +149,22 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             assertTrue(composer.attachmentFile(attachment.key).isFile)
             assertArrayEquals(sampleJpeg, composer.attachmentFile(attachment.key).readBytes())
             assertFalse(tempDir.exists())
-            assertEquals("Inspect whiteboard", state.entry(target).text)
+            assertEquals("Inspect whiteboard", state.entry(home).text)
         }
 
     @Test
     fun photoStartedInHomeStaysWithTheProjectFollowUpAfterConfirmation() =
         check { service, store, create ->
-            service.enableAttachments()
-            val receipt = service.holdFirstInput()
-            val project = ComposerTarget(projectId = CHAT_PROJECT)
-            val home = ComposerTarget()
-            val model = openModel(create, project)
-            editAndSend(model, project, "First")
-            val id = service.firstInputs.single().clientThreadId
+            val (model, receipt, pair) = startProjectFollowUpInHome(service, create, "Photo notes")
+            val (id, capture) = pair
             val thread = ComposerTarget(id)
-            model.edit(project, "Photo notes")
-            model.open(home)
-            runCurrent()
-            val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
             receipt.complete(Unit)
             runCurrent()
             model.acknowledge(id)
             assertEquals("Photo notes", model.entry(home).text)
             val photo = createCaptureFile(store.cacheDir)
             assertTrue(model.addCapturedPhoto(capture, photo, photo.name))
-            val ready =
-                model.uiState.first { it.attachments(home).singleOrNull()?.reference != null }
+            val ready = model.awaitAttachment(home) { it.reference != null }
             assertEquals(photo.name, ready.attachments(home).single().filename)
             assertTrue(ready.entry(thread).text.isEmpty())
             assertTrue(ready.attachments(thread).isEmpty())
@@ -110,27 +173,20 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     @Test
     fun cancelledCameraOnlyAffectsWhereTheDraftStaysIfItWasOpenAtConfirmation() {
         for (cancelFirst in listOf(true, false)) {
+            val label = "cancelFirst=$cancelFirst"
             check { service, _, create ->
-                service.enableAttachments()
-                val receipt = service.holdFirstInput()
-                val project = ComposerTarget(projectId = CHAT_PROJECT)
-                val home = ComposerTarget()
-                val model = openModel(create, project)
-                editAndSend(model, project, "First")
-                val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
-                model.edit(project, "Notes")
-                model.open(home)
-                runCurrent()
-                val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
+                val (model, receipt, pair) = startProjectFollowUpInHome(service, create, "Notes")
+                val (id, capture) = pair
+                val thread = ComposerTarget(id)
                 if (cancelFirst) capture.close()
                 receipt.complete(Unit)
                 runCurrent()
                 if (!cancelFirst) capture.close()
                 val expected = if (cancelFirst) thread else home
                 val other = if (cancelFirst) home else thread
-                assertEquals("Notes", model.entry(expected).text)
-                assertTrue(model.entry(other).text.isEmpty())
-                assertTrue(model.attachments(expected).isEmpty())
+                assertEquals(label, "Notes", model.entry(expected).text)
+                assertTrue(label, model.entry(other).text.isEmpty())
+                assertTrue(label, model.attachments(expected).isEmpty())
             }
         }
     }
@@ -140,29 +196,22 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             service.enableAttachments()
             val receipt = service.holdFirstInput()
-            val model = create(false, identity)
-            val target = ComposerTarget()
-            model.open(target)
-            runCurrent()
-            model.edit(target, "First")
-            model.send(target)
-            runCurrent()
+            val model = openModel(create, home)
+            editAndSend(model, home, "First")
             val id = service.firstInputs.single().clientThreadId
             val thread = ComposerTarget(id)
-            val state = model.uiState.value
-            val capture = model.draftInput(state.draftKey(target), target.key)
+            val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
             receipt.complete(Unit)
             runCurrent()
             model.acknowledge(id)
-            model.edit(target, "Another chat")
+            model.edit(home, "Another chat")
 
             val photo = createCaptureFile(store.cacheDir)
             assertTrue(model.addCapturedPhoto(capture, photo, photo.name))
-            val ready =
-                model.uiState.first { it.attachments(thread).singleOrNull()?.reference != null }
+            val ready = model.awaitAttachment(thread) { it.reference != null }
             assertEquals(photo.name, ready.attachments(thread).single().filename)
-            assertTrue(ready.attachments(target).isEmpty())
-            assertEquals("Another chat", ready.entry(target).text)
+            assertTrue(ready.attachments(home).isEmpty())
+            assertEquals("Another chat", ready.entry(home).text)
         }
 
     @Test
@@ -189,23 +238,10 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val startupOwner = ViewModelStore()
             val readyOwner = ViewModelStore()
             try {
-                val draftComposer =
-                    ViewModelProvider(
-                        startupOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(null, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
-
+                val draftComposer = startupOwner.createComposer(null, store)
                 assertTrue(draftComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
-                val stagedState =
-                    draftComposer.uiState.first {
-                        it.attachments(ComposerTarget()).singleOrNull()?.staged == true
-                    }
+                val staged = draftComposer.awaitAttachment { it.staged }.attachments(home).single()
                 advanceUntilIdle()
-                val staged = stagedState.attachments(ComposerTarget()).single()
                 assertTrue(staged.staged)
                 assertNull(staged.reference)
                 assertNull(staged.failure)
@@ -215,23 +251,14 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                 assertFalse(tempDir.exists())
                 assertTrue(uploaded.isEmpty())
 
-                val readyComposer =
-                    ViewModelProvider(
-                        readyOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(service, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
-                readyComposer.open(ComposerTarget())
-                val uploadedState =
-                    readyComposer.uiState.first {
-                        it.attachments(ComposerTarget()).singleOrNull()?.reference != null
-                    }
+                val readyComposer = readyOwner.createComposer(service, store)
+                readyComposer.open(home)
+                val completed =
+                    readyComposer
+                        .awaitAttachment { it.reference != null }
+                        .attachments(home)
+                        .single()
                 advanceUntilIdle()
-
-                val completed = uploadedState.attachments(ComposerTarget()).single()
                 assertNotNull(completed.reference)
                 assertNull(completed.failure)
                 assertEquals(listOf(filename), uploaded)
@@ -243,78 +270,37 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun zeroByteCapturedPhotoDeletesTempDirectoryAndLeavesDraftUnchanged() =
-        check { service, store, model ->
-            service.enableAttachments()
-            val composer = model(false, identity)
-            val target = ComposerTarget()
-            composer.open(target)
-            advanceUntilIdle()
-            composer.edit(target, "Keep draft")
-
-            val tempFile = createCaptureFile(store.cacheDir, bytes = ByteArray(0))
-            val tempDir = checkNotNull(tempFile.parentFile)
-
-            composer.addCapturedPhoto(DraftInput(target.key), tempFile, tempFile.name)
-            advanceUntilIdle()
-
-            assertTrue(composer.uiState.value.attachments(target).isEmpty())
-            assertEquals("Keep draft", composer.uiState.value.entry(target).text)
-            assertFalse(tempDir.exists())
-        }
+        assertInvalidPhotoIgnored(bytes = ByteArray(0))
 
     @Test
     fun missingCapturedPhotoDeletesTempDirectoryAndLeavesDraftUnchanged() =
-        check { service, store, model ->
-            service.enableAttachments()
-            val composer = model(false, identity)
-            val target = ComposerTarget()
-            composer.open(target)
-            advanceUntilIdle()
-            composer.edit(target, "Keep draft")
-
-            val tempFile = createCaptureFile(store.cacheDir, bytes = null)
-            val tempDir = checkNotNull(tempFile.parentFile)
-            assertTrue(tempDir.isDirectory)
-            assertFalse(tempFile.exists())
-
-            composer.addCapturedPhoto(DraftInput(target.key), tempFile, tempFile.name)
-            advanceUntilIdle()
-
-            assertTrue(composer.uiState.value.attachments(target).isEmpty())
-            assertEquals("Keep draft", composer.uiState.value.entry(target).text)
-            assertFalse(tempDir.exists())
+        assertInvalidPhotoIgnored(bytes = null) { file, dir ->
+            assertTrue(dir.isDirectory)
+            assertFalse(file.exists())
         }
 
     @Test
     fun oversizedCapturedPhotoMarksTooLargeDeletesTempDirectoryAndSupportsSkipFailedSend() =
-        check { service, store, model ->
+        check { service, store, create ->
             service.enableAttachments()
-            val composer = model(false, identity)
-            val target = ComposerTarget()
-            composer.open(target)
-            advanceUntilIdle()
-            composer.edit(target, "Oversized photo test")
-
+            val composer = openIdle(create, text = "Oversized photo test")
             val filename = "Photo 2026-12-13 20-10-00.jpg"
             val tempFile = createCaptureFile(store.cacheDir, filename, bytes = null)
             val tempDir = checkNotNull(tempFile.parentFile)
-            RandomAccessFile(tempFile, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
+            makeOversized(tempFile)
 
-            assertTrue(composer.addCapturedPhoto(DraftInput(target.key), tempFile, filename))
-            val state =
-                composer.uiState.first {
-                    it.attachments(target).singleOrNull()?.failure == AttachmentFailure.TooLarge
-                }
+            assertTrue(composer.addCapturedPhoto(DraftInput(home.key), tempFile, filename))
+            val state = composer.awaitAttachment { it.failure == AttachmentFailure.TooLarge }
             advanceUntilIdle()
 
-            val failed = state.attachments(target).single()
+            val failed = state.attachments(home).single()
             assertEquals(AttachmentFailure.TooLarge, failed.failure)
             assertFalse(failed.staged)
             assertFalse(tempDir.exists())
-            val skip = checkNotNull(state.attachmentSkip(target))
+            val skip = checkNotNull(state.attachmentSkip(home))
             assertEquals(listOf(failed.key), skip.attachments.map { it.key })
 
-            composer.send(target, options = null, skip = skip)
+            composer.send(home, options = null, skip = skip)
             advanceUntilIdle()
             assertEquals(1, service.firstInputs.size)
             assertEquals("Oversized photo test", service.firstInputs.single().prompt)
@@ -322,11 +308,9 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun closedEphemeralReplyForkDiscardsCapturedPhotoAndDeletesTempDirectory() =
-        check { service, store, model ->
+        check { service, store, create ->
             service.enableAttachments()
-            val composer = model(false, identity)
-            composer.open(existing)
-            advanceUntilIdle()
+            val composer = openIdle(create, existing)
             val thread =
                 ConfirmedChat(
                     id = CHAT_PERSONAL,
@@ -360,31 +344,27 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
             assertFalse(tempDir.exists())
             assertTrue(store.attachmentDirectory(identity).listFiles().orEmpty().isEmpty())
-            assertTrue(composer.uiState.value.attachments(fork).isEmpty())
-            assertTrue(composer.uiState.value.attachments(existing).isEmpty())
-            assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
+            assertTrue(composer.attachments(fork).isEmpty())
+            assertTrue(composer.attachments(existing).isEmpty())
+            assertTrue(composer.attachments(home).isEmpty())
         }
 
     @Test
     fun pruneCameraCapturesSweepsStaleDirectoriesAndPreservesRecentCaptures() {
-        var now = 2_000_000_000_000L
-        check(wallMillis = { now }) { _, store, model ->
-            val staleFile = createCaptureFile(store.cacheDir, "Photo stale.jpg")
-            val staleDir = checkNotNull(staleFile.parentFile)
-            val staleTimestamp = now - CAMERA_CAPTURE_ORPHAN_MAX_AGE_MILLIS - 1_000L
-            staleFile.setLastModified(staleTimestamp)
-            staleDir.setLastModified(staleTimestamp)
+        val now = 2_000_000_000_000L
+        check(wallMillis = { now }) { _, store, create ->
+            fun stageWithAge(filename: String, ageMillis: Long): Pair<File, File> {
+                val file = createCaptureFile(store.cacheDir, filename)
+                val dir = checkNotNull(file.parentFile)
+                file.setLastModified(now - ageMillis)
+                dir.setLastModified(now - ageMillis)
+                return file to dir
+            }
+            val (_, staleDir) =
+                stageWithAge("Photo stale.jpg", CAMERA_CAPTURE_ORPHAN_MAX_AGE_MILLIS + 1_000L)
+            val (recentFile, recentDir) = stageWithAge("Photo recent.jpg", 60_000L)
 
-            val recentFile = createCaptureFile(store.cacheDir, "Photo recent.jpg")
-            val recentDir = checkNotNull(recentFile.parentFile)
-            val recentTimestamp = now - 60_000L
-            recentFile.setLastModified(recentTimestamp)
-            recentDir.setLastModified(recentTimestamp)
-
-            val composer = model(false, identity)
-            composer.open(ComposerTarget())
-            advanceUntilIdle()
-
+            openIdle(create)
             assertFalse(staleDir.exists())
             assertTrue(recentDir.isDirectory)
             assertTrue(recentFile.isFile)
@@ -402,17 +382,12 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
         val id = UUID.randomUUID().toString()
         assertEquals(id, validCameraCaptureId(id))
-        assertNull(validCameraCaptureId(""))
-        assertNull(validCameraCaptureId(".."))
-        assertNull(validCameraCaptureId("../escape"))
-        assertNull(validCameraCaptureId("nested/id"))
-
-        assertNull(validCameraCaptureFilename(""))
-        assertNull(validCameraCaptureFilename("."))
-        assertNull(validCameraCaptureFilename(".."))
-        assertNull(validCameraCaptureFilename("../evil.jpg"))
-        assertNull(validCameraCaptureFilename("sub/photo.jpg"))
-        assertNull(validCameraCaptureFilename("""sub\photo.jpg"""))
+        for (bad in listOf("", "..", "../escape", "nested/id")) {
+            assertNull("id=$bad", validCameraCaptureId(bad))
+        }
+        for (bad in listOf("", ".", "..", "../evil.jpg", "sub/photo.jpg", """sub\photo.jpg""")) {
+            assertNull("filename=$bad", validCameraCaptureFilename(bad))
+        }
 
         val cache = temporary.newFolder("camera-cache")
         val valid = cameraCaptureFile(cache, id, generated)
@@ -430,38 +405,21 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         val root = temporary.newFolder("move-capture")
         val source = File(root, "source.jpg").apply { writeBytes(sampleJpeg) }
         val destination = File(root, "staged/item-1")
-        val size = moveCapturedAttachment(source, destination)
-        assertEquals(sampleJpeg.size.toLong(), size)
+        assertEquals(sampleJpeg.size.toLong(), moveCapturedAttachment(source, destination))
         assertArrayEquals(sampleJpeg, destination.readBytes())
         assertFalse(source.exists())
 
-        val empty = File(root, "empty.jpg").apply { createNewFile() }
-        var emptyFailed = false
-        try {
+        val empty = File(root, "empty.jpg").also { assertTrue(it.createNewFile()) }
+        assertFailsWith<AttachmentSourceUnavailable> {
             moveCapturedAttachment(empty, File(root, "staged/item-2"))
-        } catch (_: AttachmentSourceUnavailable) {
-            emptyFailed = true
         }
-        assertTrue(emptyFailed)
-
-        val missing = File(root, "missing.jpg")
-        var missingFailed = false
-        try {
-            moveCapturedAttachment(missing, File(root, "staged/item-3"))
-        } catch (_: AttachmentSourceUnavailable) {
-            missingFailed = true
+        assertFailsWith<AttachmentSourceUnavailable> {
+            moveCapturedAttachment(File(root, "missing.jpg"), File(root, "staged/item-3"))
         }
-        assertTrue(missingFailed)
-
-        val oversized = File(root, "huge.jpg")
-        RandomAccessFile(oversized, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
-        var oversizedFailed = false
-        try {
+        val oversized = File(root, "huge.jpg").also(::makeOversized)
+        assertFailsWith<AttachmentTooLarge> {
             moveCapturedAttachment(oversized, File(root, "staged/item-4"))
-        } catch (_: AttachmentTooLarge) {
-            oversizedFailed = true
         }
-        assertTrue(oversizedFailed)
     }
 
     @Test
@@ -475,46 +433,25 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         val activeOwner = ViewModelStore()
         try {
             var authorized = false
-            val retiredComposer =
-                ViewModelProvider(
-                    retiredOwner,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(service, store, identity, { authorized }, {}, {})
-                        }
-                    },
-                )[ChatComposerModel::class.java]
-
-            assertFalse(retiredComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
-            advanceUntilIdle()
-            assertTrue(tempDir.isDirectory)
-            assertTrue(tempFile.isFile)
-            assertTrue(retiredComposer.uiState.value.attachments(ComposerTarget()).isEmpty())
+            val retired = retiredOwner.createComposer(service, store) { authorized }
+            fun assertRejected() {
+                assertFalse(retired.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
+                advanceUntilIdle()
+                assertTrue(tempDir.isDirectory)
+                assertTrue(tempFile.isFile)
+            }
+            assertRejected()
+            assertTrue(retired.attachments(home).isEmpty())
 
             authorized = true
             retiredOwner.clear()
-            assertFalse(retiredComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
-            advanceUntilIdle()
-            assertTrue(tempDir.isDirectory)
-            assertTrue(tempFile.isFile)
+            assertRejected()
 
-            val activeComposer =
-                ViewModelProvider(
-                    activeOwner,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(service, store, identity, { true }, {}, {})
-                        }
-                    },
-                )[ChatComposerModel::class.java]
-            assertTrue(activeComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
-            val state =
-                activeComposer.uiState.first {
-                    it.attachments(ComposerTarget()).singleOrNull()?.reference != null
-                }
+            val active = activeOwner.createComposer(service, store)
+            assertTrue(active.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
+            val attachment =
+                active.awaitAttachment { it.reference != null }.attachments(home).single()
             advanceUntilIdle()
-
-            val attachment = state.attachments(ComposerTarget()).single()
             assertEquals(filename, attachment.filename)
             assertNotNull(attachment.reference)
             assertFalse(tempDir.exists())
@@ -526,21 +463,14 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun invalidCapturedPhotoFilenameFailsFastWithoutMutatingDraft() =
-        check { service, store, model ->
+        check { service, store, create ->
             service.enableAttachments()
-            val composer = model(false, identity)
-            val target = ComposerTarget()
-            composer.open(target)
-            advanceUntilIdle()
+            val composer = openIdle(create)
             val tempFile = createCaptureFile(store.cacheDir)
-            var rejected = false
-            try {
-                composer.addCapturedPhoto(DraftInput(target.key), tempFile, "../escape.jpg")
-            } catch (_: IllegalArgumentException) {
-                rejected = true
+            assertFailsWith<IllegalArgumentException> {
+                composer.addCapturedPhoto(DraftInput(home.key), tempFile, "../escape.jpg")
             }
-            assertTrue(rejected)
-            assertTrue(composer.uiState.value.attachments(target).isEmpty())
+            assertTrue(composer.attachments(home).isEmpty())
             assertTrue(composer.uiState.value.readingAttachmentKeys.isEmpty())
         }
 }

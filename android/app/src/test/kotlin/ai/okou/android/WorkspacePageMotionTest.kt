@@ -81,14 +81,9 @@ internal class WorkspacePageMotionTest {
         render()
         val settled = checkNotNull(marker(detail = false))
         assertTrue(compose.runOnIdle { homeFocus.requestFocus() })
-        compose.mainClock.autoAdvance = false
-        try {
+        withPausedClock {
             navigate(toDetail = true)
-            val exiting = markerInMotion(detail = false, settled.center, expectDimmed = true)
-            assertTrue(
-                "Expected the source underlay to parallax left of $settled, saw $exiting",
-                exiting.center < settled.center,
-            )
+            assertUnderlayShifted(settled.center, left = true, label = "source underlay")
             compose.onNodeWithTag("home").assertDoesNotExist()
             assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
             compose.onNodeWithTag("motion viewport").performTouchInput {
@@ -99,35 +94,20 @@ internal class WorkspacePageMotionTest {
                 assertEquals(listOf(true), backs)
                 assertEquals(0, homeClicks)
             }
-
-            val entering = markerInMotion(detail = true, settled.center, expectDimmed = false)
-            assertTrue(
-                "Expected the opaque target to enter right of $settled, saw $entering",
-                entering.center > settled.center && entering.strength > 0.98f,
-            )
+            assertOpaqueRightOf(settled.center, label = "opaque target")
             compose.onNodeWithTag("detail").assertExists()
             compose.mainClock.advanceTimeBy(250)
             val open = checkNotNull(marker(detail = true))
             assertEquals(settled.center, open.center)
             assertEquals(1f, open.strength, 0.02f)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
-    fun rtlMirrorsThePathAndReversalKeepsTheCurrentFrame() {
-        render(LayoutDirection.Rtl)
-        val settled = checkNotNull(marker(detail = false))
-        compose.mainClock.autoAdvance = false
-        try {
+    fun rtlMirrorsThePathAndReversalKeepsTheCurrentFrame() =
+        withRenderedMotion(LayoutDirection.Rtl) { settled ->
             navigate(toDetail = true)
-            val exiting = markerInMotion(detail = false, settled.center, expectDimmed = true)
-            assertTrue(
-                "Expected the RTL underlay to parallax right of $settled, saw $exiting",
-                exiting.center > settled.center,
-            )
-
+            assertUnderlayShifted(settled.center, left = false, label = "RTL underlay")
             navigate(toDetail = false)
             val reversing = checkNotNull(marker(detail = false))
             assertTrue(reversing.center > settled.center)
@@ -139,49 +119,27 @@ internal class WorkspacePageMotionTest {
                 returning.center < reversing.center && returning.strength > reversing.strength,
             )
             compose.mainClock.advanceTimeBy(250)
-            assertEquals(settled, marker(detail = false))
-            assertNull(marker(detail = true))
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertSettled(detail = false, expected = settled)
         }
-    }
 
     @Test
-    fun reversingDuringTargetEnterReversesOpaqueTargetAndReturnsSource() {
-        render()
-        val settled = checkNotNull(marker(detail = false))
-        compose.mainClock.autoAdvance = false
-        try {
+    fun reversingDuringTargetEnterReversesOpaqueTargetAndReturnsSource() =
+        withRenderedMotion { settled ->
             navigate(toDetail = true)
-            val entering = markerInMotion(detail = true, settled.center, expectDimmed = false)
-            assertTrue(
-                "Expected opaque target to enter right of $settled, saw $entering",
-                entering.center > settled.center && entering.strength > 0.98f,
-            )
-
+            assertOpaqueRightOf(settled.center, label = "opaque target")
             navigate(toDetail = false)
             val departingTarget = checkNotNull(marker(detail = true))
             assertTrue(departingTarget.center > settled.center)
             compose.mainClock.advanceTimeBy(32)
             val retreating = marker(detail = true)
             assertTrue(
-                "Expected departing target to slide further right from $departingTarget, " +
-                    "saw $retreating",
+                "Expected departing target to slide further right from $departingTarget, saw $retreating",
                 retreating == null || retreating.center > departingTarget.center,
             )
-            val returningSource =
-                markerInMotion(detail = false, settled.center, expectDimmed = true)
-            assertTrue(
-                "Expected source underlay to return from left of $settled, saw $returningSource",
-                returningSource.center < settled.center,
-            )
+            assertUnderlayShifted(settled.center, left = true, label = "returning source underlay")
             compose.mainClock.advanceTimeBy(250)
-            assertEquals(settled, marker(detail = false))
-            assertNull(marker(detail = true))
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertSettled(detail = false, expected = settled)
         }
-    }
 
     @Test
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
@@ -195,72 +153,49 @@ internal class WorkspacePageMotionTest {
                     modifier = Modifier.size(320.dp, 240.dp),
                     contentKey = { it.depth },
                     transition = { from, to ->
-                        val direction =
+                        WorkspacePageTransition(
                             if (from.depth < to.depth) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop
-                        WorkspacePageTransition(direction)
+                            else WorkspacePageDirection.Pop,
+                        )
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize()) { Text(current.title) }
                 }
             }
         }
-        compose.mainClock.autoAdvance = false
-        try {
-            fun show(pages: List<Page>) {
-                compose.runOnIdle { stack.value = pages }
-                repeat(2) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
+        withPausedClock {
+            fun show(vararg pages: Page) {
+                compose.runOnIdle { stack.value = pages.toList() }
+                pumpFrames(2)
             }
-
-            show(listOf(Page(0, "Batch"), Page(1, "Draft")))
+            show(Page(0, "Batch"), Page(1, "Draft"))
             compose.mainClock.advanceTimeBy(128)
-            show(listOf(Page(0, "Batch"), Page(1, "Sent email")))
-            compose.onNodeWithText("Sent email").assertExists()
-
-            show(listOf(Page(0, "Batch")))
+            show(Page(0, "Batch"), Page(1, "Sent email"))
+            text("Sent email").assertExists()
+            show(Page(0, "Batch"))
             compose.mainClock.advanceTimeBy(32)
-            compose.onNodeWithText("Sent email", useUnmergedTree = true).assertExists()
-            compose.onNodeWithText("Draft", useUnmergedTree = true).assertDoesNotExist()
+            text("Sent email", useUnmergedTree = true).assertExists()
+            text("Draft", useUnmergedTree = true).assertDoesNotExist()
             compose.mainClock.advanceTimeBy(250)
-            compose.onNodeWithText("Sent email", useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithText("Batch").assertExists()
-        } finally {
-            compose.mainClock.autoAdvance = true
+            text("Sent email", useUnmergedTree = true).assertDoesNotExist()
+            text("Batch").assertExists()
         }
     }
 
     @Test
-    fun zeroScaleSettlesWithoutRetainingThePreviousPageAndRestoresMotion() {
-        render()
-        val center = checkNotNull(marker(detail = false)).center
-        compose.mainClock.autoAdvance = false
-        try {
+    fun zeroScaleSettlesWithoutRetainingThePreviousPageAndRestoresMotion() =
+        withRenderedMotion { settled ->
             compose.runOnIdle { scale.floatValue = 0f }
             navigate(toDetail = true)
             compose.mainClock.advanceTimeByFrame()
-            assertNull(marker(detail = false))
-            assertEquals(Marker(center, 1f), marker(detail = true))
-
+            assertSettled(detail = true, expected = Marker(settled.center, 1f))
             navigate(toDetail = false)
             compose.mainClock.advanceTimeByFrame()
-            assertNull(marker(detail = true))
-            assertEquals(Marker(center, 1f), marker(detail = false))
-
-            compose.runOnIdle { scale.floatValue = 1f }
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            assertEquals(Marker(center, 1f), marker(detail = false))
+            assertSettled(detail = false, expected = Marker(settled.center, 1f))
+            resumeMotionAndCheck(detail = false, settled.center) { scale.floatValue = 1f }
             navigate(toDetail = true)
-            val exitingAfterResume = markerInMotion(detail = false, center)
-            assertTrue(exitingAfterResume.center < center)
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertUnderlayShifted(settled.center, left = true, label = "resumed source underlay")
         }
-    }
 
     @Test
     fun nestedHostDoesNotAnimateWhileParentPaneIsRetiring() {
@@ -268,27 +203,12 @@ internal class WorkspacePageMotionTest {
         val childDetail = mutableStateOf(false)
         var innerTransitions = 0
         compose.setContent {
-            val outer = parentDetail.value
-            OkouNavDisplay(
-                backStack = if (outer) listOf(false, true) else listOf(false),
-                modifier = Modifier.fillMaxSize(),
-                transition = { _, to ->
-                    WorkspacePageTransition(
-                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                    )
-                },
-            ) { entryOuter ->
+            BooleanNavDisplay(parentDetail.value, modifier = Modifier.fillMaxSize()) { entryOuter ->
                 if (!entryOuter) {
-                    val inner = childDetail.value
-                    OkouNavDisplay(
-                        backStack = if (inner) listOf(false, true) else listOf(false),
+                    BooleanNavDisplay(
+                        childDetail.value,
                         modifier = Modifier.fillMaxSize(),
-                        transition = { _, to ->
-                            innerTransitions++
-                            WorkspacePageTransition(
-                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                            )
-                        },
+                        onTransition = { innerTransitions++ },
                     ) { entryInner ->
                         Text(if (entryInner) "Child B" else "Child A")
                     }
@@ -297,25 +217,21 @@ internal class WorkspacePageMotionTest {
                 }
             }
         }
-        compose.onNodeWithText("Child A").assertExists()
-        compose.mainClock.autoAdvance = false
-        try {
+        text("Child A").assertExists()
+        withPausedClock {
             compose.runOnIdle {
                 parentDetail.value = true
                 childDetail.value = true
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            pumpFrames(1)
             compose.mainClock.advanceTimeBy(48)
-            compose.onNodeWithText("Outer Detail").assertExists()
-            compose.onNodeWithText("Child A").assertDoesNotExist()
-            compose.onNodeWithText("Child B").assertDoesNotExist()
+            text("Outer Detail").assertExists()
+            text("Child A").assertDoesNotExist()
+            text("Child B").assertDoesNotExist()
             assertEquals(0, innerTransitions)
             compose.mainClock.advanceTimeBy(250)
-            compose.onNodeWithText("Outer Detail").assertExists()
+            text("Outer Detail").assertExists()
             assertEquals(0, innerTransitions)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -327,21 +243,11 @@ internal class WorkspacePageMotionTest {
             val showing = page.value
             val saved = rememberWorkspacePageState()
             Column {
-                Box(
-                    Modifier.size(48.dp).testTag("toggle").clickable {
-                        if (showing && !keepSaved.value) saved.removeState("detail")
-                        page.value = !showing
-                    },
-                )
-                OkouNavDisplay(
-                    backStack = if (showing) listOf(false, true) else listOf(false),
-                    modifier = Modifier.fillMaxSize(),
-                    transition = { _, to ->
-                        WorkspacePageTransition(
-                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                        )
-                    },
-                ) { entryShowing ->
+                PageToggle("toggle") {
+                    if (showing && !keepSaved.value) saved.removeState("detail")
+                    page.value = !showing
+                }
+                BooleanNavDisplay(showing, modifier = Modifier.fillMaxSize()) { entryShowing ->
                     if (entryShowing) {
                         saved.Content("detail", retain = { keepSaved.value || page.value }) {
                             var value by rememberSaveable { mutableIntStateOf(0) }
@@ -352,36 +258,27 @@ internal class WorkspacePageMotionTest {
             }
         }
         val toggle = compose.onNodeWithTag("toggle")
-        compose.onNodeWithText("Count 0").performClick()
-        compose.mainClock.autoAdvance = false
-        try {
+        fun roundTrip() =
+            repeat(2) {
+                toggle.performClick()
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+            }
+        text("Count 0").performClick()
+        withPausedClock {
             // Reversible navigation retains saved state across mid-flight and settled return.
             toggle.performClick()
             compose.mainClock.advanceTimeBy(48)
-            compose.onNodeWithText("Count 1").assertDoesNotExist()
+            text("Count 1").assertDoesNotExist()
             toggle.performClick()
             compose.mainClock.advanceTimeBy(250)
-            compose.onNodeWithText("Count 1").assertExists()
-
-            toggle.performClick()
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
-            toggle.performClick()
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
-            compose.onNodeWithText("Count 1").assertExists()
-
+            text("Count 1").assertExists()
+            roundTrip()
+            text("Count 1").assertExists()
             // Closing a page evicts its saved state once the exiting layer detaches.
             compose.runOnIdle { keepSaved.value = false }
-            toggle.performClick()
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
-            toggle.performClick()
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
-            compose.onNodeWithText("Count 0").assertExists()
-        } finally {
-            compose.mainClock.autoAdvance = true
+            roundTrip()
+            text("Count 0").assertExists()
         }
     }
 
@@ -395,18 +292,7 @@ internal class WorkspacePageMotionTest {
         compose.setContent {
             val detail = page.value
             Column {
-                OkouNavDisplay(
-                    backStack = if (detail) listOf(false, true) else listOf(false),
-                    modifier =
-                        Modifier.size(320.dp, 240.dp)
-                            .background(Color.White)
-                            .testTag("motion viewport"),
-                    transition = { _, to ->
-                        WorkspacePageTransition(
-                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                        )
-                    },
-                ) { entryDetail ->
+                BooleanNavDisplay(detail, modifier = viewportModifier) { entryDetail ->
                     if (!entryDetail) {
                         val lifecycle = LocalLifecycleOwner.current.lifecycle
                         DisposableEffect(Unit) { onDispose { disposed = true } }
@@ -421,113 +307,100 @@ internal class WorkspacePageMotionTest {
                         if (LocalDestinationInteractive.current && dialogVisible.value) {
                             Dialog(onDismissRequest = {}) { Text("Outgoing dialog") }
                         }
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(12.dp).background(Color.Red))
-                        }
+                        MarkerDot(Color.Red)
                     } else {
                         LiveDestinationBackHandler { backs += true }
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(12.dp).background(Color.Blue))
-                        }
+                        MarkerDot(Color.Blue)
                     }
                 }
-                Box(
-                    Modifier.size(48.dp).testTag("change page").clickable { page.value = !detail },
-                )
+                PageToggle("change page") { page.value = !detail }
             }
         }
         val settled = checkNotNull(marker(detail = false))
-        compose.onNodeWithText("Outgoing dialog").assertExists()
-        compose.mainClock.autoAdvance = false
-        try {
+        text("Outgoing dialog").assertExists()
+        withPausedClock {
             compose.runOnIdle { armed.value = true }
-            repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
+            pumpFrames(3)
             compose.onNodeWithTag("change page").performClick()
-            repeat(2) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
+            pumpFrames(2)
             assertFalse(disposed)
             assertEquals(Lifecycle.State.CREATED, observedLifecycle)
-            compose.onNodeWithText("Outgoing dialog").assertDoesNotExist()
+            text("Outgoing dialog").assertDoesNotExist()
             compose.runOnIdle {
                 compose.activity.onBackPressedDispatcher.onBackPressed()
                 assertEquals(listOf(true), backs)
             }
-            val exiting = markerInMotion(detail = false, settled.center)
-            assertTrue(exiting.center < settled.center)
+            assertUnderlayShifted(settled.center, left = true, label = "exiting source underlay")
             compose.mainClock.advanceTimeBy(250)
             compose.waitForIdle()
             assertTrue(disposed)
             assertFalse(lateEffectFired)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
     fun disabledHostSettlesImmediatelyAndResumesAnimatingWhenEnabled() {
         hostEnabled.value = false
-        render()
-        val center = checkNotNull(marker(detail = false)).center
-        compose.mainClock.autoAdvance = false
-        try {
+        withRenderedMotion { settled ->
             navigate(toDetail = true)
             compose.mainClock.advanceTimeByFrame()
-            assertNull(marker(detail = false))
-            assertEquals(Marker(center, 1f), marker(detail = true))
-
-            compose.runOnIdle { hostEnabled.value = true }
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            assertEquals(Marker(center, 1f), marker(detail = true))
-
+            assertSettled(detail = true, expected = Marker(settled.center, 1f))
+            resumeMotionAndCheck(detail = true, settled.center) { hostEnabled.value = true }
             navigate(toDetail = false)
-            val exiting = markerInMotion(detail = true, center, expectDimmed = false)
-            assertTrue(
-                "Expected pop to slide opaque exiting detail right of $center, saw $exiting",
-                exiting.center > center && exiting.strength > 0.98f,
-            )
+            assertOpaqueRightOf(settled.center, label = "pop opaque exiting detail")
             compose.mainClock.advanceTimeBy(250)
-            assertEquals(Marker(center, 1f), marker(detail = false))
-            assertNull(marker(detail = true))
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertSettled(detail = false, expected = Marker(settled.center, 1f))
         }
     }
 
-    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) {
-        compose.setContent {
-            val detail = page.value
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    Column {
-                        OkouNavDisplay(
-                            backStack = if (detail) listOf(false, true) else listOf(false),
-                            modifier =
-                                Modifier.size(320.dp, 240.dp)
-                                    .background(Color.White)
-                                    .testTag("motion viewport"),
-                            enabled = hostEnabled.value,
-                            transition = { _, to ->
-                                WorkspacePageTransition(
-                                    if (to) WorkspacePageDirection.Push
-                                    else WorkspacePageDirection.Pop,
-                                )
-                            },
-                        ) { entryDetail ->
-                            Page(entryDetail)
-                        }
-                        Box(
-                            Modifier.size(48.dp).testTag("change page").clickable {
-                                page.value = !detail
-                            },
-                        )
+    private val viewportModifier =
+        Modifier.size(320.dp, 240.dp).background(Color.White).testTag("motion viewport")
+
+    @Composable
+    private fun BooleanNavDisplay(
+        detail: Boolean,
+        modifier: Modifier = Modifier,
+        enabled: Boolean = true,
+        onTransition: () -> Unit = {},
+        content: @Composable (Boolean) -> Unit,
+    ) =
+        OkouNavDisplay(
+            backStack = if (detail) listOf(false, true) else listOf(false),
+            modifier = modifier,
+            enabled = enabled,
+            transition = { _, to ->
+                onTransition()
+                WorkspacePageTransition(
+                    if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                )
+            },
+            content = content,
+        )
+
+    @Composable
+    private fun MarkerDot(color: Color, modifier: Modifier = Modifier) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(12.dp).background(color))
+        }
+    }
+
+    @Composable
+    private fun PageToggle(tag: String, onClick: () -> Unit) =
+        Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
+
+    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) = compose.setContent {
+        val detail = page.value
+        MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                Column {
+                    BooleanNavDisplay(
+                        detail,
+                        modifier = viewportModifier,
+                        enabled = hostEnabled.value,
+                    ) {
+                        Page(it)
                     }
+                    PageToggle("change page") { page.value = !detail }
                 }
             }
         }
@@ -541,12 +414,65 @@ internal class WorkspacePageMotionTest {
         val input =
             if (detail) Modifier
             else Modifier.focusRequester(homeFocus).focusable().clickable { homeClicks++ }
-        Box(
-            Modifier.fillMaxSize().then(input).testTag(if (detail) "detail" else "home"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(12.dp).background(if (detail) Color.Blue else Color.Red))
+        MarkerDot(
+            color = if (detail) Color.Blue else Color.Red,
+            modifier = Modifier.then(input).testTag(if (detail) "detail" else "home"),
+        )
+    }
+
+    private fun withRenderedMotion(
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        block: (Marker) -> Unit,
+    ) {
+        render(direction)
+        val settled = checkNotNull(marker(detail = false))
+        withPausedClock { block(settled) }
+    }
+
+    private fun withPausedClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
+    }
+
+    private fun text(value: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithText(value, useUnmergedTree = useUnmergedTree)
+
+    private fun pumpFrames(count: Int) =
+        repeat(count) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+
+    private fun assertSettled(detail: Boolean, expected: Marker) {
+        assertEquals(expected, marker(detail = detail))
+        assertNull(marker(detail = !detail))
+    }
+
+    private fun assertUnderlayShifted(settledCenter: Float, left: Boolean, label: String) {
+        val sample = markerInMotion(detail = false, settledCenter, expectDimmed = true)
+        assertTrue(
+            "Expected $label to parallax ${if (left) "left" else "right"} of $settledCenter, saw $sample",
+            if (left) sample.center < settledCenter else sample.center > settledCenter,
+        )
+    }
+
+    private fun assertOpaqueRightOf(center: Float, label: String) {
+        val sample = markerInMotion(detail = true, center, expectDimmed = false)
+        assertTrue(
+            "Expected $label right of $center, saw $sample",
+            sample.center > center && sample.strength > 0.98f,
+        )
+    }
+
+    private fun resumeMotionAndCheck(detail: Boolean, center: Float, update: () -> Unit) {
+        compose.runOnIdle(update)
+        compose.waitForIdle()
+        pumpFrames(1)
+        assertEquals(Marker(center, 1f), marker(detail))
     }
 
     private fun navigate(toDetail: Boolean) {
@@ -564,16 +490,13 @@ internal class WorkspacePageMotionTest {
     private fun markerInMotion(
         detail: Boolean,
         settledCenter: Float,
-        expectDimmed: Boolean = true,
+        expectDimmed: Boolean,
     ): Marker {
         var last: Marker? = null
         repeat(16) {
             val sample = marker(detail)
-            val strengthMatches =
-                if (expectDimmed) sample != null && sample.strength < 0.99f else true
-            if (sample != null && sample.center != settledCenter && strengthMatches) {
-                return sample
-            }
+            val strengthMatches = !expectDimmed || (sample != null && sample.strength < 0.99f)
+            if (sample != null && sample.center != settledCenter && strengthMatches) return sample
             last = sample
             compose.mainClock.advanceTimeByFrame()
         }
