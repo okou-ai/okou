@@ -1079,7 +1079,6 @@ function PlanHighlights({
   readonly plan: UsagePackPlanDisplay;
   readonly entryPoint: string | undefined;
 }) {
-  const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
   const { tier } = plan;
@@ -1104,13 +1103,9 @@ function PlanHighlights({
     const verificationTitle = i18n.t(($) => {
       return $.settings.workspace.security.title;
     });
-    const securityControl =
-      switches.state === "hasData" &&
-      switches.data[FeatureSwitchKey.ComputerAccessLimit]
-        ? `${verificationTitle} · ${i18n.t(($) => {
-            return $.settings.workspace.security.computerLimit;
-          })}`
-        : verificationTitle;
+    const securityControl = `${verificationTitle} · ${i18n.t(($) => {
+      return $.settings.workspace.security.computerLimit;
+    })}`;
     const teamTail = [
       teamVoiceDetails(numberFormat),
       i18n.t(($) => {

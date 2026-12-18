@@ -83,12 +83,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.RemoteComputerUpdates]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Let agents update your own Desktop and Node installations through okou remote update.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -202,12 +196,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.Dummy]: {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ComputerAccessLimit]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Let Team admins limit how long members can grant computer access.",
     enabled: true,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
