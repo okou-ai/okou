@@ -62,7 +62,6 @@ private constructor(
     private val facts: HistoryEventFacts,
     val content: String?,
     val userMessage: JsonElement?,
-    val inputError: String?,
     val outputError: String?,
     val failureReason: String?,
 ) {
@@ -147,20 +146,16 @@ private constructor(
                     HistoryEventType.InputRejected -> payload?.get("userMessage")
                     else -> null
                 }
-            val error =
-                when (facts.eventType) {
-                    HistoryEventType.InputRejected,
-                    HistoryEventType.OutputError ->
-                        payload?.let { historyJson.decodeFromJsonElement<HistoryError>(it).error }
-                    else -> null
-                }
+            val outputError =
+                if (facts.eventType == HistoryEventType.OutputError)
+                    payload?.let { historyJson.decodeFromJsonElement<HistoryError>(it).error }
+                else null
             return HistoryEvent(
                 wire,
                 facts,
                 content,
                 userMessage,
-                if (facts.eventType == HistoryEventType.InputRejected) error else null,
-                if (facts.eventType == HistoryEventType.OutputError) error else null,
+                outputError,
                 if (facts.eventType == HistoryEventType.RunFailed)
                     historyJson.decodeFromJsonElement<HistoryRunFailure>(wire).failureReason
                 else null,

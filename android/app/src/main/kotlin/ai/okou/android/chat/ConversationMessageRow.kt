@@ -901,10 +901,7 @@ internal fun UserMessageBlocks(
                 )
                 index += 1
             }
-            block.kind == HistoryBlockKind.Error -> {
-                Text(block.text, style = style, color = foreground)
-                index += 1
-            }
+            block.kind == HistoryBlockKind.Error -> index += 1
         }
     }
 }
