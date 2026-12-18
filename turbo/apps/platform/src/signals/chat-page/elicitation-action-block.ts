@@ -33,6 +33,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
+import { questionAnswerDocument } from "./chat-question-answer.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor extends ParsedElicitationActionUrl {
@@ -44,6 +45,7 @@ interface ElicitationForm extends ElicitationActionDescriptor {
 }
 
 export interface ElicitationActionSignals {
+  readonly questionDescriptor?: ElicitationActionDescriptor;
   readonly form$: Computed<ElicitationFormSignals | null | undefined>;
   readonly answeredInTranscript$: Computed<boolean>;
   readonly load$: Command<Promise<boolean>, [AbortSignal]>;
@@ -53,15 +55,15 @@ export type ElicitationCardReceiptState =
   "pending" | "submitted" | "unavailable";
 export type ElicitationResponseAction = McpElicitationAction | "notify";
 export type ElicitationInFlightAction = ElicitationResponseAction | null;
-type ElicitationResponse =
+type ElicitationResponse = { readonly question?: boolean } & (
   | { readonly action: "accept"; readonly approvalChoice?: string }
-  | { readonly action: Exclude<ElicitationResponseAction, "accept"> };
+  | { readonly action: Exclude<ElicitationResponseAction, "accept"> }
+);
 
 export interface ElicitationFormSignals {
   readonly threadId: string;
   readonly payload: McpElicitationPayload;
   readonly toolContext?: string;
-  readonly isToolConfirmation: boolean;
   readonly currentStep$: Computed<number>;
   readonly setPointerInput$: Command<void, [boolean]>;
   readonly moveStep$: Command<boolean, ["previous" | "next" | "auto"]>;
@@ -301,6 +303,24 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
   return { savedDecision$, prepareCallback$ };
 }
 
+export const WORKSPACE_SOURCE =
+  /^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+
+function isChatQuestion(
+  payload: ElicitationActionDescriptor["payload"],
+): boolean {
+  const { properties } = payload.requestedSchema;
+  return (
+    !payload.confirmation &&
+    Object.keys(properties).length > 0 &&
+    !(
+      payload.source &&
+      WORKSPACE_SOURCE.test(payload.source) &&
+      ("decision" in properties || "approval_choice" in properties)
+    )
+  );
+}
+
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
@@ -345,6 +365,9 @@ export function createElicitationActionSignals(
     return get(formState$) !== null;
   });
   return {
+    questionDescriptor: isChatQuestion(descriptor.payload)
+      ? descriptor
+      : undefined,
     form$: computed((get) => {
       return get(formState$);
     }),
@@ -484,6 +507,7 @@ function createElicitationFormSignals(
     async (
       { set },
       result: McpElicitationResult | "notify",
+      question: boolean,
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
@@ -498,6 +522,10 @@ function createElicitationFormSignals(
         {
           threadId,
           callbackPrompt,
+          userMessage:
+            question && result !== "notify"
+              ? questionAnswerDocument(requestId, payload, result)
+              : undefined,
           callbackIds: {
             clientEventId: requestId,
             chatThreadSortEventId: requestId,
@@ -543,7 +571,8 @@ function createElicitationFormSignals(
       }
 
       set(inFlightActionState$, action);
-      await set(performSendOutcome$, result, signal).finally(() => {
+      const question = response.question === true;
+      await set(performSendOutcome$, result, question, signal).finally(() => {
         set(inFlightActionState$, null);
       });
     },
@@ -553,7 +582,6 @@ function createElicitationFormSignals(
     threadId,
     payload,
     toolContext: descriptor.confirmation?.payload.toolContext,
-    isToolConfirmation: descriptor.confirmation !== undefined,
     answeredInTranscript$,
     receipt$,
     savedDecision$,

@@ -1857,6 +1857,7 @@
       "defaultTitle": "Action required",
       "loadFailed": "Could not load this request.",
       "nextQuestion": "Next question",
+      "no": "No",
       "notifyApproval": "Send saved approval to chat",
       "notifyRefusal": "Send saved refusal to chat",
       "openConversation": "Open conversation",
@@ -1864,6 +1865,7 @@
       "selectPlaceholder": "Select an option",
       "skip": "Skip",
       "skipForm": "Skip this form",
+      "skipped": "Skipped",
       "submit": "Submit",
       "submitFailed": "Could not submit your response. Please try again.",
       "submitted": "Response submitted",
@@ -1885,7 +1887,8 @@
         "minNumber": "Must be at least {{min}}",
         "required": "This field is required",
         "selectAtLeastOne": "Select at least one option"
-      }
+      },
+      "yes": "Yes"
     },
     "errors": {
       "genericTitle": "This run couldn't finish",

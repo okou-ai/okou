@@ -1,4 +1,5 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
+import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { apiClient$ } from "../api-client.ts";
 import { searchParams$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
@@ -145,11 +146,13 @@ export const runChatActionCallback$ = command(
     args: {
       readonly threadId: string;
       readonly callbackPrompt: string;
+      readonly userMessage?: UserMessageInputDocument;
       readonly callbackIds?: ChatActionCallbackIds;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const userMessage = textToMessageDocument(args.callbackPrompt);
+    const userMessage =
+      args.userMessage ?? textToMessageDocument(args.callbackPrompt);
     if (!userMessage) {
       throw new Error("Failed to serialize callback user message");
     }

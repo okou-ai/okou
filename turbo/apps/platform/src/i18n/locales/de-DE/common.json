@@ -1857,6 +1857,7 @@
       "defaultTitle": "Eingabe erforderlich",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
       "nextQuestion": "Nächste Frage",
+      "no": "Nein",
       "notifyApproval": "Gespeicherte Zustimmung an den Chat senden",
       "notifyRefusal": "Gespeicherte Ablehnung an den Chat senden",
       "openConversation": "Unterhaltung öffnen",
@@ -1864,6 +1865,7 @@
       "selectPlaceholder": "Option auswählen",
       "skip": "Überspringen",
       "skipForm": "Dieses Formular überspringen",
+      "skipped": "Übersprungen",
       "submit": "Absenden",
       "submitFailed": "Ihre Antwort konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
       "submitted": "Antwort gesendet",
@@ -1885,7 +1887,8 @@
         "minNumber": "Muss mindestens {{min}} sein",
         "required": "Dieses Feld ist erforderlich",
         "selectAtLeastOne": "Wählen Sie mindestens eine Option aus"
-      }
+      },
+      "yes": "Ja"
     },
     "errors": {
       "genericTitle": "Dieser Lauf konnte nicht abgeschlossen werden",

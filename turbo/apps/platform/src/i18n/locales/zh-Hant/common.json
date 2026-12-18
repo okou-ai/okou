@@ -1849,6 +1849,7 @@
       "defaultTitle": "需要操作",
       "loadFailed": "無法載入此請求。",
       "nextQuestion": "下一題",
+      "no": "否",
       "notifyApproval": "將已儲存的同意決定傳送至對話",
       "notifyRefusal": "將已儲存的拒絕決定傳送至對話",
       "openConversation": "開啟對話",
@@ -1856,6 +1857,7 @@
       "selectPlaceholder": "請選擇一項",
       "skip": "略過",
       "skipForm": "略過整份表單",
+      "skipped": "已略過",
       "submit": "提交",
       "submitFailed": "無法提交你的回覆，請重試。",
       "submitted": "已提交回覆",
@@ -1877,7 +1879,8 @@
         "minNumber": "不可小於 {{min}}",
         "required": "此欄位為必填",
         "selectAtLeastOne": "請至少選擇一項"
-      }
+      },
+      "yes": "是"
     },
     "errors": {
       "genericTitle": "這次執行沒能完成",
