@@ -635,76 +635,13 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun localPreviewExportExplicitInteractiveOverrideCancelsInFlightOpenWithWhileOuterLayerStaysInteractive() {
-        val layerInteractive = mutableStateOf(true)
+    fun localPreviewExportCancelHandoffCancelsSynchronouslyBeforeRecomposition() {
         val openGate = CompletableDeferred<ArtifactOpenResult>()
-        var started = false
-        var cancelled = false
-        lateinit var export: LocalPreviewExport
-        compose.setContent {
-            InteractiveTheme(interactive = true) {
-                val pickerTarget = remember { mutableStateOf<String?>(null) }
-                export =
-                    rememberLocalPreviewExport(
-                        activeKey = "root-zip",
-                        pickerTarget = pickerTarget,
-                        feedbackKey = "root-zip",
-                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
-                        interactive = layerInteractive.value,
-                    )
-                Box(Modifier.fillMaxSize()) {
-                    ViewerActionFeedbackOverlay(
-                        feedback =
-                            resolveViewerActionFeedback(
-                                sharing = export.isSharing("root-zip"),
-                                saveResult = export.saveResultFor("root-zip"),
-                                opening = export.isOpening("root-zip"),
-                            ),
-                        snackbar = export.snackbar,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
-
-        val preparingLabel = str(MediaR.string.artifact_open_preparing)
-        compose.runOnIdle {
-            export.openWith("root-zip") {
-                started = true
-                try {
-                    openGate.await()
-                } catch (e: CancellationException) {
-                    cancelled = true
-                    throw e
-                }
-            }
-        }
-        waitForText(preparingLabel)
-        compose.waitUntil(5_000) { started }
-
-        // Simulates LocalFileViewer pushing a child ZipEntryOverlay above its root export owner.
-        compose.runOnIdle { layerInteractive.value = false }
-        compose.waitForIdle()
-        assertTrue(cancelled)
-        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
-        compose.runOnIdle {
-            assertFalse(export.isOpening("root-zip"))
-            assertTrue(export.enabled)
-            var restarted = false
-            export.openWith("root-zip") {
-                restarted = true
-                ArtifactOpenResult.Opened
-            }
-            assertFalse(restarted)
-            assertFalse(export.isOpening("root-zip"))
-        }
-    }
-
-    @Test
-    fun localPreviewExportCancelOpenCancelsSynchronouslyBeforeRecomposition() {
-        val openGate = CompletableDeferred<ArtifactOpenResult>()
-        var started = false
-        var cancelled = false
+        val shareGate = CompletableDeferred<ArtifactSaveResult>()
+        var openStarted = false
+        var openCancelled = false
+        var shareStarted = false
+        var shareCancelled = false
         lateinit var export: LocalPreviewExport
         compose.setContent {
             InteractiveTheme(interactive = true) {
@@ -731,37 +668,72 @@ class PreviewChromePrimitivesTest {
             }
         }
 
-        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        val preparingOpenLabel = str(MediaR.string.artifact_open_preparing)
         compose.runOnIdle {
             export.openWith("doc") {
-                started = true
+                openStarted = true
                 try {
                     openGate.await()
                 } catch (e: CancellationException) {
-                    cancelled = true
+                    openCancelled = true
                     throw e
                 }
             }
         }
-        waitForText(preparingLabel)
-        compose.waitUntil(5_000) { started }
+        waitForText(preparingOpenLabel)
+        compose.waitUntil(5_000) { openStarted }
 
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnUiThread {
-                export.cancelOpen()
+                export.cancelHandoff()
                 openGate.complete(ArtifactOpenResult.Denied)
                 compose.mainClock.scheduler.runCurrent()
             }
-            assertTrue(cancelled)
+            assertTrue(openCancelled)
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
-        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.onNodeWithText(preparingOpenLabel).assertDoesNotExist()
         compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
         compose.runOnIdle {
             assertFalse(export.isOpening("doc"))
+            assertTrue(export.enabled)
+        }
+
+        // Unified handoff cancellation also cancels in-flight share synchronously.
+        val preparingShareLabel = str(MediaR.string.artifact_share_preparing)
+        compose.runOnIdle {
+            export.share("doc") {
+                shareStarted = true
+                try {
+                    shareGate.await()
+                } catch (e: CancellationException) {
+                    shareCancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingShareLabel)
+        compose.waitUntil(5_000) { shareStarted }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                export.cancelHandoff()
+                shareGate.complete(ArtifactSaveResult.Denied)
+                compose.mainClock.scheduler.runCurrent()
+            }
+            assertTrue(shareCancelled)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(preparingShareLabel).assertDoesNotExist()
+        compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isSharing("doc"))
             assertTrue(export.enabled)
         }
     }

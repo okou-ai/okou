@@ -16,11 +16,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -214,25 +214,144 @@ fun rememberLocalDocumentSave(
     )
 }
 
+enum class PreviewHandoffKind {
+    Share,
+    Open,
+}
+
+@Stable
+class PreviewHandoff(
+    private val activeKindState: State<PreviewHandoffKind?>,
+    private val activeKeyState: State<String?>,
+    private val startAction:
+        (
+            kind: PreviewHandoffKind,
+            key: String,
+            run: suspend () -> Int?,
+        ) -> Unit,
+    private val cancelAction: () -> Unit,
+) {
+    val active: Boolean
+        get() = activeKindState.value != null
+
+    fun isActive(kind: PreviewHandoffKind): Boolean = activeKindState.value == kind
+
+    fun isActive(kind: PreviewHandoffKind, key: String): Boolean =
+        activeKindState.value == kind && activeKeyState.value == key
+
+    fun start(kind: PreviewHandoffKind, key: String, run: suspend () -> Int?) =
+        startAction(kind, key, run)
+
+    fun cancel() = cancelAction()
+}
+
+/**
+ * Coordinates one mutually exclusive foreground export handoff ([PreviewHandoffKind.Share] or
+ * [PreviewHandoffKind.Open]) for a preview destination, cancelling synchronously when the active
+ * item changes, interactivity is lost, or navigation calls [PreviewHandoff.cancel].
+ */
+@Composable
+fun rememberPreviewHandoff(
+    activeKey: String,
+    canStart: (key: String) -> Boolean,
+    isStillActive: () -> Boolean = { true },
+    onStarted: () -> Unit = {},
+    onFailure: (key: String, message: Int) -> Unit,
+): PreviewHandoff {
+    val scope = rememberCoroutineScope()
+    val interactive = LocalDestinationInteractive.current
+    val activeKindState = remember { mutableStateOf<PreviewHandoffKind?>(null) }
+    val activeKeyState = remember { mutableStateOf<String?>(null) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    val currentActiveKey by rememberUpdatedState(activeKey)
+    val currentInteractive by rememberUpdatedState(interactive)
+    val currentCanStart by rememberUpdatedState(canStart)
+    val currentIsStillActive by rememberUpdatedState(isStillActive)
+    val currentOnStarted by rememberUpdatedState(onStarted)
+    val currentOnFailure by rememberUpdatedState(onFailure)
+
+    fun cancelActive() {
+        val job = activeJob
+        if (job != null || activeKindState.value != null || activeKeyState.value != null) {
+            activeJob = null
+            activeKindState.value = null
+            activeKeyState.value = null
+            job?.cancel()
+        }
+    }
+
+    DisposableEffect(activeKey, interactive) {
+        if (activeKindState.value != null && (!interactive || activeKeyState.value != activeKey)) {
+            cancelActive()
+        }
+        onDispose {}
+    }
+
+    return PreviewHandoff(
+        activeKindState = activeKindState,
+        activeKeyState = activeKeyState,
+        startAction = { kind, key, run ->
+            if (
+                currentInteractive &&
+                    key == currentActiveKey &&
+                    activeKindState.value == null &&
+                    currentIsStillActive() &&
+                    currentCanStart(key)
+            ) {
+                currentOnStarted()
+                activeKindState.value = kind
+                activeKeyState.value = key
+                lateinit var launchedJob: Job
+                launchedJob =
+                    scope.launch(start = CoroutineStart.LAZY) {
+                        var currentAttempt = false
+                        val failureMessage =
+                            try {
+                                run()
+                            } finally {
+                                currentAttempt = activeJob === launchedJob
+                                if (currentAttempt) {
+                                    activeJob = null
+                                    activeKindState.value = null
+                                    activeKeyState.value = null
+                                }
+                            }
+                        if (
+                            currentAttempt &&
+                                failureMessage != null &&
+                                currentInteractive &&
+                                key == currentActiveKey &&
+                                currentIsStillActive()
+                        ) {
+                            currentOnFailure(key, failureMessage)
+                        }
+                    }
+                activeJob = launchedJob
+                launchedJob.start()
+            }
+        },
+        cancelAction = ::cancelActive,
+    )
+}
+
 @Stable
 class LocalPreviewExport(
     val snackbar: SnackbarHostState,
     val enabled: Boolean,
-    private val sharingKey: String?,
-    private val openingKey: String?,
+    private val handoff: PreviewHandoff,
     private val saveResult: Pair<String, ArtifactSaveResult>?,
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
     private val openAction: (key: String, performOpen: suspend () -> ArtifactOpenResult) -> Unit,
-    private val cancelOpenAction: () -> Unit = {},
     private val feedbackAction: (CopyFeedbackNotice) -> Unit,
 ) {
     fun saveResultFor(key: String): ArtifactSaveResult? =
         saveResult?.second?.takeIf { saveResult.first == key }
 
-    fun isSharing(key: String): Boolean = sharingKey == key
+    fun isSharing(key: String): Boolean = handoff.isActive(PreviewHandoffKind.Share, key)
 
-    fun isOpening(key: String): Boolean = openingKey == key
+    fun isOpening(key: String): Boolean = handoff.isActive(PreviewHandoffKind.Open, key)
 
     fun save(key: String, filename: String, contentType: String) =
         saveAction(key, filename, contentType)
@@ -243,7 +362,7 @@ class LocalPreviewExport(
     fun openWith(key: String, performOpen: suspend () -> ArtifactOpenResult) =
         openAction(key, performOpen)
 
-    fun cancelOpen() = cancelOpenAction()
+    fun cancelHandoff() = handoff.cancel()
 
     fun reportFeedback(notice: CopyFeedbackNotice) = feedbackAction(notice)
 }
@@ -254,46 +373,27 @@ fun rememberLocalPreviewExport(
     pickerTarget: MutableState<String?>,
     feedbackKey: Any = Unit,
     canStartExport: (String) -> Boolean = { true },
+    isCurrentDestination: () -> Boolean = { true },
     acceptSaveDestination: (key: String) -> Boolean = { true },
     writeSave: suspend (key: String, uri: Uri) -> ArtifactSaveResult,
     shouldPublishSaveResult: (key: String, outcome: ArtifactSaveResult) -> Boolean = { _, _ ->
         true
     },
     shouldReportShareFailure: (String) -> Boolean = { true },
-    interactive: Boolean = LocalDestinationInteractive.current,
 ): LocalPreviewExport {
-    val scope = rememberCoroutineScope()
     val snackbar = remember(feedbackKey) { SnackbarHostState() }
     val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
     val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-    var sharingKey by remember { mutableStateOf<String?>(null) }
-    var openingKey by remember { mutableStateOf<String?>(null) }
-    var openingJob by remember { mutableStateOf<Job?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
-    fun cancelOpening() {
-        val job = openingJob
-        if (job != null || openingKey != null) {
-            openingJob = null
-            openingKey = null
-            job?.cancel()
-        }
-    }
 
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
     }
-    DisposableEffect(activeKey, interactive) {
-        if (openingKey != null && (!interactive || openingKey != activeKey)) {
-            cancelOpening()
-        }
-        onDispose {}
-    }
 
-    val currentActiveKey by rememberUpdatedState(activeKey)
-    val currentInteractive by rememberUpdatedState(interactive)
     val currentActionFailures by rememberUpdatedState(actionFailures)
     val currentCopyResult by rememberUpdatedState(copyResultState)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
+    val currentIsCurrentDestination by rememberUpdatedState(isCurrentDestination)
     val currentShouldPublishSaveResult by rememberUpdatedState(shouldPublishSaveResult)
     val currentShouldReportShareFailure by rememberUpdatedState(shouldReportShareFailure)
 
@@ -320,28 +420,45 @@ fun rememberLocalPreviewExport(
     val effectiveSaveResult =
         documentSave.writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
 
-    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-        ArtifactExportFeedback(
-            snackbar = snackbar,
-            failure = actionFailures.firstOrNull(),
-            dismissFailure = { actionFailures.remove(it) },
-            saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
-            dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
-            copyResult = copyResultState.value,
-            dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
-        )
-    }
+    ArtifactExportFeedback(
+        snackbar = snackbar,
+        failure = actionFailures.firstOrNull(),
+        dismissFailure = { actionFailures.remove(it) },
+        saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
+        dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
+        copyResult = copyResultState.value,
+        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
+    )
 
-    fun isBusyNow(): Boolean = documentSave.busy || sharingKey != null || openingKey != null
+    fun isSaveBusyNow(): Boolean = documentSave.busy || pickerTarget.value != null
+
+    val handoff =
+        rememberPreviewHandoff(
+            activeKey = activeKey,
+            canStart = { key -> !isSaveBusyNow() && currentCanStartExport(key) },
+            isStillActive = { currentIsCurrentDestination() },
+            onStarted = {
+                saveResult = null
+                currentCopyResult.value = null
+                currentActionFailures.clear()
+            },
+            onFailure = { key, message ->
+                if (currentShouldReportShareFailure(key)) reportFailure(message)
+            },
+        )
 
     return LocalPreviewExport(
         snackbar = snackbar,
-        enabled = !isBusyNow(),
-        sharingKey = sharingKey,
-        openingKey = openingKey,
+        enabled = !isSaveBusyNow() && !handoff.active,
+        handoff = handoff,
         saveResult = effectiveSaveResult,
         saveAction = { key, filename, contentType ->
-            if (!isBusyNow() && currentCanStartExport(key)) {
+            if (
+                !isSaveBusyNow() &&
+                    !handoff.active &&
+                    currentIsCurrentDestination() &&
+                    currentCanStartExport(key)
+            ) {
                 saveResult = null
                 currentCopyResult.value = null
                 currentActionFailures.clear()
@@ -353,65 +470,15 @@ fun rememberLocalPreviewExport(
             }
         },
         shareAction = { key, performShare ->
-            if (!isBusyNow() && currentCanStartExport(key)) {
-                saveResult = null
-                currentCopyResult.value = null
-                currentActionFailures.clear()
-                sharingKey = key
-                scope.launch {
-                    val outcome =
-                        try {
-                            executeExportShare(performShare)
-                        } finally {
-                            sharingKey = null
-                        }
-                    val message = outcome.toShareFailureMessageRes()
-                    if (message != null && currentShouldReportShareFailure(key)) {
-                        reportFailure(message)
-                    }
-                }
+            handoff.start(PreviewHandoffKind.Share, key) {
+                executeExportShare(performShare).toShareFailureMessageRes()
             }
         },
         openAction = { key, performOpen ->
-            if (
-                currentInteractive &&
-                    key == currentActiveKey &&
-                    !isBusyNow() &&
-                    currentCanStartExport(key)
-            ) {
-                saveResult = null
-                currentCopyResult.value = null
-                currentActionFailures.clear()
-                openingKey = key
-                lateinit var launchedJob: Job
-                launchedJob =
-                    scope.launch(start = CoroutineStart.LAZY) {
-                        var currentAttempt = false
-                        val outcome =
-                            try {
-                                executeExportOpen(performOpen)
-                            } finally {
-                                currentAttempt = openingJob === launchedJob
-                                if (currentAttempt) {
-                                    openingJob = null
-                                    openingKey = null
-                                }
-                            }
-                        val message = outcome.toOpenFailureMessageRes()
-                        if (
-                            currentAttempt &&
-                                message != null &&
-                                currentInteractive &&
-                                currentShouldReportShareFailure(key)
-                        ) {
-                            reportFailure(message)
-                        }
-                    }
-                openingJob = launchedJob
-                launchedJob.start()
+            handoff.start(PreviewHandoffKind.Open, key) {
+                executeExportOpen(performOpen).toOpenFailureMessageRes()
             }
         },
-        cancelOpenAction = ::cancelOpening,
         feedbackAction = { notice ->
             if (notice.isError) reportFailure(notice.message)
             else currentCopyResult.value = FeedbackReceipt(notice.message)

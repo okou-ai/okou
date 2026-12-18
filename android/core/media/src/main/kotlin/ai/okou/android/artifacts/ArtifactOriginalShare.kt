@@ -106,10 +106,12 @@ fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
 private suspend fun <T> stageOriginalFile(
     context: Context,
     filename: String,
+    canCommit: () -> Boolean = { true },
     prepare: suspend (File) -> ArtifactSaveResult,
     onPrepareFailure: (ArtifactSaveResult) -> T,
     handoff: (uri: Uri, displayName: String) -> Pair<Boolean, T>,
 ): T {
+    if (!canCommit()) return onPrepareFailure(ArtifactSaveResult.Denied)
     var directory: File? = null
     var handedOff = false
     try {
@@ -140,6 +142,7 @@ private suspend fun <T> stageOriginalFile(
         val result = prepare(copy)
         if (result != ArtifactSaveResult.Saved) return onPrepareFailure(result)
         currentCoroutineContext().ensureActive()
+        if (!canCommit()) return onPrepareFailure(ArtifactSaveResult.Denied)
         val uri =
             FileProvider.getUriForFile(
                 context,
@@ -164,11 +167,13 @@ suspend fun shareOriginalFile(
     context: Context,
     filename: String,
     contentType: String,
+    canCommit: () -> Boolean = { true },
     prepare: suspend (File) -> ArtifactSaveResult,
 ): ArtifactSaveResult =
     stageOriginalFile(
         context = context,
         filename = filename,
+        canCommit = canCommit,
         prepare = prepare,
         onPrepareFailure = { it },
     ) { uri, name ->
@@ -194,6 +199,7 @@ suspend fun openOriginalFile(
     context: Context,
     filename: String,
     contentType: String,
+    canCommit: () -> Boolean = { true },
     prepare: suspend (File) -> ArtifactSaveResult,
 ): ArtifactOpenResult {
     if (!canOpenOriginalExternally(contentType, filename)) return ArtifactOpenResult.NoApp
@@ -201,6 +207,7 @@ suspend fun openOriginalFile(
     return stageOriginalFile(
         context = context,
         filename = filename,
+        canCommit = canCommit,
         prepare = prepare,
         onPrepareFailure = { result ->
             when (result) {

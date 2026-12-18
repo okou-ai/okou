@@ -322,41 +322,7 @@ internal fun LocalFileViewer(
     var zipStack by remember { mutableStateOf<List<ZipEntryOverlay>>(emptyList()) }
     var zipReturnFocus by remember { mutableStateOf<ZipReturnFocus?>(null) }
     val currentZipStack by rememberUpdatedState(zipStack)
-    val rootInteractive = LocalDestinationInteractive.current && zipStack.isEmpty()
-    val currentRootInteractive by rememberUpdatedState(rootInteractive)
-    val export =
-        rememberLocalPreviewExport(
-            activeKey = selectedItem.accessKey,
-            pickerTarget = pickerTargetState,
-            feedbackKey = selectedItem.accessKey,
-            canStartExport = { key -> zipStack.isEmpty() && canExport(key) },
-            acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
-            writeSave = { key, uri ->
-                val targetFile = targetFileFor(key)
-                when {
-                    !currentCanAccess(key) -> ArtifactSaveResult.Denied
-                    targetFile == null -> ArtifactSaveResult.Failed
-                    else ->
-                        copyLocalFileToOutput(targetFile) {
-                            context.contentResolver.openDocumentOutputStream(uri)
-                        }
-                }
-            },
-            shouldPublishSaveResult = { key, outcome ->
-                when (outcome) {
-                    ArtifactSaveResult.Saving -> true
-                    ArtifactSaveResult.Saved -> key == currentSelectedKey && canExport(key)
-                    ArtifactSaveResult.Denied,
-                    ArtifactSaveResult.Failed -> key == currentSelectedKey
-                }
-            },
-            shouldReportShareFailure = { key -> key == currentSelectedKey && zipStack.isEmpty() },
-            interactive = rootInteractive,
-        )
-
     val wideDetail = wide && !expandedState.value
-    var pdfPagingLocked by
-        remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
     val mediaHost = context.applicationContext as? ArtifactMediaHost
     fun disposeLocalZipOverlays(overlays: List<ZipEntryOverlay>) {
         if (overlays.isEmpty()) return
@@ -389,7 +355,6 @@ internal fun LocalFileViewer(
             } catch (_: Exception) {
                 return
             }
-        export.cancelOpen()
         clearLocalZipStack()
         zipStack =
             listOf(
@@ -466,47 +431,70 @@ internal fun LocalFileViewer(
             clearLocalZipStack()
         }
     }
-    val handleBack: () -> Unit = {
-        export.cancelOpen()
-        onBack()
-    }
-    LiveDestinationBackHandler(
-        enabled = handleSystemBack && zipStack.isEmpty(),
-        onBack = handleBack,
-    )
-    val openSelectedExternally: (() -> Unit)? =
-        activeReadyFile
-            ?.takeIf { canOpenOriginalExternally(selectedMediaType, selectedSafeFilename) }
-            ?.let {
-                {
-                    val openKey = selectedItem.accessKey
-                    export.openWith(openKey) {
-                        openOriginalFile(context, selectedSafeFilename, selectedMediaType) { copy ->
-                            val targetFile = targetFileFor(openKey)
-                            when {
-                                !currentRootInteractive ||
-                                    zipStack.isNotEmpty() ||
-                                    openKey != currentSelectedKey ||
-                                    !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
-                                targetFile == null -> ArtifactSaveResult.Failed
-                                else -> {
-                                    val copied =
-                                        copyLocalFileToOutput(targetFile) { copy.outputStream() }
-                                    when {
-                                        !currentRootInteractive ||
-                                            zipStack.isNotEmpty() ||
-                                            openKey != currentSelectedKey ||
-                                            !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
-                                        targetFileFor(openKey) == null -> ArtifactSaveResult.Failed
-                                        else -> copied
-                                    }
-                                }
+    val rootViewer: @Composable () -> Unit = {
+        val export =
+            rememberLocalPreviewExport(
+                activeKey = selectedItem.accessKey,
+                pickerTarget = pickerTargetState,
+                feedbackKey = selectedItem.accessKey,
+                canStartExport = ::canExport,
+                isCurrentDestination = { zipStack.isEmpty() },
+                acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
+                writeSave = { key, uri ->
+                    val targetFile = targetFileFor(key)
+                    when {
+                        !currentCanAccess(key) -> ArtifactSaveResult.Denied
+                        targetFile == null -> ArtifactSaveResult.Failed
+                        else ->
+                            copyLocalFileToOutput(targetFile) {
+                                context.contentResolver.openDocumentOutputStream(uri)
+                            }
+                    }
+                },
+                shouldPublishSaveResult = { key, outcome ->
+                    when (outcome) {
+                        ArtifactSaveResult.Saving -> true
+                        ArtifactSaveResult.Saved -> key == currentSelectedKey && canExport(key)
+                        ArtifactSaveResult.Denied,
+                        ArtifactSaveResult.Failed -> key == currentSelectedKey
+                    }
+                },
+            )
+        var pdfPagingLocked by
+            remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
+        val handleBack: () -> Unit = {
+            export.cancelHandoff()
+            onBack()
+        }
+        LiveDestinationBackHandler(
+            enabled = handleSystemBack && zipStack.isEmpty(),
+            onBack = handleBack,
+        )
+        fun canCommitSelected(key: String): Boolean =
+            zipStack.isEmpty() && key == currentSelectedKey && currentCanAccess(key)
+        suspend fun copySelectedForHandoff(key: String, copy: File): ArtifactSaveResult {
+            val targetFile = targetFileFor(key) ?: return ArtifactSaveResult.Failed
+            val copied = copyLocalFileToOutput(targetFile) { copy.outputStream() }
+            return if (targetFileFor(key) == null) ArtifactSaveResult.Failed else copied
+        }
+        val openSelectedExternally: (() -> Unit)? =
+            activeReadyFile
+                ?.takeIf { canOpenOriginalExternally(selectedMediaType, selectedSafeFilename) }
+                ?.let {
+                    {
+                        val openKey = selectedItem.accessKey
+                        export.openWith(openKey) {
+                            openOriginalFile(
+                                context = context,
+                                filename = selectedSafeFilename,
+                                contentType = selectedMediaType,
+                                canCommit = { canCommitSelected(openKey) },
+                            ) { copy ->
+                                copySelectedForHandoff(openKey, copy)
                             }
                         }
                     }
                 }
-            }
-    val rootViewer: @Composable () -> Unit = {
         ImageViewerGroup(
             pager = pager,
             wide = wide,
@@ -538,28 +526,12 @@ internal fun LocalFileViewer(
                                 val shareKey = selectedItem.accessKey
                                 export.share(shareKey) {
                                     shareOriginalFile(
-                                        context,
-                                        selectedSafeFilename,
-                                        selectedMediaType,
+                                        context = context,
+                                        filename = selectedSafeFilename,
+                                        contentType = selectedMediaType,
+                                        canCommit = { canCommitSelected(shareKey) },
                                     ) { copy ->
-                                        val targetFile = targetFileFor(shareKey)
-                                        when {
-                                            !currentCanAccess(shareKey) -> ArtifactSaveResult.Denied
-                                            targetFile == null -> ArtifactSaveResult.Failed
-                                            else -> {
-                                                val copied =
-                                                    copyLocalFileToOutput(targetFile) {
-                                                        copy.outputStream()
-                                                    }
-                                                when {
-                                                    !currentCanAccess(shareKey) ->
-                                                        ArtifactSaveResult.Denied
-                                                    targetFileFor(shareKey) == null ->
-                                                        ArtifactSaveResult.Failed
-                                                    else -> copied
-                                                }
-                                            }
-                                        }
+                                        copySelectedForHandoff(shareKey, copy)
                                     }
                                 }
                             }
@@ -683,6 +655,7 @@ internal fun LocalFileViewer(
                             onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
                             openWithEnabled = export.enabled,
                             onOpenEntry = { readyFile, zipIndex, entryIndex ->
+                                export.cancelHandoff()
                                 openLocalRootZipEntry(
                                     accessKey = item.accessKey,
                                     archiveName = item.filename,

@@ -265,13 +265,17 @@ internal fun ZipEntrySequenceScreen(
         return !currentPreviewOnly && !entry.isEncrypted && currentCanExportArchive()
     }
 
+    fun canCommitEntry(key: String): Boolean =
+        currentIsCurrentOverlay() && key == currentSettledKey && canExportEntryKey(key)
+
     val pickerTargetState = rememberLocalFileSaveTarget()
     val export =
         rememberLocalPreviewExport(
             activeKey = settledEntry.key,
             pickerTarget = pickerTargetState,
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
-            canStartExport = { key -> currentIsCurrentOverlay() && canExportEntryKey(key) },
+            canStartExport = ::canExportEntryKey,
+            isCurrentDestination = { currentIsCurrentOverlay() },
             acceptSaveDestination = { key -> key in entriesByKey },
             writeSave = { key, uri ->
                 val target = entriesByKey[key]
@@ -291,9 +295,6 @@ internal fun ZipEntrySequenceScreen(
                     ArtifactSaveResult.Denied,
                     ArtifactSaveResult.Failed -> key == currentSettledKey
                 }
-            },
-            shouldReportShareFailure = { key ->
-                key == currentSettledKey && currentIsCurrentOverlay()
             },
         )
 
@@ -325,26 +326,13 @@ internal fun ZipEntrySequenceScreen(
                 val openKey = settledEntry.key
                 val openEntry = settledEntry
                 export.openWith(openKey) {
-                    openOriginalFile(context, safeFilename, exportMediaType) { copy ->
-                        if (
-                            !currentIsCurrentOverlay() ||
-                                openKey != currentSettledKey ||
-                                !canExportEntryKey(openKey)
-                        ) {
-                            ArtifactSaveResult.Denied
-                        } else {
-                            val written =
-                                streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
-                            if (
-                                !currentIsCurrentOverlay() ||
-                                    openKey != currentSettledKey ||
-                                    !canExportEntryKey(openKey)
-                            ) {
-                                ArtifactSaveResult.Denied
-                            } else {
-                                written
-                            }
-                        }
+                    openOriginalFile(
+                        context = context,
+                        filename = safeFilename,
+                        contentType = exportMediaType,
+                        canCommit = { canCommitEntry(openKey) },
+                    ) { copy ->
+                        streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
                     }
                 }
             }
@@ -373,7 +361,7 @@ internal fun ZipEntrySequenceScreen(
             ImageViewerToolbar(
                 backLabel = R.string.artifact_zip_back,
                 onBack = {
-                    export.cancelOpen()
+                    export.cancelHandoff()
                     onBack()
                 },
                 wide = wide,
@@ -390,19 +378,14 @@ internal fun ZipEntrySequenceScreen(
                             val shareKey = settledEntry.key
                             val shareEntry = settledEntry
                             export.share(shareKey) {
-                                shareOriginalFile(context, safeFilename, exportMediaType) { copy ->
-                                    if (!canExportEntryKey(shareKey)) {
-                                        ArtifactSaveResult.Denied
-                                    } else {
-                                        val written =
-                                            streamZipEntryToExport(overlay, shareEntry) {
-                                                copy.outputStream()
-                                            }
-                                        if (!canExportEntryKey(shareKey)) {
-                                            ArtifactSaveResult.Denied
-                                        } else {
-                                            written
-                                        }
+                                shareOriginalFile(
+                                    context = context,
+                                    filename = safeFilename,
+                                    contentType = exportMediaType,
+                                    canCommit = { canCommitEntry(shareKey) },
+                                ) { copy ->
+                                    streamZipEntryToExport(overlay, shareEntry) {
+                                        copy.outputStream()
                                     }
                                 }
                             }
@@ -513,7 +496,7 @@ internal fun ZipEntrySequenceScreen(
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
                         onOpenNestedZip = { file, nestedIndex, entryIdx ->
-                            export.cancelOpen()
+                            export.cancelHandoff()
                             onOpenNestedZip(
                                 entry.filename,
                                 file,
