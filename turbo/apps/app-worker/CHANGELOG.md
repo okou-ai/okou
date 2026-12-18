@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.17.0](https://github.com/okou-ai/okou/compare/app-worker-v1.16.7...app-worker-v1.17.0) (2026-12-18)
+
+
+### Features
+
+* **android,api,app-worker:** support native return for all android connector oauth flows ([#57558](https://github.com/okou-ai/okou/issues/57558)) ([9707601](https://github.com/okou-ai/okou/commit/9707601650748f946d6a56d1b5ec7bac6aa8c80f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.75.0
+    * @okouai/core bumped to 8.1000.0
+
 ## [1.16.7](https://github.com/okou-ai/okou/compare/app-worker-v1.16.6...app-worker-v1.16.7) (2026-12-18)
 
 
