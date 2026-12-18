@@ -714,6 +714,7 @@ mod tests {
             sub: "org_1:user_1".into(),
             scope: vec![scope.into()],
             exp,
+            access_version: None,
             access_exp: None,
             jti: "jti-1".into(),
             loopback_only: false,

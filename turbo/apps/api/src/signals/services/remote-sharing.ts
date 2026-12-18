@@ -17,11 +17,15 @@ import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host"
 import {
   remoteShares as shares,
   remoteMemberGrants as grants,
+  remoteMemberVersions as versions,
   remotePipes as pipes,
 } from "@okouai/db/schema/remote-sharing";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
-import { publishRemoteDevicesChangedSafely } from "../external/realtime";
+import {
+  publishComputerUseAccessChangedSafely,
+  publishRemoteDevicesChangedSafely,
+} from "../external/realtime";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 import { revokeRemotePipes$, departedPipes } from "./remote-pipes";
@@ -154,36 +158,44 @@ const saveAudience$ = command(
     // Commit the new audience and grant removal together. Check the old
     // audience too, so a grant that raced a removal cannot be restored on
     // a later invitation. The CTE reads the pre-update snapshot of shares.
-    const removed = db.$with("removed").as(
-      db
-        .delete(grants)
-        .where(
-          and(
-            inArray(
-              grants.connectionId,
-              db.select({ id: saved.id }).from(saved),
-            ),
-            or(
-              members.length ? notInArray(grants.userId, members) : undefined,
-              exists(
-                db
-                  .select({ id: shares.connectionId })
-                  .from(shares)
-                  .where(
-                    and(
-                      eq(shares.connectionId, grants.connectionId),
-                      eq(shares.organization, false),
-                      sql`NOT (${grants.userId} = ANY(${shares.members}))`,
-                    ),
-                  ),
+    function outsideAudience(table: typeof grants | typeof versions) {
+      return and(
+        inArray(table.connectionId, db.select({ id: saved.id }).from(saved)),
+        or(
+          members.length ? notInArray(table.userId, members) : undefined,
+          exists(
+            db
+              .select({ id: shares.connectionId })
+              .from(shares)
+              .where(
+                and(
+                  eq(shares.connectionId, table.connectionId),
+                  eq(shares.organization, false),
+                  sql`NOT (${table.userId} = ANY(${shares.members}))`,
+                ),
               ),
-            ),
           ),
-        )
-        .returning({ userId: grants.userId }),
-    );
+        ),
+      );
+    }
+    const removed = db
+      .$with("removed")
+      .as(
+        db
+          .delete(grants)
+          .where(outsideAudience(grants))
+          .returning({ userId: grants.userId }),
+      );
+    const retired = db
+      .$with("retired")
+      .as(
+        db
+          .delete(versions)
+          .where(outsideAudience(versions))
+          .returning({ memberId: versions.memberId }),
+      );
     const result = await db
-      .with(saved, removed)
+      .with(saved, removed, retired)
       .select({
         id: saved.id,
         // Only expansion of the audience is a share. Saving the same members,
@@ -217,7 +229,11 @@ export const shareConnection$ = command(
     signal: AbortSignal,
   ) => {
     const [target] = await get(db$)
-      .select({ id: hosts.id })
+      .select({
+        hostId: hosts.id,
+        supportedCapabilities: hosts.supportedCapabilities,
+        connectionGeneration: hosts.connectionGeneration,
+      })
       .from(hosts)
       .where(ownedShareable(owner, connectionId));
     signal.throwIfAborted();
@@ -252,6 +268,7 @@ export const shareConnection$ = command(
       }
     }
     signal.throwIfAborted();
+    publishComputerUseAccessChangedSafely({ ...owner, ...target });
     const confirmed =
       access.scope === "organization" ||
       (await set(
@@ -281,6 +298,24 @@ export const removeMemberRemoteAccess$ = command(
       .select({ id: hosts.id })
       .from(hosts)
       .where(and(eq(hosts.orgId, actor.orgId), eq(hosts.userId, actor.userId)));
+    const affected = await db
+      .select({
+        hostId: hosts.id,
+        userId: hosts.userId,
+        orgId: hosts.orgId,
+        supportedCapabilities: hosts.supportedCapabilities,
+        connectionGeneration: hosts.connectionGeneration,
+      })
+      .from(hosts)
+      .innerJoin(versions, eq(versions.connectionId, hosts.id))
+      .where(
+        and(
+          eq(hosts.orgId, actor.orgId),
+          or(eq(hosts.userId, actor.userId), eq(versions.userId, actor.userId)),
+        ),
+      )
+      .groupBy(hosts.id);
+    signal.throwIfAborted();
     const selected = and(
       inArray(shares.connectionId, organizationHosts),
       sql`${actor.userId}=ANY(${shares.members})`,
@@ -309,6 +344,18 @@ export const removeMemberRemoteAccess$ = command(
         ),
       );
     signal.throwIfAborted();
+    await db
+      .delete(versions)
+      .where(
+        and(
+          eq(versions.userId, actor.userId),
+          inArray(versions.connectionId, organizationHosts),
+        ),
+      );
+    signal.throwIfAborted();
+    for (const target of affected) {
+      publishComputerUseAccessChangedSafely(target);
+    }
     return set(
       revokeRemotePipes$,
       departedPipes(actor.orgId, actor.userId),

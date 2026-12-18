@@ -5066,8 +5066,15 @@
     {
       "idx": 1802,
       "version": "7",
-      "when": 1797607994574,
-      "tag": "1802_chat_instant",
+      "when": 1797608031113,
+      "tag": "1802_remote_member_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1803,
+      "version": "7",
+      "when": 1797609867702,
+      "tag": "1803_chat_instant",
       "breakpoints": true
     }
   ]

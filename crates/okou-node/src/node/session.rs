@@ -407,9 +407,7 @@ async fn serve_session(
     }
     let mut revoked = ctx.agent_revocations.subscribe();
     let revocations = match &control {
-        TunnelStream::Iroh(_) => ctx
-            .v3()
-            .map(|client| (client.control.subscribe(), client.network.subscribe())),
+        TunnelStream::Iroh(_) => None,
         TunnelStream::Yamux(_) => Some((
             ctx.control_revocations.subscribe(),
             ctx.network_revocations.subscribe(),
@@ -423,6 +421,24 @@ async fn serve_session(
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
         Err(err) => return reject_session(&mut control, err.code, &err.message).await,
+    };
+    let access = if matches!(policy.link(), LinkKind::Iroh { .. }) {
+        match ctx.v3() {
+            Some(client) => {
+                let Ok(Some(access)) =
+                    tokio::time::timeout_at(deadline, client.admit(policy.claims())).await
+                else {
+                    return reject_session(&mut control, "unauthorized", "Access revoked").await;
+                };
+                Some(access)
+            }
+            None if policy.claims().access_version.is_some() => {
+                return reject_session(&mut control, "unauthorized", "Access unavailable").await;
+            }
+            None => None,
+        }
+    } else {
+        None
     };
     let Some(node_id) = ctx.node_id() else {
         return reject_session(&mut control, "ticket_invalid", "Node is not registered").await;
@@ -593,6 +609,18 @@ async fn serve_session(
             if write_json(&mut writer, &reply).await.is_err() {
                 return "link closed".into();
             }
+        }
+    };
+    // Cancel the entire session (including the forwarding JoinSet) even
+    // if its control stream is blocked on a write or ticket verification.
+    let session = async {
+        let Some(access) = access else {
+            return session.await;
+        };
+        tokio::select! {
+            biased;
+            _ = access.revoked() => "access_revoked".into(),
+            reason = session => reason,
         }
     };
     let Some(end) = deadline else {

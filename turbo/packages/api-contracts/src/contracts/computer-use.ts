@@ -347,7 +347,18 @@ export const computerUseSessionHostsContract = c.router({
     pathParams: sessionHostPathParamsSchema,
     body: sessionHostGenerationSchema,
     responses: {
-      200: object({ control: number().int(), network: number().int() }),
+      200: object({
+        control: number().int(),
+        network: number().int(),
+        generation: number().int().positive(),
+        members: array(
+          object({
+            memberId: uuid(),
+            control: number().int(),
+            network: number().int(),
+          }),
+        ).optional(),
+      }),
       ...sessionHostResponses,
     },
     summary: "Read current revocation versions for this host generation",

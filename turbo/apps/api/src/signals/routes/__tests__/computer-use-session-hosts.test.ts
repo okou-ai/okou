@@ -803,7 +803,7 @@ describe("Native Computer Use session authentication", () => {
     expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
   });
 
-  async function registerShareableNode(
+  async function registerShareableConnection(
     oauthHeaders: {
       authorization: string;
     },
@@ -846,8 +846,103 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    return register.body.hostId;
+    return {
+      ...register.body,
+      headers: { authorization: "Bearer " + enrolled.body.hostCredential },
+    };
   }
+
+  async function registerShareableNode(
+    oauthHeaders: { authorization: string },
+    dual = false,
+  ) {
+    return (await registerShareableConnection(oauthHeaders, dual)).hostId;
+  }
+
+  it("keeps V3 forward revocations separate for the node owner and each recipient across regrant", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = createBddApi(context).user({
+      orgId: owner.orgId,
+      orgRole: "org:member",
+    });
+    const headers = sessionHeaders;
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    signInDesktop(owner);
+    const connection = await registerShareableConnection(oauthHeaders, true);
+    const params = { deviceId: connection.hostId };
+    const read = async () => {
+      const result = await accept(
+        sessionHosts().v3Access({
+          headers: connection.headers,
+          params: { hostId: connection.hostId },
+          body: { connectionGeneration: connection.connectionGeneration },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const forward = async (action: "allow" | "deny") => {
+      await accept(
+        devices.setServiceAccess({
+          headers,
+          params,
+          body:
+            action === "allow"
+              ? { service: "forward", action, expiresIn: "1h" }
+              : { service: "forward", action },
+        }),
+        [204],
+      );
+    };
+    const initial = await read();
+    await forward("allow");
+    await forward("deny");
+    await forward("allow");
+    const ownerOnly = await read();
+    expect(ownerOnly).toStrictEqual({
+      ...initial,
+      network: initial.network + 1,
+    });
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [204],
+    );
+    signInDesktop(recipient);
+    await forward("allow");
+    const target = {
+      channel: connection.v3Channel ?? "",
+      topic: computerUseAccessChangedEvent,
+    };
+    const before = countPublishedTo(context.mocks, target);
+    await forward("deny");
+    expect(countPublishedTo(context.mocks, target)).toBe(before + 1);
+    await forward("allow");
+    const restored = await read();
+    expect(restored).toStrictEqual({
+      ...ownerOnly,
+      members: [{ memberId: expect.any(String), control: 0, network: 1 }],
+    });
+    signInDesktop(owner);
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "private" } }),
+      [204],
+    );
+    await expect(read()).resolves.toStrictEqual(ownerOnly);
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [204],
+    );
+    signInDesktop(recipient);
+    await forward("allow");
+    await forward("deny");
+    const replacement = await read();
+    expect(replacement.members).toHaveLength(1);
+    expect(replacement.members?.[0]?.memberId).not.toStrictEqual(
+      restored.members?.[0]?.memberId,
+    );
+  });
 
   it("selects presence for each caller sharing the same registered Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();

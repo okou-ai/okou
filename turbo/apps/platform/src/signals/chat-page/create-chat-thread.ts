@@ -2,7 +2,7 @@ import {
   createInstantPreview,
   type InstantPreviewSignals,
 } from "./instant-preview.ts";
-import { createRunActivity, createRunActivitySync } from "./run-activity.ts";
+import { createAgentActivity } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import {
   parseChatOptionsSelectionMessage,
@@ -1997,9 +1997,12 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
-  const run = createRunActivitySync(chatEvents);
+  const agentActivity = createAgentActivity(
+    chatEvents,
+    projections.thinkingIndicators$,
+  );
   const renderWindow = createChatRenderWindow({
-    syncRun$: run.syncRun$,
+    syncRun$: agentActivity.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -2070,11 +2073,7 @@ function createChatThreadMessagePipeline({
       effects.sidebar,
     ),
     ...lifecycle,
-    diagnostics: run.diagnostics,
-    runActivity: createRunActivity(chatEvents, {
-      ...run,
-      syncVisibleRows$: renderWindow.syncVisibleRows$,
-    }),
+    agentActivity,
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -2163,8 +2162,8 @@ interface RunTrackingDeps {
     MessageListSignals,
     | "setup$"
     | "catchUp$"
-    | "diagnostics"
-    | "runActivity"
+    | "agentActivity"
+    | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
     | "sidebar"
     | "refreshArtifactPreviews$"
@@ -2621,17 +2620,10 @@ function createRunTracking({
 
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(messages.diagnostics.close$);
-      },
-      { once: true },
-    );
     detach(
-      set(messages.runActivity.setup$, signal),
+      set(messages.agentActivity.setup$, messages.syncVisibleRows$, signal),
       Reason.Daemon,
-      "Track run activity visibility",
+      "Track thread agent activity",
     );
     set(messages.sidebar.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
@@ -2890,8 +2882,7 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
-    runActivity: events.runActivity,
-    diagnostics: events.diagnostics,
+    agentActivity: events.agentActivity,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     visibleRows$: events.visibleRows$,
     transcriptPages: events.transcriptPages,
@@ -2904,7 +2895,6 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     imageNavigation: events.imageNavigation,
     browserSessionSignals: events.browserSessionSignals,
     hasEvents$: events.hasEvents$,
-    thinkingIndicators$: events.thinkingIndicators$,
     thinkingIndicatorsShown$: events.thinkingIndicatorsShown$,
     runFinished$: events.runFinished$,
     donePhrase$: events.donePhrase$,
