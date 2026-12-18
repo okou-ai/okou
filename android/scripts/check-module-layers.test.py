@@ -116,6 +116,68 @@ class CheckModuleLayersTest(unittest.TestCase):
                     self.assertEqual(1, len(errors), errors)
                     self.assertIn(f"{source} ({src_layer}) must not depend on {target} ({dst_layer})", errors[0])
 
+    def test_enforces_core_api_sublayer_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_project(
+                root,
+                {
+                    ":app": (
+                        "dependencies {\n"
+                        '    implementation(project(":core:api"))\n'
+                        '    implementation(project(":feature:artifacts"))\n'
+                        "}\n"
+                    ),
+                    ":core:api-common": "",
+                    ":core:api-artifacts": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:api-connectors": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:network": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:api": (
+                        "dependencies {\n"
+                        '    api(project(":core:api-common"))\n'
+                        '    api(project(":core:network"))\n'
+                        "}\n"
+                    ),
+                    ":feature:artifacts": (
+                        "dependencies {\n"
+                        '    api(project(":core:network"))\n'
+                        '    implementation(project(":core:api-artifacts"))\n'
+                        "}\n"
+                    ),
+                },
+            )
+            errors, module_count, edge_count = MODULE.audit(root)
+            self.assertEqual([], errors)
+            self.assertEqual(7, module_count)
+            self.assertEqual(9, edge_count)
+
+        forbidden_cases = [
+            (":core:api-common", ":core:network", ":core:api-common must not declare project dependencies"),
+            (":core:api-common", ":core:api", ":core:api-common must not declare project dependencies"),
+            (":core:api-common", ":core:api-artifacts", ":core:api-common must not declare project dependencies"),
+            (":core:api-artifacts", ":core:network", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api-artifacts", ":core:api", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api-artifacts", ":core:api-connectors", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api", ":core:api-artifacts", ":core:api must not depend on :core:api-<domain> modules"),
+            (":core:api", ":core:api-connectors", ":core:api must not depend on :core:api-<domain> modules"),
+        ]
+        for source, target, expected in forbidden_cases:
+            with self.subTest(source=source, target=target):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    modules = {
+                        ":core:api-common": "",
+                        ":core:api-artifacts": "",
+                        ":core:api-connectors": "",
+                        ":core:network": "",
+                        ":core:api": "",
+                    }
+                    modules[source] = f'dependencies {{\n    implementation(project("{target}"))\n}}\n'
+                    self.write_project(root, modules)
+                    errors = MODULE.violations(root)
+                    self.assertEqual(1, len(errors), errors)
+                    self.assertIn(expected, errors[0])
+
     def test_detects_direct_transitive_and_cross_configuration_cycles(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -23,6 +23,36 @@ ALLOWED_TARGET_LAYERS: dict[str, frozenset[str]] = {
     "checks": frozenset(),
 }
 
+CORE_API_COMMON_MODULE = ":core:api-common"
+CORE_API_MONOLITH_MODULE = ":core:api"
+
+
+def is_core_api_domain_module(module_path: str) -> bool:
+    return (
+        module_path.startswith(":core:api-")
+        and module_path != CORE_API_COMMON_MODULE
+        and module_layer(module_path) == "core"
+    )
+
+
+def core_api_sublayer_violation(edge: Edge) -> str | None:
+    if edge.source == CORE_API_COMMON_MODULE:
+        return (
+            f"{edge.relative_path}:{edge.line}: {edge.source} (core api-common) must not "
+            f"depend on {edge.target}; {CORE_API_COMMON_MODULE} must not declare project dependencies"
+        )
+    if is_core_api_domain_module(edge.source) and edge.target != CORE_API_COMMON_MODULE:
+        return (
+            f"{edge.relative_path}:{edge.line}: {edge.source} (core api-domain) must not "
+            f"depend on {edge.target}; :core:api-<domain> modules may depend only on {CORE_API_COMMON_MODULE}"
+        )
+    if edge.source == CORE_API_MONOLITH_MODULE and is_core_api_domain_module(edge.target):
+        return (
+            f"{edge.relative_path}:{edge.line}: {edge.source} (core) must not "
+            f"depend on {edge.target} (core api-domain); {CORE_API_MONOLITH_MODULE} must not depend on :core:api-<domain> modules"
+        )
+    return None
+
 
 class Token(NamedTuple):
     kind: str  # IDENT, STRING, CHAR, PUNCT, OTHER
@@ -738,6 +768,10 @@ def audit(root: Path) -> tuple[list[str], int, int]:
                 f"{edge.relative_path}:{edge.line}: {edge.source} ({src_layer}) must not "
                 f"depend on {edge.target} ({dst_layer}); {detail}"
             )
+            continue
+        sublayer_error = core_api_sublayer_violation(edge)
+        if sublayer_error is not None:
+            errors.append(sublayer_error)
 
     errors.extend(find_cycles(known_modules, all_edges))
     return errors, len(modules), len(all_edges)

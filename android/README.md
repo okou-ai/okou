@@ -420,12 +420,12 @@ runs to formatting, relevant script/policy checks, and targeted JVM tests or lin
 repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
-Run the app's local JVM tests (plus the `:core:api` / `:core:api-common` / `:core:api-connectors` / `:core:api-push` / `:core:api-remote-devices` contract bindings,
+Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-common` / `:core:api-connectors` / `:core:api-push` / `:core:api-remote-devices` contract bindings,
 `:core:auth` authentication, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifacts catalog/preview/PDF, `:feature:connectors` connectors, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:api:test :core:api-common:test :core:api-connectors:test :core:api-push:test :core:api-remote-devices:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-common:test :core:api-connectors:test :core:api-push:test :core:api-remote-devices:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -629,7 +629,9 @@ and `ksp`):
 - `:feature:<name>` modules may depend only on `:core:*` (no feature-to-feature dependencies and
   no dependencies on `:app` or `:checks`).
 - `:core:<name>` modules may depend only on `:core:*` with no direct, transitive, or
-  cross-configuration (main + test) cycles.
+  cross-configuration (main + test) cycles. Within `:core:api*`, `:core:api-common` declares zero
+  project dependencies, `:core:api-<domain>` contract modules may depend only on `:core:api-common`,
+  and `:core:api` must not depend on any `:core:api-<domain>` module.
 - `:checks` is an isolated verification module with zero project dependencies in either direction.
 - Unclassified module paths in `settings.gradle.kts`, orphan un-included `build.gradle.kts` files,
   Groovy `.gradle` scripts, and dynamic or unsupported `project(...)` / `include(...)` forms fail
@@ -701,13 +703,13 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-common:test`,
-`:core:api-connectors:test`, `:core:api-push:test`, `:core:api-remote-devices:test`, `:core:api:test`,
-`:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`,
-`:core:network:test`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`,
-`:feature:artifacts:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
-`:feature:remote-devices:testDebugUnitTest`, `:feature:settings:testDebugUnitTest` and
-`:feature:workflows:testDebugUnitTest`. The parallel `lint`
+The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
+`:core:api-common:test`, `:core:api-connectors:test`, `:core:api-push:test`,
+`:core:api-remote-devices:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
+`:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
+`:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:artifacts:testDebugUnitTest`,
+`:feature:connectors:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
+`:feature:settings:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
 job runs Debug lint for the app and all Android libraries. Both jobs must pass when Android checks
 are selected.
 CI also runs three `build-test` shards on separate runners with two test JVMs each.
@@ -719,7 +721,7 @@ for case budgets and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -1375,8 +1377,8 @@ evidence is separate from actual provider delivery.
 Selected TypeScript/Zod contracts in
 `turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts` generate the
 Kotlin serialization models, Retrofit suspend declarations and client constants
-across `core/api-common`, `core/api-connectors`, `core/api-push`, `core/api-remote-devices`, and
-`core/api` (`src/main/kotlin/ai/okou/android/api/generated/...`). The same route references
+across `core/api-artifacts`, `core/api-common`, `core/api-connectors`, `core/api-push`,
+`core/api-remote-devices`, and `core/api` (`src/main/kotlin/ai/okou/android/api/generated/...`). The same route references
 register Android's installed-reader inventory, including error responses.
 Add only contracts a native consumer actually needs. Unsupported schema shapes
 fail generation; do not replace them with untyped JSON or parallel handwritten DTOs.

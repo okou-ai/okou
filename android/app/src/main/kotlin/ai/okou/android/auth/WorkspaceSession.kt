@@ -25,6 +25,8 @@ import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
+import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivitySummaryStatus
 import ai.okou.android.api.generated.SendRequest
@@ -43,6 +45,10 @@ import ai.okou.android.api.initialLocale
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
+import ai.okou.android.artifacts.ArtifactWorkspaceResources
+import ai.okou.android.artifacts.ChatUploadGrant
+import ai.okou.android.artifacts.RelatedChatResource
+import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
@@ -91,6 +97,7 @@ import ai.okou.android.settings.CanonicalBuiltInToolsService
 import ai.okou.android.settings.ProactivePreferencesService
 import ai.okou.android.settings.WorkspaceSettingsService
 import ai.okou.android.workflows.WorkflowService
+import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -250,9 +257,53 @@ class CanonicalWorkspaceSession(
                 resolver = { imageContext().contentResolver },
             ),
         )
+    private val artifactWorkspaceResources =
+        object : ArtifactWorkspaceResources {
+            override suspend fun relatedChats(
+                threadId: String,
+                communicating: Boolean,
+            ): List<RelatedChatResource> =
+                if (communicating) {
+                    api.relatedCommunicatingChats(threadId).items.map {
+                        RelatedChatResource(
+                            it.threadId,
+                            it.title,
+                            it.lastMessageAt,
+                            it.status != RelatedCommunicatingChatsItemsItemStatus.UNAVAILABLE,
+                        )
+                    }
+                } else {
+                    api.relatedCreatedChats(threadId).items.map {
+                        RelatedChatResource(
+                            it.threadId,
+                            it.title,
+                            it.createdAt,
+                            it.status != RelatedCreatedChatsItemsItemStatus.UNAVAILABLE,
+                        )
+                    }
+                }
+
+            override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
+                api.workflows().mapNotNull {
+                    if (it.id in ids && it.official == null) {
+                        WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
+                    } else null
+                }
+
+            override suspend fun resolveChatUpload(fileId: String): ChatUploadGrant {
+                val grant = api.resolveChatUpload(fileId)
+                return ChatUploadGrant(
+                    url = grant.url,
+                    downloadUrl = grant.downloadUrl,
+                    publicUrl = grant.publicUrl,
+                    previewImageUrl = grant.previewImageUrl,
+                )
+            }
+        }
     override val artifacts =
         ArtifactService(
-            api,
+            transport,
+            artifactWorkspaceResources,
             transfers,
             identity.apiOrigin,
             imageContext,

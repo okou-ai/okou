@@ -613,10 +613,12 @@ private fun ArtifactPreviewSequenceContent(
                                 source = previewSource,
                                 position = position,
                                 wide = wide && !expanded.value,
-                                sourceChat = source,
+                                sourceChat = source?.let { ArtifactSourceChat(it.id, it.title) },
                                 restoreSourceFocus = active && restoreSourceFocus,
                                 onSourceFocusRestored = finishSourceReturn,
-                                onSource = { if (index == pager.settledPage) openSource(it) },
+                                onSource = {
+                                    if (index == pager.settledPage) source?.let(openSource)
+                                },
                                 chrome = pageChrome,
                                 onBrowserLaunchFailure =
                                     export.onBrowserLaunchFailure.takeIf { active },
