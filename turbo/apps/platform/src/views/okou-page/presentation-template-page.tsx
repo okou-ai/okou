@@ -41,26 +41,6 @@ export function PresentationTemplatePage({
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
-  const grid = (panel: (typeof panels)[number]) => {
-    return (
-      <div
-        key={panel.value}
-        role="group"
-        aria-label={label}
-        aria-busy={isLoading || undefined}
-      >
-        <PresentationRail
-          signals={signals}
-          items={panel.items}
-          custom={custom}
-          all={panel.value === "all"}
-          categorized={categorized}
-          isLoading={isLoading}
-          layout="page"
-        />
-      </div>
-    );
-  };
   return (
     <section aria-label={title} className="flex min-w-0 flex-col pb-16">
       <Tabs defaultValue="all" className="flex min-w-0 flex-col gap-2">
@@ -94,19 +74,31 @@ export function PresentationTemplatePage({
             {closeButton}
           </div>
         </div>
-        {panels.length > 1
-          ? panels.map((panel) => {
-              return (
-                <TabsContent
-                  key={panel.value}
-                  value={panel.value}
-                  className="min-w-0"
-                >
-                  {grid(panel)}
-                </TabsContent>
-              );
-            })
-          : panels.map(grid)}
+        {panels.map((panel) => {
+          return (
+            <TabsContent
+              key={panel.value}
+              value={panel.value}
+              className="min-w-0"
+            >
+              <div
+                role="group"
+                aria-label={label}
+                aria-busy={isLoading || undefined}
+              >
+                <PresentationRail
+                  signals={signals}
+                  items={panel.items}
+                  custom={custom}
+                  all={panel.value === "all"}
+                  categorized={categorized}
+                  isLoading={isLoading}
+                  layout="page"
+                />
+              </div>
+            </TabsContent>
+          );
+        })}
       </Tabs>
     </section>
   );
