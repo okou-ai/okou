@@ -38,8 +38,8 @@ import {
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 
 /**
- * Mixed image shelves use 4:5 tiles for portrait, square and landscape art.
- * Dedicated poster and technical shelves keep the full portrait or landscape frame.
+ * Mixed image shelves use 4:5 tiles. Posters keep their portrait frame on
+ * their own tab, and technical images keep their landscape frame on both tabs.
  */
 const TASK_TEMPLATE_SHELF = {
   image: {
@@ -298,16 +298,27 @@ export function ComposerImageTemplateCategories({
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
   const productMaterial =
     catalog?.productMaterialImages.map(illustrationPreview) ?? [];
+  // Keep technical images in their own 4:3 grid in All. Resume the mixed
+  // shelf width for the product templates that follow them.
+  const trailingPanels = [
+    ...(technical.length > 0
+      ? [{ category: "technical" as const, templates: [], previews: technical }]
+      : []),
+    ...(productMaterial.length > 0
+      ? [
+          {
+            category: "productMaterial" as const,
+            templates: [],
+            previews: productMaterial,
+          },
+        ]
+      : []),
+  ];
   const panels = [
     {
       category: "all" as const,
       templates,
-      previews: [
-        ...posters,
-        ...illustrations,
-        ...technical,
-        ...productMaterial,
-      ],
+      previews: [...posters, ...illustrations],
       isLoading,
     },
     ...(owned.length > 0
@@ -325,18 +336,7 @@ export function ComposerImageTemplateCategories({
           },
         ]
       : []),
-    ...(technical.length > 0
-      ? [{ category: "technical" as const, templates: [], previews: technical }]
-      : []),
-    ...(productMaterial.length > 0
-      ? [
-          {
-            category: "productMaterial" as const,
-            templates: [],
-            previews: productMaterial,
-          },
-        ]
-      : []),
+    ...trailingPanels,
   ];
   const labels = {
     all: t(($) => {
@@ -377,6 +377,8 @@ export function ComposerImageTemplateCategories({
         })}
       >
         {panels.map((panel) => {
+          const shelves =
+            panel.category === "all" ? [panel, ...trailingPanels] : [panel];
           return (
             <TabsContent
               key={panel.category}
@@ -384,11 +386,18 @@ export function ComposerImageTemplateCategories({
               className="min-w-0"
             >
               <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
-                <ComposerTemplateRail
-                  signals={signals}
-                  task="image"
-                  {...panel}
-                />
+                <div className="flex min-w-0 flex-col gap-4">
+                  {shelves.map((shelf) => {
+                    return (
+                      <ComposerTemplateRail
+                        key={shelf.category}
+                        signals={signals}
+                        task="image"
+                        {...shelf}
+                      />
+                    );
+                  })}
+                </div>
               </CapabilityTrayBody>
             </TabsContent>
           );
