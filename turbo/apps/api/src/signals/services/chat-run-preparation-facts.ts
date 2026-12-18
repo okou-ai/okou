@@ -19,7 +19,7 @@ export type PickedChatThread = Readonly<
     keyof typeof pickedThreadColumns | "id" | "userId"
   > & {
     predecessorRunId: string | null;
-    previousModel: string | null;
+    lastSessionHash: string | null;
     titled: boolean;
   }
 >;

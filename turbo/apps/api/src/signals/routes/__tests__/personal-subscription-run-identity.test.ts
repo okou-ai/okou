@@ -808,7 +808,7 @@ describe("personal subscription run identity", () => {
   );
 
   it(
-    "personal-subscription-run-identity-041 preserves a Codex session across account changes and resolves uncreated queued messages at promotion",
+    "personal-subscription-run-identity-041 resets Codex session with history recovery across account changes and resolves uncreated queued messages at promotion",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
@@ -891,7 +891,10 @@ describe("personal subscription run identity", () => {
           ?.sourceId,
       ).toBe(accountB.providerId);
       expect(promotedExecution.cliAgentType).toBe("codex");
-      expect(promotedExecution.continueSession).toBeTruthy();
+      expect(promotedExecution.continueSession).toBeFalsy();
+      expect(promotedExecution.prompt).toContain(
+        "okou chat messages --output-dir /tmp/okou-chat-history",
+      );
 
       firewall.seedClerkDirectory(actor);
       const authResult = await firewall.requestFirewallAuth(

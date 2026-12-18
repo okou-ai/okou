@@ -62,6 +62,8 @@ mod provider_event_normalization;
 mod reasoning_effort;
 mod record_labels;
 mod session_output;
+#[cfg(target_os = "linux")]
+mod session_reset;
 mod startup_timing;
 mod termination;
 #[cfg(feature = "test-support")]
@@ -937,6 +939,8 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     execution_started_at: Instant,
 ) -> Result<CliExecutionResult, AgentError> {
     let mut runtime = CliRuntimeConfig::from_config(config, paths, execution_started_at)?;
+    #[cfg(target_os = "linux")]
+    session_reset::clear_framework_session_state(&runtime)?;
     #[cfg(target_os = "linux")]
     if runtime.framework == env::Framework::Antigravity
         && let Some(recall) = antigravity::recall_prompt(&config.artifacts)

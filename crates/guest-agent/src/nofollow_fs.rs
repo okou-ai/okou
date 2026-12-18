@@ -196,6 +196,32 @@ impl Dir {
         unlink_child(&self.0, name, AtFlags::empty())
     }
 
+    /// Remove one direct child (recursively if a directory, or unlink if a file
+    /// or symlink) without following symlinks or crossing mount boundaries.
+    /// Missing entries return `Ok(false)`.
+    pub(crate) fn remove_child_entry_if_present(
+        &self,
+        name: &OsStr,
+        filesystem: FileIdentity,
+    ) -> io::Result<bool> {
+        let mut raw_dir_buffer = [MaybeUninit::<u8>::uninit(); REMOVE_RAW_DIR_BUFFER_BYTES];
+        let mut removed = 0;
+        let policy = RemovalPolicy {
+            filesystem,
+            protected: &[],
+        };
+        let mut keep_going = || Ok(true);
+        self.remove_child_chunk(
+            vec![name.to_os_string()],
+            &policy,
+            0,
+            &mut raw_dir_buffer,
+            &mut removed,
+            &mut keep_going,
+        )?;
+        Ok(removed > 0)
+    }
+
     pub(crate) fn remove_children_except(
         &self,
         excluded_names: &[OsString],

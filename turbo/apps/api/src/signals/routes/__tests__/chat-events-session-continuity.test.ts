@@ -162,7 +162,7 @@ describe("CHAT-02: run-level model overrides", () => {
   );
 
   it(
-    "chat-events-session-continuity-001 reuses Codex sessions across account switches with the newly captured account",
+    "chat-events-session-continuity-001 resets Codex sessions across account switches with history recovery and resumes on the new account",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
@@ -219,7 +219,8 @@ describe("CHAT-02: run-level model overrides", () => {
         secondExec.sandboxHeaders,
       );
 
-      expect(secondExec.execution.continueSession).toBeTruthy();
+      expect(secondExec.execution.continueSession).toBeFalsy();
+      expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
       expect(
         secondExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
       ).toMatchObject({
@@ -248,6 +249,7 @@ describe("CHAT-02: run-level model overrides", () => {
       trackForCleanup(third.runId, thirdExec.sandboxHeaders);
 
       expect(thirdExec.execution.continueSession).toBeTruthy();
+      expect(thirdExec.execution.prompt).not.toContain(RECOVERY_PROMPT_SNIPPET);
       expect(
         thirdExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
       ).toMatchObject({
@@ -701,7 +703,8 @@ describe("CHAT-02: run-level model overrides", () => {
         executionEnvironment(thirdExec.execution).CLAUDE_CODE_OAUTH_TOKEN,
       ).toBe(claudePlaceholder);
       expect(thirdExec.execution.cliAgentType).toBe("claude-code");
-      expect(thirdExec.execution.continueSession).toBeTruthy();
+      expect(thirdExec.execution.continueSession).toBeFalsy();
+      expect(thirdExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
       await fixture.completeChatRunOk(third.runId, thirdExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
@@ -711,6 +714,9 @@ describe("CHAT-02: run-level model overrides", () => {
       });
       const fourthExec = await fixture.runExecution(fourth.runId);
       expect(fourthExec.execution.continueSession).toBeTruthy();
+      expect(fourthExec.execution.prompt).not.toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
       await fixture.completeChatRunOk(fourth.runId, fourthExec.sandboxHeaders);
       await flushWaitUntilForTest();
 

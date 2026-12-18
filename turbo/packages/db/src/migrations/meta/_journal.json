@@ -4985,6 +4985,13 @@
       "when": 1797523477969,
       "tag": "1790_iroh_tunnel_v3_transport",
       "breakpoints": true
+    },
+    {
+      "idx": 1791,
+      "version": "7",
+      "when": 1797552202756,
+      "tag": "1791_add_chat_thread_session_hashes",
+      "breakpoints": true
     }
   ]
 }

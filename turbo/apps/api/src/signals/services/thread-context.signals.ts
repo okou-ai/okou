@@ -2,12 +2,14 @@ import { createProactiveInput } from "./proactive-run-context.service";
 import { createEmailMailboxConnections } from "./email-mailbox-context.service";
 import { createEmailThreadContext } from "./email-queued-launch-context.service";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
+import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import { createWechatThreadContext } from "./wechat-context.service";
 import { randomUUID } from "node:crypto";
 import { computed, type Computed } from "ccstate";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import {
+  BUILT_IN_SESSION_CONNECTION_ID,
   type ChatThreadContinuation,
   resolveChatThreadContinuation,
 } from "./chat-session-continuity.service";
@@ -411,8 +413,19 @@ function createThreadContinuation(
       return null;
     }
     const identity = get(runIds$);
+    const connectionId = isBuiltInModelProviderType(
+      selection.pin.modelProviderType,
+    )
+      ? BUILT_IN_SESSION_CONNECTION_ID
+      : selection.pin.modelProviderId;
+    if (!connectionId) {
+      throw new Error(
+        "Personal subscription selection is missing its account connection ID",
+      );
+    }
     return resolveChatThreadContinuation(event.thread, {
-      selectedModel: selection.pin.selectedModel,
+      framework: selection.cliAgentType,
+      connectionId,
       allowNativeResume: event.contextType !== "proactive",
       ...identity,
     });
