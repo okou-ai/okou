@@ -74,8 +74,17 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
     ctx.update_state(|s| s.endpoint_id = Some(id.endpoint_id_hex()));
     let (client, mut requests) = Client::new();
     ctx.set_v3(client.clone());
-    let (sync, ()) = tokio::join!(client.synchronize(), respond(&mut requests, 0, 0, true));
-    sync.unwrap();
+    let (events, mut rx) = mpsc::channel(4);
+    let presence = client.clone();
+    let task = tokio::spawn(async move {
+        presence
+            .listen_events(stream::poll_fn(move |cx| rx.poll_recv(cx)))
+            .await
+    });
+    events.send(Event::Connected).await.unwrap();
+    respond(&mut requests, 0, 0, true).await;
+    assert_eq!(requests.recv().await.unwrap().route, "v3Ready");
+    assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
     let config = IrohEndpointConfig {
         bind_addr: Some("127.0.0.1:0".parse().unwrap()),
         ..Default::default()
@@ -119,15 +128,29 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         assert_eq!(tcp.read_u8().await.unwrap(), b'x');
         (session, link, tcp)
     };
-    let (alice, mut first_link, mut first) = connect("alice").await;
-    let (bob, mut second_link, mut second) = connect("bob").await;
+    let ((alice, mut first_link, mut first), ()) =
+        tokio::join!(connect("alice"), respond(&mut requests, 0, 0, true));
+    let ((bob, mut second_link, mut second), ()) =
+        tokio::join!(connect("bob"), respond(&mut requests, 0, 0, true));
     // Neither the owner's Network nor Alice's Control affects her forwarding.
-    let (synced, ()) = tokio::join!(client.synchronize(), respond(&mut requests, 1, 0, true));
-    synced.unwrap();
+    events
+        .send(Event::Message(ably_subscriber::Message {
+            name: Some("accessChanged".into()),
+            data: Value::Null,
+            id: None,
+            client_id: None,
+            timestamp: None,
+        }))
+        .await
+        .unwrap();
+    respond(&mut requests, 1, 0, true).await;
+    assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
     first_link.write_all(b"z").await.unwrap();
     assert_eq!(first.read_u8().await.unwrap(), b'z');
-    let (checked, ()) = tokio::join!(client.recheck(), respond(&mut requests, 1, 1, true));
-    checked.unwrap();
+    tokio::join!(
+        client.check_access(false),
+        respond(&mut requests, 1, 1, true)
+    );
     timeout(Duration::from_secs(5), alice.connection().closed())
         .await
         .unwrap();
@@ -146,12 +169,19 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         respond(&mut requests, 1, 1, true)
     );
     assert!(result.is_err_and(|message| message.contains("unauthorized")));
-    // Removing the audience must also close an otherwise valid session.
-    let (synced, ()) = tokio::join!(client.synchronize(), respond(&mut requests, 1, 1, false));
-    synced.unwrap();
+    // The cached snapshot still permits Bob. Admission must discover the
+    // missed removal, reject his new connection and close his existing one.
+    let removed = ticket(&key, &id.endpoint_id_hex(), "bob");
+    let (result, ()) = tokio::join!(
+        IrohSession::connect(&dialer, addr.clone(), &removed, "cli"),
+        respond(&mut requests, 1, 1, false)
+    );
+    assert!(result.is_err_and(|message| message.contains("unauthorized")));
     timeout(Duration::from_secs(5), bob.connection().closed())
         .await
         .unwrap();
+    drop(events);
+    task.await.unwrap();
     server.shutdown().await;
     ep.close().await;
     dialer.close().await;

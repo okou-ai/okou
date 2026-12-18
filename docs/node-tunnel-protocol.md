@@ -42,8 +42,11 @@ advertised. The caller’s transport determines which presence source to check.
 Ably owns reconnects. A disconnect closes V3 sessions and blocks admission
 until attach and a successful generation-bound access read. Notifications
 carry no grants, credentials or operation payloads. The host reads revocation
-versions on attach, on `accessChanged`, and every 60 seconds while sessions
-are active. A failed synchronization closes the generation's sessions.
+versions on attach, on `accessChanged`, at each session admission and every
+60 seconds while sessions are active. A failed synchronization closes the
+generation's sessions and blocks admission. While attached, the host can
+regain readiness when a notification or the next periodic check triggers a
+successful read.
 
 The API signs `access_version` into V3 host tickets before handing them to the
 caller. It includes the registration generation, Control and Network counters
