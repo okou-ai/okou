@@ -1,5 +1,4 @@
-import type { createRunActivity } from "./run-activity.ts";
-import type { createLiveDiagnostics } from "../agent-context.ts";
+import type { createAgentActivity } from "./run-activity.ts";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
@@ -40,6 +39,8 @@ export type ThinkingIndicators =
       readonly messages: readonly ThinkingMessage[];
     };
 
+type AgentActivitySignals = ReturnType<typeof createAgentActivity>;
+
 /**
  * Message rendering and interaction signals owned by a chat thread.
  *
@@ -47,6 +48,7 @@ export type ThinkingIndicators =
  * source consumed by other features such as the composer.
  */
 export interface MessageListSignals {
+  readonly syncVisibleRows$: Command<void, []>;
   readonly refreshArtifactPreviews$: Command<void, []>;
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
@@ -54,8 +56,7 @@ export interface MessageListSignals {
   readonly sidebar: ThreadSidebarSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
-  readonly runActivity: ReturnType<typeof createRunActivity>;
-  readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
+  readonly agentActivity: AgentActivitySignals;
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
@@ -75,7 +76,6 @@ export interface MessageListSignals {
   readonly browserSessionSignals: BrowserSessionSignals;
   readonly subscribeBrowserSessions$: Command<void, [AbortSignal]>;
   readonly hasEvents$: Computed<Promise<boolean>>;
-  readonly thinkingIndicators$: Computed<Promise<ThinkingIndicators | null>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
   readonly runFinished$: Computed<Promise<boolean>>;
   readonly donePhrase$: Computed<Promise<string>>;
@@ -162,8 +162,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
-  readonly runActivity: ReturnType<typeof createRunActivity>;
-  readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
+  readonly agentActivity: AgentActivitySignals;
 
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
@@ -175,7 +174,6 @@ export interface ChatPanelSignals {
   readonly browserSessionSignals: BrowserSessionSignals;
   readonly browserPresence: BrowserPresenceSignals;
   readonly hasEvents$: Computed<Promise<boolean>>;
-  readonly thinkingIndicators$: Computed<Promise<ThinkingIndicators | null>>;
   readonly thinkingIndicatorsShown$: Computed<Promise<boolean>>;
   readonly runFinished$: Computed<Promise<boolean>>;
   /** Call on every transcript scroll; loads once scrolling settles near the top. */

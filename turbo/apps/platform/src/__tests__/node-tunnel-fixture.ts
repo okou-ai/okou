@@ -351,6 +351,7 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
   );
 
   return {
+    activeConnections: sockets.activeConnections,
     /** Closes every open session without a close handshake, as a crashed node does. */
     crash(): void {
       for (const url of urls) {

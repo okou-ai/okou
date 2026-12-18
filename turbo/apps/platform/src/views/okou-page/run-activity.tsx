@@ -1,5 +1,5 @@
 import type { RunActivity as ActivityData } from "@okouai/api-contracts/validators/run-diagnostics";
-import { useLoadable, useLastLoadable } from "ccstate-react";
+import { useGet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Circle,
@@ -26,13 +26,12 @@ import { ComputerIdentity } from "./computer-identity.tsx";
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
-  const current = useLastLoadable(thread.runActivity.current$);
-  const run = current.state === "hasData" ? current.data : null;
+  const run = useLastResolved(thread.agentActivity.current$);
   return run ? <ActivityPanel key={run.runId} run={run} /> : null;
 }
 
 type Activity = NonNullable<
-  Awaited<ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>>
+  Awaited<ReturnType<ChatPanelSignals["agentActivity"]["current$"]["read"]>>
 >;
 type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>
@@ -186,20 +185,12 @@ function ActivityTasks({
 }
 
 function useActivity(run: Activity) {
-  const frame = useLoadable(run.frame$);
-  const snapshot = frame.state === "hasData" ? frame.data : null;
-  const summary = useLastLoadable(run.panel$);
-  const panel = summary.state === "hasData" ? summary.data : undefined;
-  const directory = useLastLoadable(run.devices$);
-  const devices = directory.state === "hasData" ? directory.data : [];
-  const tasks = panel?.tasks ?? [];
-  const agents = snapshot?.subagents ?? [];
-  const resources = useLastLoadable(run.connectors$);
-  const connectors = resources.state === "hasData" ? resources.data : [];
+  const snapshot = useGet(run.frame$);
+  const panel = useGet(run.panel$);
   return {
-    tasks,
-    agents,
-    devices,
-    connectors,
+    tasks: panel?.tasks ?? [],
+    agents: snapshot?.subagents ?? [],
+    devices: useLastResolved(run.devices$) ?? [],
+    connectors: useLastResolved(run.connectors$) ?? [],
   };
 }

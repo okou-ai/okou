@@ -7,7 +7,6 @@ import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
-  type RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { SandboxClaim } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -16,17 +15,17 @@ import {
   connectNodeTunnelV3,
   type PureBrowserIrohDialer,
 } from "@okouai/core/node-tunnel/v3/client";
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
 import {
   createDeferredPromise,
-  type DeferredPromise,
   resetSignal,
-  setLoop,
+  throttleCommand,
 } from "./utils.ts";
 
+const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
@@ -65,6 +64,7 @@ async function readContext(
   };
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
+    signal.throwIfAborted();
     const stream = await session.openStream("svc:agent", { signal });
     if (progress || activity) {
       const writer = stream.writable.getWriter();
@@ -121,204 +121,159 @@ async function readContext(
   });
 }
 
-function createDiagnosticsFrames(target$: Computed<string | null>) {
-  type Frame = LiveRunDiagnostics | null;
-  const session$ = state<{
-    runId: string;
-    frame: Frame | Promise<Frame>;
-    pending?: DeferredPromise<Frame>;
-    activity: boolean;
-  } | null>(null);
-  const frame$ = computed((get) => {
-    const session = get(session$);
-    return session?.runId === get(target$) ? session.frame : undefined;
-  });
-  const begin$ = command(
-    ({ set }, runId: string, activity: boolean, signal: AbortSignal) => {
-      const first = createDeferredPromise<Frame>(signal);
-      set(session$, { runId, activity, frame: first.promise, pending: first });
-    },
-  );
-  const receiveFrame$ = command(
-    ({ get, set }, frame: Frame, signal: AbortSignal) => {
-      const session = get(session$);
-      if (signal.aborted || !session || session.runId !== get(target$)) {
-        return;
-      }
-      session.pending?.resolve(frame);
-      set(session$, {
-        runId: session.runId,
-        activity: session.activity,
-        frame,
-      });
-    },
-  );
-  return { session$, frame$, begin$, receiveFrame$ };
+interface AgentTarget {
+  readonly runId: string;
+  readonly activity: boolean;
 }
 
-async function connectLiveDiagnosticsOnce(
-  options: {
-    readonly openTicket: (
-      body: { readonly runId: string },
-      signal: AbortSignal,
-    ) => Promise<
-      | {
-          readonly status: 200;
-          readonly body: SandboxClaim;
-        }
-      | { readonly status: 400 | 403 | 404 | 409 | 503 }
-    >;
-    readonly readProgressFlag: () => Promise<boolean>;
-    readonly pureBrowserDialer: PureBrowserIrohDialer;
-    readonly runId: string;
-    readonly activity: boolean;
-    readonly update: (snapshot: LiveRunDiagnostics) => void;
-  },
-  signal: AbortSignal,
-): Promise<number> {
-  const response = await options.openTicket({ runId: options.runId }, signal);
-  signal.throwIfAborted();
-  if (response.status !== 200) {
-    return response.status;
-  }
-  const progress = await options.readProgressFlag();
-  signal.throwIfAborted();
-  await readContext(
-    {
-      issued: response.body,
-      pureBrowserDialer: options.pureBrowserDialer,
-      progress,
-      activity: options.activity,
-      update: options.update,
-    },
-    signal,
-  );
-  return 200;
+interface AgentSnapshot {
+  readonly runId: string;
+  readonly frame: LiveRunDiagnostics;
 }
 
-export function createLiveDiagnostics(
-  liveRunId$: Computed<string | null>,
-  savedActivity$: Computed<Promise<RunActivity | undefined>>,
+function createConnect(
+  target$: Computed<AgentTarget | null>,
+  latest$: State<AgentSnapshot | undefined>,
 ) {
-  const activityRunId$ = state<string | null>(null);
-  const target$ = computed((get) => {
-    return get(activityRunId$) ?? get(liveRunId$);
-  });
-  const { session$, frame$, begin$, receiveFrame$ } =
-    createDiagnosticsFrames(target$);
-  const popover$ = state(false);
-  const reset$ = resetSignal();
-  const close$ = command(({ get, set }) => {
-    set(popover$, false);
-    set(activityRunId$, null);
-    if (get(session$)) {
-      set(reset$);
-      set(session$, null);
-    }
-  });
-  const reconcile$ = command(({ get, set }) => {
-    const open = get(activityRunId$) || get(popover$);
-    const runId = get(target$);
-    if (!open || !runId) {
-      set(close$);
-      return;
-    }
-    const activity = get(activityRunId$) === runId;
-    const current = get(session$);
-    if (current?.runId === runId && current.activity === activity) {
-      return;
-    }
-    const signal = set(reset$);
-    set(begin$, runId, activity, signal);
-    let misses = 0;
-    setLoop(
-      async () => {
-        if (get(target$) !== runId) {
-          return true;
-        }
-        signal.throwIfAborted();
-        const [outcome] = await Promise.allSettled([
-          connectLiveDiagnosticsOnce(
-            {
-              openTicket: (body, abortSignal) => {
-                return accept(
-                  get(apiClient$)(nodeTunnelContract).openAgentContext({
-                    body,
-                    fetchOptions: { signal: abortSignal },
-                  }),
-                  [200, 400, 403, 404, 409, 503],
-                  abortSignal,
-                  { showErrorToast: false },
-                );
-              },
-              readProgressFlag: async () => {
-                return (await get(featureSwitches$))[
-                  FeatureSwitchKey.ChatRunActivity
-                ];
-              },
-              pureBrowserDialer: get(pureBrowserIrohDialer$),
-              runId,
-              activity,
-              update: (value) => {
-                if (!signal.aborted && get(target$) === runId) {
-                  misses = 0;
-                  set(receiveFrame$, value, signal);
-                }
-              },
-            },
-            signal,
-          ),
-        ]);
-        if (signal.aborted) {
-          return true;
-        }
-        // A closed activity stream no longer owns the panel while reconnecting.
-        if (activity) {
-          set(receiveFrame$, null, signal);
-        }
-        if (
-          ++misses >= 40 ||
-          (outcome.status === "fulfilled" &&
-            (outcome.value === 403 || outcome.value === 400))
-        ) {
-          set(receiveFrame$, null, signal);
-          return true;
-        }
-        return false;
-      },
-      1500,
-      signal,
-      { testIntervalMs: 1500 },
-    );
-  });
-  const syncRows$ = command(
-    ({ get, set }, runId: string | null, includesTail: boolean) => {
-      const session = get(session$);
-      if (
-        get(popover$) &&
-        (!includesTail || session?.runId !== get(liveRunId$))
-      ) {
-        set(popover$, false);
-      } else if (get(activityRunId$) === runId) {
+  const connect$ = command(
+    async (
+      { get, set },
+      { runId, activity }: AgentTarget,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      const response = await accept(
+        get(apiClient$)(nodeTunnelContract).openAgentContext({
+          body: { runId },
+          fetchOptions: { signal },
+        }),
+        [200, 400, 403, 404, 409, 503],
+        signal,
+        { showErrorToast: false },
+      );
+      signal.throwIfAborted();
+      if (response.status !== 200) {
         return;
       }
-      set(activityRunId$, runId);
-      set(reconcile$);
+      const progress = (await get(featureSwitches$))[
+        FeatureSwitchKey.ChatRunActivity
+      ];
+      signal.throwIfAborted();
+      await readContext(
+        {
+          issued: response.body,
+          pureBrowserDialer: get(pureBrowserIrohDialer$),
+          progress,
+          activity,
+          update: (frame) => {
+            if (!signal.aborted && get(target$)?.runId === runId) {
+              set(latest$, { runId, frame });
+            }
+          },
+        },
+        signal,
+      );
     },
   );
-  const openChange$ = command(({ set }, open: boolean) => {
-    set(popover$, open);
-    set(reconcile$);
+  return throttleCommand(connect$, CONNECTION_THROTTLE_MS, (target) => {
+    return target.runId;
   });
-  return {
-    syncRows$,
-    activityRunId$: computed((get) => {
-      return get(activityRunId$);
-    }),
-    liveRunId$,
-    savedActivity$,
-    frame$,
-    openChange$,
-    close$,
-  };
+}
+
+export function createAgentStream(
+  liveRunId$: Computed<string | null>,
+  activityRunId$: Computed<string | null>,
+  visible$: State<boolean | null>,
+) {
+  const openRun$ = state<string | null>(null);
+  const target$ = computed((get) => {
+    if (get(visible$) === false) {
+      return null;
+    }
+    const activity = get(activityRunId$);
+    const open = get(openRun$);
+    const runId = activity ?? (open === get(liveRunId$) ? open : null);
+    return runId ? { runId, activity: !!activity } : null;
+  });
+  const latest$ = state<AgentSnapshot | undefined>(undefined);
+  const frame$ = computed((get) => {
+    const latest = get(latest$);
+    return latest && latest.runId === get(target$)?.runId
+      ? latest.frame
+      : undefined;
+  });
+
+  const scheduled$ = createConnect(target$, latest$);
+  const reset$ = resetSignal();
+  const wake$ = state<(() => void) | undefined>(undefined);
+  const connection$ = state<AgentTarget | undefined>(undefined);
+  const sync$ = command(({ get, set }) => {
+    const target = get(target$);
+    const connection = get(connection$);
+    if (
+      connection &&
+      connection.runId === target?.runId &&
+      connection.activity === target.activity
+    ) {
+      return;
+    }
+    if (connection) {
+      set(reset$);
+      set(connection$, undefined);
+    }
+    if (get(latest$)?.runId !== target?.runId) {
+      set(latest$, undefined);
+    }
+    if (target) {
+      get(wake$)?.();
+    }
+  });
+
+  // Only a new demand can wake an idle subscription. No timer runs on disconnect.
+  const subscribe$ = command(async ({ get, set }, owner: AbortSignal) => {
+    owner.throwIfAborted();
+    owner.addEventListener(
+      "abort",
+      () => {
+        set(wake$, undefined);
+        set(connection$, undefined);
+        set(openRun$, null);
+        set(latest$, undefined);
+      },
+      { once: true },
+    );
+    while (!owner.aborted) {
+      const target = get(target$);
+      if (target) {
+        const signal = set(reset$, owner);
+        set(connection$, target);
+        // A transport failure ends this attempt. Only a change of target can
+        // bypass the wait for another visible-row sync.
+        await Promise.allSettled([set(scheduled$, target, signal)]);
+        owner.throwIfAborted();
+        if (signal.aborted) {
+          continue;
+        }
+        set(connection$, undefined);
+      }
+      const next = createDeferredPromise<void>(owner);
+      set(wake$, () => {
+        return next.resolve;
+      });
+      await next.promise;
+      owner.throwIfAborted();
+      set(wake$, undefined);
+    }
+  });
+  const syncRows$ = command(({ get, set }, includesTail: boolean) => {
+    if (!includesTail || get(openRun$) !== get(liveRunId$)) {
+      set(openRun$, null);
+    }
+    set(sync$);
+  });
+  const openChange$ = command(({ get, set }, open: boolean) => {
+    set(openRun$, open ? get(liveRunId$) : null);
+    set(sync$);
+  });
+  return { frame$, syncRows$, subscribe$, openChange$ };
 }
