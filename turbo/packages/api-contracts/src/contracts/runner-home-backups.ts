@@ -21,13 +21,11 @@ import {
 const sha256 = string().regex(/^[a-f0-9]{64}$/);
 const ownerId = string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const owner = { orgId: ownerId, userId: ownerId };
-const generation = {
+const sourceRunId = uuid();
+const request = {
   threadId: uuid(),
-  sourceRunId: uuid(),
   reuseKey: string().max(128),
   profile: string().min(1).max(64),
-};
-const processIdentity = {
   runnerId: uuid(),
   heartbeatGeneration: runnerHeartbeatGenerationSchema,
 };
@@ -36,8 +34,8 @@ const processIdentity = {
 // decided separately from access to the archived files.
 export const homeBackupScopeSchema = object({
   ...owner,
-  ...generation,
-  ...processIdentity,
+  ...request,
+  sourceRunId,
   runnerGroup: runnerGroupSchema,
 }).strict();
 
@@ -57,17 +55,18 @@ const grant = object({
   url: url(),
   headers: record(string(), string()),
 });
-const request = { ...generation, ...processIdentity };
 const body = discriminatedUnion("action", [
   object({
     action: literal("prepare"),
     ...request,
+    sourceRunId,
     kind: homeBackupKindSchema,
     parts: array(part).min(1).max(1000),
   }).strict(),
   object({
     action: literal("commit"),
     ...request,
+    sourceRunId,
     uploadToken: string().min(1).max(8192),
     partEtags: array(partEtag).min(1).max(1000),
   }).strict(),
@@ -99,7 +98,7 @@ export const runnerHomeBackupsContract = initContract().router({
         object({ action: literal("commit") }),
         object({
           action: literal("read"),
-          metadata: object({ sourceRunId: generation.sourceRunId }).strict(),
+          metadata: object({ sourceRunId }).strict(),
           ...grant.shape,
         }),
       ]),

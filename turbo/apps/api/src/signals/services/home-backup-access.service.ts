@@ -48,6 +48,7 @@ export const resolveHomeBackupScope$ = command(
               ),
           )
         : and(
+            eq(producer.lastRunId, input.sourceRunId),
             eq(runnerState.mode, "running"),
             ne(producer.runnerHostname, ""),
             eq(runnerState.runnerHostname, producer.runnerHostname),
@@ -70,7 +71,6 @@ export const resolveHomeBackupScope$ = command(
       .where(
         and(
           eq(chatThreads.id, input.threadId),
-          eq(producer.lastRunId, input.sourceRunId),
           eq(producer.runnerProfile, input.profile),
           eq(runnerState.runnerGroup, producer.runnerGroup),
           eq(runnerState.heartbeatGeneration, input.heartbeatGeneration),

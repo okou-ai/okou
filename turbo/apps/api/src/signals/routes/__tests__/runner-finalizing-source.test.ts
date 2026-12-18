@@ -1120,9 +1120,6 @@ describe("Independent finalizing resource dispatch", () => {
         largePrompt,
       );
       expect(fallbackDispatch.envelope.preferredHomeCheckout).toBeUndefined();
-      expect(fallbackDispatch.envelope.executionContext.predecessorRunId).toBe(
-        fixture.predecessor.runId,
-      );
       expect(fallbackDispatch.envelope.notAfter).toBe(
         firstPreferred.envelope.notAfter,
       );
@@ -1173,7 +1170,6 @@ describe("Independent finalizing resource dispatch", () => {
         runnerB.heartbeatGeneration,
       );
       expect(firstInNewThread.execution.isFirstRun).toBeTruthy();
-      expect(firstInNewThread.execution.predecessorRunId).toBeUndefined();
     },
   );
 });

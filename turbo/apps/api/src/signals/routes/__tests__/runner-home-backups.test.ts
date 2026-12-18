@@ -440,21 +440,22 @@ async function completedHome(entitled: EntitledChatActor) {
       threadId,
       prompt: "Continue the workspace",
     });
-    const execution = await owner.executionInput(next.runId);
-    const dispatch = runs.dispatchedRun(next.runId);
+    return readRequest(next.runId);
+  }
+
+  async function readRequest(id: string) {
+    const execution = await owner.executionInput(id);
+    const dispatch = runs.dispatchedRun(id);
     // A cold Runner only has its own dispatch, without the producer's local state.
-    const { predecessorRunId, reuseKey, subscriptionUsageIdentity } = execution;
-    if (!predecessorRunId || !reuseKey?.startsWith("thread:")) {
-      throw new Error(
-        "Missing predecessor or Thread key in successor dispatch",
-      );
+    const { reuseKey, subscriptionUsageIdentity } = execution;
+    if (!reuseKey?.startsWith("thread:")) {
+      throw new Error("Missing Thread key in dispatch");
     }
     return {
       action: "read",
       threadId: reuseKey.slice("thread:".length),
       profile: dispatch.profile,
       reuseKey,
-      sourceRunId: predecessorRunId,
       userId: subscriptionUsageIdentity.userId,
       orgId: subscriptionUsageIdentity.orgId,
       runnerId: dispatch.runnerId,
@@ -490,6 +491,7 @@ async function completedHome(entitled: EntitledChatActor) {
     producer,
     upload,
     startReader,
+    readRequest,
     completeReader,
     storage,
     sandboxToken,
@@ -573,11 +575,11 @@ describe("Runner Home backups", () => {
         throw new Error("Expected a download grant");
       }
       expect(home.storage.current()?.Metadata).toStrictEqual({
-        "source-run-id": read.sourceRunId,
+        "source-run-id": home.producer.sourceRunId,
         "backup-kind": "full",
       });
       expect(result.body.metadata).toStrictEqual({
-        sourceRunId: read.sourceRunId,
+        sourceRunId: home.producer.sourceRunId,
       });
       const ifMatch = home.storage.current()?.ETag;
       expect(ifMatch).toBeDefined();
@@ -592,7 +594,10 @@ describe("Runner Home backups", () => {
       await accept(access({ ...read, orgId: "org_other" }), [404]);
       await accept(access({ ...read, profile: "another-profile" }), [404]);
       await accept(access({ ...read, runnerId: home.prepare.runnerId }), [404]);
-      await accept(access({ ...read, sourceRunId: randomUUID() }), [404]);
+      await accept(
+        access({ ...read, reuseKey: `thread:${randomUUID()}` }),
+        [404],
+      );
       await accept(access({ ...read, runId: randomUUID() }), [404]);
       context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValueOnce(
         { data: [] },
@@ -660,7 +665,7 @@ describe("Runner Home backups", () => {
       const winner = await accept(access(read), [200]);
       expect(winner.body).toMatchObject({
         action: "read",
-        metadata: { sourceRunId: read.sourceRunId },
+        metadata: { sourceRunId: home.producer.sourceRunId },
       });
       await home.completeReader(read.runId);
       await accept(access(first.commit), [404]);
@@ -1160,15 +1165,13 @@ describe("Runner Home backups", () => {
         prompt: "Start a new workspace",
       });
       expect(threadId).toBe(home.prepare.threadId);
+      const firstRead = await home.readRequest(runId);
+      await accept(access(firstRead), [404]);
       const producer = await home.completeReader(runId);
       const replacement = await home.upload("full", producer);
       replacement.finish();
       const read = await home.startReader(producer);
       await accept(access(read), [404]);
-      await accept(
-        access({ ...read, sourceRunId: home.producer.sourceRunId }),
-        [404],
-      );
       expect(home.storage.downloads).toHaveLength(0);
 
       await accept(access(replacement.commit), [200]);
