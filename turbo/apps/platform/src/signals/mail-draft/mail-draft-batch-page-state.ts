@@ -1,66 +1,15 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { parseMailDraftBatchRefParams } from "@okouai/core/mail-draft-batch";
-import { command, computed, state } from "ccstate";
+import { computed } from "ccstate";
 
-import {
-  createMailDraftBatchCardSignalsRegistry,
-  type MailDraftBatchSignals,
-} from "../chat-page/mail-draft-batch.ts";
+import { createMailDraftBatchSignals } from "../chat-page/mail-draft-batch.ts";
 import { createMailDraftCardSignalsRegistry } from "../chat-page/mail-draft.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { hash$, searchParams$ } from "../route.ts";
 
-const mailDraftBatchPagePreparation$ = computed((get) => {
-  // The link names a stored batch; its members are read on navigation.
+export const mailDraftBatchPageSignals$ = computed((get) => {
   const batchId = parseMailDraftBatchRefParams(get(searchParams$), get(hash$));
   if (batchId === null) {
     return null;
   }
   const drafts = createMailDraftCardSignalsRegistry(undefined);
-  return {
-    batchId,
-    batches: createMailDraftBatchCardSignalsRegistry(undefined, drafts),
-  };
+  return createMailDraftBatchSignals(batchId, undefined, drafts);
 });
-
-const internalMailDraftBatchPageSignals$ = state<MailDraftBatchSignals | null>(
-  null,
-);
-
-export const mailDraftBatchPageSignals$ = computed((get) => {
-  return get(internalMailDraftBatchPageSignals$);
-});
-
-/** Navigation prepares one group and one shared per-draft registry, not writes. */
-export const prepareMailDraftBatchPage$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    set(internalMailDraftBatchPageSignals$, null);
-    const preparation = get(mailDraftBatchPagePreparation$);
-    if (!preparation) {
-      return;
-    }
-    const features = await get(featureSwitches$);
-    signal.throwIfAborted();
-    if (!features[FeatureSwitchKey.MailBatchSend]) {
-      return;
-    }
-    const signals = await set(
-      preparation.batches.resolve$,
-      preparation.batchId,
-      signal,
-    );
-    if (!signals) {
-      return;
-    }
-    set(internalMailDraftBatchPageSignals$, signals);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(internalMailDraftBatchPageSignals$) === signals) {
-          set(internalMailDraftBatchPageSignals$, null);
-        }
-      },
-      { once: true },
-    );
-  },
-);

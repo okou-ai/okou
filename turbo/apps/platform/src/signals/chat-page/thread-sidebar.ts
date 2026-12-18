@@ -51,7 +51,6 @@ import type {
   MailDraftBatchCardSignalsRegistry,
   MailDraftBatchSignals,
 } from "./mail-draft-batch.ts";
-import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
@@ -263,7 +262,7 @@ export type ThreadSidebarTarget =
       readonly type: "email-draft";
       readonly signals: MailDraftSignals;
       readonly fromMailList?: true;
-      readonly fromMailBatch?: MailDraftBatchDescriptor;
+      readonly fromMailBatchId?: string;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
   | { readonly type: "connectors" }
@@ -299,6 +298,11 @@ export interface ThreadSidebarSignals {
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
   readonly close$: Command<void, []>;
+  /** Delete an open mail draft and close this thread's sidebar if it is still active. */
+  readonly deleteMailDraft$: Command<
+    Promise<void>,
+    [MailDraftSignals, AbortSignal]
+  >;
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
   /**
@@ -469,7 +473,9 @@ function createThreadSidebarTargetSignals(
     const location = get(threadMailLocation$);
     if (location?.threadId === threadId && location.view === "batch") {
       const signals = registeredBatch(get(batches$), location.batchId);
-      return signals ? { type: "email-batch", signals } : null;
+      return signals && get(signals.memberDrafts$).length > 0
+        ? { type: "email-batch", signals }
+        : null;
     }
     if (location?.threadId === threadId && location.view === "detail") {
       const fromBatch =
@@ -479,7 +485,10 @@ function createThreadSidebarTargetSignals(
       // Wait for the batch read; a draft outside the batch never opens from it.
       if (
         location.fromBatchId !== undefined &&
-        !fromBatch?.mailDraftIds.includes(location.mailDraftId)
+        (!fromBatch ||
+          !get(fromBatch.memberDrafts$).some((draft) => {
+            return draft.mailDraftId === location.mailDraftId;
+          }))
       ) {
         return null;
       }
@@ -491,7 +500,7 @@ function createThreadSidebarTargetSignals(
             type: "email-draft",
             signals,
             ...(location.fromList ? { fromMailList: true } : {}),
-            ...(fromBatch ? { fromMailBatch: fromBatch } : {}),
+            ...(fromBatch ? { fromMailBatchId: fromBatch.batchId } : {}),
           }
         : null;
     }
@@ -526,11 +535,9 @@ function createThreadSidebarTargetSignals(
         if (!features[FeatureSwitchKey.MailBatchSend]) {
           return;
         }
-        const signals = await set(mailBatchRegistry.resolve$, batchId, signal);
-        if (signals && location.view === "batch") {
-          await set(signals.initializeSelection$, signal);
-          signal.throwIfAborted();
-        }
+        const signals = set(mailBatchRegistry.register$, batchId);
+        set(mailBatchRegistry.subscribe$, signal);
+        await set(signals.preparePanel$, signal);
       },
     ),
   };
@@ -590,6 +597,28 @@ function createCancelSidebarMailBatch(
       set(target.signals.cancel$);
     }
   });
+}
+
+function createSidebarMailCloseCommands(
+  threadId: string,
+  target$: Computed<ThreadSidebarTarget | null>,
+  dismiss$: Command<void, []>,
+) {
+  const close$ = command(({ set }) => {
+    set(dismiss$);
+    set(closeThreadMailLocation$, threadId);
+  });
+  const deleteMailDraft$ = command(
+    async ({ get, set }, draft: MailDraftSignals, signal: AbortSignal) => {
+      await set(draft.delete$, signal);
+      signal.throwIfAborted();
+      const target = get(target$);
+      if (target?.type === "email-draft" && target.signals === draft) {
+        set(close$);
+      }
+    },
+  );
+  return { close$, deleteMailDraft$ };
 }
 
 export function createThreadSidebarSignals(
@@ -691,10 +720,7 @@ export function createThreadSidebarSignals(
     openCatalogArtifact$,
     openAttachment$,
     refreshPreviewSessions$,
-    close$: command(({ set }) => {
-      set(dismiss$);
-      set(closeThreadMailLocation$, threadId);
-    }),
+    ...createSidebarMailCloseCommands(threadId, targets.target$, dismiss$),
     dismiss$,
     animateEntry$: computed((get) => {
       const location = get(threadMailLocation$);

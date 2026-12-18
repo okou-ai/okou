@@ -1,7 +1,3 @@
-import type {
-  MailDraftBatchMember,
-  StoredMailDraftBatch,
-} from "@okouai/api-contracts/contracts/mail";
 import {
   MAIL_DRAFT_BATCH_PATH,
   parseMailDraftBatchRefParams,
@@ -13,31 +9,6 @@ export interface MailDraftBatchLink {
   readonly batchId: string;
   readonly originalUrl: string;
   readonly href: string;
-}
-
-export interface MailDraftBatchDescriptor extends MailDraftBatchLink {
-  readonly title: string;
-  readonly mailDraftIds: readonly string[];
-  /** Each member's provider and status as of the batch read, in order. */
-  readonly members: readonly MailDraftBatchMember[];
-}
-
-export function mailDraftBatchDescriptor(
-  batchId: string,
-  batch: StoredMailDraftBatch,
-  originalUrl: string,
-  href: string,
-): MailDraftBatchDescriptor {
-  return {
-    batchId,
-    title: batch.title,
-    mailDraftIds: batch.drafts.map((member) => {
-      return member.mailDraftId;
-    }),
-    members: batch.drafts,
-    originalUrl,
-    href,
-  };
 }
 
 export function parseMailDraftBatchUrl(

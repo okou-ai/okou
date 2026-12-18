@@ -41,7 +41,6 @@ import { BrowserPresence } from "./browser-presence.tsx";
 import { MailDraftPanel } from "./mail-draft-panel.tsx";
 import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
 import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
-import type { MailDraftBatchDescriptor } from "../../signals/chat-page/mail-draft-batch-url.ts";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
 import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
@@ -464,12 +463,12 @@ function ThreadMailDraftPanel({
   thread,
   signals,
   fromMailList,
-  fromMailBatch,
+  fromMailBatchId,
 }: {
   readonly thread: ChatPanelSignals;
   readonly signals: MailDraftSignals;
   readonly fromMailList?: true;
-  readonly fromMailBatch?: MailDraftBatchDescriptor;
+  readonly fromMailBatchId?: string;
 }) {
   const closeDraft = useSet(closeThreadMailDraft$);
   const close = () => {
@@ -477,8 +476,14 @@ function ThreadMailDraftPanel({
   };
   const backLinkRef = useSet(thread.mail.backLinkRef$);
   const { t } = useTranslation();
-  if (!fromMailList && !fromMailBatch) {
-    return <MailDraftPanel signals={signals} onClose={close} />;
+  if (!fromMailList && !fromMailBatchId) {
+    return (
+      <MailDraftPanel
+        signals={signals}
+        onClose={close}
+        deleteDraft$={thread.sidebar.deleteMailDraft$}
+      />
+    );
   }
   return (
     <div className="flex h-full w-full min-h-0 min-w-0 flex-col bg-background">
@@ -487,8 +492,8 @@ function ThreadMailDraftPanel({
           ref={backLinkRef}
           thread={thread}
           destination={
-            fromMailBatch
-              ? { view: "batch", batch: fromMailBatch }
+            fromMailBatchId
+              ? { view: "batch", batchId: fromMailBatchId }
               : { view: "list" }
           }
           className={buttonVariants({ variant: "quiet", size: "sm" })}
@@ -515,6 +520,7 @@ function ThreadMailDraftPanel({
         <MailDraftPanel
           signals={signals}
           onClose={close}
+          deleteDraft$={thread.sidebar.deleteMailDraft$}
           showCloseButton={false}
         />
       </div>
@@ -619,7 +625,7 @@ export function ThreadSidebarSlot({
   const features = useLoadable(featureSwitches$);
   if (
     (target.type === "email-batch" ||
-      (target.type === "email-draft" && target.fromMailBatch)) &&
+      (target.type === "email-draft" && target.fromMailBatchId)) &&
     (features.state !== "hasData" ||
       !features.data[FeatureSwitchKey.MailBatchSend])
   ) {
@@ -659,7 +665,7 @@ export function ThreadSidebarSlot({
           thread={thread}
           signals={target.signals}
           fromMailList={target.fromMailList}
-          fromMailBatch={target.fromMailBatch}
+          fromMailBatchId={target.fromMailBatchId}
         />
       );
     }

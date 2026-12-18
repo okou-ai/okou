@@ -31,10 +31,8 @@ import {
 } from "./thread-mail-location.ts";
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
-type SelectableThreadMailSummary = ThreadMailSummary & {
-  readonly ready?: boolean;
-};
 export type ThreadMailAction = "send" | "delete";
+
 export interface MailSelectionItem {
   readonly provider?: string | null;
   readonly draft?: { readonly provider: string } | null;
@@ -43,9 +41,11 @@ export interface MailSelectionItem {
   readonly ready?: boolean;
   readonly discardable?: boolean;
 }
+
 export type MailSource<Row extends MailSelectionItem> = Computed<
   Promise<readonly Row[]>
 >;
+
 export interface MailResult {
   readonly succeeded: number;
   readonly queued: number;
@@ -54,11 +54,10 @@ export interface MailResult {
   readonly skipped: number;
   readonly notStarted: number;
 }
+
 export interface MailConfirmation<Row extends MailSelectionItem> {
   readonly action: ThreadMailAction;
   readonly mails: readonly Row[];
-  readonly confirmed: boolean;
-  readonly approval$?: Computed<GmailReview | null>;
 }
 
 function isReadyMail(mail: MailSelectionItem): boolean {
@@ -76,14 +75,19 @@ function isActionableMail(
 
 type ReadyMails = readonly Pick<MailSelectionItem, "mailDraftId">[];
 
-export function createMailSelectionSignals<Row extends MailSelectionItem>(
-  mails$: MailSource<Row>,
-  filteredDrafts$: Computed<ReadyMails | Promise<ReadyMails>>,
-  pending$: State<MailConfirmation<Row> | null>,
+export interface MailBulkSelectionAdapter<Row extends MailSelectionItem> {
+  readonly mails$: MailSource<Row>;
+  readonly readSelectedIds$: Command<Promise<readonly string[]>, [AbortSignal]>;
+  readonly deselectIds$: Command<void, [readonly string[]]>;
+}
+
+function createThreadMailSelectionSignals(
+  mails$: MailSource<ThreadMailSummary>,
+  filteredDrafts$: Computed<Promise<readonly ThreadMailSummary[]>>,
+  pending$: State<MailConfirmation<ThreadMailSummary> | null>,
   result$: State<MailResult | null>,
-  initialSelection: ReadonlySet<string> = new Set(),
 ) {
-  const selected$ = state(initialSelection);
+  const selected$ = state<ReadonlySet<string>>(new Set());
   const selectedMails$ = computed(async (get) => {
     const mails = get(mails$);
     const selected = get(selected$);
@@ -126,6 +130,22 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
       set(result$, null);
     },
   );
+  const readSelectedIds$ = command(
+    ({ get }, signal: AbortSignal): Promise<readonly string[]> => {
+      signal.throwIfAborted();
+      return Promise.resolve([...get(selected$)]);
+    },
+  );
+  const deselectIds$ = command(({ get, set }, ids: readonly string[]) => {
+    if (ids.length === 0) {
+      return;
+    }
+    const next = new Set(get(selected$));
+    for (const id of ids) {
+      next.delete(id);
+    }
+    set(selected$, next);
+  });
   return {
     mails$,
     selected$,
@@ -133,6 +153,11 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
     selectedDrafts$,
     select$,
     selectAll$,
+    adapter: {
+      mails$,
+      readSelectedIds$,
+      deselectIds$,
+    } satisfies MailBulkSelectionAdapter<ThreadMailSummary>,
   };
 }
 
@@ -227,8 +252,8 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
   pending$,
   result$,
 }: {
-  readonly selection: ReturnType<typeof createMailSelectionSignals<Row>>;
-  readonly refresh$: Command<void, []>;
+  readonly selection: MailBulkSelectionAdapter<Row>;
+  readonly refresh$: Command<void, [AbortSignal]>;
   readonly pending$: State<MailConfirmation<Row> | null>;
   readonly result$: State<MailResult | null>;
 }) {
@@ -236,14 +261,14 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
     async (
       { get, set },
       args: {
-        readonly confirmed: MailConfirmation<Row>;
+        readonly target: MailConfirmation<Row>;
         readonly drafts: readonly MailDraftSignals[];
         readonly counters: MutableMailCounters;
-        readonly retire: () => void;
       },
+      ownerSignal: AbortSignal,
       signal: AbortSignal,
-    ) => {
-      const { confirmed, drafts, counters, retire } = args;
+    ): Promise<void> => {
+      const { target, drafts, counters } = args;
       const activeDrafts = drafts.filter((draft) => {
         if (set(draft.beginBatchSend$)) {
           return true;
@@ -252,8 +277,7 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
         return false;
       });
       if (activeDrafts.length === 0) {
-        signal.removeEventListener("abort", retire);
-        if (get(pending$) === confirmed) {
+        if (get(pending$) === target) {
           set(result$, { ...counters });
           set(pending$, null);
         }
@@ -282,7 +306,6 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
       ]);
       signal.throwIfAborted();
       signal.removeEventListener("abort", markInterrupted);
-      signal.removeEventListener("abort", retire);
       if (write.status === "rejected") {
         const error: unknown = write.reason;
         const confirmedRejected = isConfirmedBatchRejection(error);
@@ -299,7 +322,7 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
             counters.awaitingConfirmation += 1;
           }
         }
-        if (get(pending$) === confirmed) {
+        if (get(pending$) === target) {
           set(result$, { ...counters });
           set(pending$, null);
         }
@@ -311,7 +334,7 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
         }),
       );
       let stoppedByRateLimit = false;
-      const nextSelected = new Set(get(selection.selected$));
+      const toDeselect: string[] = [];
       for (const draft of activeDrafts) {
         const item = byId.get(draft.mailDraftId.toLowerCase()) ?? {
           mailDraftId: draft.mailDraftId,
@@ -323,48 +346,23 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
         );
         stoppedByRateLimit ||= recorded.stoppedByRateLimit;
         if (!recorded.keepSelected) {
-          nextSelected.delete(draft.mailDraftId);
+          toDeselect.push(draft.mailDraftId);
         }
       }
-      if (get(pending$) === confirmed) {
-        set(selection.selected$, nextSelected);
+      if (get(pending$) === target) {
+        set(selection.deselectIds$, toDeselect);
         set(result$, { ...counters });
         set(pending$, null);
         // Queued drafts refresh from the API via Ably `mailDraftChanged`.
+        // Run synchronously in the same tick as `applyBatchSendItem$` so
+        // `reviewReader.versions` matches the bumped `reloadVersion$` before
+        // rows re-evaluate.
         if (!stoppedByRateLimit && counters.queued === 0) {
-          set(refresh$);
+          set(refresh$, ownerSignal);
         }
       }
     },
   );
-}
-
-function createMailDispatch<Row extends MailSelectionItem>(
-  pending: MailConfirmation<Row>,
-) {
-  const active$ = state<MailDraftSignals | null>(null);
-  const confirmed = {
-    ...pending,
-    confirmed: true,
-    approval$: computed((read) => {
-      const active = read(active$);
-      return active ? read(active.approval$) : null;
-    }),
-  };
-  const counters: MutableMailCounters = {
-    succeeded: 0,
-    queued: 0,
-    failed: 0,
-    awaitingConfirmation: 0,
-    skipped: 0,
-    notStarted: 0,
-  };
-  const hasGmail =
-    pending.action === "send" &&
-    pending.mails.some((mail) => {
-      return (mail.provider ?? mail.draft?.provider) === "gmail";
-    });
-  return { active$, confirmed, counters, hasGmail };
 }
 
 const registerBatchDrafts$ = command(
@@ -388,139 +386,177 @@ const registerBatchDrafts$ = command(
   },
 );
 
+function createSequentialBulkCommand<Row extends MailSelectionItem>({
+  selection,
+  pending$,
+  activeDraft$,
+  result$,
+  remember$,
+}: {
+  readonly selection: MailBulkSelectionAdapter<Row>;
+  readonly pending$: State<MailConfirmation<Row> | null>;
+  readonly activeDraft$: State<MailDraftSignals | null>;
+  readonly result$: State<MailResult | null>;
+  readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
+}) {
+  return command(
+    async (
+      { get, set },
+      args: {
+        readonly target: MailConfirmation<Row>;
+        readonly drafts: readonly MailDraftSignals[];
+        readonly counters: MutableMailCounters;
+        readonly review: boolean;
+      },
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const { target, drafts, counters, review } = args;
+      const publishResult = () => {
+        if (get(pending$) === target && !signal.aborted) {
+          set(result$, { ...counters });
+        }
+      };
+      let nextIndex = 0;
+      let stopDispatch = false;
+      let stoppedByRateLimit = false;
+      const canDispatch = () => {
+        return !stopDispatch && !signal.aborted && get(pending$) === target;
+      };
+      while (canDispatch() && nextIndex < drafts.length) {
+        if (review && remember$) {
+          await set(remember$, drafts.slice(nextIndex), signal);
+          signal.throwIfAborted();
+          if (!canDispatch()) {
+            return false;
+          }
+        }
+        const draft = drafts[nextIndex++]!;
+        set(activeDraft$, draft);
+        const [step] = await Promise.allSettled([
+          set(
+            draft.mutate$,
+            { action: target.action, canProceed: canDispatch },
+            signal,
+          ),
+        ]);
+        signal.throwIfAborted();
+        if (step.status === "rejected") {
+          if (get(pending$) === target) {
+            set(pending$, null);
+          }
+          throw step.reason;
+        }
+        if (get(pending$) !== target) {
+          return false;
+        }
+        const recorded = recordBulkOutcome(counters, step.value);
+        stopDispatch ||= recorded.stopDispatch;
+        stoppedByRateLimit ||= recorded.stoppedByRateLimit;
+        if (!recorded.keepSelected) {
+          set(selection.deselectIds$, [draft.mailDraftId]);
+        }
+        publishResult();
+      }
+      if (get(pending$) === target) {
+        if (nextIndex < drafts.length) {
+          counters.notStarted += drafts.length - nextIndex;
+          publishResult();
+        }
+        set(pending$, null);
+        // Do not trigger an immediate full-batch GET reload storm right after a 429.
+        return !stoppedByRateLimit;
+      }
+      return false;
+    },
+  );
+}
+
 function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   readonly registry: MailDraftCardSignalsRegistry;
-  readonly selection: ReturnType<typeof createMailSelectionSignals<Row>>;
-  readonly refresh$: Command<void, []>;
+  readonly selection: MailBulkSelectionAdapter<Row>;
+  readonly refresh$: Command<void, [AbortSignal]>;
   readonly pending$: State<MailConfirmation<Row> | null>;
+  readonly activeDraft$: State<MailDraftSignals | null>;
   readonly result$: State<MailResult | null>;
   readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
   readonly resetOperation$: ReturnType<typeof resetSignal>;
 }) {
-  const {
-    registry,
-    selection,
-    refresh$,
-    pending$,
-    result$,
-    resetOperation$,
-    remember$,
-  } = options;
+  const { registry, refresh$, pending$, activeDraft$, resetOperation$ } =
+    options;
   const runServerBatchSend$ = createServerBatchSendCommand(options);
+  const runSequential$ = createSequentialBulkCommand(options);
+  let running = false;
+
   return command(async ({ get, set }, ownerSignal: AbortSignal) => {
-    const pending = get(pending$);
-    if (!pending || pending.confirmed) {
+    const target = get(pending$);
+    if (!target || running) {
       return;
     }
     const signal = set(resetOperation$, ownerSignal);
     signal.throwIfAborted();
-    const { active$, confirmed, counters, hasGmail } =
-      createMailDispatch(pending);
-    set(pending$, confirmed);
+    running = true;
+    const counters: MutableMailCounters = {
+      succeeded: 0,
+      queued: 0,
+      failed: 0,
+      awaitingConfirmation: 0,
+      skipped: 0,
+      notStarted: 0,
+    };
+    const hasGmail =
+      target.action === "send" &&
+      target.mails.some((mail) => {
+        return (mail.provider ?? mail.draft?.provider) === "gmail";
+      });
     const retire = () => {
-      if (get(pending$) === confirmed) {
+      running = false;
+      set(activeDraft$, null);
+      if (get(pending$) === target) {
         set(pending$, null);
       }
     };
     signal.addEventListener("abort", retire, { once: true });
+
     const drafts = set(
       registerBatchDrafts$,
       registry,
-      pending.mails,
+      target.mails,
       ownerSignal,
     );
     const review =
       hasGmail &&
       (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
     signal.throwIfAborted();
-    if (pending.action === "send" && !review) {
-      await set(
-        runServerBatchSend$,
-        { confirmed, drafts, counters, retire },
-        signal,
-      );
-      return;
-    }
-    const publishResult = () => {
-      if (get(pending$) === confirmed && !signal.aborted) {
-        set(result$, { ...counters });
-      }
-    };
-    let nextIndex = 0;
-    let stopDispatch = false;
-    let stoppedByRateLimit = false;
-    const canDispatch = () => {
-      return !stopDispatch && !signal.aborted && get(pending$) === confirmed;
-    };
-    const worker = async () => {
-      while (canDispatch() && nextIndex < drafts.length) {
-        if (review && remember$) {
-          await set(remember$, drafts.slice(nextIndex), signal);
-          signal.throwIfAborted();
-          if (!canDispatch()) {
-            return;
-          }
-        }
-        const draft = drafts[nextIndex++]!;
-        set(active$, draft);
-        const [step] = await Promise.allSettled([
-          set(
-            draft.mutate$,
-            { action: pending.action, canProceed: canDispatch },
+
+    const [settled] = await Promise.allSettled([
+      target.action === "send" && !review
+        ? set(
+            runServerBatchSend$,
+            { target, drafts, counters },
+            ownerSignal,
             signal,
-          ),
-        ]);
-        if (step.status === "rejected") {
-          stopDispatch = true;
-          throw step.reason;
-        }
-        signal.throwIfAborted();
-        if (get(pending$) !== confirmed) {
-          return;
-        }
-        const recorded = recordBulkOutcome(counters, step.value);
-        stopDispatch ||= recorded.stopDispatch;
-        stoppedByRateLimit ||= recorded.stoppedByRateLimit;
-        if (!recorded.keepSelected) {
-          const next = new Set(get(selection.selected$));
-          next.delete(draft.mailDraftId);
-          set(selection.selected$, next);
-        }
-        publishResult();
-      }
-    };
-    const settled = await Promise.allSettled([worker()]);
+          )
+        : set(runSequential$, { target, drafts, counters, review }, signal),
+    ]);
     signal.removeEventListener("abort", retire);
+    running = false;
+    set(activeDraft$, null);
     if (signal.aborted) {
       signal.throwIfAborted();
     }
-    const unexpected = settled.find((item) => {
-      return item.status === "rejected";
-    });
-    if (unexpected && unexpected.status === "rejected") {
-      if (get(pending$) === confirmed) {
-        set(pending$, null);
-      }
-      throw unexpected.reason;
+    if (settled.status === "rejected") {
+      throw settled.reason;
     }
-    if (get(pending$) === confirmed) {
-      if (nextIndex < drafts.length) {
-        counters.notStarted += drafts.length - nextIndex;
-        publishResult();
-      }
-      set(pending$, null);
-      // Do not trigger an immediate full-batch GET reload storm right after a 429.
-      if (!stoppedByRateLimit) {
-        set(refresh$);
-      }
+    if (settled.value === true) {
+      set(refresh$, ownerSignal);
     }
   });
 }
 
 export function createMailBulkSignals<Row extends MailSelectionItem>(
   registry: MailDraftCardSignalsRegistry,
-  selection: ReturnType<typeof createMailSelectionSignals<Row>>,
-  refresh$: Command<void, []>,
+  selection: MailBulkSelectionAdapter<Row>,
+  refresh$: Command<void, [AbortSignal]>,
   pending$: State<MailConfirmation<Row> | null>,
   {
     result$,
@@ -531,6 +567,12 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
   },
 ) {
   const resetOperation$ = resetSignal();
+  const activeDraft$ = state<MailDraftSignals | null>(null);
+  const approval$ = computed((get): GmailReview | null => {
+    const active = get(activeDraft$);
+    return active ? get(active.approval$) : null;
+  });
+
   const prepareMails$ = command(
     async (
       { get, set },
@@ -551,20 +593,23 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
         );
       });
       if (get(pending$) === null && mails.length > 0) {
-        set(pending$, { action, mails, confirmed: false });
+        set(pending$, { action, mails });
         set(result$, null);
       }
     },
   );
   const prepare$ = command(
-    async ({ get, set }, action: ThreadMailAction, signal: AbortSignal) => {
-      await set(prepareMails$, action, [...get(selection.selected$)], signal);
+    async ({ set }, action: ThreadMailAction, signal: AbortSignal) => {
+      const ids = await set(selection.readSelectedIds$, signal);
+      signal.throwIfAborted();
+      await set(prepareMails$, action, ids, signal);
     },
   );
   const cancel$ = command(({ set }) => {
     // Cancellation retires the queue, not the provider write. A request already
     // in flight keeps its shared unknown/readback-required state.
     set(resetOperation$);
+    set(activeDraft$, null);
     set(pending$, null);
   });
   const confirm$ = createMailBulkConfirmCommand({
@@ -573,6 +618,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     selection,
     refresh$,
     pending$,
+    activeDraft$,
     result$,
     resetOperation$,
   });
@@ -581,6 +627,10 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     prepareMails$,
     cancel$,
     confirm$,
+    approval$,
+    activeDraft$: computed((get) => {
+      return get(activeDraft$);
+    }),
     pending$: computed((get) => {
       return get(pending$);
     }),
@@ -663,81 +713,27 @@ function createMailLocationSignals(threadId: string) {
 
 function createThreadMailSourceSignals(
   threadId: string,
-  registry: MailDraftCardSignalsRegistry,
   latestRunFinish$: Computed<Promise<string | undefined>>,
   open$: Computed<boolean>,
 ) {
   const reloadVersion$ = state(0);
-  const listedMails$ = computed(async (get) => {
-    get(reloadVersion$);
-    get(open$);
-    // Refresh for new links and completed runs, including links outside the
-    // currently rendered transcript window.
-    get(registry.values$);
-    const latestRunFinish = get(latestRunFinish$);
-    const client = get(apiClient$)(mailContract);
-    await latestRunFinish;
-    const response = await accept(
-      client.listThreadMail({ params: { threadId } }),
-      [200],
-    );
-    return response.body.mails;
-  });
   const mails$ = computed(
-    async (get): Promise<SelectableThreadMailSummary[]> => {
-      const listed = get(listedMails$);
-      const reads = get(registry.values$).map((signals) => {
-        return {
-          id: signals.mailDraftId,
-          draft: get(signals.draft$),
-          ready: get(signals.ready$),
-        };
-      });
-      const snapshots = await Promise.all(
-        reads.map(async ({ id, draft, ready }) => {
-          const [draftResult, readyResult] = await Promise.allSettled([
-            draft,
-            ready,
-          ] as const);
-          return { id, draftResult, readyResult };
+    async (get): Promise<readonly ThreadMailSummary[]> => {
+      get(reloadVersion$);
+      get(open$);
+      const latestRunFinish = get(latestRunFinish$);
+      const client = get(apiClient$)(mailContract);
+      await latestRunFinish;
+      const response = await accept(
+        client.listThreadMail({
+          params: { threadId },
         }),
+        [200],
       );
-      const byId = new Map(
-        snapshots.map((snapshot) => {
-          return [snapshot.id, snapshot];
-        }),
-      );
-      return (await listed).flatMap((mail): SelectableThreadMailSummary[] => {
-        const snapshot = byId.get(mail.mailDraftId);
-        if (!snapshot) {
-          return [mail];
-        }
-        const draft =
-          snapshot.draftResult.status === "fulfilled"
-            ? snapshot.draftResult.value
-            : undefined;
-        if (draft === null || draft?.status === "deleted") {
-          return [];
-        }
-        return [
-          {
-            ...mail,
-            ...(draft
-              ? {
-                  status: draft.status,
-                  subject: draft.subject,
-                  from: draft.from,
-                }
-              : {}),
-            ready:
-              snapshot.readyResult.status === "fulfilled" &&
-              snapshot.readyResult.value,
-          },
-        ];
-      });
+      return response.body.mails;
     },
   );
-  const refresh$ = command(({ set }) => {
+  const refresh$ = command(({ set }, _signal?: AbortSignal) => {
     set(reloadVersion$, (version) => {
       return version + 1;
     });
@@ -751,13 +747,10 @@ export function createThreadMailSignals(
   latestRunFinish$: Computed<Promise<string | undefined>>,
 ) {
   const location = createMailLocationSignals(threadId);
-  const pending$ = state<MailConfirmation<SelectableThreadMailSummary> | null>(
-    null,
-  );
+  const pending$ = state<MailConfirmation<ThreadMailSummary> | null>(null);
   const result$ = state<MailResult | null>(null);
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
-    registry,
     latestRunFinish$,
     location.open$,
   );
@@ -787,32 +780,38 @@ export function createThreadMailSignals(
   );
   const prepareLocation$ = command(
     async ({ get, set }, signal: AbortSignal) => {
-      const location = get(threadMailLocation$);
-      if (location?.threadId !== threadId || location.view !== "detail") {
+      const current = get(threadMailLocation$);
+      if (current?.threadId !== threadId || current.view !== "detail") {
         return;
       }
-      if (location.fromBatchId !== undefined) {
+      if (current.fromBatchId !== undefined) {
         const features = await get(featureSwitches$);
         signal.throwIfAborted();
         if (!features[FeatureSwitchKey.MailBatchSend]) {
           return;
         }
       }
-      set(prepareDraft$, location.mailDraftId, signal);
+      set(prepareDraft$, current.mailDraftId, signal);
     },
   );
   const filteredDrafts$ = computed(async (get) => {
     return (await get(filtered$)).filter(isReadyMail);
   });
-  const selection = createMailSelectionSignals(
+  const selection = createThreadMailSelectionSignals(
     mails$,
     filteredDrafts$,
     pending$,
     result$,
   );
-  const bulk = createMailBulkSignals(registry, selection, refresh$, pending$, {
-    result$,
-  });
+  const bulk = createMailBulkSignals(
+    registry,
+    selection.adapter,
+    refresh$,
+    pending$,
+    {
+      result$,
+    },
+  );
   const menuAnchor$ = state<HTMLElement | null>(null);
   return {
     ...location,
@@ -833,13 +832,16 @@ export function createThreadMailSignals(
         );
       }),
     ),
-
     prepareDraft$,
     prepareLocation$,
     refresh$,
     filtered$,
     filteredDrafts$,
-    ...selection,
+    mails$: selection.mails$,
+    selectedMails$: selection.selectedMails$,
+    selectedDrafts$: selection.selectedDrafts$,
+    select$: selection.select$,
+    selectAll$: selection.selectAll$,
     selected$: computed((get) => {
       return get(selection.selected$);
     }),

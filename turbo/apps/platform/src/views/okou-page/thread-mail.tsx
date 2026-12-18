@@ -641,7 +641,7 @@ function ThreadMailConfirmation({
                 )}
           </DialogDescription>
         </DialogHeader>
-        {pending?.approval$ && <GmailSendReview review$={pending.approval$} />}
+        <GmailSendReview review$={thread.mail.approval$} />
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={cancel}>
             {t(($) => {
