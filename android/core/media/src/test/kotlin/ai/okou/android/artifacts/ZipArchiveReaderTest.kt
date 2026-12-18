@@ -470,7 +470,8 @@ class ZipArchiveReaderTest {
         assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("Makefile"))
         assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("README"))
         assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("LICENSE"))
-        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("archive.tar"))
+        assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry("archive.tar"))
+        assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("archive.7z"))
         assertEquals(ZipEntryKind.Other, ZipArchiveReader.classifyEntry("binaryblob"))
 
         assertEquals("text/markdown", ZipArchiveReader.mimeTypeForEntry("README.md"))

@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
+import java.util.Random
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertArrayEquals
@@ -708,7 +709,8 @@ class TarArchiveReaderTest {
         )
 
         // A normal-ratio (incompressible) tarball exceeding the stream cap reports Oversized.
-        val noisy = ByteArray(256 * 1024) { i -> ((i * 73 + (i ushr 3) * 31) and 0xFF).toByte() }
+        val noisy = ByteArray(256 * 1024)
+        Random(42L).nextBytes(noisy)
         val bigNormalTarGz =
             writeFile(
                 "big-normal.tar.gz",
