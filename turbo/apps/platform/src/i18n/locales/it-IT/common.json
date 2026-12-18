@@ -1876,6 +1876,7 @@
       "defaultTitle": "Azione richiesta",
       "loadFailed": "Impossibile caricare questa richiesta.",
       "nextQuestion": "Domanda successiva",
+      "no": "No",
       "notifyApproval": "Invia l’approvazione salvata alla chat",
       "notifyRefusal": "Invia il rifiuto salvato alla chat",
       "openConversation": "Apri conversazione",
@@ -1883,6 +1884,7 @@
       "selectPlaceholder": "Seleziona un'opzione",
       "skip": "Salta",
       "skipForm": "Salta questo modulo",
+      "skipped": "Saltata",
       "submit": "Invia",
       "submitFailed": "Impossibile inviare la risposta. Riprova.",
       "submitted": "Risposta inviata",
@@ -1904,7 +1906,8 @@
         "minNumber": "Deve essere almeno {{min}}",
         "required": "Questo campo è obbligatorio",
         "selectAtLeastOne": "Seleziona almeno un'opzione"
-      }
+      },
+      "yes": "Sì"
     },
     "errors": {
       "genericTitle": "Non è stato possibile completare questa esecuzione",

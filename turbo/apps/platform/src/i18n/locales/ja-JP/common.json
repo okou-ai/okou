@@ -1849,6 +1849,7 @@
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "nextQuestion": "次の質問",
+      "no": "いいえ",
       "notifyApproval": "保存済みの承認をチャットに送信",
       "notifyRefusal": "保存済みの拒否をチャットに送信",
       "openConversation": "会話を開く",
@@ -1856,6 +1857,7 @@
       "selectPlaceholder": "オプションを選択",
       "skip": "スキップ",
       "skipForm": "このフォームをスキップ",
+      "skipped": "スキップ済み",
       "submit": "送信",
       "submitFailed": "回答を送信できませんでした。もう一度お試しください。",
       "submitted": "回答を送信しました",
@@ -1877,7 +1879,8 @@
         "minNumber": "{{min}} 以上にしてください",
         "required": "この項目は必須です",
         "selectAtLeastOne": "1つ以上選択してください"
-      }
+      },
+      "yes": "はい"
     },
     "errors": {
       "genericTitle": "この実行を完了できませんでした",

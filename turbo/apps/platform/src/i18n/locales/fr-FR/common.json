@@ -1876,6 +1876,7 @@
       "defaultTitle": "Action requise",
       "loadFailed": "Impossible de charger cette demande.",
       "nextQuestion": "Question suivante",
+      "no": "Non",
       "notifyApproval": "Envoyer l’accord enregistré dans la discussion",
       "notifyRefusal": "Envoyer le refus enregistré dans la discussion",
       "openConversation": "Ouvrir la conversation",
@@ -1883,6 +1884,7 @@
       "selectPlaceholder": "Sélectionner une option",
       "skip": "Passer",
       "skipForm": "Passer ce formulaire",
+      "skipped": "Question ignorée",
       "submit": "Envoyer",
       "submitFailed": "Impossible d’envoyer votre réponse. Veuillez réessayer.",
       "submitted": "Réponse envoyée",
@@ -1904,7 +1906,8 @@
         "minNumber": "Doit être au moins {{min}}",
         "required": "Ce champ est obligatoire",
         "selectAtLeastOne": "Sélectionnez au moins une option"
-      }
+      },
+      "yes": "Oui"
     },
     "errors": {
       "genericTitle": "Cette exécution n’a pas pu se terminer",

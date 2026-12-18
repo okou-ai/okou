@@ -188,6 +188,7 @@ import {
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
+import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
@@ -6287,6 +6288,22 @@ function UserMessageView({
     if (!renderPart) {
       break;
     }
+    if (renderPart.type === "ai_question_answer") {
+      renderedParts.push(
+        <dl key={renderPart.elicitationId} className="space-y-3">
+          {renderPart.items.map(({ key, question, answers }) => {
+            return (
+              <div key={key} className="space-y-1">
+                <dt className="text-sm text-muted-foreground">{question}</dt>
+                <dd className="font-medium">{answers.join("\n")}</dd>
+              </div>
+            );
+          })}
+        </dl>,
+      );
+      index += 1;
+      continue;
+    }
     if (renderPart.type === "feedback") {
       const feedbackParts: UserMessageFeedbackRenderPart[] = [renderPart];
       let nextIndex = index + 1;
@@ -6394,7 +6411,11 @@ function UserMessageContent({
           />,
         );
       }
-    } else if (entry.type === "inline" || entry.type === "feedback") {
+    } else if (
+      entry.type === "inline" ||
+      entry.type === "feedback" ||
+      entry.type === "ai_question_answer"
+    ) {
       bodyParts.push(entry);
     }
   }
@@ -6866,12 +6887,17 @@ function PagedRunWorkAssistantContent({
           thread={thread}
         />
       )}
-      {statusTailEvents?.length || statusRow !== undefined ? (
+      {group.question || statusTailEvents?.length || statusRow !== undefined ? (
         <div
           data-chat-run-status-tail
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
-          {statusTailEvents?.length ? (
+          {group.question ? (
+            <ElicitationActionCard
+              signals={group.question}
+              variant="question"
+            />
+          ) : statusTailEvents?.length ? (
             <AssistantMessages events={statusTailEvents} thread={thread} />
           ) : statusRow !== undefined ? (
             <RunStatusRowContent
@@ -6913,6 +6939,7 @@ function PagedAssistantGroup({
   const usesRunWorkPresentation =
     runWorkSection !== undefined ||
     statusRow !== undefined ||
+    group.question !== undefined ||
     (statusTailEvents?.length ?? 0) > 0;
 
   return (

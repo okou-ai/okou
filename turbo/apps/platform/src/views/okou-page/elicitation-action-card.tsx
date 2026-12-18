@@ -12,7 +12,6 @@ import {
   type McpElicitationFieldIssue,
   type McpElicitationStringFormat,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Badge,
   Button,
@@ -28,12 +27,7 @@ import {
   SelectValue,
   cn,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertCircle,
@@ -42,19 +36,18 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
-  X,
 } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import type {
-  ElicitationActionSignals,
-  ElicitationFormSignals,
-  ElicitationInFlightAction,
-  ElicitationResponseAction,
-  ElicitationCardReceiptState,
+import {
+  WORKSPACE_SOURCE,
+  type ElicitationActionSignals,
+  type ElicitationFormSignals,
+  type ElicitationInFlightAction,
+  type ElicitationResponseAction,
+  type ElicitationCardReceiptState,
 } from "../../signals/chat-page/elicitation-action-block.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
@@ -65,13 +58,11 @@ import {
 } from "./components/settings/connector-icons.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 
-export type ElicitationActionCardVariant = "inline" | "standalone";
+export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
 const COMPACT_RADIO_OPTION_LIMIT = 5;
 const DEFAULT_QUESTION_MESSAGE =
   "Answer below or reply in chat with your own response.";
-const WORKSPACE_SOURCE =
-  /^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
 
 export function ElicitationActionCard({
   signals,
@@ -700,14 +691,12 @@ function QuestionHeader({
   total,
   needsChoice,
   controlsDisabled,
-  onCancel,
 }: {
   readonly signals: ElicitationFormSignals;
   readonly entry: [string, McpElicitationField];
   readonly total: number;
   readonly needsChoice: boolean;
   readonly controlsDisabled: boolean;
-  readonly onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const { title, source, message } = signals.payload;
@@ -742,58 +731,44 @@ function QuestionHeader({
             {field.title ?? key}
           </h3>
         )}
-        <div className="ml-auto flex shrink-0 items-center">
-          {total > 1 && (
-            <>
-              <IconButton
-                type="button"
-                showTooltip
-                className={buttonClass}
-                disabled={controlsDisabled || step === 0}
-                aria-label={t(($) => {
-                  return $.chat.elicitation.previous;
-                })}
-                onClick={() => {
-                  moveStep("previous");
-                }}
-              >
-                <ChevronLeft className="size-4" />
-              </IconButton>
-              <span
-                className="text-xs tabular-nums text-muted-foreground"
-                aria-live="polite"
-              >
-                {step + 1} / {total}
-              </span>
-              <IconButton
-                type="button"
-                showTooltip
-                className={buttonClass}
-                disabled={controlsDisabled || step === total - 1 || needsChoice}
-                aria-label={t(($) => {
-                  return $.chat.elicitation.nextQuestion;
-                })}
-                onClick={() => {
-                  moveStep("next");
-                }}
-              >
-                <ChevronRight className="size-4" />
-              </IconButton>
-            </>
-          )}
-          <IconButton
-            type="button"
-            showTooltip
-            className={buttonClass}
-            disabled={controlsDisabled}
-            aria-label={t(($) => {
-              return $.chat.elicitation.cancelRequest;
-            })}
-            onClick={onCancel}
-          >
-            <X className="size-4" />
-          </IconButton>
-        </div>
+        {total > 1 && (
+          <div className="ml-auto flex shrink-0 items-center">
+            <IconButton
+              type="button"
+              showTooltip
+              className={buttonClass}
+              disabled={controlsDisabled || step === 0}
+              aria-label={t(($) => {
+                return $.chat.elicitation.previous;
+              })}
+              onClick={() => {
+                moveStep("previous");
+              }}
+            >
+              <ChevronLeft className="size-4" />
+            </IconButton>
+            <span
+              className="text-xs tabular-nums text-muted-foreground"
+              aria-live="polite"
+            >
+              {step + 1} / {total}
+            </span>
+            <IconButton
+              type="button"
+              showTooltip
+              className={buttonClass}
+              disabled={controlsDisabled || step === total - 1 || needsChoice}
+              aria-label={t(($) => {
+                return $.chat.elicitation.nextQuestion;
+              })}
+              onClick={() => {
+                moveStep("next");
+              }}
+            >
+              <ChevronRight className="size-4" />
+            </IconButton>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -810,17 +785,7 @@ function useQuestionPage(
   const setPointerInput = useSet(signals.setPointerInput$);
 
   // A receipt can arrive from another tab. Lock the current page in place.
-  const paged =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatForms] === true &&
-    variant === "inline" &&
-    propertyEntries.length > 0 &&
-    !signals.isToolConfirmation &&
-    !(
-      payload.source &&
-      WORKSPACE_SOURCE.test(payload.source) &&
-      ("decision" in payload.requestedSchema.properties ||
-        "approval_choice" in payload.requestedSchema.properties)
-    );
+  const paged = variant === "question";
   const entries = paged
     ? propertyEntries.slice(step, step + 1)
     : propertyEntries;
@@ -895,7 +860,10 @@ function ElicitationCardContent({
   );
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
-      detach(respond({ action }, pageSignal), Reason.DomCallback);
+      detach(
+        respond({ action, question: paged }, pageSignal),
+        Reason.DomCallback,
+      );
     }
   };
 
@@ -926,9 +894,6 @@ function ElicitationCardContent({
         <QuestionHeader
           signals={signals}
           entry={entries[0]!}
-          onCancel={() => {
-            handleResponse("cancel");
-          }}
           total={total}
           needsChoice={needsChoice}
           controlsDisabled={controlsDisabled}

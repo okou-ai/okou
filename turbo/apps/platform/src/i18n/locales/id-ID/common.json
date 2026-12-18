@@ -1849,6 +1849,7 @@
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "nextQuestion": "Pertanyaan berikutnya",
+      "no": "Tidak",
       "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",
       "notifyRefusal": "Kirim penolakan tersimpan ke obrolan",
       "openConversation": "Buka percakapan",
@@ -1856,6 +1857,7 @@
       "selectPlaceholder": "Pilih opsi",
       "skip": "Lewati",
       "skipForm": "Lewati formulir ini",
+      "skipped": "Dilewati",
       "submit": "Kirim",
       "submitFailed": "Tidak dapat mengirim respons Anda. Silakan coba lagi.",
       "submitted": "Respons terkirim",
@@ -1877,7 +1879,8 @@
         "minNumber": "Minimal {{min}}",
         "required": "Kolom ini wajib diisi",
         "selectAtLeastOne": "Pilih setidaknya satu opsi"
-      }
+      },
+      "yes": "Ya"
     },
     "errors": {
       "genericTitle": "Proses ini tidak dapat diselesaikan",
