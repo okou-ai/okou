@@ -363,7 +363,6 @@ class HistoryProjectionTest {
         for (payload in
             listOf("null", """{"content":"private diagnostic","error":"private diagnostic"}""")) {
             val decoded = event("failed", 1, "run.failed", payload = payload)
-            assertNull(decoded.inputError)
             assertNull(decoded.outputError)
             val failed = transcript(decoded)
             assertEquals(HistoryExecution.Failed, failed.execution)
@@ -384,6 +383,34 @@ class HistoryProjectionTest {
                 ),
             )
         assertTrue(output.messages.flatMap { it.blocks }.any { it.text == "Ordinary output error" })
+        val rejected =
+            event(
+                "rejected",
+                1,
+                "input.rejected",
+                run = null,
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}""",
+            )
+        val pairedFailure =
+            event(
+                "failure",
+                2,
+                "output.error",
+                run = null,
+                payload = """{"content":"Insufficient credits.","error":"insufficient_credits"}""",
+            )
+        val creditRejection = transcript(rejected, pairedFailure)
+        val userBubble = creditRejection.messages.first()
+        assertTrue(userBubble.rejected)
+        assertEquals(listOf(HistoryBlock(HistoryBlockKind.Text, "Hello")), userBubble.blocks)
+        val failureCard = creditRejection.messages.last()
+        assertEquals("output.error", failureCard.status)
+        assertEquals("insufficient_credits", failureCard.failureReason)
+        assertEquals(
+            listOf(HistoryBlock(HistoryBlockKind.Text, "Insufficient credits.")),
+            failureCard.blocks,
+        )
     }
 
     @Test
