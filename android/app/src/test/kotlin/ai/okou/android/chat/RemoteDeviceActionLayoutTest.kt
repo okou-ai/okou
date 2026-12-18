@@ -2,22 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RemoteDeviceAccessTarget
-import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.RemoteDevice
-import ai.okou.android.api.generated.RemoteDeviceDirectory
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicy
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -103,7 +94,9 @@ class RemoteDeviceActionLayoutTest {
             }
         val service =
             remoteDeviceService(
-                directory = { RemoteDeviceDirectory(listOf(device(accessAllowed = granted))) },
+                directory = {
+                    RemoteDeviceDirectorySnapshot(listOf(device(accessAllowed = granted)))
+                },
                 approveConnection = { _, _ -> error("Passive refresh must not approve") },
                 approveService = { _, _, _ -> error("Passive refresh must not approve") },
             )
@@ -148,7 +141,7 @@ class RemoteDeviceActionLayoutTest {
             }
         val service =
             remoteDeviceService(
-                directory = { RemoteDeviceDirectory(listOf(device(accessAllowed = true))) },
+                directory = { RemoteDeviceDirectorySnapshot(listOf(device(accessAllowed = true))) },
                 approveConnection = { _, _ -> error("The grant is already active") },
                 approveService = { _, _, _ -> error("The grant is already active") },
             )
@@ -195,10 +188,10 @@ class RemoteDeviceActionLayoutTest {
         val granted = mutableListOf<Pair<String, String>>()
         val service =
             remoteDeviceService(
-                directory = { RemoteDeviceDirectory(listOf(device(name = deviceName))) },
+                directory = { RemoteDeviceDirectorySnapshot(listOf(device(name = deviceName))) },
                 approveConnection = { thread, id ->
                     granted += thread to id
-                    RemoteDevice(id, deviceName, true, null)
+                    ApprovedRemoteDevice(id, deviceName, true, null)
                 },
                 approveService = { _, _, _ ->
                     error("Connection approval must not call service access")
@@ -237,7 +230,7 @@ class RemoteDeviceActionLayoutTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstReadShowsAnAccessibleStaticSkeletonWithAndWithoutMotion() {
-        val reading = CompletableDeferred<RemoteDeviceDirectory>()
+        val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val service =
             remoteDeviceService(
                 directory = { reading.await() },
@@ -275,7 +268,7 @@ class RemoteDeviceActionLayoutTest {
         var devices = listOf(device())
         val service =
             remoteDeviceService(
-                directory = { RemoteDeviceDirectory(devices) },
+                directory = { RemoteDeviceDirectorySnapshot(devices) },
                 approveConnection = { _, _ ->
                     throw ApiFailure.Network(ConnectException("connection refused"))
                 },
@@ -306,7 +299,7 @@ class RemoteDeviceActionLayoutTest {
             remoteDeviceService(
                 directory = {
                     if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                    RemoteDeviceDirectory(devices)
+                    RemoteDeviceDirectorySnapshot(devices)
                 },
                 approveConnection = { _, _ -> error("The grant must stay disabled") },
                 approveService = { _, _, _ -> error("The grant must stay disabled") },
@@ -389,11 +382,11 @@ class RemoteDeviceActionLayoutTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun serviceScopedApprovalShowsServiceLabelDuringLoadAndApprovesService() {
-        val reading = CompletableDeferred<RemoteDeviceDirectory>()
+        val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
-        var execAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK
-        fun directory(exec: RemoteDeviceDirectoryDevicesItemServicesItemAction) =
-            RemoteDeviceDirectory(
+        var execAction = RemoteDevicePolicyAction.ASK
+        fun directory(exec: RemoteDevicePolicyAction) =
+            RemoteDeviceDirectorySnapshot(
                 listOf(
                     device(
                         name = "Build Mac in the North Room",
@@ -401,11 +394,11 @@ class RemoteDeviceActionLayoutTest {
                         services =
                             listOf(
                                 serviceItem(
-                                    RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
-                                    RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                                    RemoteDevicePolicyService.FS,
+                                    RemoteDevicePolicyAction.ALLOW,
                                 ),
                                 serviceItem(
-                                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                    RemoteDevicePolicyService.EXEC,
                                     exec,
                                 ),
                             ),
@@ -422,7 +415,7 @@ class RemoteDeviceActionLayoutTest {
                 },
                 approveService = { id, target, thread ->
                     serviceGrants += Triple(id, target, thread)
-                    execAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW
+                    execAction = RemoteDevicePolicyAction.ALLOW
                 },
             )
         val scopedUrl =
@@ -440,7 +433,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Run the build").assertIsDisplayed()
 
         compose.runOnIdle {
-            reading.complete(directory(RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK))
+            reading.complete(directory(RemoteDevicePolicyAction.ASK))
         }
         compose.onNodeWithText("Build Mac in the North Room").assertIsDisplayed()
         compose.onNodeWithText("Run commands").assertIsDisplayed()
@@ -462,11 +455,11 @@ class RemoteDeviceActionLayoutTest {
     @Test
     fun deniedServiceShowsUnavailableAndRecoversWhenPolicyChangesToAsk() {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-        var action = RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY
+        var action = RemoteDevicePolicyAction.DENY
         val service =
             remoteDeviceService(
                 directory = {
-                    RemoteDeviceDirectory(
+                    RemoteDeviceDirectorySnapshot(
                         listOf(
                             device(
                                 name = "Build Mac",
@@ -474,8 +467,7 @@ class RemoteDeviceActionLayoutTest {
                                 services =
                                     listOf(
                                         serviceItem(
-                                            RemoteDeviceDirectoryDevicesItemServicesItemService
-                                                .DESKTOP,
+                                            RemoteDevicePolicyService.DESKTOP,
                                             action,
                                         ),
                                     ),
@@ -495,7 +487,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
 
         compose.runOnIdle {
-            action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK
+            action = RemoteDevicePolicyAction.ASK
             check(changes.tryEmit(Unit))
         }
         compose.onNodeWithText("Build Mac").assertIsDisplayed()
@@ -517,17 +509,17 @@ class RemoteDeviceActionLayoutTest {
     @Test
     fun resourcesScopedApprovalShowsResourcesLabelAndApprovesResourcePolicy() {
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
-        var resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK
+        var resourceAction = RemoteDevicePolicyAction.ASK
         val service =
             remoteDeviceService(
                 directory = {
-                    RemoteDeviceDirectory(
+                    RemoteDeviceDirectorySnapshot(
                         listOf(
                             device(
                                 name = "Build Mac",
                                 services = emptyList(),
                                 resourcePolicy =
-                                    RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                                    RemoteDeviceResourcePolicy(
                                         resourceAction,
                                         null,
                                     ),
@@ -540,7 +532,7 @@ class RemoteDeviceActionLayoutTest {
                 },
                 approveService = { id, target, thread ->
                     serviceGrants += Triple(id, target, thread)
-                    resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW
+                    resourceAction = RemoteDevicePolicyAction.ALLOW
                 },
             )
         val resourcesUrl =
@@ -561,29 +553,28 @@ class RemoteDeviceActionLayoutTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun unifiedMacApprovalShowsScopeAboveReasonAndApprovesMac() {
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
-        var serviceAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK
-        var resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK
+        var serviceAction = RemoteDevicePolicyAction.ASK
+        var resourceAction = RemoteDevicePolicyAction.ASK
         val service =
             remoteDeviceService(
                 directory = {
-                    RemoteDeviceDirectory(
+                    RemoteDeviceDirectorySnapshot(
                         listOf(
                             device(
                                 name = "Build Mac",
                                 services =
                                     listOf(
                                         serviceItem(
-                                            RemoteDeviceDirectoryDevicesItemServicesItemService
-                                                .EXEC,
+                                            RemoteDevicePolicyService.EXEC,
                                             serviceAction,
                                         ),
                                         serviceItem(
-                                            RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                                            RemoteDevicePolicyService.FS,
                                             serviceAction,
                                         ),
                                     ),
                                 resourcePolicy =
-                                    RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                                    RemoteDeviceResourcePolicy(
                                         resourceAction,
                                         null,
                                     ),
@@ -597,8 +588,8 @@ class RemoteDeviceActionLayoutTest {
                 },
                 approveService = { id, target, thread ->
                     serviceGrants += Triple(id, target, thread)
-                    serviceAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW
-                    resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW
+                    serviceAction = RemoteDevicePolicyAction.ALLOW
+                    resourceAction = RemoteDevicePolicyAction.ALLOW
                 },
             )
         setApprovalMarkdown(
@@ -647,7 +638,7 @@ class RemoteDeviceActionLayoutTest {
             remoteDeviceService(
                 directory = {
                     if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                    RemoteDeviceDirectory(listOf(device(accessAllowed = true)))
+                    RemoteDeviceDirectorySnapshot(listOf(device(accessAllowed = true)))
                 },
                 approveConnection = { _, _ -> error("Existing grant must not re-approve") },
                 approveService = { _, _, _ -> error("Existing grant must not re-approve") },
@@ -658,10 +649,10 @@ class RemoteDeviceActionLayoutTest {
             composer = composer,
             changes = changes,
         )
-        val checkFailed = compose.activity.getString(R.string.conversation_action_check_failed)
+        val checkFailed = compose.activity.getString(UiR.string.conversation_action_check_failed)
         val followupFailed =
-            compose.activity.getString(R.string.conversation_action_access_followup_failed)
-        val continueLabel = compose.activity.getString(R.string.conversation_action_continue)
+            compose.activity.getString(UiR.string.conversation_action_access_followup_failed)
+        val continueLabel = compose.activity.getString(UiR.string.conversation_action_continue)
 
         compose.onNodeWithText(continueLabel).assertIsEnabled().performClick()
         compose.onNodeWithText(followupFailed).assertIsDisplayed()
@@ -693,20 +684,21 @@ class RemoteDeviceActionLayoutTest {
             remoteDeviceService(
                 directory = {
                     if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                    RemoteDeviceDirectory(listOf(device()))
+                    RemoteDeviceDirectorySnapshot(listOf(device()))
                 },
                 approveConnection = { _, _ ->
                     if (failApproval) throw ApiFailure.Network(ConnectException("Offline"))
-                    RemoteDevice(deviceId, "Desktop", true, null)
+                    ApprovedRemoteDevice(deviceId, "Desktop", true, null)
                 },
                 approveService = { _, _, _ ->
                     error("Unified request must use approveRemoteConnection")
                 },
             )
         setApprovalCard(service, request = request(followup = null), changes = changes)
-        val checkFailed = compose.activity.getString(R.string.conversation_action_check_failed)
-        val approvalFailed = compose.activity.getString(R.string.chat_remote_approval_failed)
-        val allowed = compose.activity.getString(R.string.chat_remote_allowed)
+        val checkFailed = compose.activity.getString(UiR.string.conversation_action_check_failed)
+        val approvalFailed =
+            compose.activity.getString(RemoteDevicesR.string.chat_remote_approval_failed)
+        val allowed = compose.activity.getString(RemoteDevicesR.string.chat_remote_allowed)
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
         compose.onNodeWithText("Allow for 1 hour").performClick()
@@ -752,10 +744,10 @@ class RemoteDeviceActionLayoutTest {
             compose.activityRule.scenario.recreate()
             val service =
                 remoteDeviceService(
-                    directory = { RemoteDeviceDirectory(listOf(device())) },
+                    directory = { RemoteDeviceDirectorySnapshot(listOf(device())) },
                     approveConnection = { _, _ ->
                         releaseApprove.await()
-                        RemoteDevice(deviceId, "Desktop", true, null)
+                        ApprovedRemoteDevice(deviceId, "Desktop", true, null)
                     },
                     approveService = { _, _, _ ->
                         error("Unified request must use approveRemoteConnection")
@@ -798,7 +790,7 @@ class RemoteDeviceActionLayoutTest {
 
             releaseRetrySend.complete(Unit)
             val followupSent =
-                compose.activity.getString(R.string.conversation_action_followup_sent)
+                compose.activity.getString(UiR.string.conversation_action_followup_sent)
             compose.onNodeWithText(followupSent).assertIsDisplayed()
         } finally {
             releaseApprove.complete(Unit)
@@ -817,29 +809,27 @@ class RemoteDeviceActionLayoutTest {
     private fun device(
         name: String = "Desktop",
         accessAllowed: Boolean = false,
-        services: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
-        resourcePolicy: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
+        services: List<RemoteDeviceServicePolicy>? = null,
+        resourcePolicy: RemoteDeviceResourcePolicy? = null,
         unifiedAccess: Boolean? = null,
     ) =
-        RemoteDeviceDirectoryDevicesItem(
-            deviceId,
-            name,
-            accessAllowed,
-            null,
-            emptyList(),
+        RemoteDeviceDirectoryEntry(
+            id = deviceId,
+            displayName = name,
+            accessAllowed = accessAllowed,
+            unifiedAccess = unifiedAccess,
             services = services,
             resourcePolicy = resourcePolicy,
-            unifiedAccess = unifiedAccess,
         )
 
     private fun serviceItem(
-        service: RemoteDeviceDirectoryDevicesItemServicesItemService,
-        action: RemoteDeviceDirectoryDevicesItemServicesItemAction,
-    ) = RemoteDeviceDirectoryDevicesItemServicesItem(service, action, null)
+        service: RemoteDevicePolicyService,
+        action: RemoteDevicePolicyAction,
+    ) = RemoteDeviceServicePolicy(service, action, null)
 
     private fun remoteDeviceService(
-        directory: suspend () -> RemoteDeviceDirectory,
-        approveConnection: suspend (String, String) -> RemoteDevice = { _, _ ->
+        directory: suspend () -> RemoteDeviceDirectorySnapshot,
+        approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
             error("Unexpected connection approval")
         },
         approveService: suspend (String, RemoteDeviceAccessTarget, String) -> Unit = { _, _, _ ->
@@ -847,12 +837,13 @@ class RemoteDeviceActionLayoutTest {
         },
     ): RemoteDeviceActionService =
         object : RemoteDeviceActionService {
-            override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory = directory()
+            override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectorySnapshot =
+                directory()
 
             override suspend fun approveRemoteConnection(
                 threadId: String,
                 deviceId: String,
-            ): RemoteDevice = approveConnection(threadId, deviceId)
+            ): ApprovedRemoteDevice = approveConnection(threadId, deviceId)
 
             override suspend fun approveRemoteDeviceService(
                 deviceId: String,
@@ -870,7 +861,10 @@ class RemoteDeviceActionLayoutTest {
         dark: Boolean = false,
     ) {
         setCardContent(service, composer, changes, history, dark) {
-            RemoteDeviceApprovalCard(request)
+            RemoteDeviceApprovalCard(
+                request,
+                LocalConversationActionCards.current?.remoteDeviceActions,
+            )
         }
     }
 
@@ -927,11 +921,10 @@ class RemoteDeviceActionLayoutTest {
                         remoteDeviceActions =
                             RemoteDeviceActionModel(
                                 service,
-                                composer,
+                                ChatActionContinuation(composer, history),
                                 scope,
                                 {},
                                 {},
-                                history = history,
                             ),
                     )
                 }

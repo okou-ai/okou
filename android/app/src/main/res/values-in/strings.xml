@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">Proyek ini tidak tersedia. Pilih tujuan lain.</string>
     <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
     <string name="composer_project_destination">%1$s. Kirim ke %2$s</string>
-    <string name="composer_sending">Mengirim…</string>
     <string name="composer_retry">Coba lagi pesan yang sama</string>
     <string name="updates_title">Pembaruan aplikasi</string>
     <string name="updates_installed">Versi saat ini: %1$s</string>
@@ -95,28 +94,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">%1$d lampiran akan dihapus dari draf sebelum dikirim:</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">Tindakan tidak tersedia</string>
-    <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
-    <string name="chat_remote_access">Akses perangkat jarak jauh</string>
-    <string name="chat_remote_service_control">Kendalikan komputer ini</string>
-    <string name="chat_remote_service_exec">Jalankan perintah</string>
-    <string name="chat_remote_service_fs">Akses file</string>
-    <string name="chat_remote_service_forward">Teruskan port TCP apa pun yang dapat dijangkau</string>
-    <string name="chat_remote_service_desktop">Desktop jarak jauh</string>
-    <string name="chat_remote_service_resources">Sumber daya</string>
-    <string name="chat_remote_mac_access_scope">Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.</string>
-    <string name="chat_remote_authorization_unavailable">Tautan akses jarak jauh ini sudah tidak berlaku. Minta Okou untuk mengajukan permintaan akses ke perangkat jarak jauh.</string>
-    <string name="conversation_action_allow_hour">Izinkan selama 1 jam</string>
-    <string name="conversation_action_checking">Memeriksa permintaan…</string>
-    <string name="conversation_action_check_failed">Permintaan ini tidak dapat diperiksa.</string>
-    <string name="chat_remote_approving">Memberikan akses…</string>
-    <string name="chat_remote_approval_failed">Tidak dapat mengizinkan akses.</string>
-    <string name="chat_remote_allowed">Akses diizinkan</string>
-    <string name="conversation_action_access_followup_failed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikirim.</string>
-    <string name="conversation_action_followup_sent">Pesan tindak lanjut terkirim</string>
-    <string name="chat_followup_rejected">Pesan tindak lanjut ditolak</string>
-    <string name="chat_followup_revoked">Pesan tindak lanjut ditarik</string>
-    <string name="conversation_action_cancelled">Permintaan dibatalkan</string>
     <string name="conversation_browser_session_title">Browser Cloud</string>
     <string name="conversation_browser_session_live">Aktif</string>
     <string name="conversation_browser_session_stopped">Dihentikan</string>
@@ -126,7 +103,6 @@
     <string name="banking_title">Akses perbankan pribadi</string>
     <string name="banking_scope">Hanya baca · Otomatisasi nonaktif</string>
     <string name="conversation_action_check_status">Periksa status</string>
-    <string name="conversation_action_continue">Lanjutkan</string>
     <string name="banking_connect">Hubungkan bank</string>
     <string name="banking_review">Pilih rekening</string>
     <string name="banking_manage">Kelola</string>

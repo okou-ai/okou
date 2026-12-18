@@ -602,6 +602,9 @@ core_count_step, = (step for step in build_steps if step.get('name') == 'Check c
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
+    'android/core/api-common/build/test-results/test '
+    'android/core/api-push/build/test-results/test '
+    'android/core/api-remote-devices/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
     'android/core/markdown/build/test-results/testDebugUnitTest '
     'android/core/media/build/test-results/testDebugUnitTest '
@@ -610,6 +613,7 @@ assert core_count_step['run'] == (
     'android/core/ui/build/test-results/testDebugUnitTest '
     'android/feature/artifacts/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
+    'android/feature/remote-devices/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
     'android/feature/workflows/build/test-results/testDebugUnitTest'
 )
@@ -761,17 +765,20 @@ fi
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
     build_tasks = [
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
+        'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-common:test',
+        ':core:api-push:test', ':core:api-remote-devices:test', ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
         ':core:push:testDebugUnitTest', ':core:ui:testDebugUnitTest',
         ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
+        ':feature:remote-devices:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
+        ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
         ':feature:artifacts:lintDebug', ':feature:connectors:lintDebug',
-        ':feature:settings:lintDebug', ':feature:workflows:lintDebug',
+        ':feature:remote-devices:lintDebug', ':feature:settings:lintDebug',
+        ':feature:workflows:lintDebug',
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [

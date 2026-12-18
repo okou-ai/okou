@@ -1,12 +1,7 @@
 package ai.okou.android.push
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequestNotificationsItem
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import java.io.IOException
@@ -49,22 +44,20 @@ class AndroidPushRegistrarTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private class RecordingPushService : FakeAndroidPushService() {
-        val registered = mutableListOf<Pair<NativeSession, RegisterAndroidPushRequest>>()
-        val unregistered = mutableListOf<Pair<NativeSession, UnregisterAndroidPushRequest>>()
-        var registerAction: suspend (NativeSession, RegisterAndroidPushRequest) -> Unit = { _, _ ->
+        val registered = mutableListOf<Pair<NativeSession, PushRegistrationRequest>>()
+        val unregistered = mutableListOf<Pair<NativeSession, PushUnregistrationRequest>>()
+        var registerAction: suspend (NativeSession, PushRegistrationRequest) -> Unit = { _, _ -> }
+        var unregisterAction: suspend (NativeSession, PushUnregistrationRequest) -> Unit = { _, _ ->
         }
-        var unregisterAction: suspend (NativeSession, UnregisterAndroidPushRequest) -> Unit =
-            { _, _ ->
-            }
 
-        override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) {
+        override suspend fun register(session: NativeSession, request: PushRegistrationRequest) {
             registered += session to request
             registerAction(session, request)
         }
 
         override suspend fun unregister(
             session: NativeSession,
-            request: UnregisterAndroidPushRequest,
+            request: PushUnregistrationRequest,
         ) {
             unregistered += session to request
             unregisterAction(session, request)
@@ -85,7 +78,7 @@ class AndroidPushRegistrarTest {
                     apiOrigin = "https://api.okou.ai",
                     userId = "user-a",
                     sessionId = "sess-a",
-                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    applicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
                     fcmToken = "fcm-token-1",
                     revision = rev1,
                 ),
@@ -169,7 +162,7 @@ class AndroidPushRegistrarTest {
                 service = service,
                 installId = "install-2",
                 fileName = "push-disabled.preferences_pb",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                applicationId = PushApplicationId.AI_OKOU_ANDROID,
                 notificationsEnabled = { enabled },
                 tokenProvider =
                     object : PushTokenProvider {
@@ -234,7 +227,7 @@ class AndroidPushRegistrarTest {
                 service = service,
                 installId = "install-3",
                 fileName = "push-nongms.preferences_pb",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                applicationId = PushApplicationId.AI_OKOU_ANDROID,
                 tokenProvider = { PushTokenResult.Unavailable },
             )
 
@@ -351,13 +344,13 @@ class AndroidPushRegistrarTest {
 
             val session = checkNotNull(auth.state.value.session)
             service.register(session, registerRequest(1L, "fcm-tok"))
-            service.unregister(session, UnregisterAndroidPushRequest(testInstallUuid, 2L))
+            service.unregister(session, PushUnregistrationRequest(testInstallUuid, 2L))
 
             assertEquals(1, renewed)
             val first = server.requireRequest()
             assertEquals("POST", first.method)
             assertEquals("/api/android-push-registrations", first.path)
-            assertEquals(TEST_PUSH_APP_VERSION, first.getHeader(ApiHeaders.VERSION_HEADER))
+            assertEquals(TEST_PUSH_APP_VERSION, first.getHeader(ApiTransport.VERSION_HEADER))
             assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
 
             val second = server.requireRequest()
@@ -511,7 +504,7 @@ class AndroidPushRegistrarTest {
                         service = service,
                         tokenProvider = nonGmsProvider,
                         apiOrigin = "https://api.okou.ai",
-                        applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                        applicationId = PushApplicationId.AI_OKOU_ANDROID,
                         notificationsEnabled = { false },
                         ensureChannel = {},
                         scope = scope,
@@ -616,7 +609,7 @@ class AndroidPushRegistrarTest {
                     service = service,
                     tokenProvider = { PushTokenResult.Available("fcm-shared") },
                     apiOrigin = origin,
-                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                    applicationId = PushApplicationId.AI_OKOU_ANDROID,
                     notificationsEnabled = { true },
                     ensureChannel = {},
                     scope = scope,
@@ -668,8 +661,7 @@ class AndroidPushRegistrarTest {
         tokenProvider: PushTokenProvider = PushTokenProvider {
             PushTokenResult.Available("token-1")
         },
-        applicationId: RegisterAndroidPushRequestApplicationId =
-            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+        applicationId: PushApplicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
         notificationsEnabled: () -> Boolean = { true },
         ensureChannel: () -> Unit = {},
         diagnostics: PushDiagnostics? = null,
@@ -727,18 +719,18 @@ class AndroidPushRegistrarTest {
         MockResponse().setResponseCode(401).setBody("""{"error":{"code":"UNAUTHORIZED"}}""")
 
     private fun registerRequest(revision: Long, fcmToken: String) =
-        RegisterAndroidPushRequest(
+        PushRegistrationRequest(
             installationId = testInstallUuid,
             revision = revision,
             fcmToken = fcmToken,
-            applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+            applicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
         )
 
     private fun reconcileRequest() =
-        ReconcileAndroidNotificationsRequest(
+        PushNotificationReconcileRequest(
             notifications =
                 listOf(
-                    ReconcileAndroidNotificationsRequestNotificationsItem(
+                    PushNotificationReconcileItem(
                         identifier = "run-1:completed",
                         threadId = testInstallUuid,
                         runId = "22222222-2222-4222-8222-222222222222",

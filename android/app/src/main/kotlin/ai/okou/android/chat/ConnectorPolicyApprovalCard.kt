@@ -132,7 +132,7 @@ internal fun ConnectorPolicyApprovalCard(
             when (action) {
                 is MemberApproval ->
                     if (entry?.needsPolicyChange == true) R.string.chat_connector_allow
-                    else R.string.conversation_action_continue
+                    else UiR.string.conversation_action_continue
                 is Permissions -> R.string.chat_connector_review
             }
         val permissionsFocus =
@@ -203,7 +203,7 @@ internal fun PermissionReviewSheet(
     val readFailed = entry.phase == Phase.ReadFailed
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
-    val continueLabel = stringResource(R.string.conversation_action_continue)
+    val continueLabel = stringResource(UiR.string.conversation_action_continue)
     val changeLabel =
         stringResource(
             if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
@@ -212,8 +212,8 @@ internal fun PermissionReviewSheet(
     val status =
         when {
             busy -> null
-            reading -> ActionStatusNote(R.string.conversation_action_checking)
-            readFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
+            reading -> ActionStatusNote(UiR.string.conversation_action_checking)
+            readFailed -> ActionStatusNote(UiR.string.conversation_action_check_failed)
             entry.phase == Phase.ApplyFailed ->
                 ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
             !needed && !canConfirm ->
@@ -325,8 +325,8 @@ internal fun PermissionReviewSheet(
 
 private val permissionFormStatusLabels =
     listOf(
-        R.string.conversation_action_checking,
-        R.string.conversation_action_check_failed,
+        UiR.string.conversation_action_checking,
+        UiR.string.conversation_action_check_failed,
         R.string.chat_connector_apply_failed,
         R.string.chat_connector_already_allowed,
         R.string.chat_connector_already_denied,

@@ -1,7 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.core.push.R
@@ -448,7 +446,7 @@ class OkouFirebaseMessagingServiceTest {
         val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         app.fakeAuthentication.state.value =
             testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
-        val uploaded = mutableListOf<RegisterAndroidPushRequest>()
+        val uploaded = mutableListOf<PushRegistrationRequest>()
         val storeFile = temporary.newFolder().resolve("push-on-new-token.preferences_pb")
         // Synchronous test: OkouFirebaseMessagingService.onNewToken uses
         // runBlocking(Dispatchers.IO),
@@ -463,14 +461,14 @@ class OkouFirebaseMessagingServiceTest {
                         object : FakeAndroidPushService() {
                             override suspend fun register(
                                 session: NativeSession,
-                                request: RegisterAndroidPushRequest,
+                                request: PushRegistrationRequest,
                             ) {
                                 uploaded += request
                             }
                         },
                     tokenProvider = { PushTokenResult.Available("initial") },
                     apiOrigin = "https://api.okou.ai",
-                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    applicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
                     notificationsEnabled = { true },
                     ensureChannel = {},
                     scope = ioScope,

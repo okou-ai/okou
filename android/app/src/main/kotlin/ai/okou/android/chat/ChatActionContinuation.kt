@@ -13,45 +13,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-internal enum class FollowupDelivery {
-    Sent,
-    Rejected,
-    Revoked,
-}
-
-internal enum class FollowupState {
-    Idle,
-    Sending,
-    Failed,
-    Sent,
-    Rejected,
-    Revoked;
-
-    val isFinalReceipt: Boolean
-        get() = this == Rejected || this == Revoked
-
-    val isReceipt: Boolean
-        get() = this == Sent || isFinalReceipt
-
-    val canSend: Boolean
-        get() = this == Idle || this == Failed
-
-    fun reconcile(recorded: FollowupDelivery?): FollowupState =
-        when (recorded) {
-            FollowupDelivery.Rejected -> Rejected
-            FollowupDelivery.Revoked -> Revoked
-            FollowupDelivery.Sent -> if (isFinalReceipt) this else Sent
-            null -> this
-        }
-}
-
-internal fun FollowupDelivery.toFollowupState(): FollowupState =
-    when (this) {
-        FollowupDelivery.Sent -> FollowupState.Sent
-        FollowupDelivery.Rejected -> FollowupState.Rejected
-        FollowupDelivery.Revoked -> FollowupState.Revoked
-    }
-
 internal fun <K, E> StateFlow<Map<K, E>>.observeEntry(
     key: K,
     default: E,
@@ -65,11 +26,14 @@ internal fun <K, E> StateFlow<Map<K, E>>.observeEntry(
 internal class ChatActionContinuation(
     private val composer: ChatComposerService,
     private val history: StateFlow<ConversationUiState>? = null,
-) {
+) : ConversationActionContinuation {
+    override fun recorded(threadId: String, actionId: String): FollowupDelivery? =
+        recorded(threadId, actionId, history?.value)
+
     fun recorded(
         threadId: String,
         actionId: String,
-        state: ConversationUiState? = history?.value,
+        state: ConversationUiState?,
     ): FollowupDelivery? {
         val receipts =
             state
@@ -79,11 +43,14 @@ internal class ChatActionContinuation(
         return receipts[actionId] ?: receipts[actionId.lowercase(Locale.ROOT)]
     }
 
-    suspend fun send(
+    override fun observeRecorded(threadId: String, actionId: String): Flow<FollowupDelivery?>? =
+        history?.map { recorded(threadId, actionId, it) }?.distinctUntilChanged()
+
+    override suspend fun send(
         threadId: String,
         actionId: String,
         prompt: String,
-        sortEventId: String = actionId,
+        sortEventId: String,
     ): FollowupDelivery {
         recorded(threadId, actionId)?.let {
             return it

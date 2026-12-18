@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import {
   checkGeneratedKotlin,
   generatedKotlinRelativeDirectory,
-  renderKotlinFiles,
+  renderKotlinProductionFiles,
 } from "../kotlin-bindings/generate";
 import { kotlinTokens } from "../kotlin-bindings/source-tokens";
 
@@ -24,18 +24,23 @@ interface AndroidConsumptionFinding {
 export async function checkAndroidConsumption(
   root: string,
 ): Promise<readonly AndroidConsumptionFinding[]> {
+  const production = renderKotlinProductionFiles();
   const findings: AndroidConsumptionFinding[] = (
     await checkGeneratedKotlin(root)
   ).map((problem) => {
+    const reportedPath = problem.split(": ", 1)[0];
     return {
-      file: generatedKotlinRelativeDirectory,
+      file:
+        reportedPath && production.has(reportedPath)
+          ? reportedPath
+          : generatedKotlinRelativeDirectory,
       line: 1,
       problem,
     };
   });
   const generated = new Set(
-    [...renderKotlinFiles().keys()].map((name) => {
-      return `${generatedKotlinRelativeDirectory}/${name}`;
+    [...production.keys()].filter((file) => {
+      return file.endsWith(".kt");
     }),
   );
   const files: string[] = [];

@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
@@ -11,9 +10,6 @@ import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.RemoteDevice
-import ai.okou.android.api.generated.RemoteDeviceDirectory
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.ResetSubscriptionResult
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -81,16 +77,15 @@ class ConversationActionCardsTest {
 
         val remoteService =
             object : RemoteDeviceActionService {
-                override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory {
+                override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectorySnapshot {
                     remoteReads++
-                    return RemoteDeviceDirectory(
+                    return RemoteDeviceDirectorySnapshot(
                         listOf(
-                            RemoteDeviceDirectoryDevicesItem(
+                            RemoteDeviceDirectoryEntry(
                                 deviceId,
                                 "Desktop",
                                 false,
                                 null,
-                                emptyList(),
                             ),
                         ),
                     )
@@ -99,7 +94,7 @@ class ConversationActionCardsTest {
                 override suspend fun approveRemoteConnection(
                     threadId: String,
                     deviceId: String,
-                ): RemoteDevice = error("Unexpected grant")
+                ): ApprovedRemoteDevice = error("Unexpected grant")
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
@@ -139,7 +134,7 @@ class ConversationActionCardsTest {
                         remoteDeviceActions =
                             RemoteDeviceActionModel(
                                 remoteService,
-                                TestChatComposerService(),
+                                ChatActionContinuation(TestChatComposerService()),
                                 scope,
                                 onContinuationAccepted = {},
                                 onSessionFailure = { throw it },

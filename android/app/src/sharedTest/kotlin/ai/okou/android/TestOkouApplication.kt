@@ -5,11 +5,7 @@ import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.UserPreferencesColorTheme
@@ -39,7 +35,11 @@ import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushService
 import ai.okou.android.push.AndroidPushStore
+import ai.okou.android.push.PushNotificationReconcileRequest
+import ai.okou.android.push.PushNotificationReconcileResponse
+import ai.okou.android.push.PushRegistrationRequest
 import ai.okou.android.push.PushTokenResult
+import ai.okou.android.push.PushUnregistrationRequest
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
@@ -68,16 +68,15 @@ internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
 internal open class TestAndroidPushService : AndroidPushService {
-    override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) =
-        Unit
+    override suspend fun register(session: NativeSession, request: PushRegistrationRequest) = Unit
 
-    override suspend fun unregister(session: NativeSession, request: UnregisterAndroidPushRequest) =
+    override suspend fun unregister(session: NativeSession, request: PushUnregistrationRequest) =
         Unit
 
     override suspend fun reconcile(
         session: NativeSession,
-        request: ReconcileAndroidNotificationsRequest,
-    ) = ReconcileAndroidNotificationsResponse(emptyList())
+        request: PushNotificationReconcileRequest,
+    ) = PushNotificationReconcileResponse(emptyList())
 }
 
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
@@ -326,6 +325,7 @@ open class TestOkouApplication : OkouApplication() {
             override val browserSessions = fixture?.browserSessions
             override val browserUserActions = fixture?.browserUserActions
             override val bankingActions = fixture?.bankingActions
+            override val remoteDevices = fixture?.remoteDevices
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =

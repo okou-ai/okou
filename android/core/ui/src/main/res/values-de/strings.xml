@@ -43,4 +43,16 @@
     <string name="conversation_table_copy_failed">Tabelle konnte nicht kopiert werden</string>
     <string name="history_missing">Diese Unterhaltung wurde gelöscht oder ist nicht verfügbar.</string>
     <string name="mail_app_unavailable">E-Mail-App konnte nicht geöffnet werden</string>
+    <string name="conversation_action_followup_sent">Folgenachricht gesendet</string>
+    <string name="chat_followup_rejected">Folgenachricht abgelehnt</string>
+    <string name="chat_followup_revoked">Folgenachricht zurückgezogen</string>
+    <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
+    <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
+    <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
+    <string name="conversation_action_checking">Anfrage wird geprüft…</string>
+    <string name="conversation_action_access_followup_failed">Zugriff erlaubt. Die Folgenachricht konnte nicht gesendet werden.</string>
+    <string name="conversation_action_cancelled">Anfrage abgebrochen</string>
+    <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
+    <string name="conversation_action_continue">Weiter</string>
+    <string name="composer_sending">Wird gesendet…</string>
 </resources>

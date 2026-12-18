@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。发送到 %2$s</string>
-    <string name="composer_sending">正在发送…</string>
     <string name="composer_retry">重试发送同一条消息</string>
     <string name="updates_title">应用更新</string>
     <string name="updates_installed">当前版本 %1$s</string>
@@ -95,28 +94,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">继续发送会从本次草稿移除以下 %1$d 个附件：</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">操作不可用</string>
-    <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
-    <string name="chat_remote_access">远程设备访问</string>
-    <string name="chat_remote_service_control">控制这台电脑</string>
-    <string name="chat_remote_service_exec">执行命令</string>
-    <string name="chat_remote_service_fs">访问文件</string>
-    <string name="chat_remote_service_forward">转发任意可达的 TCP 端口</string>
-    <string name="chat_remote_service_desktop">远程桌面</string>
-    <string name="chat_remote_service_resources">资源</string>
-    <string name="chat_remote_mac_access_scope">授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。</string>
-    <string name="chat_remote_authorization_unavailable">此远程访问链接已失效。请让 Okou 重新申请远程设备访问权限。</string>
-    <string name="conversation_action_allow_hour">允许访问 1 小时</string>
-    <string name="conversation_action_checking">正在检查请求…</string>
-    <string name="conversation_action_check_failed">无法检查此请求。</string>
-    <string name="chat_remote_approving">正在授权…</string>
-    <string name="chat_remote_approval_failed">无法允许访问。</string>
-    <string name="chat_remote_allowed">已授权访问</string>
-    <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
-    <string name="conversation_action_followup_sent">后续消息已发送</string>
-    <string name="chat_followup_rejected">后续消息已被拒绝</string>
-    <string name="chat_followup_revoked">后续消息已撤回</string>
-    <string name="conversation_action_cancelled">已取消请求</string>
     <string name="conversation_browser_session_title">云端浏览器</string>
     <string name="conversation_browser_session_live">运行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>
@@ -126,7 +103,6 @@
     <string name="banking_title">个人银行访问</string>
     <string name="banking_scope">只读访问 · 自动化运行已关闭</string>
     <string name="conversation_action_check_status">检查状态</string>
-    <string name="conversation_action_continue">继续</string>
     <string name="banking_connect">连接银行</string>
     <string name="banking_review">选择账户</string>
     <string name="banking_manage">管理</string>

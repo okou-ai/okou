@@ -80,8 +80,8 @@ internal fun BankingActionCard(
                     when {
                         matchesRequest && !settled -> {
                             val continueLabel =
-                                stringResource(R.string.conversation_action_continue)
-                            val sendingLabel = stringResource(R.string.composer_sending)
+                                stringResource(UiR.string.conversation_action_continue)
+                            val sendingLabel = stringResource(UiR.string.composer_sending)
                             val sending = followup == FollowupState.Sending
                             OkouActionButton(
                                 label = if (sending) sendingLabel else continueLabel,

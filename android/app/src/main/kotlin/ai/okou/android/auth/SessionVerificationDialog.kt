@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -101,7 +102,7 @@ internal fun SessionVerificationDialog(prompt: SessionVerificationPrompt) {
     }
     OkouConfirmationDialog(
         title = titleText,
-        confirm = stringResource(R.string.conversation_action_continue),
+        confirm = stringResource(UiR.string.conversation_action_continue),
         onDismiss = {
             code.clearText()
             request.submit(null)
