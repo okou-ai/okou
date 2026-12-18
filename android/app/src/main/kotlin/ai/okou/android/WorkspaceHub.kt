@@ -158,7 +158,7 @@ internal fun WorkspaceHubPane(
         }
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
     val resolvedWorkflowState = workflowState ?: remember { WorkflowState() }
-    val workflowEditing = resolvedWorkflowState.editing != null
+    val workflowEditing = resolvedWorkflowState.isEditing
     val workflowWriting = resolvedWorkflowState.writing
     val hubWriting =
         workflowWriting ||

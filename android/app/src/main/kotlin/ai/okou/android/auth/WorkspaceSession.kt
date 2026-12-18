@@ -12,7 +12,6 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
@@ -38,8 +37,6 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.initialLocale
 import ai.okou.android.api.uploadChatAttachment
@@ -190,14 +187,12 @@ class CanonicalWorkspaceSession(
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
-) :
-    WorkspaceSession,
-    WorkflowService,
-    ChatAttachmentService,
-    ComposerWorkflowService,
-    ConversationShareService {
+) : WorkspaceSession, ChatAttachmentService, ComposerWorkflowService, ConversationShareService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
-        ai.okou.android.foryou.CanonicalForYouService(api)
+        ai.okou.android.foryou.CanonicalForYouService(
+            api,
+            workflowService::enableAutomationIfDisabled,
+        )
     }
 
     override val attachmentService: ChatAttachmentService
@@ -209,9 +204,6 @@ class CanonicalWorkspaceSession(
     override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
         api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
-
-    override val workflowService: WorkflowService
-        get() = this
 
     override val composerWorkflowService: ComposerWorkflowService
         get() = this
@@ -239,6 +231,7 @@ class CanonicalWorkspaceSession(
         get() = builtInToolsService
 
     override val connectors = ConnectorService(transport, api::reverify)
+    override val workflowService = WorkflowService(transport)
     override val conversationActions = WorkspaceConversationActionService(api)
     override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
@@ -284,10 +277,8 @@ class CanonicalWorkspaceSession(
                 }
 
             override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-                api.workflows().mapNotNull {
-                    if (it.id in ids && it.official == null) {
-                        WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
-                    } else null
+                workflowService.relatedWorkflows(ids).map {
+                    WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
                 }
 
             override suspend fun resolveChatUpload(fileId: String): ChatUploadGrant {
@@ -331,28 +322,6 @@ class CanonicalWorkspaceSession(
         id: String,
         request: UpdateConversationShareVisibilityRequest,
     ) = api.updateConversationShareVisibility(id, request)
-
-    override suspend fun workflows() = api.workflows()
-
-    override suspend fun workflow(id: String) = api.workflow(id)
-
-    override suspend fun workflowAutomations() = api.workspaceWorkflowAutomations()
-
-    override suspend fun workflowConnections() = api.workflowConnections()
-
-    override suspend fun updateWorkflow(id: String, request: UpdateWorkflowRequest) =
-        api.updateWorkflow(id, request)
-
-    override suspend fun createAutomation(
-        workflowId: String,
-        request: CreateWorkflowAutomationRequest,
-    ) = api.createWorkflowAutomation(workflowId, request)
-
-    override suspend fun updateAutomation(id: String, request: UpdateWorkflowAutomationRequest) =
-        api.updateWorkflowAutomation(id, request)
-
-    override suspend fun setAutomationEnabled(id: String, enabled: Boolean) =
-        api.setWorkflowAutomationEnabled(id, enabled)
 
     override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
         val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)

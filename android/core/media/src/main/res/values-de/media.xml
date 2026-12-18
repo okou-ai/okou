@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">Du hast keinen Zugriff auf dieses Artefakt</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_image_actions">Bildaktionen</string>
-    <string name="artifact_image_animated_badge">Animiert</string>
     <string name="artifact_image_animated_state">Animiertes Bild</string>
     <string name="artifact_image_collapse">Bildanzeige verkleinern</string>
     <string name="artifact_image_expand">Bildanzeige erweitern</string>
     <string name="artifact_image_fit">Bild einpassen</string>
     <string name="artifact_image_fitted">An Bildschirm angepasst</string>
-    <string name="artifact_image_gif_state">Animiertes GIF</string>
     <string name="artifact_image_load_failed">Bild kann vorübergehend nicht geladen werden</string>
     <string name="artifact_image_loading">Bild wird geladen…</string>
     <string name="artifact_image_next_page">Nächstes Bild</string>

@@ -10,7 +10,6 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
 import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.FollowupSuggestionRequest
@@ -50,16 +49,12 @@ import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
 import ai.okou.android.api.generated.UpdateForYouSources
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
 import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.generated.WorkflowsQuery
 import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.subscriptionTokenUsage
-import ai.okou.android.api.generated.workflows
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
 import java.io.Closeable
@@ -106,8 +101,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun organization(): Organization = read { organization(it) }
 
-    suspend fun workflows() = read { workflows(it, WorkflowsQuery()) }
-
     suspend fun composerWorkflows() = read { composerWorkflows(it) }
 
     suspend fun recentComposerWorkflows() = read {
@@ -123,36 +116,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         )
     }
         .workflowIds
-
-    suspend fun workflow(id: String) = read { workflow(it, id) }
-
-    suspend fun workspaceWorkflowAutomations() = read {
-        workspaceWorkflowAutomations(it)
-    }
-
-    suspend fun workflowConnections() = read {
-        connectedConnectors(it)
-    }
-        .builtinConnectors
-        .mapTo(mutableSetOf()) { it.slug }
-
-    suspend fun updateWorkflow(id: String, body: UpdateWorkflowRequest) = write {
-        updateWorkflow(it, id, body)
-    }
-
-    suspend fun createWorkflowAutomation(id: String, body: CreateWorkflowAutomationRequest) =
-        write(201) { createWorkflowAutomation(it, id, body) }
-
-    suspend fun updateWorkflowAutomation(id: String, body: UpdateWorkflowAutomationRequest) =
-        write {
-            updateWorkflowAutomation(it, id, body)
-        }
-
-    suspend fun setWorkflowAutomationEnabled(id: String, enabled: Boolean) = write {
-        if (enabled) enableWorkflowAutomation(it, id) else disableWorkflowAutomation(it, id)
-    }
-
-    suspend fun workflowAutomation(id: String) = read { workflowAutomation(it, id) }
 
     suspend fun forYouUnreadCount() = read {
         forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))

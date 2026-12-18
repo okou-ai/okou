@@ -268,11 +268,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
         val current = models.workflows?.state?.value
         if (current?.writing == true) return false
-        if (current?.editing?.draft?.changed == true) {
+        if (current?.hasUnsavedEdits == true) {
             state.pendingHubDiscard = action
             return false
         }
-        if (current?.editing != null) models.workflows?.edit(null)
+        if (current?.isEditing == true) models.workflows?.clearEdit()
         action()
         return true
     }
@@ -1387,7 +1387,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun selectHubSearchType(next: WorkspaceSearchType): Boolean {
         val defersUntilDiscard =
-            models.workflows?.state?.value?.editing?.draft?.changed == true ||
+            models.workflows?.state?.value?.hasUnsavedEdits == true ||
                 activeHubConnectorPermissions()?.permissionSavePlan(Clock.System.now()) != null
         return guardHubEdit {
             val activeHubSearch = state.activeHubSearch

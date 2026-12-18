@@ -2371,6 +2371,7 @@
       "viewLogs": "Lihat log eksekusi",
       "waitingIn": "Menunggu di",
       "workedFor": "Dikerjakan selama {{duration}}",
+      "working": "Sedang bekerja…",
       "workingFor": "Bekerja selama {{duration}}"
     },
     "sharing": {

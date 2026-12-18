@@ -732,7 +732,7 @@ internal class ArtifactCatalogFixtureCleanupTest {
 class ArtifactWorkflowResourcesApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
-        workflows = fixture.service
+        workflows = fixture.service.workflowService
     }
 }
 

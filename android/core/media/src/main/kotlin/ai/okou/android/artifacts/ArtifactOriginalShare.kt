@@ -102,12 +102,13 @@ fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
         externalOpenExtensionMimeTypes[ext]?.let {
             return it
         }
-        val mapped = runCatching {
+        val osMapped = runCatching {
             MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(ext)
         }
             .getOrNull()
             ?.normalizedBaseMime()
             ?.takeIf { concreteMimePattern.matches(it) && it != "application/octet-stream" }
+        val mapped = osMapped ?: supplementalMediaMimeTypeForExtension(ext)
         if (mapped != null) return mapped
     }
     return "application/octet-stream"

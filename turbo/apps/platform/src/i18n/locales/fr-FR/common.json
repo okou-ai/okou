@@ -2430,6 +2430,7 @@
       "viewLogs": "Voir les journaux d'exécution",
       "waitingIn": "En attente",
       "workedFor": "Fonctionné pendant {{duration}}",
+      "working": "En cours…",
       "workingFor": "En cours depuis {{duration}}"
     },
     "sharing": {

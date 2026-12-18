@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -98,7 +99,7 @@ internal class AnimatedImageBadgeTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun conversationInlineImagesShowGifAndAnimatedBadgesAndHideOnStaticImages() {
+    fun conversationInlineImagesShowUnifiedGifBadgeAndHideOnStaticImages() {
         val specimens =
             listOf(
                 InlineSpecimen(
@@ -188,26 +189,26 @@ internal class AnimatedImageBadgeTest {
                     }
                 }
 
-                fun assertAnimated(specimen: InlineSpecimen, badgeText: String, stateDesc: String) {
+                fun assertAnimated(specimen: InlineSpecimen) {
                     compose.runOnIdle { active.value = specimen }
                     compose.waitUntilExactlyOneExists(
                         hasContentDescription(specimen.alt) and
                             SemanticsMatcher.expectValue(
                                 SemanticsProperties.StateDescription,
-                                stateDesc,
+                                "Animated image",
                             ),
                         5_000,
                     )
                     compose
                         .onNodeWithTag("inline_image_animated_badge", useUnmergedTree = true)
                         .assertIsDisplayed()
-                    compose.onNodeWithText(badgeText, useUnmergedTree = true).assertIsDisplayed()
-                    compose.onNodeWithText(badgeText).assertDoesNotExist()
+                    compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
+                    compose.onNodeWithText("GIF").assertDoesNotExist()
                 }
 
-                assertAnimated(specimens[0], badgeText = "GIF", stateDesc = "Animated GIF")
-                assertAnimated(specimens[1], badgeText = "GIF", stateDesc = "Animated GIF")
-                assertAnimated(specimens[2], badgeText = "Animated", stateDesc = "Animated image")
+                assertAnimated(specimens[0])
+                assertAnimated(specimens[1])
+                assertAnimated(specimens[2])
 
                 val staticSpecimen = specimens[3]
                 compose.runOnIdle { active.value = staticSpecimen }
@@ -283,7 +284,10 @@ internal class AnimatedImageBadgeTest {
 
         compose.waitUntilExactlyOneExists(
             hasContentDescription("loop.gif") and
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Animated GIF"),
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Animated image",
+                ),
             5_000,
         )
         compose.waitUntilExactlyOneExists(
@@ -297,8 +301,7 @@ internal class AnimatedImageBadgeTest {
         compose
             .onAllNodesWithTag("chat_attachment_animated_badge", useUnmergedTree = true)
             .assertCountEquals(2)
-        compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Animated", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
         compose
             .onNodeWithContentDescription("still.gif")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -362,7 +365,7 @@ internal class AnimatedImageBadgeTest {
                 compose
                     .onNodeWithTag("chat_attachment_animated_badge", useUnmergedTree = true)
                     .assertIsDisplayed()
-                compose.onNodeWithText("Animated", useUnmergedTree = true).assertIsDisplayed()
+                compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
             } finally {
                 scope.cancel()
             }
@@ -507,8 +510,6 @@ internal class AnimatedImageBadgeTest {
 
         val localizedExpected =
             mapOf(
-                MediaR.string.artifact_image_animated_badge to "Animated",
-                MediaR.string.artifact_image_gif_state to "Animated GIF",
                 MediaR.string.artifact_image_animated_state to "Animated image",
             )
         val english = resourcesFor("en-US")

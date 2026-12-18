@@ -1,15 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.Workflows
-import ai.okou.android.api.generated.WorkspaceWorkflowAutomations
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListFilter
@@ -25,14 +17,6 @@ import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.workflows.RuleFields
-import ai.okou.android.workflows.WorkflowEdit
-import ai.okou.android.workflows.WorkflowEditSession
-import ai.okou.android.workflows.WorkflowEditor
-import ai.okou.android.workflows.WorkflowModel
-import ai.okou.android.workflows.WorkflowService
-import ai.okou.android.workflows.WorkflowState
-import android.app.TimePickerDialog
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -85,9 +69,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -95,7 +77,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 private const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
 private const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
@@ -1832,111 +1813,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         // Removing the selected item cleanly falls back to the first enabled item.
         compose.runOnIdle { includeSelected.value = false }
         compose.onNodeWithText("Item 1").assertIsFocused()
-    }
-
-    @Test
-    fun workflowTimePickerClosesWithoutReopeningWhenEditorBecomesDisabled() {
-        val store = ViewModelStore()
-        try {
-            val detail =
-                WorkflowDetail(
-                    id = MENU_PROJECT,
-                    name = "daily-check",
-                    displayName = "Daily check",
-                    description = null,
-                    visibility = WorkflowDetailVisibility.PRIVATE,
-                    ownerUserId = "user-a",
-                    createdAt = MENU_TEST_DATE,
-                    canManage = true,
-                    canPublish = true,
-                    official = null,
-                    importSource = null,
-                    createdByUserId = "user-a",
-                    updatedByUserId = "user-a",
-                    updatedAt = MENU_TEST_DATE,
-                    instruction = null,
-                    files = null,
-                    recap = null,
-                    fileContents = null,
-                    automations = emptyList(),
-                )
-            val service =
-                object : WorkflowService {
-                    override suspend fun workflows(): Workflows = error("unused")
-
-                    override suspend fun workflow(id: String): WorkflowDetail = error("unused")
-
-                    override suspend fun workflowAutomations(): WorkspaceWorkflowAutomations =
-                        error("unused")
-
-                    override suspend fun workflowConnections(): Set<String> = error("unused")
-
-                    override suspend fun updateWorkflow(
-                        id: String,
-                        request: UpdateWorkflowRequest,
-                    ): WorkflowDetail = error("unused")
-
-                    override suspend fun createAutomation(
-                        workflowId: String,
-                        request: CreateWorkflowAutomationRequest,
-                    ): WorkflowAutomation = error("unused")
-
-                    override suspend fun updateAutomation(
-                        id: String,
-                        request: UpdateWorkflowAutomationRequest,
-                    ): WorkflowAutomation = error("unused")
-
-                    override suspend fun setAutomationEnabled(
-                        id: String,
-                        enabled: Boolean,
-                    ): WorkflowAutomation = error("unused")
-                }
-            val model =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory { initializer { WorkflowModel(service, { true }, {}) } },
-                )[WorkflowModel::class.java]
-            val editing =
-                WorkflowEditSession.Rule(
-                    WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")),
-                )
-            val writing = mutableStateOf(false)
-            compose.setContent {
-                OkouTheme {
-                    WorkflowEditor(
-                        detail = detail,
-                        editing = editing,
-                        state = WorkflowState(writing = writing.value),
-                        model = model,
-                        wide = false,
-                        feedback = {},
-                        discarding = false,
-                        onCancel = {},
-                        onViewConnection = null,
-                        restoreConnectionFocus = false,
-                        onConnectionFocusRestored = {},
-                    )
-                }
-            }
-
-            compose.onNodeWithText("09:00").performClick()
-            var dialog: TimePickerDialog? = null
-            compose.runOnIdle {
-                dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
-                assertTrue(checkNotNull(dialog).isShowing)
-            }
-
-            compose.runOnIdle { writing.value = true }
-            compose.runOnIdle { assertFalse(checkNotNull(dialog).isShowing) }
-
-            compose.runOnIdle { writing.value = false }
-            compose.runOnIdle {
-                assertSame(dialog, ShadowDialog.getLatestDialog())
-                assertFalse(checkNotNull(dialog).isShowing)
-            }
-        } finally {
-            store.clear()
-        }
     }
 
     @Test

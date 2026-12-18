@@ -8,6 +8,7 @@ import {
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
+  generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinProductionFiles,
 } from "../../kotlin-bindings/generate";
 import { runRuntimeApiSchemaCli } from "../command";
@@ -76,7 +77,7 @@ describe("Android generated consumption CLI", () => {
     expect(await lint()).toBe(1);
   });
 
-  it("rejects drift across generated common, artifacts, connectors, push, and remote-devices domain files", async () => {
+  it("rejects drift across generated common, artifacts, connectors, push, remote-devices, and workflows domain files", async () => {
     const production = renderKotlinProductionFiles();
     const cases: [string, string, string][] = [
       [
@@ -103,6 +104,11 @@ describe("Android generated consumption CLI", () => {
         `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesApi.kt`,
         '@GET("/api/remote-devices/directory")',
         '@DELETE("/api/remote-devices/directory")',
+      ],
+      [
+        `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,
+        '@GET("/api/workflow-automations")',
+        '@POST("/api/workflow-automations")',
       ],
     ];
     for (const [file, target, replacement] of cases) {

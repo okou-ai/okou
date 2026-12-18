@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -31,6 +30,10 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -59,23 +62,27 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 if (request.requestUrl?.encodedPath == "/api/workflows") {
                     checkNotNull(response)
                     val catalog =
-                        Json.decodeFromString<Workflows>(
-                            checkNotNull(response.getBody()).readUtf8(),
-                        )
+                        Json.parseToJsonElement(checkNotNull(response.getBody()).readUtf8())
+                            .jsonArray
+                            .map { it.jsonObject }
                     val leadingRows =
                         List(16) { index ->
-                            catalog
-                                .first()
-                                .copy(
-                                    id = UUID(0, index.toLong()).toString(),
-                                    name = "directory-item-$index",
-                                    displayName = "Directory item $index",
-                                )
+                            JsonObject(
+                                catalog.first() +
+                                    mapOf(
+                                        "id" to JsonPrimitive(UUID(0, index.toLong()).toString()),
+                                        "name" to JsonPrimitive("directory-item-$index"),
+                                        "displayName" to JsonPrimitive("Directory item $index"),
+                                    ),
+                            )
                         }
                     val filtered =
-                        if (dropRelease.get()) catalog.filterNot { it.id == WORKFLOW_RELEASE }
-                        else catalog
-                    response.setBody(Json.encodeToString(leadingRows + filtered))
+                        if (dropRelease.get()) {
+                            catalog.filterNot {
+                                it["id"]?.jsonPrimitive?.content == WORKFLOW_RELEASE
+                            }
+                        } else catalog
+                    response.setBody(JsonArray(leadingRows + filtered).toString())
                 } else response
             }
             val originalQualifiers = RuntimeEnvironment.getQualifiers()

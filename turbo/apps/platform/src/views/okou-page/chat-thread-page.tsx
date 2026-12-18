@@ -225,6 +225,7 @@ import {
   isWorkflowUserMessage,
   rendersUserBubble,
 } from "../../signals/chat-page/chat-event-display.ts";
+import { isTransientOutputMessage } from "../../signals/chat-page/chat-event-body-blocks.ts";
 import {
   fastModeEnabled,
   type RunModelChange,
@@ -2823,12 +2824,17 @@ function modelChangeLabel(
 }
 
 function RunWorkSectionRow({
-  startTime,
-  endTime,
-  stepCount,
-  expanded,
-  onToggle,
-}: RunWorkSectionControl) {
+  section,
+}: {
+  section: RunWorkSectionControl | null;
+}) {
+  const {
+    startTime,
+    endTime,
+    stepCount = 0,
+    expanded,
+    onToggle,
+  } = section ?? {};
   const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -2843,30 +2849,36 @@ function RunWorkSectionRow({
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
-        <ElapsedTime
-          className="tabular-nums"
-          startTime={startTime}
-          endTime={endTime}
-        >
-          {(elapsedTime) => {
-            const duration = formatCompactDuration(
-              Math.max(1, Math.round(elapsedTime / 1000)),
-            );
-            return endTime === undefined
-              ? t(
-                  ($) => {
-                    return $.chat.run.workingFor;
-                  },
-                  { duration },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.run.workedFor;
-                  },
-                  { duration },
-                );
-          }}
-        </ElapsedTime>
+        {startTime === undefined ? (
+          t(($) => {
+            return $.chat.run.working;
+          })
+        ) : (
+          <ElapsedTime
+            className="tabular-nums"
+            startTime={startTime}
+            endTime={endTime}
+          >
+            {(elapsedTime) => {
+              const duration = formatCompactDuration(
+                Math.max(1, Math.round(elapsedTime / 1000)),
+              );
+              return endTime === undefined
+                ? t(
+                    ($) => {
+                      return $.chat.run.workingFor;
+                    },
+                    { duration },
+                  )
+                : t(
+                    ($) => {
+                      return $.chat.run.workedFor;
+                    },
+                    { duration },
+                  );
+            }}
+          </ElapsedTime>
+        )}
         {collapsible ? (
           <>
             <span aria-hidden>·</span>
@@ -6812,7 +6824,7 @@ function RunWorkSectionContent({
         data-chat-run-work-history
         className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
       >
-        <RunWorkSectionRow {...section} />
+        <RunWorkSectionRow section={section} />
         {showHistory ? (
           <div
             data-chat-run-work-history-list
@@ -6928,6 +6940,16 @@ function PagedRunWorkAssistantContent({
   );
 }
 
+// An Instant preview has no Run clock yet. Persisted runless deliveries
+// also lack a Run ID but must never acquire a live work indicator.
+function isInstantPreview(event: EnrichedChatEvent | undefined): boolean {
+  return (
+    event !== undefined &&
+    event.runId === undefined &&
+    isTransientOutputMessage(event)
+  );
+}
+
 function PagedAssistantGroup({
   group,
   thread,
@@ -6987,6 +7009,9 @@ function PagedAssistantGroup({
             !nameLine && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
           )}
         >
+          {isInstantPreview(first) ? (
+            <RunWorkSectionRow section={null} />
+          ) : null}
           {usesRunWorkPresentation ? (
             <PagedRunWorkAssistantContent
               group={group}

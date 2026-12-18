@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.WorkflowAutomationVariant11Warning
-import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
@@ -80,8 +78,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -110,7 +111,7 @@ open class WorkflowRootApplication : TestOkouApplication() {
         chatService = fixture.service
         composerService = fixture.service
         searchService = fixture.service
-        workflows = fixture.service
+        workflows = fixture.service.workflowService
         connectorFixture = ConnectorApiFixture()
         connectorService = connectorFixture.service
         journalStore =
@@ -609,13 +610,14 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     fun workflowBackRestoresTheScrolledRowAfterWindowRecreation() = withHardwareKeyboard {
         mapCatalog { catalog ->
             List(16) { i ->
-                catalog
-                    .first()
-                    .copy(
-                        id = UUID(0, i.toLong()).toString(),
-                        name = "directory-item-$i",
-                        displayName = "Directory item $i",
-                    )
+                JsonObject(
+                    catalog.first() +
+                        mapOf(
+                            "id" to JsonPrimitive(UUID(0, i.toLong()).toString()),
+                            "name" to JsonPrimitive("directory-item-$i"),
+                            "displayName" to JsonPrimitive("Directory item $i"),
+                        ),
+                )
             } + catalog
         }
         withWindowEnvironment {
@@ -798,7 +800,9 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun emptyWorkflowScopeReturnsFocusToTheFilter() = withHardwareKeyboard {
-        mapCatalog { catalog -> catalog.filter { it.id == WORKFLOW_RELEASE } }
+        mapCatalog { catalog ->
+            catalog.filter { it["id"]?.jsonPrimitive?.content == WORKFLOW_RELEASE }
+        }
         openHubWithCatalog()
         selectScope("Workspace shared")
         waitFor("No workflows in this scope")
@@ -1128,21 +1132,37 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val model = checkNotNull(readySession().workflows)
         val fixture = app.fixture
         val latest = "Review the release checklist in the web app."
-        fixture.beforeInstructionSave = { fixture.instruction = latest }
+        val latestPurpose = "Check release notes and launch sign-off."
+        fixture.beforeInstructionSave = {
+            fixture.instruction = latest
+            fixture.releasePurpose = latestPurpose
+        }
         fixture.instructionSaveConflict = true
+        val detailReadsBeforeSave = requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET")
         text("Edit instructions").performClick()
         val instruction = desc("Workflow instructions")
         instruction.performTextReplacement("Check the launch owner.")
         val save = tag("workflow_save")
         save.performClick()
         val error = "This workflow changed while saving. Your changes are kept."
-        waitIdle { model.state.value.detail?.instruction == latest }
+        waitFor(error)
+        waitIdle {
+            model.state.value.catalog?.firstOrNull { it.id == WORKFLOW_RELEASE }?.description ==
+                latestPurpose
+        }
         instruction.assertTextContains("Check the launch owner.")
         assertTrue(
             text(error).assertIsDisplayed().bounds().bottom <= save.assertIsEnabled().bounds().top,
         )
         instruction.performTextReplacement("Check the launch owner and date.")
         text(error).assertDoesNotExist()
+        text("Cancel").performClick()
+        text("Discard").performClick()
+        waitFor(latest)
+        assertEquals(
+            detailReadsBeforeSave + 1,
+            requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET"),
+        )
     }
 
     @Test
@@ -1669,7 +1689,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     fun calendarRuleRetainsItsCalendarIdWhenTheServiceRequiresReconnection() {
         app.fixture.gmailConnected.set(true)
         app.fixture.calendarId = "launches@example.test"
-        app.fixture.calendarWarning = WorkflowAutomationVariant11Warning.RECONNECT_REQUIRED
+        app.fixture.calendarWarning = "reconnect_required"
         openAutomations()
         val ruleId = "calendar-created"
         scrollToRule(ruleId)
@@ -2556,11 +2576,16 @@ private fun WorkflowRootTestFixture.interceptPath(
     }
 }
 
-private fun WorkflowRootTestFixture.mapCatalog(transform: (Workflows) -> Workflows) =
+private fun WorkflowRootTestFixture.mapCatalog(
+    transform: (List<JsonObject>) -> List<JsonObject>,
+) =
     interceptPath("/api/workflows") { request, respond ->
         val response = checkNotNull(respond(request))
-        val catalog = Json.decodeFromString<Workflows>(checkNotNull(response.getBody()).readUtf8())
-        response.setBody(Json.encodeToString(transform(catalog)))
+        val catalog =
+            Json.parseToJsonElement(checkNotNull(response.getBody()).readUtf8()).jsonArray.map {
+                it.jsonObject
+            }
+        response.setBody(JsonArray(transform(catalog)).toString())
     }
 
 private fun WorkflowRootTestFixture.requestCount(path: String, method: String? = null) =

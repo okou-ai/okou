@@ -1,6 +1,6 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.replaceTextPreservingSelection
 import androidx.compose.foundation.text.input.TextFieldState
@@ -12,7 +12,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.text.TextRange
 
-sealed interface WorkflowRuleControl {
+internal sealed interface WorkflowRuleControl {
     data class Trigger(val mode: TriggerMode) : WorkflowRuleControl
 
     data object EventSource : WorkflowRuleControl
@@ -29,7 +29,7 @@ sealed interface WorkflowRuleControl {
 }
 
 /** Retains the native input across window changes and connector visits during one edit. */
-sealed class WorkflowEditSession {
+internal sealed class WorkflowEditSession {
     abstract val draft: WorkflowEdit
 
     abstract fun receiveConfirmed(detail: WorkflowDetail): Boolean

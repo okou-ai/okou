@@ -39,6 +39,7 @@ export interface SendInputChatEvent {
   readonly userMessage: UserMessageInputDocument;
   readonly selectedModel?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
+  readonly instant?: { readonly clientEventId: string; readonly text: string };
   readonly realAgentInPreview?: boolean;
   readonly onOptimisticSend?: () => void;
 }
@@ -71,7 +72,7 @@ function createSendInputChatEvent({
   return command(
     async ({ set }, input: SendInputChatEvent, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const clientEventId = crypto.randomUUID();
+      const clientEventId = input.instant?.clientEventId ?? crypto.randomUUID();
       const createdAt = nowDate().toISOString();
       const chatThreadSortEventId = crypto.randomUUID();
       const userMessage =
@@ -114,6 +115,7 @@ function createSendInputChatEvent({
             direction: input.suggestionDirection,
             body: {
               prompt: input.prompt,
+              ...(input.instant ? { instantPreview: input.instant.text } : {}),
               threadId,
               hasTextContent: input.hasTextContent,
               clientEventId,

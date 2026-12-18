@@ -4,10 +4,12 @@ import android.util.Base64
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
+import coil3.gif.AnimatedImageDecoder
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.Options
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import okio.Buffer
 import okio.FileSystem
@@ -22,6 +24,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal object AnimatedImageTestFixtures {
     // 2-frame 1x1 GIF89a generated with ffmpeg.
@@ -58,6 +61,24 @@ internal object AnimatedImageTestFixtures {
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
             Base64.DEFAULT,
         )
+
+    fun ftypBox(majorBrand: String, vararg compatibleBrands: String): ByteArray {
+        val totalSize = 16 + compatibleBrands.size * 4
+        return ByteArrayOutputStream(totalSize)
+            .apply {
+                write((totalSize ushr 24) and 0xFF)
+                write((totalSize ushr 16) and 0xFF)
+                write((totalSize ushr 8) and 0xFF)
+                write(totalSize and 0xFF)
+                write("ftyp".toByteArray(Charsets.US_ASCII))
+                write(majorBrand.toByteArray(Charsets.US_ASCII))
+                write(byteArrayOf(0, 0, 0, 0))
+                for (brand in compatibleBrands) {
+                    write(brand.toByteArray(Charsets.US_ASCII))
+                }
+            }
+            .toByteArray()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -71,7 +92,7 @@ class AnimatedImageSupportTest {
             temporary.newFile("animated.gif").apply {
                 writeBytes(AnimatedImageTestFixtures.animatedGif)
             }
-        assertEquals(AnimatedImageFormat.Gif, detectAnimatedImage(animatedGifFile))
+        assertTrue(isAnimatedImage(animatedGifFile))
 
         // Hand-built GIF87a with no GCT and a 2-entry local color table on frame 1.
         val gif87aTwoFrames =
@@ -126,14 +147,11 @@ class AnimatedImageSupportTest {
                 0x00,
                 0x3B,
             )
-        assertEquals(
-            AnimatedImageFormat.Gif,
-            detectAnimatedImage(ByteArrayInputStream(gif87aTwoFrames)),
-        )
+        assertTrue(isAnimatedImage(ByteArrayInputStream(gif87aTwoFrames)))
     }
 
     @Test
-    fun rejectsSingleFrameGifStaticWebPNonAnimatedFormatsAndBrokenFiles() {
+    fun rejectsSingleFrameGifStaticWebPStaticHeifAndBrokenFiles() {
         val staticGifFile =
             temporary.newFile("static.gif").apply {
                 writeBytes(AnimatedImageTestFixtures.staticGif)
@@ -145,6 +163,10 @@ class AnimatedImageSupportTest {
         val pngFile =
             temporary.newFile("pixel.png").apply {
                 writeBytes(AnimatedImageTestFixtures.staticPng)
+            }
+        val svgFile =
+            temporary.newFile("icon.svg").apply {
+                writeText("""<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>""")
             }
         val vp8xStaticWebP =
             byteArrayOf(
@@ -179,83 +201,164 @@ class AnimatedImageSupportTest {
                 0,
                 0,
             )
+        val staticHeic = AnimatedImageTestFixtures.ftypBox("heic", "mif1", "heic")
+        val staticAvif = AnimatedImageTestFixtures.ftypBox("avif", "mif1", "miaf")
+        val mp4Video = AnimatedImageTestFixtures.ftypBox("isom", "iso2", "mp41", "hvc1")
+        val truncatedFtyp =
+            byteArrayOf(
+                0,
+                0,
+                0,
+                12,
+                'f'.code.toByte(),
+                't'.code.toByte(),
+                'y'.code.toByte(),
+                'p'.code.toByte(),
+            )
         val truncatedGif = AnimatedImageTestFixtures.animatedGif.copyOf(16)
         val missingFile = File(temporary.root, "missing.gif")
 
-        assertNull(detectAnimatedImage(staticGifFile))
-        assertNull(detectAnimatedImage(staticWebPFile))
-        assertNull(detectAnimatedImage(pngFile))
-        assertNull(detectAnimatedImage(ByteArrayInputStream(vp8xStaticWebP)))
-        assertNull(detectAnimatedImage(ByteArrayInputStream(truncatedGif)))
-        assertNull(detectAnimatedImage(missingFile))
+        assertFalse(isAnimatedImage(staticGifFile))
+        assertFalse(isAnimatedImage(staticWebPFile))
+        assertFalse(isAnimatedImage(pngFile))
+        assertFalse(isAnimatedImage(svgFile))
+        assertFalse(isAnimatedImage(ByteArrayInputStream(vp8xStaticWebP)))
+        assertFalse(isAnimatedImage(ByteArrayInputStream(staticHeic)))
+        assertFalse(isAnimatedImage(ByteArrayInputStream(staticAvif)))
+        assertFalse(isAnimatedImage(ByteArrayInputStream(mp4Video)))
+        assertFalse(isAnimatedImage(ByteArrayInputStream(truncatedFtyp)))
+        assertFalse(isAnimatedImage(ByteArrayInputStream(truncatedGif)))
+        assertFalse(isAnimatedImage(missingFile))
     }
 
     @Test
-    fun detectsAnimatedWebPHeaderFlag() {
-        val file =
+    fun detectsAnimatedWebPAndAnimatedHeifContainerBrands() {
+        val webpFile =
             temporary.newFile("animated.webp").apply {
                 writeBytes(AnimatedImageTestFixtures.animatedWebP)
             }
-        assertEquals(AnimatedImageFormat.WebP, detectAnimatedImage(file))
+        assertTrue(isAnimatedImage(webpFile))
+
+        val msf1Major = AnimatedImageTestFixtures.ftypBox("msf1", "hevc")
+        val hevcMajor = AnimatedImageTestFixtures.ftypBox("hevc", "msf1")
+        val hevxMajor = AnimatedImageTestFixtures.ftypBox("hevx")
+        val compatibleMsf1 = AnimatedImageTestFixtures.ftypBox("mif1", "heic", "msf1")
+
+        assertTrue(isAnimatedImage(ByteArrayInputStream(msf1Major)))
+        assertTrue(isAnimatedImage(ByteArrayInputStream(hevcMajor)))
+        assertTrue(isAnimatedImage(ByteArrayInputStream(hevxMajor)))
+        assertTrue(isAnimatedImage(ByteArrayInputStream(compatibleMsf1)))
+
+        val heifFile = temporary.newFile("sequence.heics").apply { writeBytes(compatibleMsf1) }
+        assertTrue(isAnimatedImage(heifFile))
     }
 
     @Test
-    fun resolvesBadgeKindForGifTranscodedWebPAndNativeAnimatedWebP() {
-        assertNull(
-            resolveAnimatedImageBadgeKind(null, contentType = "image/gif", filename = "a.gif"),
-        )
-        assertEquals(
-            AnimatedImageBadgeKind.Gif,
-            resolveAnimatedImageBadgeKind(AnimatedImageFormat.Gif),
-        )
-        assertEquals(
-            AnimatedImageBadgeKind.Gif,
-            resolveAnimatedImageBadgeKind(
-                AnimatedImageFormat.WebP,
-                contentType = "image/gif; charset=binary",
-                filename = "anim.webp",
-            ),
-        )
-        assertEquals(
-            AnimatedImageBadgeKind.Gif,
-            resolveAnimatedImageBadgeKind(AnimatedImageFormat.WebP, isGifSource = true),
-        )
-        assertEquals(
-            AnimatedImageBadgeKind.Gif,
-            resolveAnimatedImageBadgeKind(
-                AnimatedImageFormat.WebP,
-                contentType = "application/octet-stream",
-                filename = "loop.GIF?v=1",
-            ),
-        )
-        assertEquals(
-            AnimatedImageBadgeKind.Animated,
-            resolveAnimatedImageBadgeKind(
-                AnimatedImageFormat.WebP,
-                contentType = "image/webp",
-                filename = "sticker.gif",
-            ),
-        )
-        assertEquals(
-            AnimatedImageBadgeKind.Animated,
-            resolveAnimatedImageBadgeKind(AnimatedImageFormat.WebP, filename = "sticker.webp"),
-        )
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun probeImageHeaderReportsNativeAnimationMimeAndDimensions() {
+        val animatedGifFile =
+            temporary.newFile("native-anim.gif").apply {
+                writeBytes(AnimatedImageTestFixtures.animatedGif)
+            }
+        val staticGifFile =
+            temporary.newFile("native-static.gif").apply {
+                writeBytes(AnimatedImageTestFixtures.staticGif)
+            }
+        val animatedWebPFile =
+            temporary.newFile("native-anim.webp").apply {
+                writeBytes(AnimatedImageTestFixtures.animatedWebP)
+            }
+        val staticWebPFile =
+            temporary.newFile("native-static.webp").apply {
+                writeBytes(AnimatedImageTestFixtures.staticWebP)
+            }
+        val pngFile =
+            temporary.newFile("native-static.png").apply {
+                writeBytes(AnimatedImageTestFixtures.staticPng)
+            }
+        val svgFile =
+            temporary.newFile("native.svg").apply {
+                writeText("""<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>""")
+            }
+        val corruptFile =
+            temporary.newFile("corrupt.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+
+        val gifHeader = checkNotNull(probeImageHeader(animatedGifFile))
+        assertTrue(gifHeader.isAnimated)
+        assertEquals("image/gif", gifHeader.mimeType)
+        assertEquals(1, gifHeader.width)
+        assertEquals(1, gifHeader.height)
+
+        val staticGifHeader = checkNotNull(probeImageHeader(staticGifFile))
+        assertFalse(staticGifHeader.isAnimated)
+        assertEquals("image/gif", staticGifHeader.mimeType)
+
+        val webpHeader = checkNotNull(probeImageHeader(animatedWebPFile))
+        assertTrue(webpHeader.isAnimated)
+        assertEquals("image/webp", webpHeader.mimeType)
+        assertEquals(2, webpHeader.width)
+        assertEquals(2, webpHeader.height)
+
+        val staticWebpHeader = checkNotNull(probeImageHeader(staticWebPFile))
+        assertFalse(staticWebpHeader.isAnimated)
+        assertEquals("image/webp", staticWebpHeader.mimeType)
+
+        val pngHeader = checkNotNull(probeImageHeader(pngFile))
+        assertFalse(pngHeader.isAnimated)
+        assertEquals("image/png", pngHeader.mimeType)
+
+        assertNull(probeImageHeader(svgFile))
+        assertNull(probeImageHeader(corruptFile))
+        assertNull(probeImageHeader(File(temporary.root, "missing.png")))
     }
 
     @Test
-    fun mediaTypeHelperIdentifiesGifExplicitlyAndViaFallbackFilename() {
-        assertTrue(isGifMediaType("image/gif", null))
-        assertTrue(isGifMediaType("IMAGE/GIF; foo=bar", "photo.png"))
-        assertTrue(isGifMediaType(null, "clip.gif"))
-        assertTrue(isGifMediaType("application/octet-stream", "clip.gif#frame"))
-        assertTrue(isGifMediaType("image/*", "clip.GIF?token=1"))
-        assertFalse(isGifMediaType("image/webp", "clip.gif"))
-        assertFalse(isGifMediaType("image/png", "photo.png"))
-        assertFalse(isGifMediaType(null, "sticker.webp"))
+    fun isSvgDocumentMatchesRootSvgAndRejectsHtmlXmlMarkdownAndBinary() {
+        fun tempWith(name: String, content: String): File =
+            temporary.newFile(name).apply { writeText(content) }
+
+        assertTrue(
+            isSvgDocument(
+                tempWith(
+                    "plain.svg",
+                    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect/></svg>""",
+                ),
+            ),
+        )
+        val prologSvg =
+            "\uFEFF  <?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<!-- icon -->\n" +
+                "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" " +
+                "\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n" +
+                "<svg viewBox=\"0 0 10 10\"/>"
+        assertTrue(isSvgDocument(tempWith("prolog.svg", prologSvg)))
+        val subsetSvg = "<!DOCTYPE svg[<!ENTITY a \"b\">]><svg viewBox=\"0 0 4 4\"/>"
+        assertTrue(isSvgDocument(tempWith("subset.svg", subsetSvg)))
+        assertFalse(isSvgDocument(tempWith("upper.svg", "<SVG viewBox=\"0 0 10 10\"/>")))
+
+        assertFalse(
+            isSvgDocument(
+                tempWith("page.html", "<!DOCTYPE html><html><body><svg></svg></body></html>"),
+            ),
+        )
+        assertFalse(isSvgDocument(tempWith("frag.html", "<html><svg/></html>")))
+        assertFalse(isSvgDocument(tempWith("doc.md", "# Title\n<svg></svg>")))
+        assertFalse(
+            isSvgDocument(
+                tempWith("data.xml", """<?xml version="1.0"?><root><svg/></root>"""),
+            ),
+        )
+        assertFalse(isSvgDocument(tempWith("prefix.txt", "<svgfoo></svgfoo>")))
+        assertFalse(isSvgDocument(tempWith("pdf.bin", "%PDF-1.7")))
+        assertFalse(isSvgDocument(tempWith("empty.bin", "")))
+        val nulFile =
+            temporary.newFile("nul.bin").apply { writeBytes(byteArrayOf('<'.code.toByte(), 0)) }
+        assertFalse(isSvgDocument(nulFile))
+        assertFalse(isSvgDocument(File(temporary.root, "missing.svg")))
     }
 
     @Test
-    fun gatedDecoderFactoryRequiresBothHostToggleAndRequestOptIn() {
+    fun gatedDecoderFactoryRoutesAllAnimatedFormatsAndSkipsStaticOrSvg() {
         val context = mediaTestContext()
         val loader = context.imageLoader
         val defaultOptions =
@@ -283,6 +386,10 @@ class AnimatedImageSupportTest {
 
         val enabledFactory = GatedAnimatedImageDecoderFactory(enabled = { true })
         val disabledFactory = GatedAnimatedImageDecoderFactory(enabled = { false })
+        val animatedHeif = AnimatedImageTestFixtures.ftypBox("msf1", "hevc")
+        val staticHeif = AnimatedImageTestFixtures.ftypBox("heic", "mif1")
+        val animatedAvif = AnimatedImageTestFixtures.ftypBox("avis", "mif1", "miaf")
+        val svgBytes = """<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>""".toByteArray()
 
         assertNull(
             enabledFactory.create(
@@ -298,20 +405,22 @@ class AnimatedImageSupportTest {
                 loader,
             ),
         )
-        assertNotNull(
+        val gifDecoder =
             enabledFactory.create(
                 fetchResult(AnimatedImageTestFixtures.animatedGif),
                 optedInOptions,
                 loader,
-            ),
-        )
-        assertNotNull(
+            )
+        assertTrue(gifDecoder is AnimatedImageDecoder)
+        val webpDecoder =
             enabledFactory.create(
                 fetchResult(AnimatedImageTestFixtures.animatedWebP),
                 optedInOptions,
                 loader,
-            ),
-        )
+            )
+        assertTrue(webpDecoder is AnimatedImageDecoder)
+        val heifDecoder = enabledFactory.create(fetchResult(animatedHeif), optedInOptions, loader)
+        assertTrue(heifDecoder is AnimatedImageDecoder)
         assertNull(
             enabledFactory.create(
                 fetchResult(AnimatedImageTestFixtures.staticWebP),
@@ -319,6 +428,7 @@ class AnimatedImageSupportTest {
                 loader,
             ),
         )
+        assertNull(enabledFactory.create(fetchResult(staticHeif), optedInOptions, loader))
         assertNull(
             enabledFactory.create(
                 fetchResult(AnimatedImageTestFixtures.staticPng),
@@ -326,5 +436,15 @@ class AnimatedImageSupportTest {
                 loader,
             ),
         )
+        assertNull(enabledFactory.create(fetchResult(svgBytes), optedInOptions, loader))
+
+        // When the OS reports an animated format outside GIF/WebP/HEIF (e.g. Animated AVIF),
+        // GatedAnimatedImageDecoderFactory still routes directly to AnimatedImageDecoder.
+        val osAnimatedFactory =
+            GatedAnimatedImageDecoderFactory(enabled = { true }, isAnimated = { true })
+        val avifDecoder =
+            osAnimatedFactory.create(fetchResult(animatedAvif), optedInOptions, loader)
+        assertNotNull(avifDecoder)
+        assertTrue(avifDecoder is AnimatedImageDecoder)
     }
 }

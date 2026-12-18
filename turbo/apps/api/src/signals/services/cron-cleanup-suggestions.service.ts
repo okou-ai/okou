@@ -5,6 +5,7 @@ import {
 } from "./agent-suggestions-lifecycle";
 import { command } from "ccstate";
 import { and, asc, eq, inArray, isNotNull, not, or, sql } from "drizzle-orm";
+import { chatInstant } from "@okouai/db/schema/chat-instant";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -15,6 +16,8 @@ export const cleanupSuggestions$ = command(
   async ({ set }, signal: AbortSignal) => {
     const db = set(writeDb$);
     const at = nowDate();
+    await db.delete(chatInstant).where(sql`${chatInstant.expiresAt} <= now()`);
+    signal.throwIfAborted();
     const needsCompaction = and(
       isNotNull(feedItems.content),
       not(liveSuggestion(at)),

@@ -144,7 +144,13 @@ import { customConnectorIconDataUrlSchema } from "../validators/custom-connector
 import { customConnectorAccessModeSchema } from "../validators/custom-connectors";
 
 export type KotlinApiDomain =
-  "common" | "core" | "artifacts" | "connectors" | "push" | "remote-devices";
+  | "common"
+  | "core"
+  | "artifacts"
+  | "connectors"
+  | "push"
+  | "remote-devices"
+  | "workflows";
 
 export interface KotlinRouteBinding {
   readonly authenticated?: boolean;
@@ -581,11 +587,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: hostContract.siteUrl,
   },
   {
+    domain: "workflows",
     name: "connectedConnectors",
     response: "ConnectedConnectors",
     route: connectedConnectorsContract.list,
   },
   {
+    domain: "workflows",
     name: "workflows",
     response: "Workflows",
     route: workflowsCollectionContract.list,
@@ -607,44 +615,52 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: workflowsCollectionContract.recordRecentUse,
   },
   {
+    domain: "workflows",
     name: "workflow",
     response: "WorkflowDetail",
     route: workflowsDetailContract.get,
   },
   {
+    domain: "workflows",
     name: "updateWorkflow",
     request: "UpdateWorkflowRequest",
     response: "WorkflowDetail",
     route: workflowsDetailContract.update,
   },
   {
+    domain: "workflows",
     name: "workspaceWorkflowAutomations",
     response: "WorkspaceWorkflowAutomations",
     route: workflowAutomationsContract.listWorkspace,
   },
   {
+    domain: "workflows",
     name: "workflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.get,
   },
   {
+    domain: "workflows",
     name: "createWorkflowAutomation",
     request: "CreateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.create,
   },
   {
+    domain: "workflows",
     name: "updateWorkflowAutomation",
     request: "UpdateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.update,
   },
   {
+    domain: "workflows",
     name: "enableWorkflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.enable,
   },
   {
+    domain: "workflows",
     name: "disableWorkflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.disable,
@@ -1591,23 +1607,27 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "ConnectedConnectors",
     schema: connectedConnectorsContract.list.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "WorkflowSummary",
     schema: workflowSummarySchema,
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "workflows",
     name: "WorkflowAutomationRuleOrigin",
     schema: workflowScheduleAutomationSummarySchema.shape.official.unwrap(),
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "workflows",
     name: "WorkflowAutomation",
     schema: workflowAutomationsContract.enable.responses[200],
     direction: "output",
@@ -1622,6 +1642,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     ],
   },
   {
+    domain: "workflows",
     name: "Workflows",
     schema: workflowsCollectionContract.list.responses[200],
     direction: "output",
@@ -1647,26 +1668,31 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "WorkflowDetail",
     schema: workflowsDetailContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "UpdateWorkflowRequest",
     schema: workflowsDetailContract.update.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "WorkspaceWorkflowAutomations",
     schema: workflowAutomationsContract.listWorkspace.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "CreateWorkflowAutomationRequest",
     schema: workflowAutomationsContract.create.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "UpdateWorkflowAutomationRequest",
     schema: workflowAutomationsContract.update.body,
     direction: "input",

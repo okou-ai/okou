@@ -1,14 +1,64 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.Workflows
-import ai.okou.android.api.generated.WorkspaceWorkflowAutomations
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowSummary
+import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.Workflows
+import ai.okou.android.api.generated.workflows.WorkflowsApi
+import ai.okou.android.api.generated.workflows.WorkflowsQuery
+import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
+import ai.okou.android.api.generated.workflows.workflows
 
-interface WorkflowService {
+enum class WorkflowVisibility {
+    Private,
+    Public,
+}
+
+data class WorkflowShadow(
+    val id: String,
+    val name: String,
+    val displayName: String?,
+)
+
+data class WorkflowCatalogItem(
+    val id: String,
+    val name: String,
+    val displayName: String?,
+    val description: String?,
+    val visibility: WorkflowVisibility,
+    val canManage: Boolean,
+    val shadowedBy: WorkflowShadow? = null,
+) {
+    val canUse: Boolean
+        get() = shadowedBy == null
+}
+
+data class WorkflowUseTarget(
+    val id: String,
+    val name: String,
+)
+
+internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
+    WorkflowCatalogItem(
+        id = id,
+        name = name,
+        displayName = displayName,
+        description = description,
+        visibility =
+            when (visibility) {
+                WorkflowSummaryVisibility.PRIVATE -> WorkflowVisibility.Private
+                WorkflowSummaryVisibility.PUBLIC -> WorkflowVisibility.Public
+            },
+        canManage = canManage,
+        shadowedBy = shadowedBy?.let { WorkflowShadow(it.id, it.name, it.displayName) },
+    )
+
+internal interface WorkflowOperations {
     suspend fun workflows(): Workflows
 
     suspend fun workflow(id: String): WorkflowDetail
@@ -16,6 +66,8 @@ interface WorkflowService {
     suspend fun workflowAutomations(): WorkspaceWorkflowAutomations
 
     suspend fun workflowConnections(): Set<String>
+
+    suspend fun workflowAutomation(id: String): WorkflowAutomation
 
     suspend fun updateWorkflow(id: String, request: UpdateWorkflowRequest): WorkflowDetail
 
@@ -30,4 +82,66 @@ interface WorkflowService {
     ): WorkflowAutomation
 
     suspend fun setAutomationEnabled(id: String, enabled: Boolean): WorkflowAutomation
+}
+
+private class HttpWorkflowOperations(private val transport: ApiTransport) : WorkflowOperations {
+    private val service = transport.createService<WorkflowsApi>()
+
+    override suspend fun workflows(): Workflows =
+        transport.read(service) { workflows(it, WorkflowsQuery()) }
+
+    override suspend fun workflow(id: String): WorkflowDetail =
+        transport.read(service) { workflow(it, id) }
+
+    override suspend fun workflowAutomations(): WorkspaceWorkflowAutomations =
+        transport.read(service) { workspaceWorkflowAutomations(it) }
+
+    override suspend fun workflowConnections(): Set<String> =
+        transport
+            .read(service) { connectedConnectors(it) }
+            .builtinConnectors
+            .mapTo(mutableSetOf()) { it.slug }
+
+    override suspend fun workflowAutomation(id: String): WorkflowAutomation =
+        transport.read(service) { workflowAutomation(it, id) }
+
+    override suspend fun updateWorkflow(
+        id: String,
+        request: UpdateWorkflowRequest,
+    ): WorkflowDetail = transport.write(service, 200) { updateWorkflow(it, id, request) }
+
+    override suspend fun createAutomation(
+        workflowId: String,
+        request: CreateWorkflowAutomationRequest,
+    ): WorkflowAutomation =
+        transport.write(service, 201) { createWorkflowAutomation(it, workflowId, request) }
+
+    override suspend fun updateAutomation(
+        id: String,
+        request: UpdateWorkflowAutomationRequest,
+    ): WorkflowAutomation =
+        transport.write(service, 200) { updateWorkflowAutomation(it, id, request) }
+
+    override suspend fun setAutomationEnabled(
+        id: String,
+        enabled: Boolean,
+    ): WorkflowAutomation =
+        transport.write(service, 200) {
+            if (enabled) enableWorkflowAutomation(it, id) else disableWorkflowAutomation(it, id)
+        }
+}
+
+class WorkflowService internal constructor(internal val operations: WorkflowOperations) {
+    constructor(transport: ApiTransport) : this(HttpWorkflowOperations(transport))
+
+    suspend fun enableAutomationIfDisabled(id: String) {
+        if (!operations.workflowAutomation(id).enabled) {
+            operations.setAutomationEnabled(id, true)
+        }
+    }
+
+    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowCatalogItem> =
+        operations.workflows().mapNotNull {
+            if (it.id in ids && it.official == null) it.toCatalogItem() else null
+        }
 }

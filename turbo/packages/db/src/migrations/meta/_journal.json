@@ -5073,8 +5073,15 @@
     {
       "idx": 1803,
       "version": "7",
-      "when": 1797609935776,
-      "tag": "1803_realtime_drafts",
+      "when": 1797609867702,
+      "tag": "1803_chat_instant",
+      "breakpoints": true
+    },
+    {
+      "idx": 1804,
+      "version": "7",
+      "when": 1797611467226,
+      "tag": "1804_realtime_drafts",
       "breakpoints": true
     }
   ]

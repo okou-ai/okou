@@ -1,3 +1,4 @@
+import { isStaffOrg } from "@okouai/core/staff-org";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { findSocialImage } from "@okouai/core/social-image-templates";
@@ -229,6 +230,7 @@ export const chatEnqueueTiming$ = computed((get) => {
 type SendBody =
   import("@okouai/api-contracts/contracts/chat-event-send").ChatEventSendBody;
 interface NormalSendBody {
+  readonly instantPreview?: string;
   readonly prompt: string;
   readonly threadId?: string;
   readonly clientThreadId?: string;
@@ -2788,6 +2790,14 @@ const startNormalSendReads$ = command(
       },
       {
         inputId,
+        instantPreview:
+          body.instantPreview !== undefined &&
+          auth.tokenType === "session" &&
+          body.threadId &&
+          !body.sourceRunId &&
+          isStaffOrg(auth.orgId)
+            ? body.instantPreview
+            : undefined,
         newThread: body.threadId === undefined,
         warmRunnerGroup: currentRunnerDispatchTransport()?.warmOrigin
           ? optionalEnv("RUNNER_DEFAULT_GROUP")

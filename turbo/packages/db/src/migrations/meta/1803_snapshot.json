@@ -1,5 +1,5 @@
 {
-  "id": "0537164c-1839-4528-b688-4f64038367bb",
+  "id": "62e4dda2-c970-41d4-8bc6-2767c7b87137",
   "prevId": "e94b04c9-5a3a-4ebe-87ca-ba463d2d682d",
   "version": "7",
   "dialect": "postgresql",
@@ -6686,6 +6686,83 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.chat_instant": {
+      "name": "chat_instant",
+      "schema": "",
+      "columns": {
+        "input_id": {
+          "name": "input_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prompt_hash": {
+          "name": "prompt_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer": {
+          "name": "answer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "chat_instant_expires": {
+          "name": "chat_instant_expires",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.chat_network_body_captures": {
       "name": "chat_network_body_captures",
       "schema": "",
@@ -7748,26 +7825,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "draft_ydoc": {
-          "name": "draft_ydoc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "draft_epoch": {
-          "name": "draft_epoch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "draft_revision": {
-          "name": "draft_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -8903,26 +8960,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "draft_ydoc": {
-          "name": "draft_ydoc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "draft_epoch": {
-          "name": "draft_epoch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "draft_revision": {
-          "name": "draft_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "created_at": {
           "name": "created_at",

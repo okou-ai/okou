@@ -14,8 +14,8 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
-import ai.okou.android.artifacts.rememberLocalAnimatedImageBadge
-import ai.okou.android.artifacts.stateDescriptionRes
+import ai.okou.android.artifacts.rememberLocalAnimatedImage
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.workspaceSearchFocusOutline
@@ -300,21 +300,17 @@ internal fun ChatAttachmentImage(
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
         val showLocal = !unavailable && image == null && hasLocal
-        val localBadge =
-            rememberLocalAnimatedImageBadge(
-                file = localFile.takeIf { showLocal && !isVideo },
-                contentType = file.contentType,
-                filename = file.filename,
-            )
-        val animatedBadge =
+        val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
+        val isAnimated =
             when {
-                isVideo -> null
-                image != null -> remoteState.animatedBadge
-                showLocal -> localBadge
-                else -> null
+                isVideo -> false
+                image != null -> remoteState.isAnimated
+                showLocal -> localAnimated
+                else -> false
             }
         val animatedState =
-            animatedBadge?.takeIf { describe }?.let { stringResource(it.stateDescriptionRes()) }
+            if (isAnimated && describe) stringResource(MediaR.string.artifact_image_animated_state)
+            else null
         Box(
             Modifier.fillMaxSize()
                 .clip(shape)
@@ -344,9 +340,8 @@ internal fun ChatAttachmentImage(
                 )
                 if (isVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
-                } else if (animatedBadge != null) {
+                } else if (isAnimated) {
                     AnimatedImageBadge(
-                        kind = animatedBadge,
                         modifier =
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)
@@ -368,9 +363,8 @@ internal fun ChatAttachmentImage(
                 )
                 if (isVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
-                } else if (animatedBadge != null) {
+                } else if (isAnimated) {
                     AnimatedImageBadge(
-                        kind = animatedBadge,
                         modifier =
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)

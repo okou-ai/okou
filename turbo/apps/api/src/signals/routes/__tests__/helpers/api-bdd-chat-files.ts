@@ -119,6 +119,7 @@ type BddSendEventBody =
       readonly clientEventId?: string;
       readonly chatThreadSortEventId?: string;
       readonly realAgentInPreview?: boolean;
+      readonly instantPreview?: string;
       readonly captureNetworkBodies?: boolean;
       readonly revokesEventId?: string;
       readonly sourceRunId?: string;
@@ -1667,6 +1668,9 @@ export function createChatFilesBddApi(context: TestContext) {
                 ...(body.chatThreadSortEventId === undefined
                   ? {}
                   : { chatThreadSortEventId: body.chatThreadSortEventId }),
+                ...(body.instantPreview !== undefined
+                  ? { instantPreview: body.instantPreview }
+                  : {}),
                 ...(body.realAgentInPreview === undefined
                   ? {}
                   : { realAgentInPreview: body.realAgentInPreview }),

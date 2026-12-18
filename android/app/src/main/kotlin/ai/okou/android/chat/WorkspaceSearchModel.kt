@@ -2,8 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
@@ -22,8 +20,10 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.markContentReadStart
+import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
+import ai.okou.android.workflows.WorkflowVisibility
 import ai.okou.android.workflows.workflowDisplayTitle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -87,14 +87,14 @@ data class SearchWorkflowHit(
             description?.contains(keyword, ignoreCase = true) == true
 }
 
-private fun WorkflowSummary.toSearchHit() =
+private fun WorkflowCatalogItem.toSearchHit() =
     SearchWorkflowHit(
         id,
         name,
         displayName,
         description,
-        shadowedBy == null,
-        personal = visibility == WorkflowSummaryVisibility.PRIVATE,
+        canUse,
+        personal = visibility == WorkflowVisibility.Private,
     )
 
 internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWorkflowHit> {
@@ -108,8 +108,8 @@ internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWork
     val (privateMatches, sharedMatches) =
         rows
             .filter { summary -> summary.toSearchHit().matches(keyword) }
-            .partition { it.visibility == WorkflowSummaryVisibility.PRIVATE }
-    val matches = (privateMatches + sharedMatches).map(WorkflowSummary::toSearchHit)
+            .partition { it.visibility == WorkflowVisibility.Private }
+    val matches = (privateMatches + sharedMatches).map(WorkflowCatalogItem::toSearchHit)
     return SearchRead.Ready(
         matches,
         refresh =

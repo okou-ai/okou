@@ -2430,6 +2430,7 @@
       "viewLogs": "Visualizza i registri di esecuzione",
       "waitingIn": "In attesa",
       "workedFor": "Ha lavorato per {{duration}}",
+      "working": "In lavorazione…",
       "workingFor": "In lavorazione da {{duration}}"
     },
     "sharing": {

@@ -2390,6 +2390,7 @@
       "viewLogs": "View run logs",
       "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
+      "working": "Working…",
       "workingFor": "Working for {{duration}}"
     },
     "sharing": {
