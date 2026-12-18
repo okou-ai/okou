@@ -298,7 +298,9 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
           encoder.encode("HTTP/1.1 200 OK\r\nTransfer-En"),
         ]),
       );
-      enqueue(encoder.encode("coding: chunked\r\nX-Name: okou\r\n\r"));
+      enqueue(
+        encoder.encode("coding: chunked\r\nX-Empty:\r\nX-Name: okou\r\n\r"),
+      );
       // Split chunk metadata and delimiters into reads with no body bytes.
       for (const byte of encoder.encode("\n3;id=1\r\nabc\r\n0\r\n\r\n")) {
         enqueue(Uint8Array.of(byte));
@@ -310,6 +312,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
       path: "/v1/meta",
       ticket: "ticket",
     });
+    expect(response.headers.get("x-empty")).toBe("");
     expect(response.headers.get("x-name")).toBe("okou");
     await expect(response.text()).resolves.toBe("abc");
     session.close();

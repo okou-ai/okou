@@ -105,9 +105,12 @@ export async function readResponse(
   reader: ReadableStreamDefaultReader<Uint8Array>,
 ): Promise<TunnelResponse> {
   const { head, rest } = await readHead(reader);
-  const parser = createParser(TYPE.RESPONSE ?? 2);
+  if (TYPE.RESPONSE === undefined) {
+    throw new NodeTunnelError("protocol_error", "Missing HTTP response parser");
+  }
+  const parser = createParser(TYPE.RESPONSE);
   const headers = new Map<string, string>();
-  let status = 0;
+  let status: number | undefined;
   let complete = false;
   let released = false;
   const release = () => {
@@ -116,12 +119,14 @@ export async function readResponse(
     parser.destroy();
   };
   parser.onHeadersComplete = (message) => {
-    status = message.statusCode ?? 0;
     const fields = message.rawHeaders;
     for (let i = 0; i < fields.length; i += 2) {
       const name = fields[i];
-      if (name) headers.set(name.toLowerCase(), fields[i + 1] ?? "");
+      const value = fields[i + 1];
+      if (!name || value === undefined) return -1;
+      headers.set(name.toLowerCase(), value);
     }
+    status = message.statusCode;
     // llhttp's return value 2 stops parsing exactly at the upgrade.
     return status === 101 ? 2 : 0;
   };
