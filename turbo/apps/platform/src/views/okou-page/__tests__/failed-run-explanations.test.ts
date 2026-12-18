@@ -12,7 +12,7 @@ const thread = "d7266439-549c-40a1-9264-8aaa8cb7e937";
 const diagnostic = "Underlying upstream diagnostic (private detail)";
 
 const examples = [
-  ["chat-run-models-001", "unknown", "This run couldn't finish", null, false],
+  ["chat-run-models-001", "unknown", "Something went wrong", null, false],
   [
     "chat-run-models-003",
     "guest_root_filesystem_full",
@@ -94,6 +94,9 @@ const examples = [
 
 function expectedDescription(reason: string): RegExp {
   switch (reason) {
+    case "unknown": {
+      return /conversation is still here.*say “continue”/i;
+    }
     case "account_verification_required": {
       return /(?:cannot|can.t) receive replies.*Anthropic Verification Portal/is;
     }

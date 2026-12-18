@@ -1910,6 +1910,8 @@
         "googleAccountVerificationTitle": "Google खाते की पुष्टि ज़रूरी है",
         "inputTooLargeDescription": "अपना संदेश छोटा करके फिर भेजें।",
         "inputTooLargeTitle": "आपका संदेश बहुत बड़ा है",
+        "interruptedDescription": "चिंता न करें, हमारी बातचीत यहीं है। बस “जारी रखें” लिखें और हम वहीं से आगे बढ़ेंगे जहाँ रुके थे।",
+        "interruptedTitle": "कुछ गड़बड़ हो गई",
         "invalidApiKeyTitle": "आपके सब्सक्रिप्शन साइन-इन को अपडेट करना होगा",
         "invalidCredentialsTitle": "मॉडल कनेक्शन की जाँच ज़रूरी है",
         "newChat": "नई चैट",

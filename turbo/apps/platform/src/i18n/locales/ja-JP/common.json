@@ -1902,6 +1902,8 @@
         "googleAccountVerificationTitle": "Google アカウントの確認が必要です",
         "inputTooLargeDescription": "メッセージを短くして、もう一度送信してください。",
         "inputTooLargeTitle": "メッセージが大きすぎます",
+        "interruptedDescription": "ご安心ください。これまでの会話は残っています。「続けて」と送っていただければ、途中から再開できます。",
+        "interruptedTitle": "問題が発生しました",
         "invalidApiKeyTitle": "サブスクリプションのサインインを更新する必要があります",
         "invalidCredentialsTitle": "モデルとの接続を確認してください",
         "newChat": "新しいチャット",

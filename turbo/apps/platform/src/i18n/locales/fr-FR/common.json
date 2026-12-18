@@ -1929,6 +1929,8 @@
         "googleAccountVerificationTitle": "Vérification du compte Google requise",
         "inputTooLargeDescription": "Raccourcissez votre message et renvoyez-le.",
         "inputTooLargeTitle": "Votre message est trop volumineux",
+        "interruptedDescription": "Pas d’inquiétude, notre conversation est toujours là. Dites simplement « continuer » et on reprendra là où on s’est arrêtés.",
+        "interruptedTitle": "Un petit souci est survenu",
         "invalidApiKeyTitle": "La connexion de votre abonnement doit être mise à jour",
         "invalidCredentialsTitle": "La connexion au modèle doit être vérifiée",
         "newChat": "Nouvelle conversation",

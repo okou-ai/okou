@@ -1902,6 +1902,8 @@
         "googleAccountVerificationTitle": "Google 계정 인증이 필요합니다",
         "inputTooLargeDescription": "메시지를 줄인 다음 다시 보내세요.",
         "inputTooLargeTitle": "메시지가 너무 큽니다",
+        "interruptedDescription": "걱정 마세요. 지금까지 나눈 대화는 그대로 남아 있어요. “계속”이라고 보내 주시면 이어서 이야기할게요.",
+        "interruptedTitle": "잠시 문제가 생겼어요",
         "invalidApiKeyTitle": "구독 로그인을 업데이트해야 합니다",
         "invalidCredentialsTitle": "모델 연결을 확인해야 합니다",
         "newChat": "새 채팅",

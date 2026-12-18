@@ -1902,6 +1902,8 @@
         "googleAccountVerificationTitle": "Google 帳戶需要驗證",
         "inputTooLargeDescription": "請縮短訊息內容後重新傳送。",
         "inputTooLargeTitle": "你的訊息太大",
+        "interruptedDescription": "別擔心，我們之前聊的都還在。說聲「繼續」，我們就接著聊。",
+        "interruptedTitle": "出了點小問題",
         "invalidApiKeyTitle": "你的訂閱登入需要更新",
         "invalidCredentialsTitle": "模型連線需要更新",
         "newChat": "新聊天",

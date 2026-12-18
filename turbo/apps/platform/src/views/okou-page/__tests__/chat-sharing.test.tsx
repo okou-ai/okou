@@ -426,7 +426,7 @@ test.each(["013", "014"] as const)(
     await screen.findByText(texts[0]!);
     const status = () => {
       return failed
-        ? screen.queryByText("This run couldn't finish")
+        ? screen.queryByText("Something went wrong")
         : document.querySelector("[data-thinking-indicator]");
     };
     expect(status()).toBeVisible();

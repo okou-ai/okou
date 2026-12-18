@@ -1910,6 +1910,8 @@
         "googleAccountVerificationTitle": "Google-Konto muss bestätigt werden",
         "inputTooLargeDescription": "Kürzen Sie Ihre Nachricht und senden Sie sie erneut.",
         "inputTooLargeTitle": "Ihre Nachricht ist zu groß",
+        "interruptedDescription": "Keine Sorge, unser Gespräch ist noch da. Schreib einfach „weiter“, dann machen wir da weiter, wo wir aufgehört haben.",
+        "interruptedTitle": "Etwas ist schiefgelaufen",
         "invalidApiKeyTitle": "Die Anmeldung deines Abonnements muss aktualisiert werden",
         "invalidCredentialsTitle": "Die Modellverbindung muss überprüft werden",
         "newChat": "Neuer Chat",

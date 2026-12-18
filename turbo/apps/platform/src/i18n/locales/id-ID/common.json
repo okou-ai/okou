@@ -1902,6 +1902,8 @@
         "googleAccountVerificationTitle": "Akun Google perlu diverifikasi",
         "inputTooLargeDescription": "Persingkat pesan Anda lalu kirim lagi.",
         "inputTooLargeTitle": "Pesan Anda terlalu besar",
+        "interruptedDescription": "Tenang saja, percakapan kita masih ada. Cukup ketik “lanjut” dan kita bisa meneruskan obrolan tadi.",
+        "interruptedTitle": "Terjadi sedikit kendala",
         "invalidApiKeyTitle": "Login langganan Anda perlu diperbarui",
         "invalidCredentialsTitle": "Koneksi model Anda perlu diperiksa",
         "newChat": "Chat baru",
