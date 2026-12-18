@@ -245,6 +245,7 @@ fun ImageViewerPage(
         saveResult = chrome.saveResult,
         shareSnackbar = chrome.shareSnackbar,
         sharing = chrome.sharing,
+        opening = chrome.opening,
         modifier = modifier.then(emptyPageFocus),
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
@@ -322,10 +323,12 @@ fun ImageViewerToolbar(
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
+    onOpenWith: (() -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions =
         onOpenInBrowser != null ||
+            onOpenWith != null ||
             onShare != null ||
             onSave != null ||
             onSource != null ||
@@ -393,6 +396,15 @@ fun ImageViewerToolbar(
                             stringResource(R.string.artifact_open_website),
                             UiR.drawable.okou_ic_open_in_new,
                             onClick = onOpenInBrowser,
+                        ),
+                    )
+                if (onOpenWith != null)
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.artifact_open_with),
+                            UiR.drawable.okou_ic_open_in_new,
+                            enabled = saveEnabled,
+                            onClick = onOpenWith,
                         ),
                     )
                 if (onShare != null)
@@ -595,6 +607,7 @@ private fun ImageViewport(
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    opening: Boolean,
     modifier: Modifier,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
@@ -616,6 +629,7 @@ private fun ImageViewport(
                     if (hasImage) {
                         problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
                     } else null,
+                opening = opening,
             )
         ViewerActionFeedbackOverlay(
             feedback = feedback,

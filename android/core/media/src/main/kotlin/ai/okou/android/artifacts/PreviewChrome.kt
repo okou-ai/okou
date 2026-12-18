@@ -61,9 +61,13 @@ fun resolveViewerActionFeedback(
     sharing: Boolean,
     saveResult: ArtifactSaveResult?,
     @StringRes fallbackMessage: Int? = null,
+    opening: Boolean = false,
 ): Int? =
-    if (sharing) R.string.artifact_share_preparing
-    else saveResult?.toMessageRes() ?: fallbackMessage
+    when {
+        opening -> R.string.artifact_open_preparing
+        sharing -> R.string.artifact_share_preparing
+        else -> saveResult?.toMessageRes() ?: fallbackMessage
+    }
 
 @Composable
 fun ViewerActionFeedbackOverlay(

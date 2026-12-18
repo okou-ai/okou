@@ -19,7 +19,12 @@
     <string name="artifact_image_zoom_in">拡大</string>
     <string name="artifact_image_zoom_out">縮小</string>
     <string name="artifact_next_item">次の項目</string>
+    <string name="artifact_open_denied">このファイルを開けませんでした。</string>
+    <string name="artifact_open_failed">このファイルを開く準備ができませんでした。</string>
+    <string name="artifact_open_no_app">このファイルを開けるアプリがありません。</string>
+    <string name="artifact_open_preparing">開く準備をしています…</string>
     <string name="artifact_open_website">ブラウザで開く</string>
+    <string name="artifact_open_with">別のアプリで開く</string>
     <string name="artifact_pause">一時停止</string>
     <string name="artifact_pdf_loading">PDF を読み込み中…</string>
     <string name="artifact_play">再生</string>

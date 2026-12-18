@@ -181,6 +181,7 @@ fun ImageViewerToolbar(
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
+    onOpenWith: (() -> Unit)? = null,
 ) {
     ImageViewerToolbar(
         backLabel = backLabel,
@@ -200,6 +201,7 @@ fun ImageViewerToolbar(
         wideDetailInset = wideDetailInset,
         startupBackFocus = startupBackFocus,
         onOpenInBrowser = onOpenInBrowser,
+        onOpenWith = onOpenWith,
     )
 }
 

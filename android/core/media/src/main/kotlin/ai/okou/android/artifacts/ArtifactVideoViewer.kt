@@ -252,6 +252,7 @@ fun VideoViewerPage(
                             source.problem?.videoProblemLabel()
                                 ?: R.string.artifact_preview_only.takeIf { source.previewOnly }
                         } else null,
+                    opening = chrome.opening,
                 )
             ViewerActionFeedbackOverlay(
                 feedback = feedback,
