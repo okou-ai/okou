@@ -376,6 +376,13 @@ test("connecting a manual custom connector preserves internal spaces and support
   await within(basicDialog).findByText("Username cannot contain a colon (:).");
   expect(saveButton).toBeDisabled();
 
+  // Direct secret edits clear the Basic Auth helper draft and re-enable Save.
+  await fill(within(basicDialog).getByLabelText("Secret"), "cHJlLWVuY29kZWQ=");
+  expect(
+    within(basicDialog).queryByText("Username cannot contain a colon (:)."),
+  ).not.toBeInTheDocument();
+  expect(saveButton).toBeEnabled();
+
   await fill(usernameInput, "alice");
   await fill(passwordInput, "p@ss:word 1");
   expect(

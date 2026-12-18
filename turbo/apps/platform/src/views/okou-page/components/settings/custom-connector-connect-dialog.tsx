@@ -81,10 +81,16 @@ function basicAuthDraft(
 }
 
 function hasInvalidBasicAuthDraft(
+  connector: CustomConnectorResponse,
   drafts: Readonly<Record<string, CustomConnectorBasicAuthDraft>>,
 ): boolean {
-  return Object.values(drafts).some((draft) => {
-    return draft.username.includes(":");
+  const secretKeys = basicAuthSecretKeys(connector);
+  return connector.fields.some((field) => {
+    return (
+      field.kind === "secret" &&
+      secretKeys.has(field.key) &&
+      basicAuthDraft(drafts, field.key)?.username.includes(":") === true
+    );
   });
 }
 
@@ -513,7 +519,7 @@ function CustomConnectorConnectDialogContent({
   const canSubmit =
     !submitting &&
     setupAvailable &&
-    !hasInvalidBasicAuthDraft(form.basicAuth) &&
+    !hasInvalidBasicAuthDraft(connector, form.basicAuth) &&
     (authorization || (hasRequiredValues && (noAuth || values.length > 0)));
   const submitLabel = useConnectSubmitLabel(submitting, authorization, noAuth);
   const cancel = () => {

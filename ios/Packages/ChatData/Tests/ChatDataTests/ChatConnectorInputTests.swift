@@ -100,7 +100,7 @@ final class ChatConnectorInputTests: XCTestCase {
           body,
           [
             "account": ["intent": "add"],
-            "values": [["key": "secret", "kind": "secret", "value": "Bearer tok-123"]],
+            "values": [["key": "secret", "kind": "secret", "value": "Bearer tok-123"]]
           ])
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
       default: return try XCTUnwrap(FixtureData.response(request))
