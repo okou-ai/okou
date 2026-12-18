@@ -1543,6 +1543,7 @@ async def _try_firewall_request_stream_from_headers(
             if allow.name == managed_openrouter.OWNER:
                 managed_openrouter.enable_routing_log(flow)
             # A streaming upload may receive an upstream response before request EOF.
+            run_usage.observe_http_dispatch(flow)
             _observe_connector(flow, sandbox_info, allow.name)
     except asyncio.CancelledError, Exception:
         _release_terminal_flow_state(flow, release_tracking=True)
@@ -1887,6 +1888,7 @@ async def request(flow: http.HTTPFlow) -> None:
             ):
                 flow.metadata[metadata_keys.WEBSOCKET_UPGRADE_REQUEST] = True
             run_usage.admit(flow)
+            run_usage.observe_http_dispatch(flow)
             return
         if classification.kind == "firewall_allow":
             allow = classification.firewall_allow
@@ -1974,6 +1976,7 @@ async def request(flow: http.HTTPFlow) -> None:
                 if allow.name == managed_openrouter.OWNER:
                     managed_openrouter.enable_routing_log(flow)
                 if flow.response is None and flow.error is None:
+                    run_usage.observe_http_dispatch(flow)
                     _observe_connector(flow, sandbox_info, allow.name)
             elif auth_result is FirewallAuthHandlingResult.INLINE_PROVIDER_RESPONSE:
                 _observe_connector(flow, sandbox_info, allow.name)

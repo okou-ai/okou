@@ -61,9 +61,12 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     // Replacing the live target must not redirect a reader frozen for this run.
     proxy.set_control_directory_for_test(directory.path().join("replacement"));
     let mut valid = snapshot(reader.run_id);
+    valid["firstLlmRequestAtMs"] = json!(1);
     valid["liveRates"] = json!({"tps": vec![55.0; 30], "averageTtftMs": 234});
     valid["connectors"] = json!(["axiom", "clerk"]);
     let defects = [
+        ("/firstLlmRequestAtMs", json!(0)),
+        ("/firstLlmRequestAtMs", json!(2)),
         ("/connectors", json!(vec!["axiom"; 33])),
         ("/connectors/0", json!("https://private.example")),
         ("/liveRates/tps/0", json!(-1)),
@@ -112,6 +115,7 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
         panic!("expected available observation");
     };
     assert_eq!(observed.connectors, ["axiom", "clerk"]);
+    assert_eq!(observed.first_llm_request_at_ms, Some(1));
     assert_eq!(observed.totals.total, 70);
     assert_eq!(observed.live_rates.unwrap().average_ttft_ms, Some(234));
     for _ in 1..count {
