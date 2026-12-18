@@ -166,7 +166,7 @@ internal abstract class WorkflowModelTestFixture {
         val currentTime
             get() = scope.testScheduler.currentTime
 
-        fun rulesFor(id: String = workflowId) = ui.rules?.get(id)
+        fun rulesFor() = ui.rules?.get(workflowId)
 
         fun runCurrent() = scope.runCurrent()
 
@@ -210,15 +210,10 @@ internal abstract class WorkflowModelTestFixture {
 
         fun instructionDraft() = ui.editor as WorkflowEdit.Instructions
 
-        fun assertCatalogState(
-            catalog: List<WorkflowSummary>?,
-            refreshing: Boolean,
-            failed: Boolean = false,
-        ) {
+        fun assertCatalogState(catalog: List<WorkflowSummary>?, refreshing: Boolean) {
             assertEquals(catalog?.map(WorkflowSummary::toCatalogItem), ui.catalog)
             assertEquals(refreshing, ui.catalogRefreshing)
-            if (failed) assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
-            else assertNull(ui.catalogFailure)
+            assertNull(ui.catalogFailure)
         }
 
         fun assertDisablingToggle(id: String, phase: WorkflowTogglePhase) =

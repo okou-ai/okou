@@ -774,7 +774,6 @@ class MailDraftBulkModelTest {
 
     @Test
     fun bulkDiscardStopsOnRateLimitLeavingRemainingNotStarted() = mailTest {
-        fixture.onSessionFailure = {}
         activateWithBatch(firstMailId, secondMailId)
         // Rate limit on draft 1 stops before draft 2 without GET/batch reload storm.
         assertNoReads {

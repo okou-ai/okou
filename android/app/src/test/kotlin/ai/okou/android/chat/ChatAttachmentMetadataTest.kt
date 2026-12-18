@@ -514,16 +514,13 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     private fun resolvedMeta(
         suffix: String,
         type: String? = null,
-        streamTypes: Array<String>? = null,
         displayName: String? = null,
-        size: Long? = null,
-        path: String = "1",
         clipMimeHint: String? = null,
     ): ResolvedAttachmentMetadata {
         val authority = "com.external.meta.$suffix"
-        registerMetadataProvider(authority, type, streamTypes, displayName, size)
+        registerMetadataProvider(authority, type = type, displayName = displayName)
         return app.contentResolver.resolveAttachmentMetadata(
-            Uri.parse("content://$authority/$path"),
+            Uri.parse("content://$authority/1"),
             clipMimeHint = clipMimeHint,
         )
     }

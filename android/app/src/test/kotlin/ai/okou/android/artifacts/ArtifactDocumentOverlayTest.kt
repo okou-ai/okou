@@ -928,35 +928,35 @@ class ArtifactDocumentOverlayTest {
         val gateRootDetail = AtomicBoolean(false)
         val releaseRootDetail = CountDownLatch(1)
         val unavailable = MutableStateFlow<Set<String>>(emptySet())
-        releaseLatches(releaseRootDetail) {
-            withLoadedSummary(
-                markdown = null,
-                unavailable = unavailable,
-                sourceChatId = CHAT_PERSONAL,
-                query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
-                configure = { api, fixture ->
-                    api.interceptPath("/api/artifacts/catalog/${fixture.image.id}") { proceed ->
-                        if (gateRootDetail.get()) {
-                            check(releaseRootDetail.await(10, TimeUnit.SECONDS))
-                        }
-                        proceed()
+        withLoadedSummary(
+            markdown = null,
+            unavailable = unavailable,
+            sourceChatId = CHAT_PERSONAL,
+            query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
+            configure = { api, fixture ->
+                api.interceptPath("/api/artifacts/catalog/${fixture.image.id}") { proceed ->
+                    if (gateRootDetail.get()) {
+                        check(releaseRootDetail.await(10, TimeUnit.SECONDS))
                     }
-                },
-            ) { model, fixture ->
-                fun originalImage() =
-                    model.preview(fixture.image.id)?.content as? ArtifactContent.OriginalImage
-                val imageItem =
-                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
-                model.openAndSelectOverlay(
-                    fixture.summary.id,
-                    fixture.image.id,
-                    openingFocus = "img:avatar",
-                    threadId = CHAT_IN_PROJECT,
-                    item = imageItem,
-                )
-                waitOnMain { originalImage() != null }
-                val overlayContent = checkNotNull(originalImage())
+                    proceed()
+                }
+            },
+        ) { model, fixture ->
+            fun originalImage() =
+                model.preview(fixture.image.id)?.content as? ArtifactContent.OriginalImage
+            val imageItem =
+                ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+            model.openAndSelectOverlay(
+                fixture.summary.id,
+                fixture.image.id,
+                openingFocus = "img:avatar",
+                threadId = CHAT_IN_PROJECT,
+                item = imageItem,
+            )
+            waitOnMain { originalImage() != null }
+            val overlayContent = checkNotNull(originalImage())
 
+            releaseLatches(releaseRootDetail) {
                 gateRootDetail.set(true)
                 compose.runOnUiThread { model.select(fixture.image.id) }
                 compose.waitForIdle()
@@ -965,22 +965,20 @@ class ArtifactDocumentOverlayTest {
                 assertNull(model.previewStore.documentOverlay)
                 assertNull(originalImage())
                 waitOnMain { overlayContent.source.pin()?.also { it.close() } == null }
-
-                releaseRootDetail.countDown()
-                waitOnMain { originalImage()?.let { it.source !== overlayContent.source } == true }
-                val rootContent = checkNotNull(originalImage())
-                assertNotSame(overlayContent.source, rootContent.source)
-
-                // Evicting the former overlay chat must not evict root's CHAT_PERSONAL preview.
-                unavailable.setUnavailable(CHAT_IN_PROJECT)
-                waitOnMain {
-                    model
-                        .observeCatalog(ArtifactQuery(chatThreadId = CHAT_IN_PROJECT))
-                        .value
-                        .failedRead == ArtifactCatalogFailure.ChatUnavailable
-                }
-                assertSame(rootContent, model.preview(fixture.image.id)?.content)
             }
+            waitOnMain { originalImage()?.let { it.source !== overlayContent.source } == true }
+            val rootContent = checkNotNull(originalImage())
+            assertNotSame(overlayContent.source, rootContent.source)
+
+            // Evicting the former overlay chat must not evict root's CHAT_PERSONAL preview.
+            unavailable.setUnavailable(CHAT_IN_PROJECT)
+            waitOnMain {
+                model
+                    .observeCatalog(ArtifactQuery(chatThreadId = CHAT_IN_PROJECT))
+                    .value
+                    .failedRead == ArtifactCatalogFailure.ChatUnavailable
+            }
+            assertSame(rootContent, model.preview(fixture.image.id)?.content)
         }
     }
 }
