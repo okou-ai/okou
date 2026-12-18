@@ -205,6 +205,7 @@ impl Client {
 
     async fn hello(&mut self, ticket: &str, kind: &str) -> Control {
         self.exchange(Control::Hello {
+            watch_relay: false,
             versions: [2, 2],
             ticket: ticket.into(),
             client: frame::ClientInfo {

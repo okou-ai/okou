@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
+use futures_util::StreamExt;
+use iroh::Watcher;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -213,7 +215,7 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
     config.set_max_num_streams(MAX_STREAMS + 1);
     let mut connection = Connection::new(io.compat(), config, Mode::Server);
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
-    let session = serve_session(incoming, ctx, kind, None);
+    let session = serve_session(incoming, ctx, kind, None, None);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -235,7 +237,11 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
 }
 
 /// Runs an Okou Tunnel v3 session directly on a native `iroh` QUIC connection (zero Yamux).
-pub async fn run_iroh(conn: iroh::endpoint::Connection, ctx: Arc<NodeContext>) -> String {
+pub async fn run_iroh(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    endpoint: iroh::Endpoint,
+) -> String {
     let Some(endpoint_id) = ctx.endpoint_id() else {
         conn.close(
             iroh::endpoint::VarInt::from_u32(503),
@@ -249,7 +255,7 @@ pub async fn run_iroh(conn: iroh::endpoint::Connection, ctx: Arc<NodeContext>) -
         endpoint_id,
         path: path_info.transport_path.to_string(),
     };
-    run_iroh_connection(conn, ctx, kind).await
+    run_iroh_connection(conn, ctx, kind, Some(endpoint)).await
 }
 
 /// Runs a Sandbox [`super::sandbox::Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
@@ -268,17 +274,18 @@ pub async fn run_iroh_sandbox(
     let path_info = describe_connection_path(&conn);
     let bound =
         Arc::new(publication.with_iroh_binding(endpoint_id, path_info.transport_path.to_string()));
-    run_iroh_connection(conn, ctx, LinkKind::Sandbox(bound)).await
+    run_iroh_connection(conn, ctx, LinkKind::Sandbox(bound), None).await
 }
 
 async fn run_iroh_connection(
     conn: iroh::endpoint::Connection,
     ctx: Arc<NodeContext>,
     kind: LinkKind,
+    endpoint: Option<iroh::Endpoint>,
 ) -> String {
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
     let session_token = ctx.session_token();
-    let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()));
+    let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()), endpoint);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -325,6 +332,7 @@ async fn serve_session(
     ctx: Arc<NodeContext>,
     kind: LinkKind,
     iroh_conn: Option<iroh::endpoint::Connection>,
+    endpoint: Option<iroh::Endpoint>,
 ) -> String {
     let started = Instant::now();
     let deadline = started + HANDSHAKE_TIMEOUT;
@@ -336,6 +344,7 @@ async fn serve_session(
         versions,
         ticket,
         client,
+        watch_relay,
     })) = hello
     else {
         return reject(&mut control, "protocol_error", "Expected hello").await;
@@ -378,6 +387,16 @@ async fn serve_session(
         ),
         _ => (None, None),
     };
+    // Older clients can mistake an unsolicited frame for a reauth reply.
+    // The watcher emits the current state first, then follows this exact endpoint.
+    let mut relay_updates = futures_util::stream::iter(endpoint.filter(|_| {
+        watch_relay
+            && policy.claims().owner
+            && policy.claims().service == Some(super::ticket::Service::Control)
+            && policy.claims().allows(super::ticket::SCOPE_RESOURCES)
+    }))
+    .flat_map(|ep| ep.home_relay_status().stream())
+    .fuse();
     let mut goaway = ctx.goaway_receiver();
     tracing::info!(
         protocol = PROTOCOL_VERSION,
@@ -446,6 +465,13 @@ async fn serve_session(
                             Ok(Ok(())) => {},
                             Ok(Err(err)) => tracing::info!(error = %err, "Tunnel stream ended"),
                             Err(err) => tracing::warn!(error = %err, "Tunnel task failed"),
+                        }
+                    }
+                    Some(statuses) = relay_updates.next(), if !draining => {
+                        let host = statuses.iter().find(|status| status.is_connected())
+                            .and_then(|status| status.url().host_str()).map(str::to_owned);
+                        if write_json(&mut writer, &Control::HomeRelay { host }).await.is_err() {
+                            return "link closed".into();
                         }
                     }
                     changed = goaway.changed(), if !draining => {

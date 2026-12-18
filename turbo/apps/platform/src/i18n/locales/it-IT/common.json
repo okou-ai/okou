@@ -5241,6 +5241,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatica",
+    "browserRelay": "Relay principale del browser",
     "buffer": "Buffer jitter",
     "clipCopy": "Copia dal computer remoto",
     "clipDisconnected": "Appunti disconnessi",
@@ -5250,6 +5251,7 @@
     "clipTooLarge": "Contenuto degli appunti troppo grande",
     "clipTransfer": "Trasferimento",
     "clipTryAgain": "Copia di nuovo il contenuto e riprova il trasferimento.",
+    "computerRelay": "Relay principale del computer",
     "connecting": "Connessione al desktop…",
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
@@ -5268,6 +5270,7 @@
     "nativeUnavailable": "Impossibile condividere lo schermo. Controlla la sessione desktop e i permessi di controllo sul computer.",
     "offline": "Verifica che il dispositivo sia online.",
     "options": "Opzioni desktop",
+    "pathRelay": "Relay del percorso attivo",
     "popout": "Apri in una nuova scheda",
     "received": "Ricevuti",
     "relay": "Relay",

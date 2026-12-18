@@ -5150,6 +5150,7 @@
   },
   "remoteDesktop": {
     "automatic": "自动",
+    "browserRelay": "浏览器主中继",
     "buffer": "抖动缓冲",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
@@ -5159,6 +5160,7 @@
     "clipTooLarge": "剪贴板内容过大",
     "clipTransfer": "传输中",
     "clipTryAgain": "请重新复制内容，再试一次。",
+    "computerRelay": "电脑主中继",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
@@ -5177,6 +5179,7 @@
     "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
     "options": "桌面选项",
+    "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
     "received": "已接收",
     "relay": "中继",

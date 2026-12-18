@@ -5150,6 +5150,7 @@
   },
   "remoteDesktop": {
     "automatic": "自動",
+    "browserRelay": "ブラウザーのホームリレー",
     "buffer": "ジッターバッファ",
     "clipCopy": "リモートからコピー",
     "clipDisconnected": "クリップボードの接続が切れました",
@@ -5159,6 +5160,7 @@
     "clipTooLarge": "クリップボードの内容が大きすぎます",
     "clipTransfer": "転送中",
     "clipTryAgain": "もう一度コピーして転送し直してください。",
+    "computerRelay": "コンピューターのホームリレー",
     "connecting": "デスクトップに接続しています…",
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
@@ -5177,6 +5179,7 @@
     "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
     "options": "デスクトップのオプション",
+    "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
     "received": "受信済み",
     "relay": "リレー",

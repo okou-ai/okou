@@ -174,6 +174,28 @@ export function DesktopMenuStats({
   const { t } = useTranslation();
   const stats = useGet(signals.stats$);
   const { latency, fps, download } = summary(stats);
+  const network = stats?.network;
+  const relay = t(($) => {
+    return $.remoteDesktop.relay;
+  });
+  function transport() {
+    if (!stats) {
+      return "—";
+    }
+    if (stats.transport === "relay") {
+      return relay;
+    }
+    if (stats.transport !== "iroh") {
+      return `WebRTC ${stats.transport}`;
+    }
+    const protocol = "Tunnel v3 · iroh QUIC";
+    if (network?.direct) {
+      return `${protocol} · ${t(($) => {
+        return $.remoteDevices.usage.direct;
+      })}`;
+    }
+    return network?.pathRelay ? `${protocol} · ${relay}` : protocol;
+  }
   const rows: StatRow[] = [
     [
       t(($) => {
@@ -185,14 +207,34 @@ export function DesktopMenuStats({
       t(($) => {
         return $.remoteDesktop.transport;
       }),
-      stats?.transport === "relay"
-        ? t(($) => {
-            return $.remoteDesktop.relay;
-          })
-        : stats
-          ? `WebRTC ${stats.transport}`
-          : "—",
+      transport(),
     ],
+    ...(stats?.transport === "iroh"
+      ? ([
+          [
+            t(($) => {
+              return $.remoteDesktop.browserRelay;
+            }),
+            network?.homeRelay ?? "—",
+          ],
+          [
+            t(($) => {
+              return $.remoteDesktop.computerRelay;
+            }),
+            network?.computerRelay ?? "—",
+          ],
+          ...(!network?.direct
+            ? ([
+                [
+                  t(($) => {
+                    return $.remoteDesktop.pathRelay;
+                  }),
+                  network?.pathRelay ?? "—",
+                ],
+              ] as const)
+            : []),
+        ] as const)
+      : []),
     ...(stats?.transport === "RTP"
       ? ([
           [
@@ -250,7 +292,9 @@ function StatList({ rows }: { readonly rows: readonly StatRow[] }) {
         return (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-right font-mono tabular-nums">{value}</dd>
+            <dd className="min-w-0 text-right font-mono wrap-anywhere tabular-nums">
+              {value}
+            </dd>
           </div>
         );
       })}

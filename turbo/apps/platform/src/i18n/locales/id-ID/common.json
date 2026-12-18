@@ -5150,6 +5150,7 @@
   },
   "remoteDesktop": {
     "automatic": "Otomatis",
+    "browserRelay": "Relai utama browser",
     "buffer": "Buffer jitter",
     "clipCopy": "Salin dari perangkat jarak jauh",
     "clipDisconnected": "Koneksi papan klip terputus",
@@ -5159,6 +5160,7 @@
     "clipTooLarge": "Item papan klip terlalu besar",
     "clipTransfer": "Mentransfer",
     "clipTryAgain": "Salin ulang konten dan coba transfer lagi.",
+    "computerRelay": "Relai utama komputer",
     "connecting": "Menghubungkan ke desktop…",
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
@@ -5177,6 +5179,7 @@
     "nativeUnavailable": "Layar tidak dapat dibagikan. Periksa sesi desktop dan izin kontrol layar di komputer.",
     "offline": "Pastikan perangkat online.",
     "options": "Opsi desktop",
+    "pathRelay": "Relai jalur aktif",
     "popout": "Buka di tab baru",
     "received": "Diterima",
     "relay": "Relai",

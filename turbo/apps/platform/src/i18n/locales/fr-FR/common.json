@@ -5241,6 +5241,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatique",
+    "browserRelay": "Relais principal du navigateur",
     "buffer": "Tampon de gigue",
     "clipCopy": "Copier depuis le poste distant",
     "clipDisconnected": "Presse-papiers déconnecté",
@@ -5250,6 +5251,7 @@
     "clipTooLarge": "Contenu du presse-papiers trop volumineux",
     "clipTransfer": "Transfert",
     "clipTryAgain": "Copiez à nouveau le contenu et réessayez le transfert.",
+    "computerRelay": "Relais principal de l’ordinateur",
     "connecting": "Connexion au bureau…",
     "connectionFailed": "Impossible de se connecter au bureau. Réessayez.",
     "control": "Prendre la main",
@@ -5268,6 +5270,7 @@
     "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
     "options": "Options du bureau",
+    "pathRelay": "Relais du chemin actif",
     "popout": "Ouvrir dans un nouvel onglet",
     "received": "Reçu",
     "relay": "Relais",

@@ -5150,6 +5150,7 @@
   },
   "remoteDesktop": {
     "automatic": "自動",
+    "browserRelay": "瀏覽器主中繼",
     "buffer": "抖動緩衝",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
@@ -5159,6 +5160,7 @@
     "clipTooLarge": "剪貼簿內容過大",
     "clipTransfer": "傳輸中",
     "clipTryAgain": "請重新複製內容後再試一次。",
+    "computerRelay": "電腦主中繼",
     "connecting": "正在連線至遠端桌面…",
     "connectionFailed": "無法連線至遠端桌面，請重試。",
     "control": "接管",
@@ -5177,6 +5179,7 @@
     "nativeUnavailable": "無法共享螢幕。請確認遠端電腦已登入圖形桌面並允許螢幕控制。",
     "offline": "裝置無法使用。請確認裝置在線上。",
     "options": "桌面選項",
+    "pathRelay": "目前路徑中繼",
     "popout": "在新分頁開啟",
     "received": "已接收",
     "relay": "中繼",

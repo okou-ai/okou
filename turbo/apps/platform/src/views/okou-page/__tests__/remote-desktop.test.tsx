@@ -1,3 +1,6 @@
+import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
+import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
+import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -52,7 +55,10 @@ const pairingKey = Buffer.alloc(32).toString("base64url");
 
 // A local video peer with the same framing as the Desktop node. Keep the real
 // transport, cryptography, frame parsing and input in the test.
-async function pairStream(stream: TestStream, purpose: string) {
+async function pairStream(
+  stream: Pick<TestStream, "accept" | "body">,
+  purpose: string,
+) {
   await stream.accept();
   const body = stream.body();
   const reader = body.readable.getReader();
@@ -111,7 +117,7 @@ async function pairStream(stream: TestStream, purpose: string) {
   return { receive, send };
 }
 async function openScreen(
-  stream: TestStream,
+  stream: Pick<TestStream, "accept" | "body">,
   feedback?: Buffer[],
   requests?: number[],
 ) {
@@ -200,6 +206,22 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     }
   }
 }
+function mockDesktopRenderer() {
+  context.mocks.browser.videoDecoder(["avc1.42e02a"]);
+  context.mocks.browser.dedicatedWorker((message, emit) => {
+    if (
+      message &&
+      typeof message === "object" &&
+      "data" in message &&
+      message.data instanceof ArrayBuffer
+    ) {
+      emit("ack");
+      return Promise.resolve("paint");
+    }
+    return Promise.resolve(undefined);
+  });
+}
+
 function arrangeDesktop(
   terminal?: TerminalPeer,
   open: (
@@ -209,19 +231,7 @@ function arrangeDesktop(
   controlId?: string,
 ) {
   if (!terminal) {
-    context.mocks.browser.videoDecoder(["avc1.42e02a"]);
-    context.mocks.browser.dedicatedWorker((message, emit) => {
-      if (
-        message &&
-        typeof message === "object" &&
-        "data" in message &&
-        message.data instanceof ArrayBuffer
-      ) {
-        emit("ack");
-        return Promise.resolve("paint");
-      }
-      return Promise.resolve(undefined);
-    });
+    mockDesktopRenderer();
   }
   const nodeId = controlId ?? crypto.randomUUID();
   const sessionId = crypto.randomUUID();
@@ -666,6 +676,189 @@ test("a failed native session offers reconnection", async () => {
   ).resolves.toBeInTheDocument();
 });
 
+function quicChannelPair() {
+  const controllers: TransformStreamDefaultController<Uint8Array>[] = [];
+  function pipe() {
+    return new TransformStream<Uint8Array, Uint8Array>({
+      start(controller) {
+        controllers.push(controller);
+      },
+    });
+  }
+  const toPeer = pipe();
+  const toClient = pipe();
+  const abort = () => {
+    for (const controller of controllers) {
+      controller.terminate();
+    }
+  };
+  return {
+    client: new ByteStreamChannel({
+      readable: toClient.readable,
+      writable: toPeer.writable,
+      abort,
+      onClose() {},
+    }),
+    peer: new ByteStreamChannel({
+      readable: toPeer.readable,
+      writable: toClient.writable,
+      abort,
+      onClose() {},
+    }),
+    abort,
+  };
+}
+
+test("desktop stats follow the selected QUIC path and each endpoint's home relay independently", async () => {
+  let elapsed = 0;
+  mockMonotonicNow(() => {
+    return elapsed;
+  }, context.signal);
+  context.mocks.browser.secureContext();
+  const nodeId = crypto.randomUUID();
+  const endpointId = "b".repeat(64);
+  const ticketExp = Math.floor(now() / 1000) + 300;
+  mockDesktopRenderer();
+  mockDevice(nodeId, undefined, true, true);
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(200, {
+      service: "control",
+      ticket: "iroh-ticket",
+      ticketExp,
+      target: {
+        nodeId,
+        endpointId,
+        relayUrls: ["https://candidate.example.org"],
+        directAddrs: [],
+      },
+    });
+  });
+  context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
+    return respond(200, { pairId: crypto.randomUUID(), pairingKey });
+  });
+  const control = quicChannelPair();
+  const video = quicChannelPair();
+  let streams = 0;
+  let network: IrohNetworkStats = {
+    direct: false,
+    homeRelay: "browser.example.org",
+    pathRelay: "path.example.org",
+    rttMs: 26.8,
+  };
+  const closed = context.mocks.deferred<string>();
+  context.store.set(setPureBrowserIrohDialer$, () => {
+    return Promise.resolve({
+      link: {
+        networkStats: () => {
+          return network;
+        },
+        closed: closed.promise,
+        close() {
+          video.abort();
+          control.abort();
+          closed.resolve("closed");
+        },
+        get streamCount() {
+          return streams;
+        },
+        open() {
+          return Promise.resolve(
+            streams++ === 0 ? control.client : video.client,
+          );
+        },
+      },
+    });
+  });
+  const serve = async () => {
+    const hello = await control.peer.readHeader();
+    expect(hello.watchRelay).toBeTruthy();
+    await control.peer.sendHeader({
+      type: "welcome",
+      version: 2,
+      nodeId,
+      kind: "desktop",
+      nodeVersion: "1.31.0",
+      services: ["svc:control"],
+      limits: { maxStreams: 128 },
+      sessionId: crypto.randomUUID(),
+      ticketExp,
+      endpointId,
+      transportPath: "relay",
+    });
+    await video.peer.readHeader();
+    await openScreen({
+      accept: () => {
+        return video.peer.sendHeader({ type: "opened" });
+      },
+      body: () => {
+        return video.peer.body();
+      },
+    });
+  };
+  await Promise.all([
+    serve(),
+    setupPage({
+      context,
+      path: `/connectors?scope=remote-control&desktop=${nodeId}`,
+    }),
+  ]);
+  const stats = await screen.findByLabelText("Connection stats");
+  await within(stats).findByText("27 ms");
+  click(stats);
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Connection stats" }),
+  );
+  expect(panel.getByText("Tunnel v3 · iroh QUIC · Relay")).toBeInTheDocument();
+  expect(
+    panel.getByText("Browser home relay").nextElementSibling,
+  ).toHaveTextContent("browser.example.org");
+  expect(
+    panel.getByText("Computer home relay").nextElementSibling,
+  ).toHaveTextContent("—");
+  expect(
+    panel.getByText("Selected path relay").nextElementSibling,
+  ).toHaveTextContent("path.example.org");
+  await control.peer.sendHeader({
+    type: "homeRelay",
+    host: "computer.example.org",
+  });
+  network = {
+    direct: false,
+    homeRelay: "new.example.org",
+    pathRelay: "next.example.org",
+    rttMs: 51,
+  };
+  elapsed = 1000;
+  await panel.findByText("51 ms");
+  expect(panel.getByText("new.example.org")).toBeInTheDocument();
+  expect(panel.getByText("computer.example.org")).toBeInTheDocument();
+  expect(panel.getByText("next.example.org")).toBeInTheDocument();
+  await control.peer.sendHeader({ type: "homeRelay", host: null });
+  network = {
+    direct: false,
+    homeRelay: undefined,
+    pathRelay: undefined,
+    rttMs: undefined,
+  };
+  elapsed = 2000;
+  await panel.findByText("Tunnel v3 · iroh QUIC");
+  expect(panel.getByText("Round trip").nextElementSibling).toHaveTextContent(
+    "—",
+  );
+  expect(
+    panel.getByText("Computer home relay").nextElementSibling,
+  ).toHaveTextContent("—");
+  network = {
+    direct: true,
+    homeRelay: undefined,
+    pathRelay: undefined,
+    rttMs: 4,
+  };
+  elapsed = 3000;
+  await panel.findByText("Tunnel v3 · iroh QUIC · Direct");
+  expect(panel.getByText("4 ms")).toBeInTheDocument();
+});
+
 test("an authorized desktop starts with input enabled and measures only fresh screen updates", async () => {
   let elapsed = 0;
   mockMonotonicNow(() => {
@@ -754,6 +947,7 @@ function mockDevice(
   connectionId: string,
   desktopUpdateRequired?: true,
   serviceSessions = false,
+  supportsTunnelV3 = false,
 ) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -764,6 +958,7 @@ function mockDevice(
           ownerAccess: true,
           desktopUpdateRequired,
           serviceSessions,
+          supportsTunnelV3,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [

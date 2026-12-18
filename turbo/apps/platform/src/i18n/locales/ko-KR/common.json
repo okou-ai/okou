@@ -5150,6 +5150,7 @@
   },
   "remoteDesktop": {
     "automatic": "자동",
+    "browserRelay": "브라우저 기본 릴레이",
     "buffer": "지터 버퍼",
     "clipCopy": "원격 기기에서 복사",
     "clipDisconnected": "클립보드 연결이 끊어졌습니다",
@@ -5159,6 +5160,7 @@
     "clipTooLarge": "클립보드 항목이 너무 큽니다",
     "clipTransfer": "전송 중",
     "clipTryAgain": "내용을 다시 복사한 후 전송해 주세요.",
+    "computerRelay": "컴퓨터 기본 릴레이",
     "connecting": "데스크톱 연결 중…",
     "connectionFailed": "데스크톱에 연결할 수 없습니다. 다시 시도해 주세요.",
     "control": "제어 시작",
@@ -5177,6 +5179,7 @@
     "nativeUnavailable": "화면을 공유할 수 없습니다. 컴퓨터의 데스크톱 세션과 화면 제어 권한을 확인하세요.",
     "offline": "기기가 온라인인지 확인하세요.",
     "options": "데스크톱 옵션",
+    "pathRelay": "현재 경로 릴레이",
     "popout": "새 탭에서 열기",
     "received": "수신량",
     "relay": "릴레이",

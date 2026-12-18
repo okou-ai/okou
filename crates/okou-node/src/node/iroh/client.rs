@@ -114,6 +114,7 @@ impl IrohSession {
         let mut control = IrohBiStream::new(send, recv);
 
         let hello = Control::Hello {
+            watch_relay: false,
             versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
             ticket: ticket.to_string(),
             client: ClientInfo {

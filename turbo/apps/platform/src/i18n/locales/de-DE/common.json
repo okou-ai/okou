@@ -5181,6 +5181,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatisch",
+    "browserRelay": "Hauptrelay des Browsers",
     "buffer": "Jitterpuffer",
     "clipCopy": "Vom Remote-Gerät kopieren",
     "clipDisconnected": "Zwischenablage getrennt",
@@ -5190,6 +5191,7 @@
     "clipTooLarge": "Inhalt der Zwischenablage zu groß",
     "clipTransfer": "Übertragung",
     "clipTryAgain": "Kopiere den Inhalt erneut und wiederhole die Übertragung.",
+    "computerRelay": "Hauptrelay des Computers",
     "connecting": "Verbindung zum Desktop wird hergestellt…",
     "connectionFailed": "Die Verbindung zum Desktop konnte nicht hergestellt werden. Versuche es erneut.",
     "control": "Übernehmen",
@@ -5208,6 +5210,7 @@
     "nativeUnavailable": "Bildschirmfreigabe fehlgeschlagen. Prüfe die Desktopsitzung und die Berechtigungen für die Fernsteuerung am Computer.",
     "offline": "Prüfe, ob das Gerät online ist.",
     "options": "Desktopoptionen",
+    "pathRelay": "Relay des aktiven Pfads",
     "popout": "In neuem Tab öffnen",
     "received": "Empfangen",
     "relay": "Relay",

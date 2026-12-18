@@ -270,6 +270,20 @@ The node answers `{"type":"reauthOk","ticketExp":n}` or an
 `ticketExp` the node rejects new target streams with `unauthorized`; open streams
 continue.
 
+### Optional Tunnel v3 relay updates
+
+An iroh browser client may include `"watchRelay": true` in `hello`. After
+`welcome`, a supporting computer sends `{"type":"homeRelay","host":"relay.example.org"}`
+on the control stream for owner Control sessions with the `resources` operation.
+The first notification reflects the current state. Later notifications follow
+home relay status changes. A disconnected home relay has `"host": null`.
+Only the hostname is sent. Clients dispatch notifications separately from
+request replies, including during reauthentication.
+
+Without the opt-in the host sends no updates. A client may never receive an
+update from an older computer. The browser's selected QUIC path and its own
+home relay cannot establish which home relay the computer uses.
+
 ### Revocation
 
 An `accessRevoked` message with data `"agents"` closes non-owner sessions,

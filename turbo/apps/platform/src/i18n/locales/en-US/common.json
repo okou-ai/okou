@@ -5179,6 +5179,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatic",
+    "browserRelay": "Browser home relay",
     "buffer": "Jitter buffer",
     "clipCopy": "Copy from remote",
     "clipDisconnected": "Clipboard disconnected",
@@ -5188,6 +5189,7 @@
     "clipTooLarge": "Clipboard item too large",
     "clipTransfer": "Transferring",
     "clipTryAgain": "Copy the item again and retry the transfer.",
+    "computerRelay": "Computer home relay",
     "connecting": "Connecting to the desktop…",
     "connectionFailed": "Could not connect to the desktop. Try again.",
     "control": "Take control",
@@ -5206,6 +5208,7 @@
     "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
     "options": "Desktop options",
+    "pathRelay": "Selected path relay",
     "popout": "Open in a new tab",
     "received": "Received",
     "relay": "Relay",
