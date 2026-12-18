@@ -586,7 +586,10 @@ jobs:
   # Only import evidence from the acknowledged child after verified test success.
   build-test-mini:
     needs: select-simulator
-    if: needs.select-simulator.outputs.route == 'mini'
+    # Ordinary merge groups skip resolve-release upstream of the selector.
+    if: >-
+      !cancelled() && needs.select-simulator.result == 'success' &&
+      needs.select-simulator.outputs.route == 'mini'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:

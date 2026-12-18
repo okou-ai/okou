@@ -789,7 +789,13 @@ class WorkflowTests(unittest.TestCase):
             controller["steps"][1]["env"]["TRUSTED_BASE"],
         )
         self.assertIn("needs.select-simulator.outputs.route == 'hosted'", hosted["if"])
-        self.assertIn("needs.select-simulator.outputs.route == 'mini'", receiver["if"])
+        # The ordinary queue path skips resolve-release, a transitive dependency.
+        # A route check alone would implicitly require success() for that job.
+        self.assertEqual(
+            " ".join(receiver["if"].split()),
+            "!cancelled() && needs.select-simulator.result == 'success' && "
+            "needs.select-simulator.outputs.route == 'mini'",
+        )
         self.assertIn("sea-mini-1", worker["runs-on"])
         self.assertIn("github.actor_id == '41898282'", worker["if"])
         self.assertIn("github.ref == 'refs/heads/main'", worker["if"])
