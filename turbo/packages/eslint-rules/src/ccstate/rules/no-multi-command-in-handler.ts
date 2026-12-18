@@ -128,7 +128,8 @@ function unwrapExpression(expr: TSESTree.Expression): TSESTree.Expression {
     current.type === AST_NODE_TYPES.TSAsExpression ||
     current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
     current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion
+    current.type === AST_NODE_TYPES.TSTypeAssertion ||
+    current.type === AST_NODE_TYPES.ChainExpression
   ) {
     current = current.expression;
   }
@@ -721,7 +722,7 @@ function propagateSameFileProps(components: readonly ComponentInfo[]): void {
   }
 }
 
-function collectLocallyDeclaredNames(
+function collectFunctionScopeNames(
   fn: FunctionNode,
   visitorKeys: Readonly<Record<string, readonly string[] | undefined>>,
 ): Set<string> {
@@ -733,23 +734,78 @@ function collectLocallyDeclaredNames(
     names.add(fn.id.name);
   }
 
-  function scan(node: TSESTree.Node): void {
+  function scanHoistedVars(node: TSESTree.Node): void {
     if (node !== fn.body && isFunctionNode(node)) {
-      if (node.type === AST_NODE_TYPES.FunctionDeclaration && node.id) {
-        names.add(node.id.name);
-      }
       return;
     }
-    if (node.type === AST_NODE_TYPES.VariableDeclarator) {
-      extractPatternIdentifiers(node.id, names);
-    } else if (node.type === AST_NODE_TYPES.CatchClause && node.param) {
-      extractPatternIdentifiers(node.param, names);
+    if (
+      node.type === AST_NODE_TYPES.VariableDeclaration &&
+      node.kind === "var"
+    ) {
+      for (const decl of node.declarations) {
+        extractPatternIdentifiers(decl.id, names);
+      }
     }
-    visitChildren(node, visitorKeys, scan);
+    visitChildren(node, visitorKeys, scanHoistedVars);
   }
 
-  scan(fn.body);
+  scanHoistedVars(fn.body);
   return names;
+}
+
+function extendShadowedWithBlock(
+  base: ReadonlySet<string>,
+  stmts: readonly TSESTree.Statement[],
+): ReadonlySet<string> {
+  let extended: Set<string> | null = null;
+  for (const stmt of stmts) {
+    if (
+      stmt.type === AST_NODE_TYPES.VariableDeclaration &&
+      stmt.kind !== "var"
+    ) {
+      extended ??= new Set(base);
+      for (const decl of stmt.declarations) {
+        extractPatternIdentifiers(decl.id, extended);
+      }
+    } else if (
+      (stmt.type === AST_NODE_TYPES.FunctionDeclaration ||
+        stmt.type === AST_NODE_TYPES.ClassDeclaration) &&
+      stmt.id
+    ) {
+      extended ??= new Set(base);
+      extended.add(stmt.id.name);
+    }
+  }
+  return extended ?? base;
+}
+
+function extendShadowedWithPattern(
+  base: ReadonlySet<string>,
+  pattern: TSESTree.Node | null | undefined,
+): ReadonlySet<string> {
+  if (!pattern) {
+    return base;
+  }
+  const extended = new Set(base);
+  extractPatternIdentifiers(pattern, extended);
+  return extended;
+}
+
+function extendShadowedWithLoopDecl(
+  base: ReadonlySet<string>,
+  decl: TSESTree.Node | null | undefined,
+): ReadonlySet<string> {
+  if (
+    decl?.type === AST_NODE_TYPES.VariableDeclaration &&
+    decl.kind !== "var"
+  ) {
+    const extended = new Set(base);
+    for (const d of decl.declarations) {
+      extractPatternIdentifiers(d.id, extended);
+    }
+    return extended;
+  }
+  return base;
 }
 
 const EMPTY_EXPR: ExprResult = { violation: null, call: null };
@@ -827,10 +883,13 @@ function prependCallToStmt(
 function analyzeHandlerBody(
   fn: FunctionNode,
   comp: ComponentInfo,
-  shadowed: ReadonlySet<string>,
+  initialShadowed: ReadonlySet<string>,
   visitorKeys: Readonly<Record<string, readonly string[] | undefined>>,
 ): Violation | null {
-  function matchTrackedCall(node: TSESTree.CallExpression): CallHit | null {
+  function matchTrackedCall(
+    node: TSESTree.CallExpression,
+    shadowed: ReadonlySet<string>,
+  ): CallHit | null {
     const callee = unwrapExpression(node.callee as TSESTree.Expression);
     if (callee.type === AST_NODE_TYPES.Identifier) {
       if (comp.trackedIdents.has(callee.name) && !shadowed.has(callee.name)) {
@@ -854,22 +913,25 @@ function analyzeHandlerBody(
     return null;
   }
 
-  function analyzeExpr(node: TSESTree.Node | null | undefined): ExprResult {
+  function analyzeExpr(
+    node: TSESTree.Node | null | undefined,
+    shadowed: ReadonlySet<string>,
+  ): ExprResult {
     if (!node || isFunctionNode(node)) {
       return EMPTY_EXPR;
     }
 
     switch (node.type) {
       case AST_NODE_TYPES.ConditionalExpression: {
-        const test = analyzeExpr(node.test);
+        const test = analyzeExpr(node.test, shadowed);
         if (test.violation) {
           return test;
         }
-        const cons = analyzeExpr(node.consequent);
+        const cons = analyzeExpr(node.consequent, shadowed);
         if (cons.violation) {
           return cons;
         }
-        const alt = analyzeExpr(node.alternate);
+        const alt = analyzeExpr(node.alternate, shadowed);
         if (alt.violation) {
           return alt;
         }
@@ -886,14 +948,14 @@ function analyzeHandlerBody(
 
       case AST_NODE_TYPES.CallExpression: {
         let cur: CallHit | null = null;
-        const calleeRes = analyzeExpr(node.callee);
+        const calleeRes = analyzeExpr(node.callee, shadowed);
         if (calleeRes.violation) {
           return calleeRes;
         }
         cur = calleeRes.call;
 
         for (const arg of node.arguments) {
-          const argRes = analyzeExpr(arg);
+          const argRes = analyzeExpr(arg, shadowed);
           if (argRes.violation) {
             return argRes;
           }
@@ -904,7 +966,7 @@ function analyzeHandlerBody(
           cur = combined.call;
         }
 
-        const selfHit = matchTrackedCall(node);
+        const selfHit = matchTrackedCall(node, shadowed);
         if (selfHit) {
           return combineCalls(cur, selfHit);
         }
@@ -918,7 +980,7 @@ function analyzeHandlerBody(
           if (foundViolation) {
             return;
           }
-          const childRes = analyzeExpr(child);
+          const childRes = analyzeExpr(child, shadowed);
           if (childRes.violation) {
             foundViolation = childRes.violation;
             return;
@@ -935,7 +997,11 @@ function analyzeHandlerBody(
     }
   }
 
-  function analyzeStmtList(stmts: readonly TSESTree.Statement[]): StmtResult {
+  function analyzeStmtList(
+    stmts: readonly TSESTree.Statement[],
+    shadowed: ReadonlySet<string>,
+  ): StmtResult {
+    const blockShadowed = extendShadowedWithBlock(shadowed, stmts);
     let curCall: CallHit | null = null;
     let reachable = true;
     let exit: PathState = null;
@@ -946,7 +1012,7 @@ function analyzeHandlerBody(
       if (!reachable) {
         break;
       }
-      const res = analyzeStmt(stmt);
+      const res = analyzeStmt(stmt, blockShadowed);
       if (res.violation) {
         return res;
       }
@@ -995,27 +1061,32 @@ function analyzeHandlerBody(
     readonly initExpr?: TSESTree.Node | null;
     readonly testExpr?: TSESTree.Expression | null;
     readonly updateExpr?: TSESTree.Expression | null;
+    readonly postTest?: boolean;
     readonly body: TSESTree.Statement;
+    readonly shadowed: ReadonlySet<string>;
   }): StmtResult {
-    const initRes = analyzeExpr(args.initExpr);
+    const { shadowed } = args;
+    const initRes = analyzeExpr(args.initExpr, shadowed);
     if (initRes.violation) {
       return violationResult(initRes.violation);
     }
-    const testRes = analyzeExpr(args.testExpr);
+    const testRes = analyzeExpr(args.testExpr, shadowed);
     if (testRes.violation) {
       return violationResult(testRes.violation);
     }
-    const initAndTest = combineCalls(initRes.call, testRes.call);
-    if (initAndTest.violation) {
-      return violationResult(initAndTest.violation);
+    const entryRes = args.postTest
+      ? initRes
+      : combineCalls(initRes.call, testRes.call);
+    if (entryRes.violation) {
+      return violationResult(entryRes.violation);
     }
 
-    const bodyRes = analyzeStmt(args.body);
+    const bodyRes = analyzeStmt(args.body, shadowed);
     if (bodyRes.violation) {
       return bodyRes;
     }
 
-    const updateRes = analyzeExpr(args.updateExpr);
+    const updateRes = analyzeExpr(args.updateExpr, shadowed);
     if (updateRes.violation) {
       return violationResult(updateRes.violation);
     }
@@ -1027,7 +1098,9 @@ function analyzeHandlerBody(
       bodyRes.continueLoop,
     );
     if (nextIterPath) {
-      const testAndBody = combineCalls(testRes.call, nextIterPath.call);
+      const testAndBody = args.postTest
+        ? combineCalls(nextIterPath.call, testRes.call)
+        : combineCalls(testRes.call, nextIterPath.call);
       if (testAndBody.violation) {
         return violationResult(testAndBody.violation);
       }
@@ -1044,8 +1117,8 @@ function analyzeHandlerBody(
       }
     }
 
-    // First-iteration exit via `break` or `return`/`throw` combines with init + test.
-    const entryCall = initAndTest.call;
+    // First-iteration exit via `break` or `return`/`throw` combines with entry calls.
+    const entryCall = entryRes.call;
     if (bodyRes.breakOut) {
       const comb = combineCalls(entryCall, bodyRes.breakOut.call);
       if (comb.violation) {
@@ -1059,8 +1132,12 @@ function analyzeHandlerBody(
       }
     }
 
+    // For do..while whose body always exits via break/return, normal post-test exit
+    // is unreachable; otherwise normal termination can carry entryCall.
+    const normalTermination: PathState =
+      args.postTest && nextIterPath === null ? null : { call: entryCall };
     const postLoopFallthrough = mergeBranchPath(
-      { call: entryCall },
+      normalTermination,
       bodyRes.breakOut ? { call: entryCall ?? bodyRes.breakOut.call } : null,
     );
 
@@ -1073,10 +1150,13 @@ function analyzeHandlerBody(
     };
   }
 
-  function analyzeStmt(stmt: TSESTree.Statement): StmtResult {
+  function analyzeStmt(
+    stmt: TSESTree.Statement,
+    shadowed: ReadonlySet<string>,
+  ): StmtResult {
     switch (stmt.type) {
       case AST_NODE_TYPES.BlockStatement: {
-        return analyzeStmtList(stmt.body);
+        return analyzeStmtList(stmt.body, shadowed);
       }
 
       case AST_NODE_TYPES.EmptyStatement:
@@ -1087,7 +1167,7 @@ function analyzeHandlerBody(
       }
 
       case AST_NODE_TYPES.ExpressionStatement: {
-        const res = analyzeExpr(stmt.expression);
+        const res = analyzeExpr(stmt.expression, shadowed);
         if (res.violation) {
           return violationResult(res.violation);
         }
@@ -1103,7 +1183,7 @@ function analyzeHandlerBody(
       case AST_NODE_TYPES.VariableDeclaration: {
         let cur: CallHit | null = null;
         for (const decl of stmt.declarations) {
-          const res = analyzeExpr(decl.init);
+          const res = analyzeExpr(decl.init, shadowed);
           if (res.violation) {
             return violationResult(res.violation);
           }
@@ -1124,7 +1204,7 @@ function analyzeHandlerBody(
 
       case AST_NODE_TYPES.ReturnStatement:
       case AST_NODE_TYPES.ThrowStatement: {
-        const res = analyzeExpr(stmt.argument);
+        const res = analyzeExpr(stmt.argument, shadowed);
         if (res.violation) {
           return violationResult(res.violation);
         }
@@ -1158,16 +1238,19 @@ function analyzeHandlerBody(
       }
 
       case AST_NODE_TYPES.IfStatement: {
-        const test = analyzeExpr(stmt.test);
+        const test = analyzeExpr(stmt.test, shadowed);
         if (test.violation) {
           return violationResult(test.violation);
         }
-        const cons = prependCallToStmt(test.call, analyzeStmt(stmt.consequent));
+        const cons = prependCallToStmt(
+          test.call,
+          analyzeStmt(stmt.consequent, shadowed),
+        );
         if (cons.violation) {
           return cons;
         }
         const altRaw = stmt.alternate
-          ? analyzeStmt(stmt.alternate)
+          ? analyzeStmt(stmt.alternate, shadowed)
           : EMPTY_STMT;
         const alt = prependCallToStmt(test.call, altRaw);
         if (alt.violation) {
@@ -1183,11 +1266,15 @@ function analyzeHandlerBody(
       }
 
       case AST_NODE_TYPES.SwitchStatement: {
-        const disc = analyzeExpr(stmt.discriminant);
+        const disc = analyzeExpr(stmt.discriminant, shadowed);
         if (disc.violation) {
           return violationResult(disc.violation);
         }
 
+        const switchShadowed = extendShadowedWithBlock(
+          shadowed,
+          stmt.cases.flatMap((c) => c.consequent),
+        );
         let hasDefault = false;
         let carryFallthrough: PathState = null;
         let postSwitch: PathState = null;
@@ -1199,7 +1286,7 @@ function analyzeHandlerBody(
           if (switchCase.test === null) {
             hasDefault = true;
           } else {
-            const testRes = analyzeExpr(switchCase.test);
+            const testRes = analyzeExpr(switchCase.test, switchShadowed);
             if (testRes.violation) {
               return violationResult(testRes.violation);
             }
@@ -1218,7 +1305,7 @@ function analyzeHandlerBody(
             : discAndTest.call;
           const caseRes = prependCallToStmt(
             entryCall,
-            analyzeStmtList(switchCase.consequent),
+            analyzeStmtList(switchCase.consequent, switchShadowed),
           );
           if (caseRes.violation) {
             return caseRes;
@@ -1244,36 +1331,52 @@ function analyzeHandlerBody(
       }
 
       case AST_NODE_TYPES.ForStatement: {
+        const loopShadowed = extendShadowedWithLoopDecl(shadowed, stmt.init);
         return analyzeLoop({
           initExpr: stmt.init,
           testExpr: stmt.test,
           updateExpr: stmt.update,
           body: stmt.body,
+          shadowed: loopShadowed,
         });
       }
       case AST_NODE_TYPES.ForInStatement:
       case AST_NODE_TYPES.ForOfStatement: {
+        const loopShadowed = extendShadowedWithLoopDecl(shadowed, stmt.left);
         return analyzeLoop({
           initExpr: stmt.right,
           body: stmt.body,
+          shadowed: loopShadowed,
         });
       }
-      case AST_NODE_TYPES.WhileStatement:
-      case AST_NODE_TYPES.DoWhileStatement: {
+      case AST_NODE_TYPES.WhileStatement: {
         return analyzeLoop({
           testExpr: stmt.test,
           body: stmt.body,
+          shadowed,
+        });
+      }
+      case AST_NODE_TYPES.DoWhileStatement: {
+        return analyzeLoop({
+          testExpr: stmt.test,
+          postTest: true,
+          body: stmt.body,
+          shadowed,
         });
       }
 
       case AST_NODE_TYPES.TryStatement: {
-        const tryRes = analyzeStmt(stmt.block);
+        const tryRes = analyzeStmt(stmt.block, shadowed);
         if (tryRes.violation) {
           return tryRes;
         }
         let combined = tryRes;
         if (stmt.handler) {
-          const catchRes = analyzeStmt(stmt.handler.body);
+          const catchShadowed = extendShadowedWithPattern(
+            shadowed,
+            stmt.handler.param,
+          );
+          const catchRes = analyzeStmt(stmt.handler.body, catchShadowed);
           if (catchRes.violation) {
             return catchRes;
           }
@@ -1303,7 +1406,7 @@ function analyzeHandlerBody(
           };
         }
         if (stmt.finalizer) {
-          const finRes = analyzeStmt(stmt.finalizer);
+          const finRes = analyzeStmt(stmt.finalizer, shadowed);
           if (finRes.violation) {
             return finRes;
           }
@@ -1360,7 +1463,7 @@ function analyzeHandlerBody(
       }
 
       case AST_NODE_TYPES.LabeledStatement: {
-        return analyzeStmt(stmt.body);
+        return analyzeStmt(stmt.body, shadowed);
       }
 
       default: {
@@ -1370,9 +1473,9 @@ function analyzeHandlerBody(
   }
 
   if (fn.body.type === AST_NODE_TYPES.BlockStatement) {
-    return analyzeStmtList(fn.body.body).violation;
+    return analyzeStmtList(fn.body.body, initialShadowed).violation;
   }
-  return analyzeExpr(fn.body).violation;
+  return analyzeExpr(fn.body, initialShadowed).violation;
 }
 
 export default createRule<[], MessageIds>({
@@ -1456,10 +1559,10 @@ export default createRule<[], MessageIds>({
                 // Separate component; analyzed in its own iteration.
                 return;
               }
-              const localNames = collectLocallyDeclaredNames(node, visitorKeys);
+              const fnNames = collectFunctionScopeNames(node, visitorKeys);
               const nextShadowed = new Set(inheritedShadowed);
-              for (const localName of localNames) {
-                nextShadowed.add(localName);
+              for (const fnName of fnNames) {
+                nextShadowed.add(fnName);
               }
 
               const violation = analyzeHandlerBody(
@@ -1487,15 +1590,47 @@ export default createRule<[], MessageIds>({
                 }
               }
 
-              // Continue scanning deeper nested callbacks independently.
-              visitChildren(node.body, visitorKeys, (child) => {
-                scanHandlers(child, nextShadowed);
-              });
+              // Continue scanning deeper nested callbacks with exact lexical scope.
+              scanHandlers(node.body, nextShadowed);
               return;
             }
 
+            let scopedShadowed = inheritedShadowed;
+            if (
+              node !== comp.node.body &&
+              node.type === AST_NODE_TYPES.BlockStatement
+            ) {
+              scopedShadowed = extendShadowedWithBlock(
+                inheritedShadowed,
+                node.body,
+              );
+            } else if (node.type === AST_NODE_TYPES.SwitchStatement) {
+              scopedShadowed = extendShadowedWithBlock(
+                inheritedShadowed,
+                node.cases.flatMap((c) => c.consequent),
+              );
+            } else if (node.type === AST_NODE_TYPES.CatchClause) {
+              scopedShadowed = extendShadowedWithPattern(
+                inheritedShadowed,
+                node.param,
+              );
+            } else if (node.type === AST_NODE_TYPES.ForStatement) {
+              scopedShadowed = extendShadowedWithLoopDecl(
+                inheritedShadowed,
+                node.init,
+              );
+            } else if (
+              node.type === AST_NODE_TYPES.ForInStatement ||
+              node.type === AST_NODE_TYPES.ForOfStatement
+            ) {
+              scopedShadowed = extendShadowedWithLoopDecl(
+                inheritedShadowed,
+                node.left,
+              );
+            }
+
             visitChildren(node, visitorKeys, (child) => {
-              scanHandlers(child, inheritedShadowed);
+              scanHandlers(child, scopedShadowed);
             });
           }
 

@@ -275,6 +275,26 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         }
       `,
     },
+    // do..while that unconditionally breaks before evaluating post-test
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const step = useSet(step$);
+          return (
+            <button onClick={() => {
+              do {
+                a();
+                break;
+              } while (step());
+            }}>
+              Once
+            </button>
+          );
+        }
+      `,
+    },
   ],
   invalid: [
     // Two sequential useSet commands in an inline handler
@@ -675,6 +695,60 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         {
           messageId: "multipleCommandsInHandler",
           data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Inner block-scoped shadowing does not hide outer calls in the same handler
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ debug }: { debug: boolean }) {
+          const save = useSet(save$);
+          const close = useSet(close$);
+          return (
+            <button onClick={() => {
+              save();
+              close();
+              if (debug) {
+                const save = () => {};
+                save();
+              }
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "save", second: "close" },
+        },
+      ],
+    },
+    // Optional chaining calls on forwarded prop setter
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Leaf(props: { onChange?: (k: string, v: string) => void }) {
+          return (
+            <button onClick={() => {
+              props.onChange?.("a", "1");
+              props.onChange?.("b", "2");
+            }}>
+              Go
+            </button>
+          );
+        }
+        function Root() {
+          const setField = useSet(setField$);
+          return <Leaf onChange={setField} />;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "props.onChange", second: "props.onChange" },
         },
       ],
     },

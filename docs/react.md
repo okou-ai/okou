@@ -113,7 +113,7 @@ writes or transport calls.
 single-file AST lint error, tracking `useSet` and `useLoadableSet` setters
 through direct bindings and same-file JSX prop forwarding while allowing
 mutually exclusive branches (`if`/`else`, early `return`, `switch`, ternary).
-Pre-existing handlers carry dated `Legacy 20261218` next-line waivers; remove a
+Pre-existing handlers carry dated `Legacy 20261218` line-level waivers; remove a
 waiver when refactoring its handler and do not copy waivers to new work.
 Cross-file callback props and custom-hook wrappers remain review-owned.
 
