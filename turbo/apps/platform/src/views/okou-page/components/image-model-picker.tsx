@@ -47,17 +47,16 @@ function imageModelLabel(model: ImageModel) {
 }
 
 function ImageModelUpgradeDialog({
-  signals,
+  open,
+  onOpenChange,
 }: {
-  readonly signals: ImageModelUpgradeDialogSignals;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const open = useGet(signals.open$);
-  const setOpen = useSet(signals.open$);
-  const finalFocus = useSet(signals.finalFocus$);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent maxWidth="sm" finalFocus={finalFocus}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent maxWidth="sm">
         <DialogHeader>
           <DialogTitle>
             {t(
@@ -117,10 +116,9 @@ function ImageModelOption({
 }
 
 function useImageModelUpgrade(
-  upgrade: ImageModelUpgradeDialogSignals,
+  setShowUpgrade: (open: boolean) => void,
   composer: boolean,
 ) {
-  const setShowUpgrade = useSet(upgrade.open$);
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
@@ -163,9 +161,10 @@ export function ImageModelPicker({
   const offLabel = t(($) => {
     return $.remoteDevices.off;
   });
-  const bindTrigger = useSet(upgrade.bindTrigger$);
+  const upgrading = useGet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
-  const showUpgrade = useImageModelUpgrade(upgrade, Boolean(composer));
+  const setUpgrading = useSet(upgrade.open$);
+  const showUpgrade = useImageModelUpgrade(setUpgrading, Boolean(composer));
   const planKey = billing.state === "hasData" ? billing.data.planKey : null;
   const isRestricted = (model: ImageModel) => {
     return isImageModelRestrictedForPlan(model, planKey);
@@ -217,7 +216,6 @@ export function ImageModelPicker({
         onValueChange={handleChange}
       >
         <SelectTrigger
-          ref={bindTrigger}
           aria-label={label}
           variant={composer ? "default" : "neutral"}
           className={
@@ -241,26 +239,30 @@ export function ImageModelPicker({
             )}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent
-          className="w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]"
-          side={composer ? "top" : "bottom"}
-          align={composer ? "start" : "center"}
-        >
-          {options.map(({ value, label: modelLabel, vendor }) => {
-            return (
-              <ImageModelOption
-                key={value}
-                model={value}
-                label={modelLabel}
-                vendor={vendor}
-                restricted={isRestricted(value)}
-              />
-            );
-          })}
-          {composer && <SelectItem value="off">{offLabel}</SelectItem>}
-        </SelectContent>
+        {/* Select keeps hidden options for typeahead. Unmount the list while
+            Dialog owns the interaction so an option cannot become its return target. */}
+        {!upgrading && (
+          <SelectContent
+            className="w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]"
+            side={composer ? "top" : "bottom"}
+            align={composer ? "start" : "center"}
+          >
+            {options.map(({ value, label: modelLabel, vendor }) => {
+              return (
+                <ImageModelOption
+                  key={value}
+                  model={value}
+                  label={modelLabel}
+                  vendor={vendor}
+                  restricted={isRestricted(value)}
+                />
+              );
+            })}
+            {composer && <SelectItem value="off">{offLabel}</SelectItem>}
+          </SelectContent>
+        )}
       </Select>
-      <ImageModelUpgradeDialog signals={upgrade} />
+      <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
     </>
   );
 }

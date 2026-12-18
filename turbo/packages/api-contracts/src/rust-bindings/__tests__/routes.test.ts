@@ -33,6 +33,12 @@ const expectedBindings = [
     rustConstName: "GET",
   },
   {
+    method: "POST",
+    path: "/api/runs/current/secondary-context",
+    rustModulePath: ["runs", "current", "secondary_context"],
+    rustConstName: "GENERATE",
+  },
+  {
     method: "GET",
     path: "/api/runners/runs/:runId/steerable-inputs/next",
     rustModulePath: [
@@ -104,6 +110,12 @@ const expectedBindings = [
     path: "/api/webhooks/run/complete",
     rustModulePath: ["webhooks", "run", "complete"],
     rustConstName: "COMPLETE",
+  },
+  {
+    method: "POST",
+    path: "/api/webhooks/run/activity",
+    rustModulePath: ["webhooks", "run", "activity"],
+    rustConstName: "SEND",
   },
   {
     method: "POST",

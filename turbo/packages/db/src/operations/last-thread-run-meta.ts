@@ -16,6 +16,7 @@ export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;
   readonly completedAt: Date;
 }): SQL {
+  // A dropped final submission must leave no provisional activity.
   const completedAtParam = sql.param(
     args.completedAt,
     lastThreadRunMeta.completedAt,
@@ -40,7 +41,7 @@ export function upsertLastThreadRunMetaSql(args: {
     ${activeAgentRuns.runId},
     ${activeAgentRuns.userId},
     ${activeAgentRuns.orgId},
-    ${activeAgentRuns.activity},
+    NULL,
     ${activeAgentRuns.runnerGroup},
     ${activeAgentRuns.launchSnapshot}->>'runnerProfile',
     ${activeAgentRuns.runnerId},

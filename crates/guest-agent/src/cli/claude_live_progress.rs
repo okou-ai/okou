@@ -1,8 +1,6 @@
 //! Live diagnostics only. Claude Code reports each subagent as a `local_agent`
-//! task through `system/task_*` frames on its stream-json output, and the main
-//! thread's TodoWrite calls carry the whole plan. Read only labels, lifecycle
-//! and todo text, never prompts or other tool input and output.
-use super::live_context::{SnapshotPublisher, plan_snapshot};
+//! task through system/task_* frames. Only publish labels and lifecycle.
+use super::live_context::SnapshotPublisher;
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -12,9 +10,6 @@ const MAX_AGENTS: usize = 32;
 
 pub(super) struct ClaudeLiveProgress {
     agents: Vec<Agent>,
-    // The latest main-thread TodoWrite call, applied once its result succeeds.
-    todo: Option<(String, Value)>,
-    plan: Option<Value>,
     publisher: SnapshotPublisher,
 }
 
@@ -38,8 +33,6 @@ impl ClaudeLiveProgress {
     pub(super) fn new(child: tokio::process::Child) -> Option<Self> {
         Some(Self {
             agents: Vec::new(),
-            todo: None,
-            plan: None,
             publisher: SnapshotPublisher::new(child, json!({"subagents":[]}))?,
         })
     }
@@ -47,11 +40,9 @@ impl ClaudeLiveProgress {
     // A fresh frame also resets the CLI's elapsed-time baseline for running agents.
     pub(super) fn observe(&mut self, event: &Value) {
         if self.update(event).is_some() {
-            let mut frame = serde_json::Map::from_iter([("subagents".to_owned(), self.snapshot())]);
-            if let Some(plan) = &self.plan {
-                frame.insert("plan".to_owned(), plan.clone());
-            }
-            self.publisher.tx.send_replace(Value::Object(frame));
+            self.publisher
+                .tx
+                .send_replace(json!({"subagents": self.snapshot()}));
         }
     }
 
@@ -101,19 +92,6 @@ impl ClaudeLiveProgress {
                     _ => return None,
                 });
             }
-            // Subagents keep their own todo lists. Only the main plan is shown.
-            ("assistant", _) if event["parent_tool_use_id"].is_null() => {
-                for block in event.pointer("/message/content")?.as_array()? {
-                    if block["type"] == "tool_use"
-                        && block["name"] == "TodoWrite"
-                        && let (Some(id), Some(todos)) =
-                            (block["id"].as_str(), block.pointer("/input/todos"))
-                    {
-                        self.todo = Some((id.to_owned(), todos.clone()));
-                    }
-                }
-                return None;
-            }
             // A foreground spawn always answers its tool call on the main
             // thread, whether or not a task notification follows.
             ("user", _) if event["parent_tool_use_id"].is_null() => {
@@ -122,14 +100,6 @@ impl ClaudeLiveProgress {
                     let Some(id) = block["tool_use_id"].as_str() else {
                         continue;
                     };
-                    if self.todo.as_ref().is_some_and(|(todo, _)| todo == id)
-                        && let Some((_, todos)) = self.todo.take()
-                        && block["is_error"] != true
-                        && let Some(todos) = todos.as_array()
-                    {
-                        self.plan = Some(plan_snapshot(todos, "content"));
-                        changed = true;
-                    }
                     if let Some(agent) = self
                         .agents
                         .iter_mut()

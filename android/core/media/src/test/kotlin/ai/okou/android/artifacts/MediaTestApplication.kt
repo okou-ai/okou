@@ -10,6 +10,7 @@ import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
 import coil3.imageDecoderEnabled
 import coil3.request.allowHardware
+import coil3.serviceLoaderEnabled
 import coil3.video.VideoFrameDecoder
 import java.io.File
 import java.util.UUID
@@ -55,6 +56,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
     }
     private val imageLoaderLazy = lazy {
         ImageLoader.Builder(this)
+            .serviceLoaderEnabled(false)
             .components { add(VideoFrameDecoder.Factory()) }
             .imageDecoderEnabled(false)
             .allowHardware(false)

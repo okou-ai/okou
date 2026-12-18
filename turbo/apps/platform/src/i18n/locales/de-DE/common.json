@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "In diesem Lauf aktualisiert",
       "computers": "Aktive Computer",
       "connectors": "Verwendete Konnektoren",
       "tasks": "Aufgaben",
@@ -45,7 +44,6 @@
     "peak": "Spitze {{rate}}",
     "plan": {
       "inProgress": "In Arbeit",
-      "partial": "Planausschnitt",
       "pending": "Ausstehend",
       "title": "Plan"
     },

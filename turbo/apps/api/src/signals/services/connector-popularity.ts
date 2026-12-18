@@ -9,9 +9,6 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
  */
 export const CONNECTOR_DISCOVERY_PER_CATEGORY = 12;
 
-/** Upper bound on a keyword search response. */
-export const CONNECTOR_SEARCH_LIMIT = 100;
-
 /**
  * Connectors Okou operates for itself. They are real catalog entries because
  * our own agents connect them, but they are not products a customer is

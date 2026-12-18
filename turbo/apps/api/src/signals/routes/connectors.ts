@@ -1,3 +1,12 @@
+import { connectorSkillsEnabled } from "../services/connector-skill-rollout";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  connectedSkillBundle,
+  connectedSkillSlugs,
+} from "../services/connector-skill.service";
+import { contentBundleKey } from "@okouai/core/content-bundle";
+import { customSearchCandidates } from "../services/connector-search";
+import { signPresignedGetUrl$ } from "../external/s3";
 import type { infer as zInfer } from "zod";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -8,6 +17,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorsMainContract,
   builtinConnectorsSearchContract,
+  connectorSkillContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import type { PublicConnectorCatalogDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
@@ -16,7 +26,7 @@ import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
   badRequestMessage,
@@ -24,7 +34,7 @@ import {
   notFound,
   providerUnavailable,
 } from "../../lib/error";
-import { optionalEnv } from "../../lib/env";
+import { env, optionalEnv } from "../../lib/env";
 import { db$, writeDb$ } from "../external/db";
 import { logger } from "../../lib/log";
 import {
@@ -176,14 +186,54 @@ const getBuiltinConnectorListInner$ = computed(async (get) => {
   return { status: 200 as const, body: result };
 });
 
+const skillBundle$ = connectedSkillBundle(
+  organizationAuthContext$,
+  queryOf(connectorSkillContract.download),
+);
+const skillSlugs$ = connectedSkillSlugs(organizationAuthContext$);
+
+const downloadConnectorSkill$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const bundle = await get(skillBundle$);
+    signal.throwIfAborted();
+    if (!bundle) {
+      return notFound(
+        "Skill unavailable. Check your connections with okou connector search.",
+      );
+    }
+    const downloadUrl = await set(signPresignedGetUrl$, {
+      bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+      key: contentBundleKey(bundle.sha256),
+      publicEndpoint: true,
+      expiresInSeconds: 60,
+      responseCacheControl: "private, no-store",
+    });
+    signal.throwIfAborted();
+    return { status: 200 as const, body: { ...bundle, downloadUrl } };
+  },
+);
+
+const customCandidates$ = customSearchCandidates(organizationAuthContext$);
+const searchFeatures$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
 const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
-  const auth = get(organizationAuthContext$);
+  set(setResHeader$, "Cache-Control", "no-store");
   const query = get(queryOf(builtinConnectorsSearchContract.search));
+  const features = await get(searchFeatures$);
+  const onDemand = connectorSkillsEnabled(features);
+  const [custom, skillSlugs] = await Promise.all([
+    onDemand && query.includeCustom ? get(customCandidates$) : [],
+    onDemand ? get(skillSlugs$) : null,
+  ]);
   const connectors = await settle(
     set(builtinConnectorSearch$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
+      features,
       keyword: query.keyword,
+      limit: query.limit,
+      custom,
+      skillSlugs,
     }),
   );
   if (!connectors.ok) {
@@ -196,7 +246,7 @@ const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
   }
   return {
     status: 200 as const,
-    body: { connectors: [...connectors.value] },
+    body: connectors.value,
   };
 });
 
@@ -543,6 +593,10 @@ export const builtinConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: builtinConnectorNoAuthGrantContract.connect,
     handler: authRoute(connectorWriteAuth, connectNoAuthBuiltinConnectorInner$),
+  },
+  {
+    route: connectorSkillContract.download,
+    handler: authRoute(connectorReadAuth, downloadConnectorSkill$),
   },
   {
     route: builtinConnectorsSearchContract.search,

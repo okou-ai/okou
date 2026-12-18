@@ -18,14 +18,13 @@ import {
   type AntigravitySubagentOptions,
 } from "./antigravity-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { object, uuid } from "zod";
+import { uuid } from "zod";
 
 export interface ContextSource {
   progress(): LiveProgress | undefined;
   start(
     signal: AbortSignal,
     observe?: (connectors: string[]) => Promise<void>,
-    onProgress?: () => void,
   ): void;
   stream(
     signal: AbortSignal,
@@ -249,7 +248,6 @@ function publisher(
               usage,
               liveRates,
               subagents,
-              plan: includeProgress ? progress?.plan : undefined,
             });
             if (next !== last) {
               await write(Buffer.from(next + "\n"));
@@ -263,13 +261,12 @@ function publisher(
         if (!viewers) liveRates = undefined;
       }
     },
-    start(signal, observe, onProgress) {
+    start(signal, observe) {
       if (typeof progressSource === "function") {
         void progressSource(signal, (value) => {
           try {
             progress = liveProgressSchema.parse(value);
             observedAt = performance.now();
-            onProgress?.();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
             progress = undefined;
@@ -283,7 +280,6 @@ function publisher(
           try {
             progress = liveProgressSchema.parse(JSON.parse(line));
             observedAt = performance.now();
-            onProgress?.();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
             progress = undefined;
@@ -299,7 +295,7 @@ function publisher(
         let sent = "";
         while (!signal.aborted) {
           const key = context ? JSON.stringify(context) : "";
-          const live = viewers > 0 || !!onProgress;
+          const live = viewers > 0;
           if (key !== sent || live) {
             const result = await invokeRunnerRpc(
               "run.diagnostics",
@@ -453,10 +449,6 @@ function snapshotService(
   }, progress);
 }
 
-const acpPlanFrameSchema = object({
-  plan: liveProgressSchema.shape.plan.unwrap(),
-}).strict();
-
 export function acpContextService(
   input: Readable,
   stop: () => void,
@@ -464,29 +456,13 @@ export function acpContextService(
   subagents?: AntigravitySubagentOptions,
 ) {
   let current: ContextSnapshot | undefined;
-  let currentPlan: LiveProgress["plan"];
-  let publishProgress: ((value: LiveProgress) => void) | undefined;
   const subagentStream = subagents
     ? createAntigravitySubagentStream(subagents)
     : undefined;
-  const emitProgress = () => {
-    if (!publishProgress) return;
-    const list = subagentStream ? subagentStream.snapshot() : [];
-    if (list.length === 0 && !currentPlan) return;
-    publishProgress({
-      subagents: list,
-      ...(currentPlan ? { plan: currentPlan } : {}),
-    });
-  };
   const lines = createInterface({ input, signal });
   lines.on("line", (line) => {
     try {
       const parsed: unknown = JSON.parse(line);
-      if (record(parsed) && "plan" in parsed && !("runtime" in parsed)) {
-        currentPlan = acpPlanFrameSchema.parse(parsed).plan;
-        emitProgress();
-        return;
-      }
       const data = contextSnapshotSchema.parse(parsed);
       if (data.runtime === "antigravity") current = data;
     } catch {
@@ -497,14 +473,8 @@ export function acpContextService(
     return stop();
   });
   const progress: ProgressSource = async (progressSignal, update) => {
-    publishProgress = update;
-    if (currentPlan) emitProgress();
-    if (!subagentStream) return;
-    await subagentStream.run(progressSignal, (list) => {
-      update({
-        subagents: list,
-        ...(currentPlan ? { plan: currentPlan } : {}),
-      });
+    await subagentStream?.run(progressSignal, (list) => {
+      update({ subagents: list });
     });
   };
   return snapshotService(() => {

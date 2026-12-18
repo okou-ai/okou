@@ -7,6 +7,7 @@ import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
+  type RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { SandboxClaim } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -26,7 +27,6 @@ import {
   setLoop,
 } from "./utils.ts";
 
-// A plan can contain 64 × 256 characters, each escaped to six JSON characters.
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
@@ -101,7 +101,6 @@ async function readContext(
         }
         const frame: unknown = JSON.parse(line);
         const snapshot = liveRunDiagnosticsSchema.parse(frame);
-        // Panel frames and native diagnostics have independent cadences.
         if (snapshot.panel && activity) {
           latest = { ...latest, panel: snapshot.panel };
           update(latest);
@@ -110,7 +109,6 @@ async function readContext(
         delete snapshot.panel;
         if (!progress && !activity) {
           delete snapshot.subagents;
-          delete snapshot.plan;
         }
         latest = { ...snapshot, panel: latest.panel };
         update(latest);
@@ -198,7 +196,10 @@ async function connectLiveDiagnosticsOnce(
   return 200;
 }
 
-export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
+export function createLiveDiagnostics(
+  liveRunId$: Computed<string | null>,
+  savedActivity$: Computed<Promise<RunActivity | undefined>>,
+) {
   const activityRunId$ = state<string | null>(null);
   const target$ = computed((get) => {
     return get(activityRunId$) ?? get(liveRunId$);
@@ -315,6 +316,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       return get(activityRunId$);
     }),
     liveRunId$,
+    savedActivity$,
     frame$,
     openChange$,
     close$,

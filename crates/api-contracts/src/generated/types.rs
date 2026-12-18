@@ -665,6 +665,9 @@ pub mod webhooks {
             #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
             pub struct Request {
+                /// The Guest will submit activity independently after completion.
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub final_activity_follows: Option<bool>,
                 /// Optional aggregate counters for the completed run.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub diagnostics: Option<serde_json::Value>,

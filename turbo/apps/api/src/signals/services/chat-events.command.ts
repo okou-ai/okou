@@ -2132,6 +2132,7 @@ const appendNormalSendInput$ = command(
       foldEnvironment ? currentRunCatalogBootstrapCapture() : undefined;
     const enqueuedEnvironment = catalogBootstrap
       ? agentEnvironmentScalarSubquerySql({
+          features: await get(context.featureSwitches$),
           member: {
             userId: args.userId,
             orgId: args.orgId,

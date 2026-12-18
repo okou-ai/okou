@@ -246,6 +246,7 @@ export const clientDescriptorManifest = [
       "builtinConnectorOpenIdStartContract",
       "builtinConnectorsMainContract",
       "builtinConnectorsSearchContract",
+      "connectorSkillContract",
     ],
   },
   {
@@ -699,6 +700,7 @@ export const clientDescriptorManifest = [
   {
     module: "runners",
     contracts: [
+      "runSecondaryContextContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",

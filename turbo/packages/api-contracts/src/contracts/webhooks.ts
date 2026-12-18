@@ -1,4 +1,8 @@
-import { runDiagnosticsSchema } from "../validators/run-diagnostics";
+import {
+  runActivitySchema,
+  runDiagnosticsSchema,
+  runnerActivityEntriesSchema,
+} from "../validators/run-diagnostics";
 import {
   array,
   boolean,
@@ -335,6 +339,7 @@ const identityRunCompletionMetadataSchema = runCompletionMetadataSchema
   .strict();
 
 const webhookCompleteBodySchema = object({
+  finalActivityFollows: boolean().optional(),
   diagnostics: runDiagnosticsSchema.optional(),
   runId: string().min(1, "runId is required"),
   exitCode: number(),
@@ -559,6 +564,7 @@ export const webhookCompleteContract = c.router({
       200: object({
         success: boolean(),
         status: zEnum(["completed", "failed"]),
+        provisionalActivity: runActivitySchema.optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,
@@ -1211,6 +1217,23 @@ export type WebhookSubscriptionUsageContract =
 export const runWebhookContract = c.router({
   events: webhookEventsContract.send,
   complete: webhookCompleteContract.complete,
+  activity: {
+    method: "POST",
+    path: "/api/webhooks/run/activity",
+    headers: authHeadersSchema,
+    body: object({
+      runId: uuid(),
+      entries: runnerActivityEntriesSchema,
+      provisionalActivity: runActivitySchema.optional(),
+    }).strict(),
+    responses: {
+      200: object({ activity: runActivitySchema.nullable() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Generate and save the calling run's plan from Guest activity",
+  },
   heartbeat: webhookHeartbeatContract.send,
   firewallAuth: webhookFirewallAuthContract.resolve,
   gmailDraftUpdated: {

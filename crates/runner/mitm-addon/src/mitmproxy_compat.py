@@ -13,10 +13,16 @@ from dataclasses import dataclass, field
 
 import wsproto
 from mitmproxy import http, version
-from mitmproxy.connection import Connection
+from mitmproxy.connection import Connection, ConnectionState, Server
 from mitmproxy.proxy import commands, events, layer
 from mitmproxy.proxy.layers import websocket
-from mitmproxy.proxy.layers.http import HttpStream, SendHttp
+from mitmproxy.proxy.layers.http import (
+    GetHttpConnection,
+    HttpLayer,
+    HttpStream,
+    RegisterHttpConnection,
+    SendHttp,
+)
 from mitmproxy.proxy.layers.http._events import RequestHeaders
 from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook
 from mitmproxy.proxy.server import ConnectionHandler
@@ -39,6 +45,10 @@ _SUPPORTED_WSPROTO_VERSION = "1.3.2"
 _BRIDGE_MARKER_ATTRIBUTE = "_request_end_stream_bridge"
 _REQUEST_END_STREAM_METADATA = "_request_end_stream"
 _RESPONSE_INSPECTION_BRIDGE = "_response_inspection_bridge"
+_FAILED_SERVER_EVICTION_BRIDGE = "_http_failed_server_eviction_bridge"
+_RETIRED_ERRORED_SERVERS = "_okou_retired_errored_servers"
+_CLOSED_DURING_ESTABLISHMENT = "_okou_closed_during_establishment"
+_INITIAL_SERVER_ERROR_REPORTED = "_okou_initial_server_error_reported"
 _MANAGED_HEADERS_WAITING = "_okou_managed_headers_waiting"
 _INSPECTION_CHECKPOINTS: ContextVar[list[_InspectionHook] | None] = ContextVar(
     "response_inspection_checkpoints", default=None
@@ -115,6 +125,7 @@ def install_runtime_compatibility() -> None:
 
     _install_request_end_stream_bridge()
     _install_response_inspection_bridge()
+    _install_http_failed_server_eviction_bridge()
     managed_upload_runtime.install()
     header_auth_response.install()
     websocket_framing.install_websocket_framing()
@@ -415,6 +426,143 @@ def _install_response_inspection_bridge() -> None:
     ConnectionHandler.handle_connection = handle_connection
     ConnectionHandler.drain_writers = drain_writers
     ConnectionHandler.close_connection = close_connection
+
+
+def _install_http_failed_server_eviction_bridge() -> None:
+    """Prevent failed upstream Servers from permanently poisoning HTTP/2 clients.
+
+    In mitmproxy 12.3.1, HttpLayer.register_connection leaves errored Server
+    entries in self.connections and Http2Server returns 502 without closing the
+    client connection, so every later HTTP/2 stream to the same destination
+    short-circuits at ``elif connection.error:`` forever. Similarly, an eager
+    initial ``context.server.error`` short-circuits every later matching stream.
+
+    Evict failed Server entries from self.connections before delegating to
+    upstream register_connection (which notifies all concurrent waiters in
+    waiting_for_establishment), drain late ConnectionEvents for any retired
+    failed Server with a started transport until ConnectionClosed settles so
+    HttpLayer._handle_event never raises KeyError, invokes a terminated child
+    layer, or leaks entries, and report an eager context.server.error at most
+    once before allowing retries to open a fresh Server with preserved
+    transparent SNI.
+    """
+    current_register = HttpLayer.register_connection
+    if hasattr(current_register, _FAILED_SERVER_EVICTION_BRIDGE):
+        return
+    current_handle_event = HttpLayer._handle_event
+    current_get_connection = HttpLayer.get_connection
+
+    def _has_reusable_connection(http_layer: HttpLayer, event: GetHttpConnection) -> bool:
+        for conn in http_layer.connections:
+            if not event.connection_spec_matches(conn):
+                continue
+            if conn in http_layer.waiting_for_establishment:
+                return True
+            if conn.error:
+                continue
+            if conn.connected:
+                h2_to_h1 = http_layer.context.client.alpn == b"h2" and conn.alpn != b"h2"
+                if not h2_to_h1:
+                    return True
+        return False
+
+    def register_connection(
+        self: HttpLayer, command: RegisterHttpConnection
+    ) -> layer.CommandGenerator[None]:
+        closed_during_est: set[Connection] | None = getattr(
+            self, _CLOSED_DURING_ESTABLISHMENT, None
+        )
+        already_closed_event = (
+            closed_during_est is not None and command.connection in closed_during_est
+        )
+        if closed_during_est is not None:
+            closed_during_est.discard(command.connection)
+        if command.err:
+            # Evict before delegating so any concurrent HTTP/2 stream arriving
+            # while upstream yields HttpErrorHook does not hit stale
+            # ``elif connection.error:`` in get_connection(). Upstream
+            # register_connection only pops waiting_for_establishment on error
+            # and does not read self.connections[command.connection].
+            handler = self.connections.pop(command.connection, None)
+            if command.connection is self.context.server:
+                setattr(self, _INITIAL_SERVER_ERROR_REPORTED, self.context.server)
+            # In real ConnectionHandler.server_event(), TunnelLayer yields
+            # CloseConnection (which synchronously sets state=CLOSED and cancels
+            # handle_connection) before RegisterHttpConnection(err), and
+            # handle_connection delivers ConnectionClosed on the next tick.
+            # Track the retired connection until that ConnectionClosed arrives
+            # whenever a transport actually started and ConnectionClosed was not
+            # already delivered during establishment; the failed child stack is
+            # already terminated and needs no further ConnectionEvents.
+            has_started_transport = (
+                command.connection.state != ConnectionState.CLOSED
+                or command.connection.peername is not None
+                or (
+                    isinstance(command.connection, Server)
+                    and command.connection.timestamp_tcp_setup is not None
+                )
+            )
+            if handler is not None and has_started_transport and not already_closed_event:
+                retired: set[Connection] | None = getattr(self, _RETIRED_ERRORED_SERVERS, None)
+                if retired is None:
+                    retired = set()
+                    setattr(self, _RETIRED_ERRORED_SERVERS, retired)
+                retired.add(command.connection)
+        yield from current_register(self, command)
+
+    def _handle_event(self: HttpLayer, event: events.Event) -> layer.CommandGenerator[None]:
+        if isinstance(event, events.ConnectionEvent) and event.connection not in self.connections:
+            retired: set[Connection] | None = getattr(self, _RETIRED_ERRORED_SERVERS, None)
+            if retired is not None and event.connection in retired:
+                if isinstance(event, events.ConnectionClosed):
+                    retired.discard(event.connection)
+                return
+        if (
+            isinstance(event, events.ConnectionClosed)
+            and event.connection in self.waiting_for_establishment
+        ):
+            closed_during_est: set[Connection] | None = getattr(
+                self, _CLOSED_DURING_ESTABLISHMENT, None
+            )
+            if closed_during_est is None:
+                closed_during_est = set()
+                setattr(self, _CLOSED_DURING_ESTABLISHMENT, closed_during_est)
+            closed_during_est.add(event.connection)
+        yield from current_handle_event(self, event)
+
+    def get_connection(
+        self: HttpLayer, event: GetHttpConnection, *, reuse: bool = True
+    ) -> layer.CommandGenerator[None]:
+        context_server = self.context.server
+        if (
+            context_server not in self.connections
+            and not context_server.connected
+            and context_server.error
+            and event.connection_spec_matches(context_server)
+            and not (reuse and _has_reusable_connection(self, event))
+        ):
+            if getattr(self, _INITIAL_SERVER_ERROR_REPORTED, None) is not context_server:
+                setattr(self, _INITIAL_SERVER_ERROR_REPORTED, context_server)
+                yield from current_get_connection(self, event, reuse=reuse)
+                return
+            saved_error = context_server.error
+            context_server.error = None
+            generator = current_get_connection(self, event, reuse=reuse)
+            try:
+                first_command = next(generator)
+            except StopIteration:
+                return
+            finally:
+                context_server.error = saved_error
+            yield first_command
+            yield from generator
+            return
+        yield from current_get_connection(self, event, reuse=reuse)
+
+    setattr(register_connection, _FAILED_SERVER_EVICTION_BRIDGE, True)
+    HttpLayer.register_connection = register_connection
+    HttpLayer._handle_event = _handle_event
+    HttpLayer.get_connection = get_connection
 
 
 def take_request_end_stream(flow: http.HTTPFlow) -> bool | None:

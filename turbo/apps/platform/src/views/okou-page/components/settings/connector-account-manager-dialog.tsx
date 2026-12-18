@@ -65,7 +65,6 @@ interface ConnectorAccountManagerDialogProps {
   readonly connectorLabel: string;
   readonly icon: ReactNode;
   readonly onClose: () => void;
-  readonly finalFocus?: () => HTMLElement | boolean;
   readonly onAdd?: () => void;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
   readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
@@ -667,7 +666,6 @@ function LoadedConnectorAccountManagerDialog({
   onReconnect,
   onReviewScopes,
   accessSettings,
-  finalFocus,
 }: ConnectorAccountManagerDialogProps & {
   readonly accessSettings: ReturnType<
     typeof createConnectorAccountAccessSettingsSignals
@@ -700,7 +698,6 @@ function LoadedConnectorAccountManagerDialog({
     >
       <DialogContent
         ref={managerRef}
-        finalFocus={finalFocus}
         maxWidth="xl"
         contentClassName="flex flex-col overflow-hidden"
       >

@@ -206,6 +206,11 @@ function createSharedPromptSources(
     return event.contextType;
   });
   const authorizedConnectors$ = computed(async (get) => {
+    // The background hint owns MCP discovery on this path. The prompt and
+    // packages can finish without waiting for the runtime account selection.
+    if (await get(bootstrap.onDemandConnectorSkills$)) {
+      return [];
+    }
     const timing = get(threadContext.dispatchTiming$);
     const startedAt = performance.now();
     const [authorized, selection] = await Promise.all([

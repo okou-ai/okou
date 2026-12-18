@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -260,10 +261,10 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun oversizedAncestorReplacementRetiresNestedDocument() =
+    fun unpreviewableAncestorReplacementRetiresNestedDocument() =
         verifyLinkedOverlayRetires(
             "/artifact-bytes/summary",
-            { MockResponse().setBody("a".repeat(256 * 1024 + 1)) },
+            { MockResponse().setBody(Buffer().write(byteArrayOf(0, 1, 2, 3))) },
             app.getString(MediaR.string.artifact_preview_unsupported),
         )
 

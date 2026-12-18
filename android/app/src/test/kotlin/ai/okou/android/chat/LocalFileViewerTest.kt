@@ -84,64 +84,47 @@ internal class LocalFileViewerTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun localFilePreviewKindClassifiesSupportedTypesAndExcludesOverLimitOrUnpreviewableFiles() {
+    fun localFilePreviewKindClassifiesSupportedTypesAndExcludesUnpreviewableFiles() {
         val supported =
             listOf(
-                LocalFilePreviewKind.Image to Triple("image/png", "photo.png", 1024L),
-                LocalFilePreviewKind.Image to
-                    Triple("application/octet-stream", "photo.webp", 1024L),
-                LocalFilePreviewKind.Pdf to Triple("application/pdf", "deck.pdf", 4096L),
-                LocalFilePreviewKind.Pdf to Triple("application/octet-stream", "deck.pdf", 4096L),
-                LocalFilePreviewKind.Video to Triple("video/mp4", "clip.mp4", 4096L),
-                LocalFilePreviewKind.Video to
-                    Triple("application/octet-stream", "clip.webm", 4096L),
-                LocalFilePreviewKind.Audio to Triple("audio/mpeg", "voice.mp3", 4096L),
-                LocalFilePreviewKind.Audio to
-                    Triple("application/octet-stream", "voice.m4a", 4096L),
-                LocalFilePreviewKind.Zip to Triple("application/zip", "archive.zip", 128L),
-                LocalFilePreviewKind.Zip to Triple("application/octet-stream", "archive.zip", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("text/plain; charset=utf-8", "notes.txt", MAX_TEXT_BYTES),
-                LocalFilePreviewKind.Document to Triple("text/markdown", "README.md", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("application/octet-stream", "README.md", 128L),
-                LocalFilePreviewKind.Document to Triple("", "README.md", 128L),
-                LocalFilePreviewKind.Document to Triple("application/json", "payload.json", 128L),
-                LocalFilePreviewKind.Document to Triple("text/csv", "table.csv", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("text/comma-separated-values", "table.csv", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("text/tab-separated-values", "table.tsv", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("application/octet-stream", "trace.log", 128L),
-                LocalFilePreviewKind.Document to Triple("application/xml", "config.xml", 128L),
-                LocalFilePreviewKind.Document to Triple("text/yaml", "deploy.yaml", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("application/octet-stream", "Main.kt", 128L),
-                LocalFilePreviewKind.Document to Triple("application/octet-stream", "app.ts", 128L),
-                LocalFilePreviewKind.Document to
-                    Triple("application/octet-stream", "Dockerfile", 128L),
+                LocalFilePreviewKind.Image to ("image/png" to "photo.png"),
+                LocalFilePreviewKind.Image to ("application/octet-stream" to "photo.webp"),
+                LocalFilePreviewKind.Pdf to ("application/pdf" to "deck.pdf"),
+                LocalFilePreviewKind.Pdf to ("application/octet-stream" to "deck.pdf"),
+                LocalFilePreviewKind.Video to ("video/mp4" to "clip.mp4"),
+                LocalFilePreviewKind.Video to ("application/octet-stream" to "clip.webm"),
+                LocalFilePreviewKind.Audio to ("audio/mpeg" to "voice.mp3"),
+                LocalFilePreviewKind.Audio to ("application/octet-stream" to "voice.m4a"),
+                LocalFilePreviewKind.Zip to ("application/zip" to "archive.zip"),
+                LocalFilePreviewKind.Zip to ("application/octet-stream" to "archive.zip"),
+                LocalFilePreviewKind.Document to ("text/plain; charset=utf-8" to "notes.txt"),
+                LocalFilePreviewKind.Document to ("text/markdown" to "README.md"),
+                LocalFilePreviewKind.Document to ("application/octet-stream" to "README.md"),
+                LocalFilePreviewKind.Document to ("" to "README.md"),
+                LocalFilePreviewKind.Document to ("application/json" to "payload.json"),
+                LocalFilePreviewKind.Document to ("text/csv" to "table.csv"),
+                LocalFilePreviewKind.Document to ("text/comma-separated-values" to "table.csv"),
+                LocalFilePreviewKind.Document to ("text/tab-separated-values" to "table.tsv"),
+                LocalFilePreviewKind.Document to ("application/octet-stream" to "trace.log"),
+                LocalFilePreviewKind.Document to ("application/xml" to "config.xml"),
+                LocalFilePreviewKind.Document to ("text/yaml" to "deploy.yaml"),
+                LocalFilePreviewKind.Document to ("application/octet-stream" to "Main.kt"),
+                LocalFilePreviewKind.Document to ("application/octet-stream" to "app.ts"),
+                LocalFilePreviewKind.Document to ("application/octet-stream" to "Dockerfile"),
             )
         supported.forEach { (expected, input) ->
-            assertEquals(expected, localFilePreviewKind(input.first, input.second, input.third))
+            assertEquals(expected, localFilePreviewKind(input.first, input.second))
         }
 
-        // Over-limit text documents and unpreviewable ephemeral files stay in SettingsSheet.
+        // Unpreviewable ephemeral files stay in SettingsSheet.
         val unsupported =
             listOf(
-                Triple("text/plain", "huge.txt", MAX_TEXT_BYTES + 1L),
-                Triple("text/markdown", "huge.md", MAX_TEXT_BYTES + 1L),
-                Triple("text/html", "index.html", 128L),
-                Triple("application/octet-stream", "blob.bin", 128L),
-                Triple(
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "text/html" to "index.html",
+                "application/octet-stream" to "blob.bin",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to
                     "report.docx",
-                    128L,
-                ),
             )
-        unsupported.forEach { (mime, name, size) ->
-            assertNull(localFilePreviewKind(mime, name, size))
-        }
+        unsupported.forEach { (mime, name) -> assertNull(localFilePreviewKind(mime, name)) }
     }
 
     @Test
@@ -421,13 +404,14 @@ internal class LocalFileViewerTest {
     }
 
     @Test
-    fun oversizedTextAndUnpreviewableBinaryStayInSettingsSheet() {
+    fun oversizedTextOpensTruncatedPreviewWhileUnpreviewableBinaryStaysInSettingsSheet() {
+        val hugeSize = MAX_TEXT_BYTES + 20_000L
         val hugeText =
             stagedDraft(
                 "20000000-1000-4000-8000-000000000006",
                 "huge.log",
                 "text/plain",
-                MAX_TEXT_BYTES + 16L,
+                hugeSize,
             )
         val binaryFile =
             stagedDraft(
@@ -439,18 +423,17 @@ internal class LocalFileViewerTest {
         withDraftHost(
             attachmentsState,
             prepareFiles = { model ->
-                model.writeStagedBytes(
-                    hugeText.key,
-                    ByteArray((MAX_TEXT_BYTES + 16L).toInt()) { 'a'.code.toByte() },
-                )
+                val prefix = "INFO startup line\n"
+                val content = prefix + "a".repeat((hugeSize - prefix.length).toInt())
+                model.writeStagedBytes(hugeText.key, content.encodeToByteArray())
                 model.writeStagedBytes(binaryFile.key, byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
             },
-        ) { _, _ ->
+        ) { model, _ ->
             compose.onNodeWithContentDescription("huge.log").performClick()
-            waitText("Open with")
-            compose.onNodeWithText("Save").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
-            compose.onNodeWithText("Close").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            compose.onNodeWithText("INFO startup line", substring = true).assertIsDisplayed()
+            compose.runOnIdle { model.showDraftPreview(null) }
             compose.waitForIdle()
 
             compose.onNodeWithContentDescription("bundle.bin").performClick()
@@ -520,12 +503,13 @@ internal class LocalFileViewerTest {
     }
 
     @Test
-    fun reusableLocalFileViewerSupportsDirectSingleImageAndOverLimitDocumentGuard() {
+    fun reusableLocalFileViewerSupportsDirectSingleImageAndOversizedDocumentTruncation() {
         val imageFile = File(temporary.root, "preview.png").also(::writeTestPng)
+        val oversizedPrefix = "head line\n"
         val oversizedFile =
             tempBytesFile(
                 "overflow.txt",
-                ByteArray((MAX_TEXT_BYTES + 8L).toInt()) { 'x'.code.toByte() },
+                (oversizedPrefix + "x".repeat(MAX_TEXT_BYTES.toInt() + 10_000)).encodeToByteArray(),
             )
         val mode = mutableStateOf(LocalFilePreviewKind.Image)
         var backCalls = 0
@@ -546,6 +530,7 @@ internal class LocalFileViewerTest {
                         "overflow.txt",
                         "text/plain",
                         LocalFileState.Ready(oversizedFile),
+                        size = oversizedFile.length(),
                     )
                 }
             LocalFileViewer(item = item, wide = false, onBack = { backCalls++ })
@@ -558,9 +543,10 @@ internal class LocalFileViewerTest {
         compose.onNodeWithText(str(MediaR.string.artifact_save_image)).assertIsDisplayed()
         compose.onNodeWithText(str(MediaR.string.artifact_share_image)).assertIsDisplayed()
 
-        // Direct Document invocation enforces MAX_TEXT_BYTES defense-in-depth.
+        // Direct Document invocation renders truncated preview with notice above content.
         compose.runOnIdle { mode.value = LocalFilePreviewKind.Document }
-        waitText(str(MediaR.string.artifact_preview_unsupported))
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
+        compose.onNodeWithText("head line", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backCalls)
     }

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.276.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.5...runner-rs-v0.276.6) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.4...runner-rs-v0.276.5) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runner:** harden http/1.1 and http/2 across guest builds, guest-agent, and mitm-addon ([#57541](https://github.com/okou-ai/okou/issues/57541)) ([0c02cfd](https://github.com/okou-ai/okou/commit/0c02cfde9d46f72c2b986f6db33ef67a895c91c4))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.3...runner-rs-v0.276.4) (2026-12-18)
 
 ### Release Dependencies

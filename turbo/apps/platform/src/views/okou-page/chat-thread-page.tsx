@@ -394,10 +394,7 @@ import {
   currentRightPane$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
-import {
-  chatThreadContainerElement$,
-  setChatKeyboardScrollRoot$,
-} from "../../signals/chat-page/chat-keyboard.ts";
+import { setChatKeyboardScrollRoot$ } from "../../signals/chat-page/chat-keyboard.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import { IconTooltip, IconTooltipButton } from "../components/icon-tooltip.tsx";
@@ -693,7 +690,6 @@ function ChatThreadEmojiMenuButton({
   title: string | null | undefined;
 }) {
   const { t } = useTranslation();
-  const chatThreadContainerElement = useSet(chatThreadContainerElement$);
   const { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji } =
     useChatThreadEmojiMenuActions({ threadId, title });
   const setEmojiQuery = useSet(setChatThreadEmojiQuery$);
@@ -763,22 +759,7 @@ function ChatThreadEmojiMenuButton({
             </kbd>
           </TooltipContent>
         </Tooltip>
-        <PopoverContent
-          align="start"
-          className="w-80 p-0"
-          finalFocus={() => {
-            // An open header replaced at a breakpoint keeps the new picker's focus.
-            if (!open) {
-              // Restore the keyboard root after the portal has detached.
-              queueMicrotask(() => {
-                chatThreadContainerElement(threadId)?.focus({
-                  preventScroll: true,
-                });
-              });
-            }
-            return false;
-          }}
-        >
+        <PopoverContent align="start" className="w-80 p-0">
           <ChatThreadEmojiPicker
             hasEmoji={Boolean(emoji)}
             onSelect={selectEmoji}

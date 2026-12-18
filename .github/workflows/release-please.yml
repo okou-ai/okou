@@ -2839,14 +2839,12 @@ jobs:
         run: |
           . .github/scripts/runner/runner-guest-binaries.sh
           runner_guest_binaries_load
-          guest_cargo_args=()
-          for package in "${RUNNER_GUEST_PACKAGES[@]}"; do
-            guest_cargo_args+=("-p" "$package")
-          done
           cd crates
-          rm -f target/cargo-timings/cargo-timing.html
+          rm -rf target/cargo-timings
           echo "timings-started=true" >> "$GITHUB_OUTPUT"
-          cargo build --release --target "$TARGET_TRIPLE" "${guest_cargo_args[@]}" --timings
+          for package in "${RUNNER_GUEST_PACKAGES[@]}"; do
+            cargo build --release --target "$TARGET_TRIPLE" -p "$package" --timings
+          done
 
       - name: Upload guest release build timings
         if: (success() || failure()) && steps.build-guests.outputs.timings-started == 'true'
@@ -2855,7 +2853,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-release-guest-build-timings-${{ matrix.target }}-${{ github.run_attempt }}
-          path: crates/target/cargo-timings/cargo-timing.html
+          path: crates/target/cargo-timings/cargo-timing-*.html
           if-no-files-found: warn
           retention-days: 7
 

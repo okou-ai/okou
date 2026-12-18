@@ -5,7 +5,7 @@ import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
  * Tests command-level behavior via parseAsync() following CLI testing principles:
  * - Entry point: command.parseAsync()
  * - Mock (external): Web API via MSW
- * - Real (internal): All CLI code, scoring algorithm, formatters
+ * - Real (internal): All CLI code and formatters
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,13 +17,15 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { searchCommand } from "../search";
 import chalk from "chalk";
-import { stubConnectedConnectors } from "../../__tests__/helpers/connector-accounts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   authCodeMethod,
   catalogItem,
-  manualAuthMethod,
   stubConnectorCatalog,
 } from "../../__tests__/helpers/connector-catalog";
+import { stubConnectedConnectors } from "../../__tests__/helpers/connector-accounts";
+import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
+import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   customConnector,
   customMcpConnector,
@@ -38,35 +40,53 @@ import {
 const RUN_CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const THREAD_UUID = "22222222-2222-4222-8222-222222222222";
 
-function stubConnectors(savedSlugs: readonly string[]) {
-  server.use(stubConnectedConnectors(savedSlugs));
-  return stubConnectorCatalog(
-    [...new Set(["github", "mercury", ...savedSlugs])].map((connectorSlug) => {
-      return catalogItem({
-        connectorSlug,
-        authMethods: [authCodeMethod("oauth")],
-        tags: connectorSlug === "github" ? ["vcs"] : [],
-      });
-    }),
-  );
+function builtin(
+  slug: string,
+  label = slug,
+  score = 100,
+): BuiltinConnectorSearchItem {
+  return {
+    slug,
+    label,
+    score,
+    description: "",
+    authMethods: ["oauth"],
+    skillAvailable: false,
+  };
 }
 
-function stubAvailableConnectors(connectorSlugs: string[]) {
-  server.use(stubConnectedConnectors([]));
-  return stubConnectorCatalog(
-    connectorSlugs.map((connectorSlug) => {
-      return catalogItem({
-        connectorSlug,
-        label: connectorSlug.replaceAll("-", " "),
-        authMethods: [authCodeMethod("oauth")],
-        tags: connectorSlug === "google-ads" ? ["ads"] : [],
-      });
-    }),
-  );
+function customResult(
+  connector: CustomConnectorResponse,
+): BuiltinConnectorSearchItem {
+  return {
+    ...builtin(connector.slug, connector.displayName),
+    authMethods: [],
+    custom: {
+      id: connector.id,
+      kind: connector.kind,
+      integrationManaged: false,
+    },
+  };
+}
+
+const featuresUrl = "http://localhost:3000/api/feature-switches/enabled";
+const searchUrl = "http://localhost:3000/api/connectors/search";
+function stubSearch(
+  connectors: BuiltinConnectorSearchItem[],
+  total = connectors.length,
+) {
+  return http.get(searchUrl, () => {
+    return HttpResponse.json({ connectors, total });
+  });
 }
 
 function findDataRows(lines: readonly string[]): string[] {
-  const contextIndex = lines.indexOf("Connection context:");
+  const contextIndex = lines.findIndex((line) => {
+    return (
+      line === "Connection context:" ||
+      line.startsWith("Before using a connector")
+    );
+  });
   const tableLines = contextIndex === -1 ? lines : lines.slice(0, contextIndex);
   return tableLines.filter((line) => {
     const trimmed = line.trim();
@@ -101,8 +121,12 @@ describe("okou connector search command", () => {
     searchCommand.setOptionValue("callbackPrompt", undefined);
     searchCommand.setOptionValue("json", false);
     server.use(
-      stubCustomConnectors([]),
-
+      http.get(featuresUrl, () => {
+        return HttpResponse.json({
+          enabled: [FeatureSwitchKey.OnDemandConnectorSkills],
+        });
+      }),
+      stubSearch([builtin("github")]),
       stubConnectedConnectors([]),
     );
   });
@@ -115,16 +139,47 @@ describe("okou connector search command", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("keeps local catalog search and unrestricted limits when the beta is off", async () => {
+    server.use(
+      http.get(featuresUrl, () => {
+        return HttpResponse.json({ enabled: [] });
+      }),
+      stubConnectorCatalog([
+        catalogItem({
+          connectorSlug: "mercury",
+          authMethods: [authCodeMethod("oauth")],
+          tags: ["finance"],
+        }),
+      ]),
+      stubCustomConnectors([]),
+    );
+    await searchCommand.parseAsync([
+      "node",
+      "cli",
+      "finance",
+      "--limit",
+      "101",
+      "--json",
+    ]);
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(JSON.parse(output)).toMatchObject({
+      total: 1,
+      connectors: [{ slug: "mercury", score: 70 }],
+    });
+    expect(output).not.toContain("skillCommand");
+  });
+
   describe("JSON output", () => {
     it("identifies all three connector types and saved-account membership", async () => {
       const custom = customConnector();
       const mcp = customMcpConnector();
       server.use(
         stubConnectedConnectors([], [custom]),
-        stubConnectorCatalog([
-          catalogItem({ connectorSlug: "acme", label: "Acme Builtin" }),
+        stubSearch([
+          builtin("acme", "Acme Builtin"),
+          customResult(custom),
+          customResult(mcp),
         ]),
-        stubCustomConnectors([custom, mcp]),
       );
       chalk.level = 3;
       await searchCommand.parseAsync(["node", "cli", " Acme ", "--json"]);
@@ -161,12 +216,15 @@ describe("okou connector search command", () => {
     });
 
     it("retains the total match count when results are limited", async () => {
+      const queries: unknown[] = [];
       server.use(
-        stubAvailableConnectors([
-          "google-ads",
-          "google-calendar",
-          "google-docs",
-        ]),
+        http.get(searchUrl, ({ request }) => {
+          queries.push(Object.fromEntries(new URL(request.url).searchParams));
+          return HttpResponse.json({
+            connectors: [builtin("google-ads", "Ads", 50)],
+            total: 3,
+          });
+        }),
       );
       await searchCommand.parseAsync([
         "node",
@@ -179,6 +237,9 @@ describe("okou connector search command", () => {
       const json: unknown = JSON.parse(
         mockConsoleLog.mock.calls.flat().join("\n"),
       );
+      expect(queries).toEqual([
+        { keyword: "google", limit: "1", includeCustom: "true" },
+      ]);
       expect(json).toMatchObject({
         total: 3,
         query: { limit: 1 },
@@ -187,7 +248,7 @@ describe("okou connector search command", () => {
     });
 
     it("returns a parseable empty result without guidance prose", async () => {
-      server.use(stubConnectors([]));
+      server.use(stubSearch([]));
       await searchCommand.parseAsync([
         "node",
         "cli",
@@ -214,7 +275,6 @@ describe("okou connector search command", () => {
         { ...target, connectionId: RUN_CONNECTION_ID },
       ]);
       server.use(
-        stubConnectorCatalog([catalogItem({ connectorSlug: "github" })]),
         stubConnectedConnectors(["github"]),
 
         stubRunConnectorAccountInspection([
@@ -284,11 +344,7 @@ describe("okou connector search command", () => {
           },
         ]);
       }
-      server.use(
-        stubConnectorCatalog([catalogItem({ connectorSlug: "github" })]),
-
-        stubRunConnectorAccountInspection([]),
-      );
+      server.use(stubRunConnectorAccountInspection([]));
       await searchCommand.parseAsync(["node", "cli", "github", "--json"]);
       const json: unknown = JSON.parse(
         mockConsoleLog.mock.calls.flat().join("\n"),
@@ -314,9 +370,7 @@ describe("okou connector search command", () => {
       vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
       writeRunConnectorAccountContext(contextPath, []);
-      server.use(
-        stubConnectorCatalog([catalogItem({ connectorSlug: "github" })]),
-      );
+
       await searchCommand.parseAsync([
         "node",
         "cli",
@@ -372,65 +426,25 @@ describe("okou connector search command", () => {
       expect(dataRows[0]).toMatch(/^github\s/);
     });
 
-    it("does not match private environment names (GH_TOKEN)", async () => {
-      await searchCommand.parseAsync(["node", "cli", "GH_TOKEN"]);
-
+    it("preserves server relevance even for matches outside the returned name", async () => {
+      server.use(
+        stubSearch([
+          builtin("slack", "Slack", 70),
+          builtin("chatwoot", "Chatwoot", 50),
+        ]),
+      );
+      await searchCommand.parseAsync(["node", "cli", "chat"]);
       const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const output = lines.join("\n");
-      expect(output).toContain("No matches found.");
-      const dataRows = findDataRows(lines);
-      expect(dataRows).toHaveLength(0);
-    });
-
-    it("does not match private secret names (GH_API_KEY)", async () => {
-      await searchCommand.parseAsync(["node", "cli", "GH_API_KEY"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const output = lines.join("\n");
-      expect(output).toContain("No matches found.");
-      const dataRows = findDataRows(lines);
-      expect(dataRows).toHaveLength(0);
-    });
-
-    it("matches multiple connectors by shared tag vcs", async () => {
-      await searchCommand.parseAsync(["node", "cli", "vcs"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const output = lines.join("\n");
-      expect(output).toContain("No exact match. Showing closest:");
-      const dataRows = findDataRows(lines);
-      const slugs = dataRows.map((row) => {
-        return row.split(/\s+/)[0];
-      });
-      expect(slugs).toContain("github");
-      expect(slugs).toContain("gitlab");
-    });
-
-    it("ranks tag-exact above slug-substring above tag-substring", async () => {
-      // Keyword "chat" exercises three scoring tiers against the real catalog
-      // and pins the priority ordering contract so future refactors of
-      // scoreConnector cannot silently reorder them:
-      //   - microsoft-365, slack: tag-exact "chat" => 70, sorted by slug
-      //   - chatwoot: slug-substring "chatwoot"    => 50
-      //   - openai:   tag-substring "chatgpt"      => 25
-      await searchCommand.parseAsync(["node", "cli", "chat", "--limit", "10"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const dataRows = findDataRows(lines);
-      const slugs = dataRows.map((row) => {
-        return row.split(/\s+/)[0];
-      });
-      const microsoft365Idx = slugs.indexOf("microsoft-365");
-      const slackIdx = slugs.indexOf("slack");
-      const chatwootIdx = slugs.indexOf("chatwoot");
-      const openaiIdx = slugs.indexOf("openai");
-      expect(microsoft365Idx).toBe(0);
-      expect(slackIdx).toBe(1);
-      expect(chatwootIdx).toBeGreaterThan(slackIdx);
-      expect(openaiIdx).toBeGreaterThan(chatwootIdx);
+      expect(lines).toContain("No exact match. Showing closest:");
+      expect(
+        findDataRows(lines).map((line) => {
+          return line.split(/\s+/u)[0];
+        }),
+      ).toEqual(["slack", "chatwoot"]);
     });
 
     it("prints No matches found for an unknown keyword", async () => {
+      server.use(stubSearch([]));
       await searchCommand.parseAsync(["node", "cli", "xyz123abc"]);
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
@@ -443,7 +457,7 @@ describe("okou connector search command", () => {
     it("finds a custom connector by display name", async () => {
       const connector = customConnector();
       server.use(
-        stubCustomConnectors([connector]),
+        stubSearch([customResult(connector)]),
         stubConnectedConnectors([], [connector]),
       );
 
@@ -458,7 +472,7 @@ describe("okou connector search command", () => {
 
     it("finds org connectors with the custom keyword", async () => {
       const connector = customConnector();
-      server.use(stubCustomConnectors([connector]));
+      server.use(stubSearch([customResult(connector)]));
 
       await searchCommand.parseAsync(["node", "cli", "custom"]);
 
@@ -468,9 +482,13 @@ describe("okou connector search command", () => {
       );
     });
 
-    it("returns every supported match by default", async () => {
+    it("shows all rows returned by the search API", async () => {
       server.use(
-        stubAvailableConnectors(["sheet-alpha", "sheet-beta", "sheet-gamma"]),
+        stubSearch([
+          builtin("sheet-alpha"),
+          builtin("sheet-beta"),
+          builtin("sheet-gamma"),
+        ]),
       );
 
       await searchCommand.parseAsync(["node", "cli", "sheet"]);
@@ -483,6 +501,7 @@ describe("okou connector search command", () => {
     });
 
     it("caps at --limit and reports the supported match count", async () => {
+      server.use(stubSearch([builtin("a"), builtin("b"), builtin("c")], 134));
       await searchCommand.parseAsync(["node", "cli", "api", "--limit", "3"]);
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
@@ -492,6 +511,15 @@ describe("okou connector search command", () => {
       );
       const dataRows = findDataRows(lines);
       expect(dataRows).toHaveLength(3);
+    });
+
+    it("rejects a limit above the API cap", async () => {
+      await expect(
+        searchCommand.parseAsync(["node", "cli", "github", "--limit", "101"]),
+      ).rejects.toThrow("process.exit called");
+      expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+        "--limit cannot exceed 100",
+      );
     });
 
     it("rejects a non-positive --limit", async () => {
@@ -526,7 +554,7 @@ describe("okou connector search command", () => {
 
   describe("saved-account directory", () => {
     it("shows saved accounts with review guidance instead of assuming a usable default", async () => {
-      server.use(stubConnectors(["github"]));
+      server.use(stubConnectedConnectors(["github"]));
 
       await searchCommand.parseAsync(["node", "cli", "github"]);
 
@@ -541,7 +569,7 @@ describe("okou connector search command", () => {
     });
 
     it("offers a connection for catalog entries with no saved accounts", async () => {
-      server.use(stubConnectors([]));
+      server.use(stubConnectedConnectors([]));
 
       await searchCommand.parseAsync(["node", "cli", "github"]);
 
@@ -553,7 +581,7 @@ describe("okou connector search command", () => {
     });
 
     it("does not infer health, defaults, scopes, or authorization from directory membership", async () => {
-      server.use(stubConnectors(["github"]));
+      server.use(stubConnectedConnectors(["github"]));
 
       await searchCommand.parseAsync(["node", "cli", "github", "--json"]);
 
@@ -608,13 +636,9 @@ describe("okou connector search command", () => {
             { ...target, connectionId: RUN_CONNECTION_ID },
           ]);
           server.use(
-            stubConnectorCatalog([
-              catalogItem({
-                connectorSlug: "openai",
-                authMethods: [manualAuthMethod()],
-              }),
+            stubSearch([
+              kind === "builtin" ? builtin("openai") : customResult(custom),
             ]),
-            stubCustomConnectors([custom]),
             stubConnectedConnectors(["openai"], [custom]),
 
             stubRunConnectorAccountInspection([
@@ -704,14 +728,7 @@ describe("okou connector search command", () => {
         },
       ]);
       server.use(
-        stubConnectorCatalog([
-          catalogItem({
-            connectorSlug: "github",
-            label: "GitHub",
-            tags: ["vcs"],
-            authMethods: [authCodeMethod("oauth")],
-          }),
-        ]),
+        stubSearch([builtin("github", "GitHub")]),
         stubRunConnectorAccountInspection([
           {
             missingRequiredFields: [],
@@ -756,8 +773,7 @@ describe("okou connector search command", () => {
         },
       ]);
       server.use(
-        stubConnectorCatalog([]),
-        stubCustomConnectors([definition]),
+        stubSearch([{ ...customResult(definition), skillAvailable: true }]),
         stubRunConnectorAccountInspection([
           {
             missingRequiredFields: [],
@@ -777,13 +793,16 @@ describe("okou connector search command", () => {
       );
 
       await searchCommand.parseAsync(["node", "cli", definition.slug]);
+      expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
+        `okou connector skill ${definition.slug}`,
+      );
 
       expect(
         (mockConsoleLog.mock.calls.flat() as string[]).join("\n"),
       ).toContain("Custom run account B");
     });
 
-    it("returns every supported run match and distinguishes availability", async () => {
+    it("reports Run availability separately from skill downloads", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
       vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
       writeRunConnectorAccountContext(contextPath, [
@@ -794,12 +813,13 @@ describe("okou connector search command", () => {
         },
       ]);
       server.use(
-        stubConnectorCatalog([
-          catalogItem({
-            connectorSlug: "google-sheets",
-            label: "Google Sheets",
-          }),
-          catalogItem({ connectorSlug: "sheetdb", label: "SheetDB" }),
+        stubSearch([
+          {
+            ...builtin("google-sheets", "Google Sheets"),
+            skillAvailable: true,
+          },
+          { ...builtin("sheetdb", "SheetDB"), skillAvailable: true },
+          builtin("sheet-only", "Sheet Only"),
         ]),
         stubRunConnectorAccountInspection([
           {
@@ -823,11 +843,35 @@ describe("okou connector search command", () => {
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
       const output = lines.join("\n");
-      expect(output).toContain("Supported connector matches: 2.");
+      expect(output).toContain("Supported connector matches: 3.");
+      expect(output).toContain("okou connector skill google-sheets");
+      expect(output).toContain("read the returned SKILL.md");
+      expect(output).toContain("okou connector skill sheetdb");
+      expect(output).not.toContain("okou connector skill sheet-only");
       expect(output).toContain("AVAILABLE THIS RUN");
-      expect(findDataRows(lines)).toHaveLength(2);
+      expect(findDataRows(lines)).toHaveLength(3);
       expect(output).toMatch(/google-sheets\s+yes\s+Sheets account/u);
       expect(output).toMatch(/sheetdb\s+no \(not admitted\)\s+-/u);
+
+      mockConsoleLog.mockClear();
+      await searchCommand.parseAsync(["node", "cli", "sheet", "--json"]);
+      const json: unknown = JSON.parse(
+        mockConsoleLog.mock.calls.flat().join("\n"),
+      );
+      expect(json).toMatchObject({
+        connectors: [
+          {
+            slug: "google-sheets",
+            skillCommand: "okou connector skill google-sheets",
+          },
+          {
+            slug: "sheetdb",
+            skillCommand: "okou connector skill sheetdb",
+            availableForRun: false,
+          },
+          { slug: "sheet-only" },
+        ],
+      });
     });
 
     it("retains a deleted exact ID and fails closed for missing legacy context", async () => {
@@ -841,9 +885,7 @@ describe("okou connector search command", () => {
         },
       ]);
       server.use(
-        stubConnectorCatalog([
-          catalogItem({ connectorSlug: "github", label: "GitHub" }),
-        ]),
+        stubSearch([builtin("github", "GitHub")]),
         stubRunConnectorAccountInspection([]),
       );
 
@@ -878,12 +920,9 @@ describe("okou connector search command", () => {
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
       writeRunConnectorAccountContext(contextPath, []);
       server.use(
-        stubConnectorCatalog([
-          catalogItem({
-            connectorSlug: "google-sheets",
-            label: "Google Sheets",
-          }),
-          catalogItem({ connectorSlug: "sheetdb", label: "SheetDB" }),
+        stubSearch([
+          builtin("google-sheets", "Google Sheets"),
+          builtin("sheetdb", "SheetDB"),
         ]),
       );
     });
@@ -903,6 +942,7 @@ describe("okou connector search command", () => {
     });
 
     it("returns a command instead of a bare Chat link when a single match lacks a next step", async () => {
+      server.use(stubSearch([builtin("sheetdb", "SheetDB")]));
       await searchCommand.parseAsync([
         "node",
         "cli",
@@ -927,6 +967,7 @@ describe("okou connector search command", () => {
     });
 
     it("preserves the task in a callback link scoped to the current chat and configured app origin", async () => {
+      server.use(stubSearch([builtin("google-sheets", "Google Sheets")]));
       vi.stubEnv("OKOU_APP_URL", "https://app.example.com");
       const callbackPrompt =
         "Check Google Sheets access, then review the user's Q3 budget & summarize it.";
@@ -980,7 +1021,7 @@ describe("okou connector search command", () => {
         customConnectorId: connector.id,
       } as const;
       server.use(
-        stubCustomConnectors([connector]),
+        stubSearch([customResult(connector)]),
         stubRunConnectorAccountInventory({
           accounts: [
             {
@@ -1042,7 +1083,7 @@ describe("okou connector search command", () => {
     it("uses connector settings for custom connector setup", async () => {
       server.use(stubRunConnectorAccountInventory({ accounts: [] }));
       const connector = customConnector();
-      server.use(stubConnectorCatalog([]), stubCustomConnectors([connector]));
+      server.use(stubSearch([customResult(connector)]));
 
       await searchCommand.parseAsync(["node", "cli", connector.slug]);
 
@@ -1056,7 +1097,7 @@ describe("okou connector search command", () => {
 
   describe("auth method feature flag filtering", () => {
     it("uses the server-visible catalog for feature-gated oauth connectors", async () => {
-      server.use(stubAvailableConnectors(["google-ads"]));
+      server.use(stubSearch([builtin("google-ads")]));
 
       await searchCommand.parseAsync(["node", "cli", "google ads"]);
 
@@ -1067,9 +1108,9 @@ describe("okou connector search command", () => {
   });
 
   describe("error handling", () => {
-    it("surfaces auth errors from the public connector catalog", async () => {
+    it("surfaces auth errors from connector search", async () => {
       server.use(
-        http.get("http://localhost:3000/api/connector-catalog", () => {
+        http.get(searchUrl, () => {
           return HttpResponse.json(
             {
               error: { message: "Not authenticated", code: "UNAUTHORIZED" },

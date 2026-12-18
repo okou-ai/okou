@@ -15,7 +15,6 @@ import {
   createEmailConnectionCode$,
   emailConnectionCode$,
   emailConnectDialogOpen$,
-  emailConnectionFinalFocus$,
   emailLinkStatus$,
   setEmailConnectDialogOpen$,
 } from "../../signals/okou-page/email.ts";
@@ -149,7 +148,6 @@ export function EmailConnectDialog() {
   const { t } = useTranslation();
   const open = useGet(emailConnectDialogOpen$);
   const setOpen = useSet(setEmailConnectDialogOpen$);
-  const finalFocus = useSet(emailConnectionFinalFocus$);
   const status = useLastLoadable(emailLinkStatus$);
   const user = useLastLoadable(currentUserInfo$);
   const primaryEmail =
@@ -162,11 +160,7 @@ export function EmailConnectDialog() {
       : null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent
-        smMaxWidth={640}
-        contentClassName="grid-cols-1"
-        finalFocus={finalFocus}
-      >
+      <DialogContent smMaxWidth={640} contentClassName="grid-cols-1">
         <DialogHeader>
           <DialogTitle className="pr-7">
             {t(($) => {

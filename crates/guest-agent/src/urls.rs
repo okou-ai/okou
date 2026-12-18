@@ -14,6 +14,10 @@ pub(crate) fn complete_url(base_url: &str) -> String {
     routes::webhooks::run::complete::COMPLETE.url(base_url)
 }
 
+pub(crate) fn activity_url(base_url: &str) -> String {
+    routes::webhooks::run::activity::SEND.url(base_url)
+}
+
 pub(crate) fn heartbeat_url(base_url: &str) -> String {
     routes::webhooks::run::heartbeat::SEND.url(base_url)
 }
@@ -37,6 +41,10 @@ pub(crate) fn storage_prepare_url(base_url: &str) -> String {
 
 pub(crate) fn storage_commit_url(base_url: &str) -> String {
     routes::webhooks::run::storages::commit::COMMIT.url(base_url)
+}
+
+pub(crate) fn secondary_context_url(base_url: &str) -> String {
+    routes::runs::current::secondary_context::GENERATE.url(base_url)
 }
 
 pub(crate) fn steered_input_url(base_url: &str, run_id: &str, event_id: &str) -> String {

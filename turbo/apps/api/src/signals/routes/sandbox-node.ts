@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import { readSandboxActivity$ } from "../services/activity-panel.service";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { command } from "ccstate";
 import {
@@ -601,80 +598,12 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const saveActivityBody$ = bodyResultOf(nodeTunnelContract.saveSandboxActivity);
-const saveActivity$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent" || !auth.runId) {
-    return unavailable();
-  }
-  const body = await get(saveActivityBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const flags = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
-    return unavailable();
-  }
-  const rows = await set(writeDb$)
-    .update(runs)
-    .set({ activity: { runId: auth.runId, ...body.data } })
-    .where(ownedRun(auth, auth.runId))
-    .returning({ runId: runs.runId });
-  signal.throwIfAborted();
-  return { status: 200 as const, body: { saved: rows.length > 0 } };
-});
-
-const activityBody$ = bodyResultOf(nodeTunnelContract.sandboxActivity);
-const activity$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
-  if (auth.tokenType !== "agent" || !auth.runId) {
-    return unavailable();
-  }
-  const body = await get(activityBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const flags = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
-    return unavailable();
-  }
-  const current = await set(
-    readSandboxActivity$,
-    { runId: auth.runId, orgId: auth.orgId, userId: auth.userId },
-    body.data,
-    signal,
-  );
-  return { status: 200 as const, body: { current } };
-});
-
 const hostAuth = {
   requireOrganization: true,
   accept: ["agent"],
   requiredCapability: "sandbox-node:publish",
 } as const;
 export const sandboxNodeRoutes: readonly RouteEntry[] = [
-  {
-    route: nodeTunnelContract.saveSandboxActivity,
-    handler: authRoute(hostAuth, saveActivity$),
-  },
-  {
-    route: nodeTunnelContract.sandboxActivity,
-    handler: authRoute(hostAuth, activity$),
-  },
   {
     route: nodeTunnelContract.openSandboxPort,
     handler: authRoute(hostAuth, openPort$),

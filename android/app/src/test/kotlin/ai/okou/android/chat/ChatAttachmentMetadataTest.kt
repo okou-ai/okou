@@ -312,7 +312,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("app.ts", tsMeta.filename)
         assertEquals(
             LocalFilePreviewKind.Document,
-            localFilePreviewKind(tsMeta.contentType, tsMeta.filename, tsMeta.size),
+            localFilePreviewKind(tsMeta.contentType, tsMeta.filename),
         )
         assertEquals(
             ArtifactDocumentFormat.Code("ts"),
@@ -333,7 +333,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("clip.ts", videoTsMeta.filename)
         assertEquals(
             LocalFilePreviewKind.Video,
-            localFilePreviewKind(videoTsMeta.contentType, videoTsMeta.filename, videoTsMeta.size),
+            localFilePreviewKind(videoTsMeta.contentType, videoTsMeta.filename),
         )
 
         val configCases =
@@ -365,7 +365,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             assertEquals(name, meta.filename)
             assertEquals(
                 LocalFilePreviewKind.Document,
-                localFilePreviewKind(meta.contentType, meta.filename, meta.size),
+                localFilePreviewKind(meta.contentType, meta.filename),
             )
             assertEquals(expectedFormat, artifactDocumentFormat(meta.contentType, meta.filename))
         }

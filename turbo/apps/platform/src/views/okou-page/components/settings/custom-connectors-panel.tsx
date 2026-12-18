@@ -312,11 +312,7 @@ export function CustomConnectorGrid({
   );
 }
 
-export function CustomAccountDialogs({
-  finalFocus,
-}: {
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+export function CustomAccountDialogs() {
   const managedAccounts = useGet(customAccountManager$);
   const accountConnect = useGet(customAccountConnectDialog$);
   const closeAccountManager = useSet(closeCustomAccountManager$);
@@ -335,7 +331,6 @@ export function CustomAccountDialogs({
       ) : null}
       {managedAccounts ? (
         <ConnectorAccountManagerDialog
-          finalFocus={finalFocus}
           target={{ kind: "custom", customConnectorId: managedAccounts.id }}
           connectorLabel={managedAccounts.displayName}
           icon={

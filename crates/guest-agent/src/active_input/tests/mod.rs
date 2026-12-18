@@ -38,6 +38,7 @@ fn mark_accepted(controller: &ActiveInputController, uuid: &str, expects_replay:
         .mark_backend_accepted(
             &ActiveInputFrame {
                 uuid: uuid.to_owned(),
+                secondary_context: false,
                 text: String::new(),
                 voice: None,
             },
@@ -1152,4 +1153,44 @@ fn active_input_retry_cannot_substitute_other_voice_clips() {
         writer.try_next_frame().unwrap().voice.unwrap().file_ids,
         [active_input_uuid(2)]
     );
+}
+
+#[tokio::test]
+async fn secondary_context_echo_is_filtered_without_a_delivery_or_pending_result() {
+    use httpmock::prelude::*;
+    let server = MockServer::start();
+    let request = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/runs/current/secondary-context");
+        then.status(200)
+            .json_body(json!({"prompt": "Read the connected skill."}));
+    });
+    let runtime = enabled_runtime();
+    let controller = runtime.controller();
+    let mut writer = runtime.into_writer();
+    writer.start_secondary_context(
+        HttpClient::with_api_config(
+            server.base_url(),
+            "test-token",
+            TEST_RUN_ID,
+            std::time::Duration::ZERO,
+        )
+        .expect("configured Guest client"),
+    );
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(3), writer.next_frame())
+        .await
+        .expect("hint should become ready")
+        .expect("secondary frame");
+    request.assert_calls(1);
+    assert_eq!(frame.text, "Read the connected skill.");
+    writer.mark_writing(&frame.uuid);
+    writer.mark_backend_accepted_with_replay(&frame).unwrap();
+    assert!(!controller.has_activity());
+    assert!(!controller.sink_in_flight());
+    assert!(controller.close_for_result_if_idle());
+    assert_eq!(
+        controller.replay_user_event_action(&user_event(&frame.uuid, &frame.text)),
+        ReplayUserEventAction::InternalActiveInput,
+    );
+    assert!(writer.next_frame().await.is_none());
 }

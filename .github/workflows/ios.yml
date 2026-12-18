@@ -391,8 +391,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Keep the inventory token on hosted Linux and run only code from the queue
-  # base. Probe immediately before dispatch. Missing configuration costs no job.
+  # Only protected main may dispatch a worker. An earlier unmerged queue
+  # entry is not a trusted base even if it is the sole parent of this commit.
   select-simulator:
     needs: [detect, prepare-package-sources]
     if: >-
@@ -400,42 +400,72 @@ jobs:
       github.repository == 'okou-ai/okou' && github.event_name == 'merge_group' &&
       github.event.merge_group.base_ref == 'refs/heads/main' &&
       github.run_attempt == 1 && needs.detect.outputs.release == 'false' &&
-      needs.detect.outputs.parallel-tests == 'true' && vars.IOS_SIMULATOR_RUNNER_ID != ''
+      needs.detect.outputs.parallel-tests == 'true' && vars.IOS_SIMULATOR_RUNNER_ID == '21'
     permissions:
       contents: read
-      actions: read
+      actions: write
+      checks: read
       pull-requests: read
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 28
     outputs:
-      mini: ${{ steps.route.outcome == 'success' && steps.route.outputs.mini == 'true' }}
+      route: ${{ steps.finish.outputs.route || steps.offer.outputs.route }}
+      child: ${{ steps.offer.outputs.child }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: base
         continue-on-error: true
         with:
-          ref: ${{ github.event.merge_group.base_sha }}
+          ref: refs/heads/main
           persist-credentials: false
           sparse-checkout: /ios/scripts/select-simulator-runner.py
           sparse-checkout-cone-mode: false
-      - name: Check trusted queue entry and simulator capacity
-        id: route
-        if: steps.base.outcome == 'success'
-        continue-on-error: true
+      - name: Offer a trusted simulator job for 20 seconds
+        id: offer
         env:
           GH_TOKEN: ${{ github.token }}
+          TRUSTED_BASE: ${{ steps.base.outcome == 'success' && steps.base.outputs.commit == github.event.merge_group.base_sha }}
           IOS_SIMULATOR_RUNNER_ID: ${{ vars.IOS_SIMULATOR_RUNNER_ID }}
           IOS_SIMULATOR_TEAM_IDS: ${{ vars.IOS_SIMULATOR_TEAM_IDS }}
           IOS_SIMULATOR_WORKFLOW_BLOB: ${{ vars.IOS_SIMULATOR_WORKFLOW_BLOB }}
-          IOS_SIMULATOR_RUNNER_READ_TOKEN: ${{ secrets.IOS_SIMULATOR_RUNNER_READ_TOKEN }}
-        run: python3 -I ios/scripts/select-simulator-runner.py
+        run: |
+          set -euo pipefail
+          if [[ "$TRUSTED_BASE" == true ]]; then
+            python3 -I ios/scripts/select-simulator-runner.py
+            printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/ios-queue-commit"
+          else
+            echo "route=hosted" >> "$GITHUB_OUTPUT"
+          fi
+      # A late pickup cannot start tests even if cancellation races the worker.
+      - name: Grant the acknowledged worker permission to start
+        if: steps.offer.outputs.child != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator-grant-${{ steps.offer.outputs.child }}
+          path: ${{ runner.temp }}/ios-queue-commit
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check the worker and the actual simulator test step
+        id: finish
+        if: steps.offer.outputs.child != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_SIMULATOR_RUN: ${{ steps.offer.outputs.child }}
+        run: python3 -I ios/scripts/select-simulator-runner.py --finish
+      - name: Stop the worker if the parent was cancelled
+        if: cancelled() && steps.offer.outputs.child != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHILD_ID: ${{ steps.offer.outputs.child }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$CHILD_ID/cancel"
 
   build-test:
     needs: [detect, prepare-package-sources, select-simulator]
-    # A skipped or inconclusive capacity check keeps the original hosted path.
+    # An ambiguous result after a grant must fail the gate, never retry tests.
     if: >-
       !cancelled() && needs.prepare-package-sources.result == 'success' &&
-      !(needs.select-simulator.result == 'success' && needs.select-simulator.outputs.mini == 'true')
+      (needs.select-simulator.result == 'skipped' ||
+       (needs.select-simulator.result == 'success' && needs.select-simulator.outputs.route == 'hosted'))
     runs-on: xcode-27
     timeout-minutes: 30
     outputs:
@@ -454,13 +484,11 @@ jobs:
           # Keep the bounded squash-group ancestry, not the entire repository history.
           fetch-depth: 32
           sparse-checkout: ${{ github.event_name == 'pull_request' && env.IOS_PR_PATHS || '' }}
-      - &test-workspace
-        name: Configure archive workspace
+      - name: Configure archive workspace
         run: |
           echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
           echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
-      - &test-inputs
-        name: Capture promotion inputs
+      - name: Capture promotion inputs
         run: |
           mkdir "$IOS_ARCHIVE_DIR"
           python3 ios/scripts/archive-promotion.py toolchain "$IOS_ARCHIVE_DIR/toolchain.json"
@@ -490,15 +518,13 @@ jobs:
         uses: ./.github/actions/setup-ios-build-cache
         with:
           toolchain-file: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
-      - &receive-sources
-        name: Receive locked source repositories
+      - name: Receive locked source repositories
         if: env.IOS_PARALLEL_APP_TESTS != 'true' && (github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true')
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-package-sources-${{ github.sha }}
           path: ${{ env.IOS_PACKAGE_SOURCES_DIR }}
-      - &locked-sources
-        name: Configure locked package sources
+      - name: Configure locked package sources
         if: env.IOS_PARALLEL_APP_TESTS != 'true' && (github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true')
         run: |
           mkdir -p "$RUNNER_TEMP/okou-ios-ci"
@@ -506,14 +532,9 @@ jobs:
           # Expose locked sources to Xcode's SCM helper on this ephemeral runner.
           printf '\n' >> "$HOME/.gitconfig"
           cat "$RUNNER_TEMP/okou-ios-ci/package-sources.gitconfig" >> "$HOME/.gitconfig"
-      - &simulator-format
-        name: Check Swift formatting and property lists
-        run: |
-          xcodebuild -version
-          xcrun swift-format lint --strict --parallel --recursive ios/Okou ios/OkouTests ios/Push ios/Widgets ios/Share
-          plutil -lint ios/Okou/Resources/Info.plist ios/Okou/Resources/Okou.entitlements ios/NotificationExtension/Info.plist ios/NotificationExtension/NotificationExtension.entitlements ios/Share/Info.plist ios/Share/OkouShare.entitlements ios/Widgets/Info.plist ios/Widgets/OkouWidgets.entitlements ios/Okou.xcodeproj/project.pbxproj
-      - &run-simulator
-        name: Build app and run isolated simulator tests
+      - name: Check Swift formatting and property lists
+        run: bash ios/scripts/check-simulator-sources.sh
+      - name: Build app and run isolated simulator tests
         if: github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true'
         env:
           IOS_PRODUCT_TOOLCHAIN: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
@@ -537,14 +558,12 @@ jobs:
           path: ${{ runner.temp }}/okou-ios-ci/startup-samples
           if-no-files-found: ignore
           retention-days: 7
-      - &test-decision
-        name: Record simulator inputs and test decision
+      - name: Record simulator inputs and test decision
         if: github.event_name == 'merge_group'
         run: |
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/test-inputs.json"
           echo "${{ steps.evidence.outputs.run_tests }}" > "$IOS_ARCHIVE_DIR/ran-tests.txt"
-      - &test-evidence
-        name: Transfer simulator inputs and evidence
+      - name: Transfer simulator inputs and evidence
         if: github.event_name == 'merge_group'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -555,8 +574,7 @@ jobs:
             ${{ env.IOS_ARCHIVE_DIR }}/ran-tests.txt
           if-no-files-found: error
           retention-days: 7
-      - &failed-tests
-        name: Upload failed test results
+      - name: Upload failed test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -565,69 +583,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # This job never receives storage credentials, including in skipped steps.
-  # Failed-only reruns may retain the old selection without the original producer.
-  # Rebuild on a hosted Mac in that case instead of reusing stale availability.
+  # Only import evidence from the acknowledged child after verified test success.
   build-test-mini:
-    needs: [detect, prepare-package-sources, select-simulator]
-    if: >-
-      !cancelled() && needs.prepare-package-sources.result == 'success' &&
-      needs.select-simulator.result == 'success' && needs.select-simulator.outputs.mini == 'true'
-    runs-on: ${{ github.run_attempt == 1 && 'sea-mini-1' || 'xcode-27' }}
-    timeout-minutes: 30
+    needs: select-simulator
+    if: needs.select-simulator.outputs.route == 'mini'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
     outputs:
       producer-attempt: ${{ github.run_attempt }}
-    env:
-      IOS_PARALLEL_APP_TESTS: ${{ github.run_attempt == 1 && 'true' || 'false' }}
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
-      IOS_BUILD_CACHE_ENABLED: "true"
     steps:
-      - name: Check runner identity and reserve the idle simulator
-        if: github.run_attempt == 1
-        id: device
-        run: |
-          set -euo pipefail
-          [[ "$RUNNER_ENVIRONMENT" == self-hosted && "$RUNNER_NAME" == sea-mini-1 ]] || exit 1
-          [[ "$(id -u)" != 0 && "$HOME" == "/Users/$(id -un)" ]] || exit 1
-          major=$(sw_vers -productVersion | cut -d. -f1)
-          [[ "$major" == 27 && "$(uname -m)" == arm64 ]] || exit 1
-          echo "ImageOS=macos$major" >> "$GITHUB_ENV"
-          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/ios-global.gitconfig" >> "$GITHUB_ENV"
-          echo "$HOME/.local/opt/okou-ios-ci/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/opt/okou-ios-ci/bin/python3" -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
-          import json, subprocess
-          info = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"])
-          devices = json.loads(info)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
-          device, = [d for d in devices if d["name"] == "iPhone 18 Pro"]
-          if device["state"] != "Shutdown":
-              raise SystemExit("The CI simulator must be idle")
-          print("id=" + device["udid"])
-          PYTHON
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the verified worker result
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - *test-workspace
-      - *test-inputs
-      - name: Require a fresh App test result
-        id: evidence
-        run: echo "run_tests=true" >> "$GITHUB_OUTPUT"
-      - *receive-sources
-      - *locked-sources
-      - *simulator-format
-      - *run-simulator
-      - *test-decision
-      - *test-evidence
-      - *failed-tests
-      - name: Stop the reserved simulator
-        if: always() && steps.device.outputs.id != ''
+          name: ios-mini-${{ github.sha }}-${{ github.run_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.select-simulator.outputs.child }}
+          path: ${{ runner.temp }}/mini
+      - name: Verify sea-mini-1 simulator test evidence
         env:
-          DEVICE: ${{ steps.device.outputs.id }}
+          CHILD_ID: ${{ needs.select-simulator.outputs.child }}
         run: |
           set -euo pipefail
-          if xcrun simctl list devices booted | grep -F "$DEVICE"; then
-            xcrun simctl shutdown "$DEVICE"
-          fi
+          cd "$RUNNER_TEMP/mini"
+          [[ "$(<identity)" == "$GITHUB_RUN_ID $GITHUB_SHA $CHILD_ID" ]]
+          jq -e '.testInputSha256 and .toolchain' test-inputs.json >/dev/null
+          echo true > ran-tests.txt
+      - name: Transfer simulator inputs and evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-tests-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mini/test-inputs.json
+            ${{ runner.temp }}/mini/ran-tests.txt
+          if-no-files-found: error
+          retention-days: 7
 
   build-preview:
     needs: detect

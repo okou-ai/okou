@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "이번 실행 중 업데이트됨",
       "computers": "접속 중인 컴퓨터",
       "connectors": "사용한 커넥터",
       "tasks": "작업",
@@ -45,7 +44,6 @@
     "peak": "최고 {{rate}}",
     "plan": {
       "inProgress": "진행 중",
-      "partial": "계획 일부만 표시",
       "pending": "대기 중",
       "title": "실행 계획"
     },

@@ -16,6 +16,7 @@ import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ArtifactStructuredText
 import ai.okou.android.artifacts.ArtifactTextPreviewBody
+import ai.okou.android.artifacts.ArtifactTextTruncation
 import ai.okou.android.artifacts.ArtifactZipArchiveBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
@@ -44,11 +45,12 @@ import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.artifacts.canOpenOriginalExternally
 import ai.okou.android.artifacts.copyLocalFileToOutput
+import ai.okou.android.artifacts.decodeBoundedUtf8Text
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.nextZipOverlayId
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.openOriginalFile
-import ai.okou.android.artifacts.parseArtifactStructuredText
+import ai.okou.android.artifacts.prepareArtifactDocumentText
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.shareOriginalFile
@@ -166,7 +168,6 @@ internal data class ChatDraftPreviewReturn(
 internal fun localFilePreviewKind(
     contentType: String,
     filename: String,
-    fileSizeBytes: Long? = null,
 ): LocalFilePreviewKind? {
     val resolvedType = resolveAttachmentContentType(contentType, filename)
     return when {
@@ -175,9 +176,7 @@ internal fun localFilePreviewKind(
         resolvedType.isAttachmentVideo -> LocalFilePreviewKind.Video
         resolvedType.isAttachmentAudio -> LocalFilePreviewKind.Audio
         resolvedType.isAttachmentZip -> LocalFilePreviewKind.Zip
-        isPreviewableDocument(resolvedType, filename) &&
-            (fileSizeBytes == null || fileSizeBytes <= MAX_TEXT_BYTES) ->
-            LocalFilePreviewKind.Document
+        isPreviewableDocument(resolvedType, filename) -> LocalFilePreviewKind.Document
         else -> null
     }
 }
@@ -630,6 +629,7 @@ internal fun LocalFileViewer(
                             shareSnackbar = pageSnackbar,
                             sharing = pageSharing,
                             opening = pageOpening,
+                            canExport = pageFile is LocalFileState.Ready,
                             onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
                             openWithEnabled = export.enabled,
                             onFeedback = export::reportFeedback,
@@ -858,38 +858,56 @@ private sealed interface LocalDocumentLoadState {
         val text: String,
         val markdown: ArtifactMarkdownDocument?,
         val structured: ArtifactStructuredText? = null,
+        val truncation: ArtifactTextTruncation? = null,
     ) : LocalDocumentLoadState
 }
 
 private sealed interface LocalTextRead {
     data object Unavailable : LocalTextRead
 
-    data object TooLarge : LocalTextRead
-
     data object Binary : LocalTextRead
 
-    data class Ready(val text: String) : LocalTextRead
+    data class Ready(
+        val text: String,
+        val truncated: Boolean,
+        val previewBytes: Long,
+        val totalBytes: Long?,
+    ) : LocalTextRead
 }
 
 private fun readBoundedLocalText(file: File): LocalTextRead {
     if (!file.isFile || !file.canRead()) return LocalTextRead.Unavailable
-    if (file.length() > MAX_TEXT_BYTES) return LocalTextRead.TooLarge
     return try {
+        val fileLength = file.length().takeIf { it >= 0L }
+        val probeLimit = MAX_TEXT_BYTES + 1L
         val output = ByteArrayOutputStream()
+        var kept = 0L
+        var totalRead = 0L
         file.inputStream().use { input ->
             val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
-            var total = 0L
-            while (true) {
-                val read = input.read(chunk)
+            while (totalRead < probeLimit) {
+                val toRead = minOf(chunk.size.toLong(), probeLimit - totalRead).toInt()
+                val read = input.read(chunk, 0, toRead)
                 if (read < 0) break
-                total += read
-                if (total > MAX_TEXT_BYTES) return LocalTextRead.TooLarge
-                output.write(chunk, 0, read)
+                if (read > 0) {
+                    val keep = minOf(read.toLong(), MAX_TEXT_BYTES - kept).toInt()
+                    if (keep > 0) {
+                        output.write(chunk, 0, keep)
+                        kept += keep
+                    }
+                    totalRead += read
+                }
             }
         }
+        val truncated = totalRead > MAX_TEXT_BYTES
         val bytes = output.toByteArray()
-        if (bytes.any { it == 0.toByte() }) return LocalTextRead.Binary
-        LocalTextRead.Ready(String(bytes, Charsets.UTF_8).removePrefix("\uFEFF"))
+        val text = decodeBoundedUtf8Text(bytes, truncated) ?: return LocalTextRead.Binary
+        LocalTextRead.Ready(
+            text = text,
+            truncated = truncated,
+            previewBytes = bytes.size.toLong(),
+            totalBytes = fileLength?.takeIf { it >= totalRead },
+        )
     } catch (_: IOException) {
         LocalTextRead.Unavailable
     } catch (_: SecurityException) {
@@ -965,6 +983,7 @@ private fun LocalDocumentPreviewPage(
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
     opening: Boolean,
+    canExport: Boolean,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
@@ -992,27 +1011,37 @@ private fun LocalDocumentPreviewPage(
                 loadState =
                     when (read) {
                         LocalTextRead.Unavailable -> LocalDocumentLoadState.Unavailable
-                        LocalTextRead.TooLarge,
                         LocalTextRead.Binary -> LocalDocumentLoadState.Unsupported
                         is LocalTextRead.Ready -> {
                             val format = artifactDocumentFormat(mediaType, filename)
+                            val totalBytes = read.totalBytes ?: size
+                            val prepared =
+                                withContext(Dispatchers.Default) {
+                                    prepareArtifactDocumentText(
+                                        format = format,
+                                        rawText = read.text,
+                                        byteTruncated = read.truncated,
+                                        previewBytes = read.previewBytes,
+                                        totalBytes = totalBytes,
+                                    )
+                                }
                             val markdown =
                                 if (format == ArtifactDocumentFormat.Markdown) {
                                     withContext(Dispatchers.Default) {
-                                        ArtifactMarkdownDocument(read.text, inlineImages = false) {
+                                        ArtifactMarkdownDocument(
+                                            prepared.text,
+                                            inlineImages = false,
+                                        ) {
                                             markdownTimeFormat(context)
                                         }
                                     }
                                 } else null
-                            val structured =
-                                if (
-                                    markdown == null && format != ArtifactDocumentFormat.PlainText
-                                ) {
-                                    withContext(Dispatchers.Default) {
-                                        parseArtifactStructuredText(format, read.text)
-                                    }
-                                } else null
-                            LocalDocumentLoadState.Ready(read.text, markdown, structured)
+                            LocalDocumentLoadState.Ready(
+                                text = prepared.text,
+                                markdown = markdown,
+                                structured = prepared.structured,
+                                truncation = prepared.truncation,
+                            )
                         }
                     }
             }
@@ -1047,6 +1076,8 @@ private fun LocalDocumentPreviewPage(
                     documentActions = markdownActions,
                     modifier = surface,
                     structured = state.structured,
+                    truncation = state.truncation,
+                    canExport = canExport,
                     onCopyFeedback = onFeedback,
                 )
             LocalDocumentLoadState.Unavailable ->

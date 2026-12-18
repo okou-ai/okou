@@ -87,4 +87,12 @@
     <string name="artifact_zip_too_large">超過 32 MB 的壓縮檔無法預覽</string>
     <string name="artifact_zip_invalid">無法開啟此 ZIP 壓縮檔</string>
     <string name="artifact_zip_too_many_entries">此壓縮檔內檔案過多，無法預覽</string>
+    <string name="artifact_text_truncated_of_total_exportable">目前僅顯示前 %1$s（共 %2$s）。儲存或開啟檔案可檢視完整內容。</string>
+    <string name="artifact_text_truncated_of_total">目前僅顯示前 %1$s（共 %2$s）。</string>
+    <string name="artifact_text_truncated_exportable">目前僅顯示前 %1$s。儲存或開啟檔案可檢視完整內容。</string>
+    <string name="artifact_text_truncated">目前僅顯示前 %1$s。</string>
+    <string name="artifact_table_truncated_of_total_exportable">目前僅顯示前 %1$s 列（共 %2$s）。儲存或開啟檔案可檢視完整表格。</string>
+    <string name="artifact_table_truncated_of_total">目前僅顯示前 %1$s 列（共 %2$s）。</string>
+    <string name="artifact_table_truncated_exportable">目前僅顯示前 %1$s 列。儲存或開啟檔案可檢視完整表格。</string>
+    <string name="artifact_table_truncated">目前僅顯示前 %1$s 列。</string>
 </resources>

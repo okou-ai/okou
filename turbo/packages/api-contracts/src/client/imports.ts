@@ -609,6 +609,7 @@ export const clientContractImportManifest = [
       "builtinConnectorOpenIdStartContract",
       "builtinConnectorsMainContract",
       "builtinConnectorsSearchContract",
+      "connectorSkillContract",
     ],
     bindings: [
       {
@@ -1623,6 +1624,7 @@ export const clientContractImportManifest = [
   {
     module: "runners",
     contracts: [
+      "runSecondaryContextContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",

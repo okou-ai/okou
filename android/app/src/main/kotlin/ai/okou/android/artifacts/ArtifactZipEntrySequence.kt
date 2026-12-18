@@ -64,6 +64,7 @@ private sealed interface ZipEntryPrepared {
         val text: String,
         val markdown: ArtifactMarkdownDocument?,
         val structured: ArtifactStructuredText?,
+        val truncation: ArtifactTextTruncation? = null,
     ) : ZipEntryPrepared
 
     data class NestedZipReady(val file: File, val index: ZipArchiveIndex) : ZipEntryPrepared
@@ -154,26 +155,33 @@ internal fun ZipEntrySequenceScreen(
                     when (extracted) {
                         is ZipTextExtractResult.Ready -> {
                             val format = artifactDocumentFormat(entry.mimeType, entry.filename)
+                            val prepared =
+                                withContext(Dispatchers.Default) {
+                                    prepareArtifactDocumentText(
+                                        format = format,
+                                        rawText = extracted.text,
+                                        byteTruncated = extracted.truncated,
+                                        previewBytes = extracted.previewBytes,
+                                        totalBytes = extracted.totalBytes,
+                                    )
+                                }
                             val markdown =
                                 if (format == ArtifactDocumentFormat.Markdown) {
                                     withContext(Dispatchers.Default) {
                                         ArtifactMarkdownDocument(
-                                            extracted.text,
+                                            prepared.text,
                                             inlineImages = false,
                                         ) {
                                             markdownTimeFormat(context)
                                         }
                                     }
                                 } else null
-                            val structured =
-                                if (
-                                    markdown == null && format != ArtifactDocumentFormat.PlainText
-                                ) {
-                                    withContext(Dispatchers.Default) {
-                                        parseArtifactStructuredText(format, extracted.text)
-                                    }
-                                } else null
-                            ZipEntryPrepared.TextReady(extracted.text, markdown, structured)
+                            ZipEntryPrepared.TextReady(
+                                text = prepared.text,
+                                markdown = markdown,
+                                structured = prepared.structured,
+                                truncation = prepared.truncation,
+                            )
                         }
                         ZipTextExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
                         ZipTextExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
@@ -298,7 +306,8 @@ internal fun ZipEntrySequenceScreen(
             },
         )
 
-    val canExportSettled = !previewOnly && !settledEntry.isEncrypted && canExportArchive()
+    val archiveExportable = !previewOnly && canExportArchive()
+    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
     val safeFilename =
         remember(settledEntry.filename) { sanitizeAttachmentFilename(settledEntry.filename) }
     val exportMediaType =
@@ -492,6 +501,7 @@ internal fun ZipEntrySequenceScreen(
                         shareSnackbar = pageSnackbar,
                         sharing = pageSharing,
                         opening = pageOpening,
+                        canExport = archiveExportable && !entry.isEncrypted,
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
@@ -527,6 +537,7 @@ private fun ZipEntryReadingPage(
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
     opening: Boolean,
+    canExport: Boolean,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
@@ -567,6 +578,8 @@ private fun ZipEntryReadingPage(
                     documentActions = markdownActions,
                     modifier = surface,
                     structured = prepared.structured,
+                    truncation = prepared.truncation,
+                    canExport = canExport,
                     onCopyFeedback = onFeedback,
                 )
             is ZipEntryPrepared.FileReady ->

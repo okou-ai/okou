@@ -100,10 +100,18 @@ export function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
+  const { agentLiveProgress, onDemandConnectorSkills } = preparedFeatureFlags;
   return {
     ...runnerContext,
-    ...(preparedFeatureFlags.agentLiveProgress
-      ? { featureFlags: { agentLiveProgress: true } }
+    ...(agentLiveProgress || onDemandConnectorSkills
+      ? {
+          featureFlags: {
+            ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
+            ...(onDemandConnectorSkills
+              ? { onDemandConnectorSkills: true }
+              : {}),
+          },
+        }
       : {}),
     startupInputs: {
       memory,

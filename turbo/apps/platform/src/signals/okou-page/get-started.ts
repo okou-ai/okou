@@ -12,7 +12,7 @@ import { authenticatedIdentity$ } from "../auth.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { accept } from "../../lib/accept.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { agentPhoneConnectDialogOpen$ } from "./agentphone.ts";
@@ -142,19 +142,6 @@ const reloadGetStarted$ = command(({ set }) => {
 });
 const menuOpenPageVersion$ = state<number | null>(null);
 const resetCheckinFeedback$ = resetSignal();
-const menuTriggerElement$ = state<HTMLButtonElement | null>(null);
-export const setGetStartedMenuTrigger$ = onRef(
-  command(({ set }, element: HTMLButtonElement, signal: AbortSignal) => {
-    set(menuTriggerElement$, element);
-    signal.addEventListener("abort", () => {
-      set(menuTriggerElement$, null);
-    });
-  }),
-);
-// The pending row unmounts on success; return focus to its persistent entry.
-export const checkinConfirmationFinalFocus$ = command(({ get }) => {
-  return get(menuTriggerElement$) ?? true;
-});
 export const getStartedMenuOpen$ = computed((get) => {
   return get(menuOpenPageVersion$) === get(pageVersion$);
 });

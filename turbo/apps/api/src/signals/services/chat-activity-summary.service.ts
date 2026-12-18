@@ -7,7 +7,8 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
-import { array, enum as zEnum, number, object, string } from "zod";
+import { object, string } from "zod";
+import { runnerActivityEntriesSchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import { optionalEnv } from "../../lib/env";
 import { activityExcerpt, activityPhrases } from "../../lib/run-activity";
 import { writeDb$ } from "../external/db";
@@ -30,21 +31,11 @@ const ATTEMPT_INTERVAL_MS = 15_000;
 const CLAIM_MS = 15_000;
 const FAILURE_COOLDOWN_MS = 60_000;
 const RUNNER_ACTIVITY_TIMEOUT_MS = 5000;
-const RUNNER_ACTIVITY_ENTRIES_BYTE_LIMIT = 16 * 1024;
 const RUNNER_ACTIVITY_RESPONSE_BYTE_LIMIT = 24 * 1024;
-
-const runnerActivityEntrySchema = object({
-  sequence: number().int().nonnegative(),
-  index: number().int().nonnegative(),
-  kind: zEnum(["message", "tool", "result"]),
-  name: string(),
-  callId: string(),
-  excerpt: string(),
-});
 
 const runnerActivitySnapshotSchema = object({
   revision: string().min(1).max(128),
-  entries: array(runnerActivityEntrySchema).max(16),
+  entries: runnerActivityEntriesSchema,
 });
 
 interface RunnerActivitySnapshot {
@@ -147,7 +138,7 @@ async function generatePhrase(
   );
 }
 
-export async function fetchRunnerActivitySnapshot(
+async function fetchRunnerActivitySnapshot(
   runId: string,
   target: RunnerControlTarget,
   signal: AbortSignal,
@@ -176,11 +167,7 @@ export async function fetchRunnerActivitySnapshot(
       return null;
     }
     const parsed = runnerActivitySnapshotSchema.safeParse(safeJsonParse(text));
-    if (
-      !parsed.success ||
-      Buffer.byteLength(JSON.stringify(parsed.data.entries), "utf8") >
-        RUNNER_ACTIVITY_ENTRIES_BYTE_LIMIT
-    ) {
+    if (!parsed.success) {
       return null;
     }
     return {

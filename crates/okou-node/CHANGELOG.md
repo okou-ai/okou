@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.32.0](https://github.com/okou-ai/okou/compare/okou-node-v1.31.2...okou-node-v1.32.0) (2026-12-18)
+
+
+### Features
+
+* **node:** use ably presence and api pairing for tunnel v3 ([#57625](https://github.com/okou-ai/okou/issues/57625)) ([04ead47](https://github.com/okou-ai/okou/commit/04ead47fb8c277a4093b50eceef914dd53b7dfcf))
+
+
+### Bug Fixes
+
+* **runner:** harden http/1.1 and http/2 across guest builds, guest-agent, and mitm-addon ([#57541](https://github.com/okou-ai/okou/issues/57541)) ([0c02cfd](https://github.com/okou-ai/okou/commit/0c02cfde9d46f72c2b986f6db33ef67a895c91c4))
+
 ## [1.31.2](https://github.com/okou-ai/okou/compare/okou-node-v1.31.1...okou-node-v1.31.2) (2026-12-18)
 
 

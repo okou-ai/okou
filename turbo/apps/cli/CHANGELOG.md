@@ -1,5 +1,32 @@
 # Changelog
 
+## [11.44.0](https://github.com/okou-ai/okou/compare/cli-v11.43.2...cli-v11.44.0) (2026-12-18)
+
+
+### Features
+
+* load connector skills on demand for beta runs ([#57622](https://github.com/okou-ai/okou/issues/57622)) ([c99e05f](https://github.com/okou-ai/okou/commit/c99e05fcfe7c761e8ae2d14f868a46a8621cbe28))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.74.0
+    * @okouai/core bumped to 8.999.0
+    * @okouai/pi-agent-runtime bumped to 1.58.14
+
+## [11.43.2](https://github.com/okou-ai/okou/compare/cli-v11.43.1...cli-v11.43.2) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.73.0
+    * @okouai/core bumped to 8.998.2
+    * @okouai/pi-agent-runtime bumped to 1.58.13
+
 ## [11.43.1](https://github.com/okou-ai/okou/compare/cli-v11.43.0...cli-v11.43.1) (2026-12-18)
 
 

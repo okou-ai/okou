@@ -1,9 +1,8 @@
 # Team iOS simulator jobs on sea-mini-1
 
-[iOS CI](../../.github/workflows/ios.yml) defaults to GitHub's `xcode-27`.
-The optional path reuses the existing Apple silicon registration
-`sea-mini-1` (ID `21`) and its signed-in macOS account. Keep routing
-disabled while staging the hook or testing the policy.
+[iOS CI](../../.github/workflows/ios.yml) uses GitHub's `xcode-27` unless a
+trusted main merge group can run its simulator tests on `sea-mini-1` (ID 21).
+Use the built-in Actions token. No personal token or App key is required.
 
 ## Trust boundary
 
@@ -15,38 +14,47 @@ unrelated sessions off the machine. Review
 [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)
 before activation. The labels alone do not enforce access control.
 
-1. A hosted Linux job checks out only the selector from the merge group's
-   base. It requires a first-attempt single-PR squash on main and an open,
-   non-draft PR from a branch in this repository. Both the PR author and
-   the GitHub Actions actor must be on the team list. The author must have
-   current write or admin access and can queue their own PR. No approving
-   review is required. An outstanding request for changes keeps the job
-   hosted. GitHub's separate rules for running workflows from forks still
-   apply. Repository write access alone cannot opt a contributor into the Mac.
-2. The selector verifies the parent, changed file identities, PR tip and
-   pinned workflow blob. Stacks, 100 or more changed files or reviews,
-   changes to workflows, CI scripts, the Xcode project or this directory,
-   and uncertain API results stay hosted. Release resolution stays hosted.
-3. The selector yields to older pending dispatches and checks the runner
-   inventory last. It requires one matching label on the expected online,
-   idle Mac. A busy or offline Mac sends the job to GitHub at dispatch.
-4. Before checkout, the installed hook checks the repository, runner,
-   event, job and workflow identity. It checks the actor and author against
-   the local team list and verifies change requests, files and the workflow
-   pin via public GitHub reads. It fails closed on lookup errors, including
-   public API rate limits. The Mac never
-   receives the runner inventory secret. Its Actions token has read access
-   to contents and Actions for checkout and verified artifact transfer.
-5. Only `build-test-mini` may use this host. The hosted package job builds
-   the App test products. The Mac verifies the products and toolchain, runs
-   the full simulator tests and returns evidence. Device archives, storage
-   access, signing and release work stay on GitHub. The gate and publisher
-   require one successful simulator producer when native checks are needed.
+1. Only the Linux selector receives Actions write access for dispatch and
+   cancellation. It checks out the selector from protected main. The merge
+   group's base must match live main, since an earlier unmerged queue entry
+   can otherwise be its sole parent. First attempts of single-PR squashes
+   qualify when the open, non-draft PR and its queue actor belong to the
+   team. The same-repository author must retain write or admin access.
+   No approval is required. Outstanding change requests, changed workflow
+   pins, release resolution, stacks, ambiguous files, changes to CI or the
+   Xcode project, and uncertain eligibility keep the job hosted.
+2. The selector dispatches the [worker](../../.github/workflows/ios-simulator.yml)
+   on main once. It has 20 seconds to observe the matching job in progress
+   on runner 21. Only that run receives a grant via a uniquely named artifact
+   on its parent run. On timeout the selector withholds the grant, requests
+   cancellation of the child only and selects GitHub. Late pickup cannot
+   authorize checkout even if cancellation fails.
+3. Before checkout the installed hook only accepts a first-attempt worker
+   dispatched by GitHub Actions on main. It verifies the worker pin and
+   the running parent through public GitHub reads, repeats the queue,
+   actor, PR, files and workflow checks with local policy, and rejects on
+   lookup errors. The worker then requires the grant for its own run ID
+   and verifies the parent commit. It has read access to Actions and contents.
+4. The Mac boots the reserved simulator and checks out the exact queue SHA.
+   It verifies products compiled by the parent package job before executing
+   the full App suite. A failed simulator reservation or boot before tests,
+   or a GitHub-confirmed runner disconnect without a failing step, allows one
+   hosted attempt. Xcode can also lose a booted device. That case requires
+   exit 70 and a single failed-to-start action in the result bundle, with a
+   successful build, no tests started and only the configured destination missing.
+   Compilation, formatting, product verification, assertions,
+   cancellations and unknown errors after the grant cannot trigger a retry.
+5. Linux requires worker and test-step success before the parent imports the
+   result bound to the child ID, parent ID and queue SHA. The gate and publisher
+   accept exactly one simulator result. Package tests, archives, storage
+   access, signing and releases stay on GitHub. A fresh manual rerun uses
+   GitHub-hosted capacity.
 
 ## Stage and verify without routing
 
-Use a reviewed checkout and a trusted workstation. Stage these four files
-in a private directory, separate from the configured job-start hook.
+Use a reviewed checkout and a trusted workstation. Keep routing disabled
+while staging the following files and testing the policy. Keep a backup
+of the installed policy outside the active directory.
 
 | File in `~/actions-runner/hooks/ios-reviewed/` | Source |
 | --- | --- |
@@ -54,6 +62,7 @@ in a private directory, separate from the configured job-start hook.
 | `select-simulator-runner.py` | [Queue policy](../../ios/scripts/select-simulator-runner.py) |
 | `member-ids` | Space-separated numeric GitHub IDs of trusted organization members |
 | `workflow-blob` | Output of `git hash-object .github/workflows/ios.yml` |
+| `worker-blob` | Output of `git hash-object .github/workflows/ios-simulator.yml` |
 
 Verify the file digests after transfer. Keep the membership snapshot outside
 the repository and update both copies after membership changes. Repository
@@ -70,26 +79,19 @@ python3 ios/scripts/select-simulator-runner.test.py
 bash ios/scripts/test-ci.sh
 python3 ios/scripts/archive-promotion.test.py
 python3 ios/scripts/build-cache.test.py
+python3 ios/scripts/parallel-ci-tests.test.py
 ```
 
 ## Activation and rollback
 
-Activation is separate from staging. Confirm the machine's other users and
-workflows can tolerate a guard that rejects all other jobs. With the listener
-idle and routing off, preserve the old hook and atomically install the reviewed
-hook at the path configured in `ACTIONS_RUNNER_HOOK_JOB_STARTED`. Verify
-that the active hook rejects a PR and a manual job before opting in.
+With the listener idle and routing off, verify the active hook at
+`ACTIONS_RUNNER_HOOK_JOB_STARTED`. Check that it rejects PRs, human dispatches
+and unrelated jobs before checkout. Use matching `IOS_SIMULATOR_TEAM_IDS`
+and `IOS_SIMULATOR_WORKFLOW_BLOB` repository variables for the member IDs and
+parent pin. Check the runner registration, labels and runtime before setting
+`IOS_SIMULATOR_RUNNER_ID` to `21` last. Synchronize the installed policy
+and pins whenever either workflow or the guard changes.
 
-Use matching `IOS_SIMULATOR_TEAM_IDS` and `IOS_SIMULATOR_WORKFLOW_BLOB`
-repository variables for the two local values. Configure the expiring
-`IOS_SIMULATOR_RUNNER_READ_TOKEN` secret for
-[repository runner inventory](https://docs.github.com/en/rest/actions/self-hosted-runners#list-self-hosted-runners-for-a-repository)
-with Administration read access to this repository only. The built-in
-workflow token cannot list this inventory. Set `IOS_SIMULATOR_RUNNER_ID`
-to `21` last. Review and synchronize both copies of the policy and pins
-before enabling a new workflow version.
-
-Clear the ID variable to keep future dispatches on GitHub. Let any existing
-job finish before maintenance. Selection cannot reserve a runner or move a
-job after assignment. A late disconnect or failed test remains visible.
-Inspect the run before a manual retry, which uses GitHub-hosted capacity.
+Set the ID variable to `0` to keep future dispatches on GitHub. Allow existing
+runs to finish. For a failed worker, follow its URL in the selector log and
+inspect the failed step and result bundle before a manual rerun.
