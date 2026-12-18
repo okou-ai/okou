@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "本輪期間更新的成果",
       "computers": "正在存取的電腦",
       "connectors": "已用連接器",
       "tasks": "任務",
@@ -45,7 +44,6 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "partial": "僅顯示部分計畫",
       "pending": "待執行",
       "title": "執行計畫"
     },

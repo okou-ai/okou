@@ -18,7 +18,7 @@ import {
   type AntigravitySubagentOptions,
 } from "./antigravity-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { object, uuid } from "zod";
+import { uuid } from "zod";
 
 export interface ContextSource {
   progress(): LiveProgress | undefined;
@@ -449,10 +449,6 @@ function snapshotService(
   }, progress);
 }
 
-const acpPlanFrameSchema = object({
-  plan: liveProgressSchema.shape.plan.unwrap(),
-}).strict();
-
 export function acpContextService(
   input: Readable,
   stop: () => void,
@@ -467,11 +463,6 @@ export function acpContextService(
   lines.on("line", (line) => {
     try {
       const parsed: unknown = JSON.parse(line);
-      if (record(parsed) && "plan" in parsed && !("runtime" in parsed)) {
-        // Older Guest writers can still send a native plan frame.
-        acpPlanFrameSchema.parse(parsed);
-        return;
-      }
       const data = contextSnapshotSchema.parse(parsed);
       if (data.runtime === "antigravity") current = data;
     } catch {

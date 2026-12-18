@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "इस बार अपडेट की गई फ़ाइलें",
       "computers": "सक्रिय कंप्यूटर",
       "connectors": "इस्तेमाल किए गए कनेक्टर",
       "tasks": "कार्य",
@@ -45,7 +44,6 @@
     "peak": "अधिकतम {{rate}}",
     "plan": {
       "inProgress": "जारी है",
-      "partial": "आंशिक योजना",
       "pending": "लंबित",
       "title": "योजना"
     },

@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "本轮期间更新的产物",
       "computers": "正在访问的电脑",
       "connectors": "已用连接器",
       "tasks": "任务",
@@ -45,7 +44,6 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "partial": "仅显示部分计划",
       "pending": "待执行",
       "title": "执行计划"
     },

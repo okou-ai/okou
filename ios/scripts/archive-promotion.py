@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 INPUT_PATHS = (
     "ios",
     ".github/workflows/ios.yml",
+    ".github/workflows/ios-simulator.yml",
     ".github/workflows/ios-build-cache.yml",
     ".github/actions/setup-ios-build-cache",
     ".github/workflows/ios-archive-proof.yml",
@@ -335,7 +336,8 @@ def release_pr_tests(base):
             if any(
                 job["conclusion"] == "skipped"
                 or any(
-                    step["name"] == TEST_STEP and step["conclusion"] == "skipped"
+                    step["name"] == required_job_step(job, TEST_STEP)
+                    and step["conclusion"] == "skipped"
                     for step in job.get("steps", [])
                 )
                 for job in jobs
@@ -411,9 +413,19 @@ def github_run(route):
     return json.loads(command("gh", "api", route))
 
 
+def required_job_step(job, required_step):
+    # The controller requires the actual test step to pass on the approved
+    # Mac. Its parent imports a receipt bound to that run and queue SHA.
+    if required_step == TEST_STEP and job["name"] == "build-test-mini":
+        receipt = "Verify sea-mini-1 simulator test evidence"
+        if any(step["name"] == receipt for step in job.get("steps", ())):
+            return receipt
+    return required_step
+
+
 def job_step_pending(job, required_step):
     return any(
-        step["name"] == required_step
+        step["name"] == required_job_step(job, required_step)
         and step.get("conclusion") is None
         and step.get("status") in PENDING_STATUSES
         for step in job.get("steps", ())
@@ -505,7 +517,8 @@ def github_record(record, required_step):
         len(jobs) != 1
         or jobs[0]["conclusion"] != "success"
         or not any(
-            step["name"] == required_step and step["conclusion"] == "success"
+            step["name"] == required_job_step(jobs[0], required_step)
+            and step["conclusion"] == "success"
             for step in jobs[0]["steps"]
         )
     ):

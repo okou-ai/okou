@@ -105,32 +105,54 @@ and focused link on Back.
 
 ### Structured text, code, and configuration documents
 
-Render CSV, TSV, JSON, plain text, and common source code and configuration
-files (up to `256 KiB`, rejecting binary files containing NUL bytes and keeping
-standalone `.html`/`.htm` outside document preview so hosted/static sites keep
-their own boundary) in the centered reading frame:
+Render CSV, TSV, JSON, plain text, logs, Markdown, and common source code and
+configuration files in the centered reading frame across remote artifacts,
+message links, chat attachments, local draft and Mail attachments, and ZIP
+archive entries (rejecting binary files containing NUL bytes in the loaded
+prefix and keeping standalone `.html`/`.htm` outside document preview so
+hosted/static sites keep their own boundary). Files up to `256 KiB` load in
+full; larger text documents load a `256 KiB` head-only prefix (using HTTP
+`Range` on remote files with bounded streaming fallback when an origin ignores
+`Range` and clean handling for `0`-byte responses), trim any incomplete
+trailing multi-byte UTF-8 sequence, and display a concise inline `bodyMedium`
+`OnSurfaceVariant` truncation notice above the body (no tinted status chips).
+Truncation notices report the shown byte or row scope and total file size when
+distinct and known, and mention saving or opening the file for full content
+only when original export is authorized (omitting export guidance when
+`Preview only` or non-exportable). Full-file `Save file`, `Share file`, and
+`Open with` actions remain unaffected on truncated previews.
 
 - **CSV & TSV:** Render bounded valid tables natively (`12dp` rounded card,
   fixed `CSV`/`TSV` + `Copy table` header, content-aware `64–240dp` columns,
   `SurfaceContainerHigh` SemiBold header, alternating `SurfaceContainerLow`
-  rows, text selection, boundary gesture handoff), falling back to raw
-  selectable text when empty, malformed, ragged, or over budget.
+  rows, text selection, boundary gesture handoff). When byte-truncated, discard
+  any incomplete trailing record at EOF (preventing partially cut cells in the
+  final column) and require at least two complete rows; stop cleanly once
+  complete rows reach the `500`-row or `4,000`-cell budget and show a
+  row-truncation notice instead of collapsing to raw text. Fall back to raw
+  selectable text when empty, malformed, ragged, or exceeding `64` columns.
 - **Formatted JSON:** Pretty-print valid JSON (`2`-space indent, preserving key
-  order, exact literals, and compact empty containers within size/depth
-  budgets) in a `SurfaceContainerLow` syntax-highlighted card (`>= 4.5:1`
-  contrast, fixed `JSON` + `Copy code` header, LTR monospace, boundary handoff),
-  falling back to raw selectable text when invalid or over budget.
+  order, exact literals, and compact empty containers within depth, size, line,
+  and `4,096`-character single-line budgets) in a `SurfaceContainerLow`
+  syntax-highlighted card (`>= 4.5:1` contrast, fixed `JSON` + `Copy code`
+  header, LTR monospace, boundary handoff). When byte-truncated, format the
+  valid prefix up to the last complete value without fabricating closing
+  brackets; fall back to raw selectable text on genuine syntax errors before
+  EOF, single-line overflow, or zero complete values.
 - **Code & configuration:** Syntax-highlight recognized languages and config
   files (`>= 4.5:1` across all eight palettes, `4`-space tab display while
   copying original source, fixed language + `Copy code` header, boundary
-  handoff), falling back to raw selectable text when blank or over budget.
+  handoff, trimming an incomplete trailing line on multi-line truncated files),
+  falling back to wrapped raw selectable text when blank or exceeding total
+  character, line, or `4,096`-character single-line budgets.
 
 ### ZIP archives
 
 Inspect ZIP archives on-device (enforcing a `32 MiB` archive ceiling, entry
-and extracted-size safety limits, safe path validation, non-UTF-8 filename
-decoding, macOS metadata filtering, and encrypted-entry detection without
-failing the listing).
+and extracted-size safety limits—with `256 KiB` head-only truncated preview for
+oversized text entries while retaining full validated extraction for exports—,
+safe path validation, non-UTF-8 filename decoding, macOS metadata filtering,
+and encrypted-entry detection without failing the listing).
 
 - **Directory-grouped flat layout:** Centered reading frame with `folder_zip`
   header and single-line `bodyMedium` `OnSurfaceVariant` summary (entry count,
@@ -170,6 +192,12 @@ access revocation) and the
   image` pill (or shared failure illustration without thumbnail). Confirmed
   expiry/deletion/revocation shows `Image unavailable` and removes
   original-dependent actions while retaining Back and paging.
+- **Animated images:** Multi-frame GIF and Animated WebP files decode and play
+  automatically on the active page using their encoded loop count, with no
+  playback control bar. Disable region subsampling for animated files so zoom
+  never replaces playback with static tiles, pause animation below `RESUMED`,
+  and hold static frame 0 on adjacent pager pages or whenever reduced motion is
+  enabled.
 - **Gestures & accessibility:** Native double-tap zoom/fit, pinch, pan, and
   inertia (image owns pan while zoomed; pager owns swipe at fit); preserve zoom
   point across expand/rotate. Provide TalkBack custom actions (`Zoom in`,

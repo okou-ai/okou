@@ -172,24 +172,13 @@ function UsageSkeleton() {
   );
 }
 
-function Plan({
-  plan,
-}: {
-  plan: {
-    steps: {
-      step: string;
-      status: RunActivity["panel"]["tasks"][number]["status"];
-    }[];
-    truncated: boolean;
-  };
-}) {
+function Plan({ tasks }: { tasks: RunActivity["panel"]["tasks"] }) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
-  const completed = plan.steps.filter(({ status }) => {
+  const completed = tasks.filter(({ status }) => {
     return status === "completed";
   }).length;
   // Codex supplies text and status only. Repeated steps need distinct keys.
-  const occurrences = new Map<string, number>();
   const labels = {
     completed: t(($) => {
       return $.activity.statuses.completed;
@@ -213,17 +202,11 @@ function Plan({
           })}
         </h3>
         <span className="text-xs text-muted-foreground">
-          {plan.truncated
-            ? t(($) => {
-                return $.agentContext.plan.partial;
-              })
-            : `${format.format(completed)} / ${format.format(plan.steps.length)}`}
+          {format.format(completed)} / {format.format(tasks.length)}
         </span>
       </div>
       <ol className="space-y-1.5">
-        {plan.steps.map(({ step, status }) => {
-          const occurrence = (occurrences.get(step) ?? 0) + 1;
-          occurrences.set(step, occurrence);
+        {tasks.map(({ id, label, status }) => {
           const Icon = {
             completed: CircleCheck,
             inProgress: CircleDot,
@@ -232,7 +215,7 @@ function Plan({
           }[status];
           return (
             <li
-              key={`${occurrence}:${step}`}
+              key={id}
               className={cn(
                 "flex items-start gap-2",
                 status === "inProgress"
@@ -249,7 +232,7 @@ function Plan({
               />
               <span className="min-w-0 wrap-anywhere">
                 <span className="sr-only">{labels[status]} </span>
-                <bdi>{step}</bdi>
+                <bdi>{label}</bdi>
               </span>
             </li>
           );
@@ -342,19 +325,6 @@ export function Subagents({
   );
 }
 
-function useSavedPlan(diagnostics: ChatPanelSignals["diagnostics"]) {
-  const stored = useLastLoadable(diagnostics.savedActivity$);
-  const saved = stored.state === "hasData" ? stored.data : undefined;
-  return saved?.panel.tasks.length
-    ? {
-        steps: saved.panel.tasks.map(({ label, status }) => {
-          return { step: label, status };
-        }),
-        truncated: false,
-      }
-    : saved?.plan;
-}
-
 function LiveUsage({
   diagnostics,
 }: {
@@ -362,10 +332,12 @@ function LiveUsage({
 }) {
   const { t } = useTranslation();
   const frame = useLastLoadable(diagnostics.frame$);
-  const plan = useSavedPlan(diagnostics);
+  const stored = useLastLoadable(diagnostics.savedActivity$);
+  const tasks =
+    stored.state === "hasData" ? stored.data?.panel.tasks : undefined;
   const snapshot = frame.state === "hasData" ? frame.data : undefined;
   const { subagents, liveRates, context, usage } = snapshot ?? {};
-  if (!liveRates && !plan?.steps.length && !subagents?.length) {
+  if (!liveRates && !tasks?.length && !subagents?.length) {
     if (frame.state === "hasError" || snapshot === null) {
       return (
         <span className="text-muted-foreground">
@@ -382,7 +354,7 @@ function LiveUsage({
   }
   return (
     <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
-      {plan?.steps.length ? <Plan plan={plan} /> : null}
+      {tasks?.length ? <Plan tasks={tasks} /> : null}
       {subagents?.length ? <Subagents agents={subagents} /> : null}
       {liveRates ? (
         <UsageRows usage={usage} rates={liveRates} context={context} />

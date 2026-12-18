@@ -569,7 +569,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun oversizedRemoteDocumentShowsInlineOpenWithAndLaunchesActionView() {
+    fun oversizedRemoteDocumentShowsTruncatedPreviewAndOpensFullFileViaOverflow() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val oversizedJson = "{\"payload\":\"" + "a".repeat(270 * 1024) + "\"}"
@@ -582,10 +582,13 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         )
 
         openFile(fixture.checklist.title)
-        awaitText("No preview is available for this file")
-        val inlineButton =
-            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().assertIsEnabled()
-        inlineButton.performClick()
+        compose.waitUntilExactlyOneExists(
+            androidx.compose.ui.test.hasTestTag("artifact_text_truncation_notice"),
+            10_000,
+        )
+        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        awaitFileAction("Open with")
+        compose.onNodeWithText("Open with").performClick()
 
         var launched: Intent? = null
         compose.waitUntil(10_000) {

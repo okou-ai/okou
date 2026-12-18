@@ -132,4 +132,45 @@ class ZipLocalizedResourcesTest {
             }
         }
     }
+
+    @Test
+    fun truncatedPreviewCopyResolvesNonBlankAndLocalizedAcrossAllTwelveAndroidLocales() {
+        val expectedEnglish =
+            mapOf(
+                ArtifactsR.string.artifact_text_truncated_of_total_exportable to
+                    "Showing first %1\$s of %2\$s. Save or open the file for the full content.",
+                ArtifactsR.string.artifact_text_truncated_of_total to
+                    "Showing first %1\$s of %2\$s.",
+                ArtifactsR.string.artifact_text_truncated_exportable to
+                    "Showing first %1\$s. Save or open the file for the full content.",
+                ArtifactsR.string.artifact_text_truncated to "Showing first %1\$s.",
+                ArtifactsR.string.artifact_table_truncated_of_total_exportable to
+                    "Showing first %1\$s rows of %2\$s. Save or open the file for the full table.",
+                ArtifactsR.string.artifact_table_truncated_of_total to
+                    "Showing first %1\$s rows of %2\$s.",
+                ArtifactsR.string.artifact_table_truncated_exportable to
+                    "Showing first %1\$s rows. Save or open the file for the full table.",
+                ArtifactsR.string.artifact_table_truncated to "Showing first %1\$s rows.",
+            )
+        val english = resourcesFor("en-US")
+        for ((id, expected) in expectedEnglish) {
+            assertEquals(expected, english.getString(id))
+        }
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            for ((id, englishTemplate) in expectedEnglish) {
+                val formatted = localized.getString(id, "262 kB", "4.2 MB")
+                val englishFormatted = english.getString(id, "262 kB", "4.2 MB")
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}: $formatted",
+                    formatted.isNotBlank() &&
+                        formatted != englishFormatted &&
+                        formatted != englishTemplate,
+                )
+            }
+        }
+    }
 }

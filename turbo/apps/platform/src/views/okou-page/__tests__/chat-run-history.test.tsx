@@ -6,8 +6,6 @@ import {
   computerUseHostSchema,
   computerUseHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   billingPlanCapabilities,
@@ -16,7 +14,10 @@ import {
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type {
+  LiveRunDiagnostics,
+  RunActivity,
+} from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -763,7 +764,7 @@ async function openProgress(enabled: boolean) {
     ],
     activeRunIds: [run],
   });
-  let tasks: NonNullable<LiveRunDiagnostics["panel"]>["tasks"] = [
+  let tasks: RunActivity["panel"]["tasks"] = [
     { id: "read", label: "Read source", status: "completed" },
     { id: "review", label: "Review changes", status: "inProgress" },
     { id: "verify", label: "Verify", status: "pending" },
@@ -856,22 +857,14 @@ test("the original usage panel ignores subagents when disabled", async () => {
   expect(panel.queryByText("Subagents")).toBeNull();
 });
 
-test("the activity panel shows the plan and files beside the thinking summary", async () => {
+test("the activity panel shows the plan, connectors and computers beside the thinking summary", async () => {
   const run = crypto.randomUUID();
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
-  mockLiveDiagnostics(
-    {
-      plan: {
-        steps: [{ step: "Ignored native plan", status: "inProgress" }],
-        truncated: false,
-      },
-    },
-    (send) => {
-      if (!stream.settled()) {
-        stream.resolve(send);
-      }
-    },
-  );
+  mockLiveDiagnostics({}, (send) => {
+    if (!stream.settled()) {
+      stream.resolve(send);
+    }
+  });
   const custom = customConnector();
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
@@ -961,26 +954,6 @@ test("the activity panel shows the plan and files beside the thinking summary", 
       });
     },
   );
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        {
-          ...artifactSummary(crypto.randomUUID(), "file", "H08-refs.zip"),
-          sourceUrl: "/artifacts/abcdef1234.zip",
-          updatedAt: "2026-08-01T10:00:03Z",
-        },
-        {
-          ...artifactSummary(crypto.randomUUID(), "file", "launch.xlsx"),
-          updatedAt: "2026-08-01T10:00:03Z",
-        },
-        {
-          ...artifactSummary(crypto.randomUUID(), "file", "old.xlsx"),
-          updatedAt: "2026-07-31T10:00:00Z",
-        },
-      ],
-      nextCursor: null,
-    });
-  });
   await setupPage({
     context,
     path: RUN_PATH,
@@ -992,19 +965,9 @@ test("the activity panel shows the plan and files beside the thinking summary", 
   );
   await rail.findByText("Collect launch data");
   await screen.findByText("Checking launch dates...");
-  const workbook = await rail.findByText("launch.xlsx");
-  expect(workbook.closest("button")).toBeInTheDocument();
-  const archive = await rail.findByText("H08-refs.zip");
-  expect(archive.closest("a")).toHaveAttribute(
-    "href",
-    "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment",
-  );
   const send = await stream.promise;
   send({
     panel: {
-      tasks: [
-        { id: "research", label: "Ignored tunnel tasks", status: "inProgress" },
-      ],
       connectors: [
         "retired-connector",
         "slack",
@@ -1028,7 +991,6 @@ test("the activity panel shows the plan and files beside the thinking summary", 
   await rail.findByText("Shared");
   await rail.findByText("Online");
   expect(rail.queryByText("Other Mac")).toBeNull();
-  expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.getByText("Collect launch data")).toBeVisible();
   label = "Review source data";
   changeThreadActivity(RUN_THREAD_ID);
@@ -1057,9 +1019,6 @@ test("saved tasks refresh before the first diagnostics frame and hiding the tab 
       });
     },
   );
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   createChatRunFixtures(context).installRunChat({
     chatEvents: [
       input(run, 1, "Prepare release notes"),
@@ -1129,9 +1088,6 @@ test.each(["empty", "completed"])(
         stream.resolve(send);
         disconnect.resolve(close);
       }
-    });
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts: [], nextCursor: null });
     });
     createChatRunFixtures(context).installRunChat({ chatEvents: events });
     const run = crypto.randomUUID();

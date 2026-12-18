@@ -552,7 +552,7 @@ internal fun MailPartPreview(
     val size = part.size.takeIf { it >= 0L }
     val previewKind =
         if (tooLarge || part.partId == null) null
-        else localFilePreviewKind(resolvedType, part.filename, size)
+        else localFilePreviewKind(resolvedType, part.filename)
     val preview by
         key(model, id, part, revision) {
             produceState<LocalFileState>(

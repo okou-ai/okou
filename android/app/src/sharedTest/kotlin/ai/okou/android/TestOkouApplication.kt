@@ -138,6 +138,8 @@ open class TestOkouApplication : OkouApplication() {
         super.onTerminate()
     }
 
+    override val animatedImageDecodingEnabled: Boolean = false
+
     override fun configureImageLoader(
         builder: coil3.ImageLoader.Builder,
     ): coil3.ImageLoader.Builder =

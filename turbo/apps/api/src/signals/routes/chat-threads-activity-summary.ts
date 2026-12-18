@@ -60,7 +60,6 @@ const readActivity$ = command(async ({ get, set }) => {
               activity?.runId === runId
                 ? {
                     panel: activity.panel,
-                    plan: activity.plan,
                     subagents: activity.subagents,
                   }
                 : null,

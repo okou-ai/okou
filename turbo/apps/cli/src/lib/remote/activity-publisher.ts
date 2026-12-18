@@ -38,7 +38,8 @@ async function readSnapshot(path: string) {
   }
 }
 
-type Viewer = (panel: RunActivity["panel"]) => void;
+type Resources = Omit<RunActivity["panel"], "tasks">;
+type Viewer = (panel: Resources) => void;
 
 // One producer per Run. Keep only the last bounded snapshot across reconnects.
 // A slow request skips ticks and cannot publish into a later subscription.
@@ -51,8 +52,7 @@ export function createActivityPublisher(
   let stop: (() => void) | undefined;
   // Keep prior model output only as a hint for the next inference.
   let previousTasks: RunActivity["panel"]["tasks"] = [];
-  const panel: RunActivity["panel"] = {
-    tasks: [],
+  const panel: Resources = {
     connectors: [],
     connections: [],
   };

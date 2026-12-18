@@ -1,3 +1,4 @@
+import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
 import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { env } from "../../lib/env";
@@ -373,7 +374,7 @@ function completionPublicationCommit(
 function provisionalActivity(
   auth: SandboxAuth,
   commit: CompletionCommit,
-  prior: (typeof activeAgentRuns.$inferSelect)["activity"] | undefined,
+  prior: RunActivitySnapshot | null | undefined,
 ): RunActivity | undefined {
   if (
     !commit.transitioned ||

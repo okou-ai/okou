@@ -26,10 +26,13 @@ A main merge group with changed iOS inputs also builds an **unsigned device
 Release archive**, with locked Swift packages and no production credentials.
 Standalone Swift package tests, simulator validation, and device compilation run
 in **parallel macOS jobs**. The default simulator job is `build-test` on GitHub.
-An eligible team PR queued alone on main may use `build-test-mini` on
-[sea-mini-1](../ops/ios-simulator-runner/README.md) on its first attempt
-when the runner is configured and idle.
-It runs the full App tests on products built by the hosted package job.
+An eligible team PR queued alone on main may dispatch the
+[sea-mini-1 worker](../ops/ios-simulator-runner/README.md) on its first attempt.
+The worker has 20 seconds to accept and runs the full App suite on products
+from the hosted package job. Only the verified result for that parent run,
+worker and queue SHA can be imported by `build-test-mini`. Missing pickup
+or a confirmed infrastructure failure allows one hosted simulator job.
+A failed test blocks publication.
 Release evidence resolution, package tests and device builds stay on GitHub.
 Simulator build/tests retain a 30-minute limit. Package tests and device
 compilation retain 15-minute limits. Measure the complete required iOS path,

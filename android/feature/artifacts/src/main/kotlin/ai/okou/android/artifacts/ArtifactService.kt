@@ -159,6 +159,7 @@ sealed interface ArtifactContent {
         val text: String,
         val markdown: ArtifactMarkdownContent? = null,
         val structured: ArtifactStructuredText? = null,
+        val truncation: ArtifactTextTruncation? = null,
     ) : ArtifactContent
 
     data class Image(val bitmap: Bitmap, val memoryKey: MemoryCache.Key? = null) : ArtifactContent
@@ -675,25 +676,32 @@ class ArtifactService(
             type.startsWith("audio/") ->
                 ArtifactContent.Media(url, video = false, cacheKey = mediaKey)
             isPreviewableDocument(type, access.name) -> {
-                val bytes = transfers.download(url, MAX_TEXT_BYTES)
-                if (bytes.any { it == 0.toByte() }) return ArtifactContent.Unsupported
-                val text = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                val downloaded = transfers.downloadPrefix(url, MAX_TEXT_BYTES)
+                val rawText =
+                    decodeBoundedUtf8Text(downloaded.bytes, downloaded.truncated)
+                        ?: return ArtifactContent.Unsupported
                 val format = artifactDocumentFormat(type, access.name)
+                val totalBytes = downloaded.totalBytes ?: access.sizeBytes
+                val prepared =
+                    withContext(Dispatchers.Default) {
+                        prepareArtifactDocumentText(
+                            format = format,
+                            rawText = rawText,
+                            byteTruncated = downloaded.truncated,
+                            previewBytes = downloaded.bytes.size.toLong(),
+                            totalBytes = totalBytes,
+                        )
+                    }
                 val document =
                     if (format == ArtifactDocumentFormat.Markdown) {
-                        withContext(Dispatchers.Default) { parseMarkdown(text) }
+                        withContext(Dispatchers.Default) { parseMarkdown(prepared.text) }
                     } else null
-                val structured =
-                    if (
-                        document == null &&
-                            format != ArtifactDocumentFormat.PlainText &&
-                            format != ArtifactDocumentFormat.Markdown
-                    ) {
-                        withContext(Dispatchers.Default) {
-                            parseArtifactStructuredText(format, text)
-                        }
-                    } else null
-                ArtifactContent.Text(text, document, structured)
+                ArtifactContent.Text(
+                    text = prepared.text,
+                    markdown = document,
+                    structured = prepared.structured,
+                    truncation = prepared.truncation,
+                )
             }
             else -> thumbnail(file.cover, 1440)?.image ?: ArtifactContent.Unsupported
         }
@@ -843,7 +851,14 @@ class ArtifactService(
             val bitmap =
                 images.bitmap(resized ?: url, deliveryVersion, width, onCached = onCached)
                     ?: throw ApiFailure.IncompatibleResponse()
-            onAuthorized(InlineImageGrant(source, info.item.title, info.resolvedAccess.version))
+            onAuthorized(
+                InlineImageGrant(
+                    source,
+                    info.item.title,
+                    info.resolvedAccess.version,
+                    isGif = isGifMediaType(info.resolvedAccess.type, info.item.title),
+                ),
+            )
             return bitmap
         }
         val image = authorizeInlineImage(target)
@@ -889,7 +904,14 @@ class ArtifactService(
         val original = access.url ?: throw ApiFailure.IncompatibleResponse()
         val version = checkNotNull(access.version)
         val displayName = authenticatedFile?.filename ?: access.name
-        val originalGrant = InlineImageGrant(source, displayName, version, isVideo = isVideo)
+        val originalGrant =
+            InlineImageGrant(
+                source,
+                displayName,
+                version,
+                isVideo = isVideo,
+                isGif = resolvedType == "image/gif",
+            )
         val cover =
             try {
                 independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }

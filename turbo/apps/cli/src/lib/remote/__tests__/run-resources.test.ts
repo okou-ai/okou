@@ -139,7 +139,6 @@ it("replays a visited computer and live connectors without a task summary", asyn
   tunnel.close("completed before opening the panel");
   expect(writes).toBe(0);
   const panel = {
-    tasks: [],
     connectors: ["axiom", "clerk"],
     connections: [connectionId],
   };
@@ -151,7 +150,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
   await guest.record("Visited computer");
   const next = guest.connect("T");
   expect((await next.next()).panel).toStrictEqual(panel);
-  expect((await saved)[0]).toStrictEqual({ panel });
+  expect((await saved)[0]).toStrictEqual({ panel: { ...panel, tasks: [] } });
   expect(writes).toBe(1);
   next.socket.destroy();
 });

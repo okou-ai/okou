@@ -4,8 +4,7 @@ import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/client/
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -56,7 +55,7 @@ export function createRunActivitySync(
 }
 
 function createActivityConnectors(
-  panel$: Computed<Promise<LiveRunDiagnostics["panel"]>>,
+  panel$: Computed<Promise<RunActivity["panel"] | undefined>>,
 ) {
   // Keep one lookup per observed slug for the lifetime of this Run.
   const builtins = new Map<
@@ -189,13 +188,11 @@ export function createRunActivity(
   {
     diagnostics,
     saved: store,
-    resourceCatalog,
     visible$,
     syncVisibleRows$,
   }: {
     diagnostics: ReturnType<typeof createLiveDiagnostics>;
     saved: ReturnType<typeof createSavedActivity>;
-    resourceCatalog: ArtifactCatalogViewSignals;
     visible$: State<boolean | null>;
     syncVisibleRows$: Command<void, []>;
   },
@@ -234,7 +231,7 @@ export function createRunActivity(
       return null;
     }
     const saved = row?.runId === runId ? row.activity : null;
-    const frame$ = computed<LiveRunDiagnostics | null>((get) => {
+    const frame$ = computed<Partial<RunActivity> | null>((get) => {
       if (historical) {
         return saved;
       }
@@ -245,13 +242,11 @@ export function createRunActivity(
       const panel = frame.panel
         ? {
             tasks: saved?.panel.tasks ?? [],
-            connectors: frame.panel.connectors,
-            connections: frame.panel.connections,
+            ...frame.panel,
           }
         : saved?.panel;
       return {
         panel,
-        plan: saved?.plan,
         subagents: frame.subagents ?? saved?.subagents,
       };
     });
@@ -273,37 +268,12 @@ export function createRunActivity(
         return computer ? [computer] : [];
       });
     });
-    // The thread catalog has timestamps but no run id. Show only changes
-    // since the active prompt, never the whole catalog on a partial window.
-    const startedAt$ = computed((get) => {
-      const first = get(events.chatEvents$).find((event) => {
-        return event.runId === runId || event.id === runId;
-      });
-      return first ? Date.parse(first.createdAt) : null;
-    });
-    const files$ = computed(async (get) => {
-      const start = get(startedAt$);
-      if (start === null) {
-        return [];
-      }
-      const { artifacts } = await get(resourceCatalog.catalog$);
-      return artifacts.filter((artifact) => {
-        return (
-          artifact.kind !== "shared-thread" &&
-          Date.parse(artifact.updatedAt) >= start &&
-          (!historical?.completedAt ||
-            Date.parse(artifact.updatedAt) <=
-              Date.parse(historical.completedAt))
-        );
-      });
-    });
     return {
       runId,
       historical: historical !== null,
       panel$,
       connectors$,
       devices$,
-      files$,
       frame$,
     };
   });

@@ -15,13 +15,8 @@ import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
 export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;
   readonly completedAt: Date;
-  readonly finalActivityFollows?: boolean;
 }): SQL {
-  // Even a native plan can be stale after the last viewer disconnects.
-  // Leave activity empty if the final submission never arrives.
-  const activity = args.finalActivityFollows
-    ? sql`NULL`
-    : activeAgentRuns.activity;
+  // A dropped final submission must leave no provisional activity.
   const completedAtParam = sql.param(
     args.completedAt,
     lastThreadRunMeta.completedAt,
@@ -46,7 +41,7 @@ export function upsertLastThreadRunMetaSql(args: {
     ${activeAgentRuns.runId},
     ${activeAgentRuns.userId},
     ${activeAgentRuns.orgId},
-    ${activity},
+    NULL,
     ${activeAgentRuns.runnerGroup},
     ${activeAgentRuns.launchSnapshot}->>'runnerProfile',
     ${activeAgentRuns.runnerId},

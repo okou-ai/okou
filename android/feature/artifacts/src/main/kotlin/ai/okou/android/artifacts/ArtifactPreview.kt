@@ -17,6 +17,7 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.workspaceSearchFocusOutline
+import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -85,6 +87,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 
 const val PreviewAspectRatio = 16f / 9f
 
@@ -468,6 +471,8 @@ private fun PreviewContent(
                 documentActions = documentActions,
                 modifier = surface,
                 structured = content.structured,
+                truncation = content.truncation,
+                canExport = preview.access?.save != null && !preview.access.previewOnly,
                 onCopyFeedback = onCopyFeedback,
                 wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
             )
@@ -584,33 +589,100 @@ fun ArtifactTextPreviewBody(
     documentActions: ArtifactDocumentActions?,
     modifier: Modifier = Modifier,
     structured: ArtifactStructuredText? = null,
+    truncation: ArtifactTextTruncation? = null,
+    canExport: Boolean = false,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     wrapDocument: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
-    SelectionContainer(modifier) {
-        val style = MaterialTheme.typography.bodyLarge
-        when {
-            markdown != null ->
-                wrapDocument {
-                    CompositionLocalProvider(
-                        LocalDestinationInteractive provides interactiveActive,
-                    ) {
-                        markdown.Content(style, documentActions)
+    val content: @Composable (Modifier) -> Unit = { bodyModifier ->
+        SelectionContainer(bodyModifier) {
+            val style = MaterialTheme.typography.bodyLarge
+            when {
+                markdown != null ->
+                    wrapDocument {
+                        CompositionLocalProvider(
+                            LocalDestinationInteractive provides interactiveActive,
+                        ) {
+                            markdown.Content(style, documentActions)
+                        }
                     }
-                }
-            structured != null ->
-                wrapDocument {
-                    CompositionLocalProvider(
-                        LocalDestinationInteractive provides interactiveActive,
-                    ) {
-                        ArtifactStructuredTextPreview(
-                            structured = structured,
-                            onCopyFeedback = onCopyFeedback,
-                        )
+                structured != null ->
+                    wrapDocument {
+                        CompositionLocalProvider(
+                            LocalDestinationInteractive provides interactiveActive,
+                        ) {
+                            ArtifactStructuredTextPreview(
+                                structured = structured,
+                                onCopyFeedback = onCopyFeedback,
+                            )
+                        }
                     }
-                }
-            else -> Text(text, Modifier.fillMaxWidth(), style = style)
+                else -> Text(text, Modifier.fillMaxWidth(), style = style)
+            }
         }
+    }
+    if (truncation == null) {
+        content(modifier)
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = artifactTextTruncationNotice(truncation, canExport),
+                modifier = Modifier.fillMaxWidth().testTag("artifact_text_truncation_notice"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            content(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun artifactTextTruncationNotice(
+    truncation: ArtifactTextTruncation,
+    canExport: Boolean,
+): String {
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val totalLabel = truncation.totalBytes?.let { Formatter.formatShortFileSize(context, it) }
+    val displayedRows = truncation.displayedRows
+    if (displayedRows != null) {
+        val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+        val rowsLabel = numberFormat.format(displayedRows)
+        return when {
+            totalLabel != null && canExport ->
+                stringResource(
+                    R.string.artifact_table_truncated_of_total_exportable,
+                    rowsLabel,
+                    totalLabel,
+                )
+            totalLabel != null ->
+                stringResource(
+                    R.string.artifact_table_truncated_of_total,
+                    rowsLabel,
+                    totalLabel,
+                )
+            canExport -> stringResource(R.string.artifact_table_truncated_exportable, rowsLabel)
+            else -> stringResource(R.string.artifact_table_truncated, rowsLabel)
+        }
+    }
+    val previewBytes = truncation.previewBytes ?: MAX_TEXT_BYTES
+    val previewLabel = Formatter.formatShortFileSize(context, previewBytes)
+    val showTotal = totalLabel != null && totalLabel != previewLabel
+    return when {
+        showTotal && canExport ->
+            stringResource(
+                R.string.artifact_text_truncated_of_total_exportable,
+                previewLabel,
+                totalLabel,
+            )
+        showTotal ->
+            stringResource(
+                R.string.artifact_text_truncated_of_total,
+                previewLabel,
+                totalLabel,
+            )
+        canExport -> stringResource(R.string.artifact_text_truncated_exportable, previewLabel)
+        else -> stringResource(R.string.artifact_text_truncated, previewLabel)
     }
 }
 

@@ -11,6 +11,7 @@ import coil3.disk.DiskCache
 import coil3.imageDecoderEnabled
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
+import coil3.serviceLoaderEnabled
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
@@ -61,6 +62,7 @@ open class ArtifactsTestApplication :
     }
     private val imageLoaderLazy = lazy {
         ImageLoader.Builder(this)
+            .serviceLoaderEnabled(false)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
                 add(SvgDecoder.Factory())

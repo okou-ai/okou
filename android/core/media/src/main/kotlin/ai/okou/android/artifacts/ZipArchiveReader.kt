@@ -24,6 +24,7 @@ const val MAX_ZIP_TEXT_BYTES = 256L * 1024
 const val MAX_ZIP_COMPRESSION_RATIO = 100L
 const val ZIP_RATIO_CHECK_THRESHOLD_BYTES = 1L * 1024 * 1024
 const val ZIP_UNKNOWN_COMPRESSED_DEFLATE_LIMIT_BYTES = 4L * 1024 * 1024
+private const val ZIP_TEXT_PREFIX_MAX_COMPRESSED_BYTES = 4L * 1024 * 1024
 
 private const val MAX_ZIP_CENTRAL_DIRECTORY_BYTES = 8L * 1024 * 1024
 private const val EOCD_SIGNATURE = 0x06054b50
@@ -130,7 +131,12 @@ sealed interface ZipExtractResult {
 }
 
 sealed interface ZipTextExtractResult {
-    data class Ready(val text: String) : ZipTextExtractResult
+    data class Ready(
+        val text: String,
+        val truncated: Boolean = false,
+        val previewBytes: Long? = null,
+        val totalBytes: Long? = null,
+    ) : ZipTextExtractResult
 
     data object TooLarge : ZipTextExtractResult
 
@@ -435,44 +441,26 @@ object ZipArchiveReader {
         if (!isStored && !isDeflated) return ZipStreamResult.Failed
         return try {
             RandomAccessFile(archiveFile, "r").use { raf ->
-                val fileLength = raf.length()
-                val lfhOffset = entry.localHeaderOffset
-                if (lfhOffset < 0L || lfhOffset + LOCAL_HEADER_FIXED_SIZE > fileLength) {
-                    return ZipStreamResult.Failed
-                }
-                val lfh = ByteArray(LOCAL_HEADER_FIXED_SIZE)
-                raf.seek(lfhOffset)
-                raf.readFully(lfh)
-                val lfhBuf = ByteBuffer.wrap(lfh).order(ByteOrder.LITTLE_ENDIAN)
-                if (lfhBuf.getInt(0) != LOCAL_HEADER_SIGNATURE) return ZipStreamResult.Failed
-                val lfhGpbf = lfhBuf.getShort(6).toInt() and 0xFFFF
-                if ((lfhGpbf and GPBF_ENCRYPTED) != 0) return ZipStreamResult.Encrypted
-                val lfhMethod = lfhBuf.getShort(8).toInt() and 0xFFFF
-                if (lfhMethod == COMPRESSION_AES) return ZipStreamResult.Encrypted
-                if (lfhMethod != entry.compressionMethod) return ZipStreamResult.Failed
-                val lfhNameLen = lfhBuf.getShort(26).toInt() and 0xFFFF
-                val lfhExtraLen = lfhBuf.getShort(28).toInt() and 0xFFFF
-                val dataStart = lfhOffset + LOCAL_HEADER_FIXED_SIZE + lfhNameLen + lfhExtraLen
-                val compressedSize = entry.compressedSize
-                if (isStored && compressedSize != entry.uncompressedSize) {
-                    return ZipStreamResult.Failed
-                }
-                if (
-                    compressedSize < 0L ||
-                        dataStart > fileLength ||
-                        compressedSize > fileLength - dataStart
-                ) {
-                    return ZipStreamResult.Failed
-                }
-                raf.seek(dataStart)
+                val opened =
+                    when (val payload = openValidatedEntryPayload(raf, entry)) {
+                        is EntryPayloadOpen.Ready -> payload
+                        EntryPayloadOpen.Encrypted -> return ZipStreamResult.Encrypted
+                        EntryPayloadOpen.Failed -> return ZipStreamResult.Failed
+                    }
+                val compressedSize = opened.compressedSize
+                raf.seek(opened.dataStart)
 
                 val crc = CRC32()
                 val buffer = ByteArray(STREAM_BUFFER_SIZE)
                 var totalWritten = 0L
-                val inflater = if (isDeflated) Inflater(true) else null
+                val inflater = if (opened.isDeflated) Inflater(true) else null
                 try {
                     val bounded =
-                        BoundedRafInputStream(raf, compressedSize, appendDummyByte = isDeflated)
+                        BoundedRafInputStream(
+                            raf,
+                            compressedSize,
+                            appendDummyByte = opened.isDeflated,
+                        )
                     val stream: InputStream =
                         if (inflater != null) InflaterInputStream(bounded, inflater) else bounded
                     while (true) {
@@ -482,7 +470,8 @@ object ZipArchiveReader {
                         totalWritten += read
                         if (totalWritten > maxBytes) return ZipStreamResult.TooLarge
                         if (
-                            isDeflated && isSuspiciousCompressionRatio(totalWritten, compressedSize)
+                            opened.isDeflated &&
+                                isSuspiciousCompressionRatio(totalWritten, compressedSize)
                         ) {
                             return ZipStreamResult.Unsafe
                         }
@@ -589,6 +578,10 @@ object ZipArchiveReader {
         maxBytes: Long = MAX_ZIP_TEXT_BYTES,
         checkActive: () -> Unit = {},
     ): ZipTextExtractResult {
+        require(maxBytes in 1..(Int.MAX_VALUE - 1).toLong())
+        if (entry.uncompressedSize > maxBytes) {
+            return extractEntryTextPrefix(archiveFile, entry, maxBytes, checkActive)
+        }
         val output = ByteArrayOutputStream()
         return when (
             extractEntryToStream(
@@ -601,18 +594,143 @@ object ZipArchiveReader {
         ) {
             is ZipStreamResult.Ready -> {
                 val bytes = output.toByteArray()
-                if (bytes.any { it == 0.toByte() }) {
-                    ZipTextExtractResult.Binary
-                } else {
-                    ZipTextExtractResult.Ready(
-                        String(bytes, Charsets.UTF_8).removePrefix("\uFEFF"),
-                    )
-                }
+                val text =
+                    decodeBoundedUtf8Text(bytes, truncated = false)
+                        ?: return ZipTextExtractResult.Binary
+                ZipTextExtractResult.Ready(text = text)
             }
             ZipStreamResult.TooLarge -> ZipTextExtractResult.TooLarge
             ZipStreamResult.Unsafe -> ZipTextExtractResult.Unsafe
             ZipStreamResult.Encrypted -> ZipTextExtractResult.Encrypted
             ZipStreamResult.Failed -> ZipTextExtractResult.Failed
+        }
+    }
+
+    private sealed interface EntryPayloadOpen {
+        data class Ready(val dataStart: Long, val compressedSize: Long, val isDeflated: Boolean) :
+            EntryPayloadOpen
+
+        data object Encrypted : EntryPayloadOpen
+
+        data object Failed : EntryPayloadOpen
+    }
+
+    private fun openValidatedEntryPayload(
+        raf: RandomAccessFile,
+        entry: ZipArchiveEntry,
+    ): EntryPayloadOpen {
+        val isStored = entry.compressionMethod == ZipEntry.STORED
+        val isDeflated = entry.compressionMethod == ZipEntry.DEFLATED
+        if (!isStored && !isDeflated) return EntryPayloadOpen.Failed
+        val fileLength = raf.length()
+        val lfhOffset = entry.localHeaderOffset
+        if (lfhOffset < 0L || lfhOffset + LOCAL_HEADER_FIXED_SIZE > fileLength) {
+            return EntryPayloadOpen.Failed
+        }
+        val lfh = ByteArray(LOCAL_HEADER_FIXED_SIZE)
+        raf.seek(lfhOffset)
+        raf.readFully(lfh)
+        val lfhBuf = ByteBuffer.wrap(lfh).order(ByteOrder.LITTLE_ENDIAN)
+        if (lfhBuf.getInt(0) != LOCAL_HEADER_SIGNATURE) return EntryPayloadOpen.Failed
+        val lfhGpbf = lfhBuf.getShort(6).toInt() and 0xFFFF
+        if ((lfhGpbf and GPBF_ENCRYPTED) != 0) return EntryPayloadOpen.Encrypted
+        val lfhMethod = lfhBuf.getShort(8).toInt() and 0xFFFF
+        if (lfhMethod == COMPRESSION_AES) return EntryPayloadOpen.Encrypted
+        if (lfhMethod != entry.compressionMethod) return EntryPayloadOpen.Failed
+        val lfhNameLen = lfhBuf.getShort(26).toInt() and 0xFFFF
+        val lfhExtraLen = lfhBuf.getShort(28).toInt() and 0xFFFF
+        val dataStart = lfhOffset + LOCAL_HEADER_FIXED_SIZE + lfhNameLen + lfhExtraLen
+        val compressedSize = entry.compressedSize
+        if (isStored && compressedSize != entry.uncompressedSize) {
+            return EntryPayloadOpen.Failed
+        }
+        if (
+            compressedSize < 0L || dataStart > fileLength || compressedSize > fileLength - dataStart
+        ) {
+            return EntryPayloadOpen.Failed
+        }
+        return EntryPayloadOpen.Ready(
+            dataStart = dataStart,
+            compressedSize = compressedSize,
+            isDeflated = isDeflated,
+        )
+    }
+
+    private fun extractEntryTextPrefix(
+        archiveFile: File,
+        entry: ZipArchiveEntry,
+        maxBytes: Long,
+        checkActive: () -> Unit,
+    ): ZipTextExtractResult {
+        if (entry.isEncrypted) return ZipTextExtractResult.Encrypted
+        if (normalizeZipPath(entry.zipEntryName) == null) return ZipTextExtractResult.Unsafe
+        val probeLimit = maxBytes + 1L
+        return try {
+            RandomAccessFile(archiveFile, "r").use { raf ->
+                val opened =
+                    when (val payload = openValidatedEntryPayload(raf, entry)) {
+                        is EntryPayloadOpen.Ready -> payload
+                        EntryPayloadOpen.Encrypted -> return ZipTextExtractResult.Encrypted
+                        EntryPayloadOpen.Failed -> return ZipTextExtractResult.Failed
+                    }
+                raf.seek(opened.dataStart)
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                var kept = 0L
+                var totalRead = 0L
+                val compressedLimit =
+                    if (opened.isDeflated) {
+                        minOf(opened.compressedSize, ZIP_TEXT_PREFIX_MAX_COMPRESSED_BYTES)
+                    } else {
+                        minOf(opened.compressedSize, probeLimit)
+                    }
+                val inflater = if (opened.isDeflated) Inflater(true) else null
+                try {
+                    val bounded =
+                        BoundedRafInputStream(
+                            raf,
+                            compressedLimit,
+                            appendDummyByte = opened.isDeflated,
+                        )
+                    val stream: InputStream =
+                        if (inflater != null) InflaterInputStream(bounded, inflater) else bounded
+                    while (totalRead < probeLimit) {
+                        checkActive()
+                        val toRead = minOf(buffer.size.toLong(), probeLimit - totalRead).toInt()
+                        val read = stream.read(buffer, 0, toRead)
+                        if (read < 0) break
+                        if (read > 0) {
+                            val keep = minOf(read.toLong(), maxBytes - kept).toInt()
+                            if (keep > 0) {
+                                output.write(buffer, 0, keep)
+                                kept += keep
+                            }
+                            totalRead += read
+                        }
+                    }
+                } finally {
+                    inflater?.end()
+                }
+                if (totalRead <= maxBytes) return ZipTextExtractResult.Failed
+                val bytes = output.toByteArray()
+                val text =
+                    decodeBoundedUtf8Text(bytes, truncated = true)
+                        ?: return ZipTextExtractResult.Binary
+                ZipTextExtractResult.Ready(
+                    text = text,
+                    truncated = true,
+                    previewBytes = bytes.size.toLong(),
+                    totalBytes = entry.uncompressedSize,
+                )
+            }
+        } catch (_: ZipException) {
+            ZipTextExtractResult.Failed
+        } catch (_: IOException) {
+            ZipTextExtractResult.Failed
+        } catch (_: SecurityException) {
+            ZipTextExtractResult.Failed
+        } catch (_: IllegalArgumentException) {
+            ZipTextExtractResult.Failed
         }
     }
 

@@ -226,7 +226,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         upsertLastThreadRunMetaSql({
           condition: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_terminal_runs)`,
           completedAt: input.at,
-          finalActivityFollows: input.body.finalActivityFollows,
         }),
       ),
       qb.$with("completion_diagnostics", {}).as(cleanup.diagnostics),

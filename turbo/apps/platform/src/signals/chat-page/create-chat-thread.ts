@@ -2069,7 +2069,6 @@ function createChatThreadMessagePipeline({
     diagnostics: run.diagnostics,
     runActivity: createRunActivity(chatEvents, {
       ...run,
-      resourceCatalog: effects.resourceCatalog,
       syncVisibleRows$: renderWindow.syncVisibleRows$,
     }),
     initialEventsReady$: initialEventsReadyView$,

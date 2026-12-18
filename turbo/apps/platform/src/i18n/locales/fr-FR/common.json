@@ -33,7 +33,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Mis à jour durant cette exécution",
       "computers": "Ordinateurs actifs",
       "connectors": "Connecteurs utilisés",
       "tasks": "Tâches",
@@ -46,7 +45,6 @@
     "peak": "Pic {{rate}}",
     "plan": {
       "inProgress": "En cours",
-      "partial": "Plan partiel",
       "pending": "En attente",
       "title": "Plan"
     },

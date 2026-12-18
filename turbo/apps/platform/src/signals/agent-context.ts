@@ -31,7 +31,6 @@ import {
   setLoop,
 } from "./utils.ts";
 
-// Retain the frame limit for older Guests that include native steps.
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
@@ -110,10 +109,8 @@ async function readContext(
         }
         const frame: unknown = JSON.parse(line);
         const snapshot = liveRunDiagnosticsSchema.parse(frame);
-        // Older Guests may still include plans. The thread API owns all tasks.
-        delete snapshot.plan;
         if (snapshot.panel && activity) {
-          latest = { ...latest, panel: { ...snapshot.panel, tasks: [] } };
+          latest = { ...latest, panel: snapshot.panel };
           update(latest);
           continue;
         }

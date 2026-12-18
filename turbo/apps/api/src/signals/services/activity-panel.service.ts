@@ -3,15 +3,10 @@ import { publishChatDatabaseSignal } from "../external/realtime";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { openRouterKey$ } from "./openrouter-key";
-import type {
-  ActivityCursor,
-  RunActivity,
-} from "@okouai/api-contracts/validators/run-diagnostics";
+import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { activityExcerpt } from "../../lib/run-activity";
-import { resolveRunnerControlTarget } from "../external/runner-control";
-import { fetchRunnerActivitySnapshot } from "./chat-activity-summary.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { projectUserMessage } from "./chat-user-message.service";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
@@ -24,7 +19,7 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { sandboxNodeSources } from "./run-execution-defaults";
-import { db$, writeDb$ } from "../external/db";
+import { writeDb$ } from "../external/db";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
 const toolInput = object({
@@ -60,147 +55,6 @@ function evidence(entries: RunActivityEntries) {
       exitCode: code === undefined ? undefined : Number(code),
     };
   });
-}
-
-const tasks$ = command(
-  async (
-    { get },
-    goal: string,
-    entries: RunActivityEntries,
-    previous: Pick<ActivityCursor, "panel" | "applied"> | undefined,
-    signal: AbortSignal,
-  ) => {
-    const key = await get(openRouterKey$);
-    signal.throwIfAborted();
-    if (!key) {
-      return null;
-    }
-    const boundary =
-      entries.findIndex((e) => {
-        return (
-          previous?.applied &&
-          e.sequence === previous.applied.sequence &&
-          e.index === previous.applied.index
-        );
-      }) + 1;
-    const start = Math.max(0, boundary - 8);
-    const events = evidence(entries.slice(start));
-    const result = await settleIncludingAbort(
-      generateActivityTasks(
-        key,
-        {
-          goal,
-          previous: previous?.panel.tasks,
-          context: events.slice(0, boundary - start),
-          events: events.slice(boundary - start),
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    return result.ok ? result.value : null;
-  },
-);
-
-export const readSandboxActivity$ = command(
-  async (
-    { get, set },
-    identity: { runId: string; userId: string; orgId: string },
-    {
-      previous,
-      nativePlan,
-    }: { previous?: ActivityCursor; nativePlan: boolean },
-    signal: AbortSignal,
-  ) => {
-    const run = activeAgentRuns;
-    const [row] = await get(db$)
-      .select({
-        runnerId: run.runnerId,
-        hostname: run.runnerHostname,
-        heartbeatGeneration: run.runnerHeartbeatGeneration,
-        group: run.runnerGroup,
-        message: canonicalChatEventUserMessage(),
-      })
-      .from(run)
-      .innerJoin(
-        chatEvents,
-        and(
-          eq(chatEvents.id, run.runId),
-          eq(chatEvents.chatThreadId, run.chatThreadId),
-        ),
-      )
-      .where(
-        and(
-          eq(run.runId, identity.runId),
-          eq(run.orgId, identity.orgId),
-          eq(run.userId, identity.userId),
-          eq(run.status, "running"),
-        ),
-      );
-    signal.throwIfAborted();
-    const target = row?.group?.startsWith("vm0/")
-      ? resolveRunnerControlTarget(row)
-      : null;
-    if (!target || !row) {
-      return null;
-    }
-    const snapshot = await fetchRunnerActivitySnapshot(
-      identity.runId,
-      target,
-      signal,
-    );
-    const last = snapshot?.entries.at(-1);
-    if (!snapshot || !last) {
-      return null;
-    }
-    if (
-      previous?.revision === snapshot.revision &&
-      previous.nativePlan === nativePlan
-    ) {
-      return null;
-    }
-    const tasks = nativePlan
-      ? []
-      : await set(
-          tasks$,
-          activityExcerpt(
-            row.message
-              ? projectUserMessage(row.message).agentPrompt.trim()
-              : "",
-          ),
-          snapshot.entries,
-          previous,
-          signal,
-        );
-    return nextCursor(snapshot, nativePlan, last, previous, tasks);
-  },
-);
-
-function nextCursor(
-  { revision }: { revision: string },
-  nativePlan: boolean,
-  last: RunActivityEntries[number],
-  previous: ActivityCursor | undefined,
-  tasks: ActivityCursor["panel"]["tasks"] | null,
-): ActivityCursor {
-  // Never resubmit an unchanged snapshot after a failed inference. Keep
-  // unapplied evidence for the next change. Native plans need no inference.
-  return {
-    revision,
-    nativePlan,
-    applied: nativePlan
-      ? null
-      : tasks
-        ? { sequence: last.sequence, index: last.index }
-        : (previous?.applied ?? null),
-    panel: {
-      tasks: tasks ?? previous?.panel.tasks ?? [],
-      // Preserve the cursor shape for deployed publishers. Live resources
-      // belong to the Guest and never enter task inference.
-      connectors: [],
-      connections: [],
-    },
-  };
 }
 
 interface ActivityOwner {
@@ -257,7 +111,6 @@ export const updateActivity$ = command(
       return null;
     }
 
-    // eslint-disable-next-line api/signal-check-await -- A failed or timed-out inference must clear the saved activity before returning.
     const result = await settleIncludingAbort(
       set(
         generatePlan$,
@@ -266,6 +119,7 @@ export const updateActivity$ = command(
         signal,
       ),
     );
+    signal.throwIfAborted();
     const activity = result.ok ? result.value : null;
     const values = {
       activity: activity ? { ...activity, runId } : null,
@@ -280,8 +134,8 @@ export const updateActivity$ = command(
           .values({ chatThreadId: threadId, userId, orgId, ...values })
           .onConflictDoUpdate({ target: meta.chatThreadId, set: values })
           .returning(fields);
-    // eslint-disable-next-line api/signal-check-await -- Notify other viewers of a committed change even if this publisher disconnected.
     const [changed] = await write;
+    signal.throwIfAborted();
     if (changed && !row.hidden) {
       await publishChatDatabaseSignal(
         { userId, orgId },
@@ -295,7 +149,7 @@ export const updateActivity$ = command(
 
 const generatePlan$ = command(
   async (
-    { set },
+    { get, set },
     owner: ActivityOwner,
     {
       message,
@@ -321,15 +175,23 @@ const generatePlan$ = command(
     if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
       return null;
     }
-    const tasks = await set(
-      tasks$,
-      activityExcerpt(
-        message ? projectUserMessage(message).agentPrompt.trim() : "",
-      ),
-      entries,
-      prior ? { panel: prior.panel, applied: null } : undefined,
+    const key = await get(openRouterKey$);
+    signal.throwIfAborted();
+    if (!key) {
+      return null;
+    }
+    const tasks = await generateActivityTasks(
+      key,
+      {
+        goal: activityExcerpt(
+          message ? projectUserMessage(message).agentPrompt.trim() : "",
+        ),
+        previous: prior?.panel.tasks,
+        events: evidence(entries),
+      },
       signal,
     );
+    signal.throwIfAborted();
     if (!tasks) {
       return null;
     }

@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Diperbarui selama proses ini",
       "computers": "Komputer aktif",
       "connectors": "Konektor yang digunakan",
       "tasks": "Tugas",
@@ -45,7 +44,6 @@
     "peak": "Puncak {{rate}}",
     "plan": {
       "inProgress": "Sedang berlangsung",
-      "partial": "Rencana sebagian",
       "pending": "Menunggu",
       "title": "Rencana"
     },

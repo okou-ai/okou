@@ -622,4 +622,65 @@ class ArtifactZipPreviewUiTest {
             compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
         }
     }
+
+    @Test
+    fun oversizedZipTextEntryShowsTruncatedPreviewWithExportNotice() {
+        val header = "zip-log-header-line\n"
+        val oversizedPayload =
+            (header + "z".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
+        val zipBytes = buildZipBytes(listOf("server.log" to oversizedPayload))
+        val previewLabel =
+            android.text.format.Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
+        val totalLabel =
+            android.text.format.Formatter.formatShortFileSize(
+                compose.activity,
+                oversizedPayload.size.toLong(),
+            )
+
+        mountZipArtifact(zipBytes, title = "logs.zip", downloadAllowed = true) { _, _ ->
+            compose.waitUntilExactlyOneExists(hasText("server.log"), 5_000)
+            compose.onNodeWithText("server.log").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
+            compose
+                .onNodeWithText(
+                    compose.activity.getString(
+                        ArtifactsR.string.artifact_text_truncated_of_total_exportable,
+                        previewLabel,
+                        totalLabel,
+                    ),
+                )
+                .assertIsDisplayed()
+            compose.onNodeWithText("zip-log-header-line", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun previewOnlyOversizedZipTextEntryOmitsExportGuidance() {
+        val header = "zip-log-header-line\n"
+        val oversizedPayload =
+            (header + "z".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
+        val zipBytes = buildZipBytes(listOf("server.log" to oversizedPayload))
+        val previewLabel =
+            android.text.format.Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
+        val totalLabel =
+            android.text.format.Formatter.formatShortFileSize(
+                compose.activity,
+                oversizedPayload.size.toLong(),
+            )
+
+        mountZipArtifact(zipBytes, title = "restricted.zip", downloadAllowed = false) { _, _ ->
+            compose.waitUntilExactlyOneExists(hasText("server.log"), 5_000)
+            compose.onNodeWithText("server.log").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
+            compose
+                .onNodeWithText(
+                    compose.activity.getString(
+                        ArtifactsR.string.artifact_text_truncated_of_total,
+                        previewLabel,
+                        totalLabel,
+                    ),
+                )
+                .assertIsDisplayed()
+        }
+    }
 }

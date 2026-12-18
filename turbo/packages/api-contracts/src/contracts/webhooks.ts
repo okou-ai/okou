@@ -564,7 +564,7 @@ export const webhookCompleteContract = c.router({
       200: object({
         success: boolean(),
         status: zEnum(["completed", "failed"]),
-        provisionalActivity: runActivitySchema.omit({ plan: true }).optional(),
+        provisionalActivity: runActivitySchema.optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,
@@ -1224,7 +1224,7 @@ export const runWebhookContract = c.router({
     body: object({
       runId: uuid(),
       entries: runnerActivityEntriesSchema,
-      provisionalActivity: runActivitySchema.omit({ plan: true }).optional(),
+      provisionalActivity: runActivitySchema.optional(),
     }).strict(),
     responses: {
       200: object({ activity: runActivitySchema.nullable() }),

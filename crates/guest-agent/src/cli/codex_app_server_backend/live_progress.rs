@@ -1,5 +1,5 @@
 //! Live diagnostics only. Never feed child events to the run's event sink.
-use super::super::live_context::{SnapshotPublisher, plan_snapshot};
+use super::super::live_context::SnapshotPublisher;
 use super::ServerNotification;
 use guest_contracts::codex_thread_id::canonical_codex_thread_id;
 use serde_json::{Value, json};
@@ -20,22 +20,6 @@ impl LiveProgress {
         })
     }
 
-    // Called only after the main thread and active turn have passed validation.
-    // Replace the entire plan, including an explicit empty list. Do not copy
-    // explanations or other event fields into the live channel.
-    pub(super) fn replace_plan(&self, event: &Value) {
-        let Some(plan) = event.get("plan").and_then(Value::as_array) else {
-            return;
-        };
-        // A fresh frame resets the CLI's elapsed-time baseline for running agents.
-        let agents = self.agents.snapshot();
-        let plan = plan_snapshot(plan, "step");
-        self.publisher.tx.send_modify(|snapshot| {
-            snapshot["subagents"] = agents;
-            snapshot["plan"] = plan;
-        });
-    }
-
     pub(super) fn observe(&mut self, notification: &ServerNotification, thread: &str, root: &str) {
         if let Some(params) = notification.params.as_ref()
             && self
@@ -43,10 +27,9 @@ impl LiveProgress {
                 .update(&notification.method, params, thread, root)
                 .is_some()
         {
-            let agents = self.agents.snapshot();
             self.publisher
                 .tx
-                .send_modify(|snapshot| snapshot["subagents"] = agents);
+                .send_replace(json!({"subagents": self.agents.snapshot()}));
         }
     }
 }

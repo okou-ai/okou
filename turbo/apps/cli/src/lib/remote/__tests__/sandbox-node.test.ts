@@ -322,14 +322,10 @@ it.for([
       elapsed: 42,
       activity: null,
     };
-    const plan = {
-      steps: [{ step: "Inspect", status: "inProgress" }],
-      truncated: false,
-    };
     input.write(
       JSON.stringify({ subagents: [{ ...agent, status: "running" }] }) + "\n",
     );
-    input.write(JSON.stringify({ subagents: [agent], plan }) + "\n");
+    input.write(JSON.stringify({ subagents: [agent] }) + "\n");
     let enabled = false;
     const frames = new PassThrough({ objectMode: true });
     const writing = context.stream(
@@ -350,16 +346,13 @@ it.for([
       };
       const legacy = await read();
       expect(legacy.subagents).toBeUndefined();
-      expect(legacy.plan).toBeUndefined();
       enabled = true;
       const current = await read();
       expect(current.subagents).toEqual([agent]);
-      expect(current.plan).toBeUndefined();
       expect(
         runDiagnosticsSchema.safeParse({ subagents: current.subagents })
           .success,
       ).toBe(false);
-      expect(runDiagnosticsSchema.safeParse({ plan }).success).toBe(false);
     } finally {
       controller.abort();
       frames.destroy();
@@ -436,7 +429,6 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
     const legacy = await read();
     expect(legacy.context?.runtime).toBe("pi");
     expect(legacy.subagents).toBeUndefined();
-    expect(legacy.plan).toBeUndefined();
 
     enabled = true;
     let live = await read();
@@ -453,7 +445,6 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
         elapsed: expect.any(Number),
       },
     ]);
-    expect(live.plan).toBeUndefined();
     expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
     expect(
       runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
@@ -499,7 +490,7 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
   }
 });
 
-it("streams Antigravity live subagents only to opted-in viewers and rejects malformed plan frames", async ({
+it("streams Antigravity live subagents only to opted-in viewers and rejects malformed context frames", async ({
   onTestFinished,
 }) => {
   const dataDir = await mkdtemp(join(tmpdir(), "agy-agents-context-"));
@@ -564,15 +555,7 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
     window: 4096,
     bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
   };
-  const plan = {
-    steps: [
-      { step: "Inspect", status: "completed" },
-      { step: "Patch", status: "inProgress" },
-    ],
-    truncated: false,
-  };
   input.write(JSON.stringify(frame) + "\n");
-  input.write(JSON.stringify({ plan }) + "\n");
   context.start(controller.signal);
 
   let enabled = false;
@@ -598,7 +581,6 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
     const legacy = await read();
     expect(legacy.context).toEqual(frame);
     expect(legacy.subagents).toBeUndefined();
-    expect(legacy.plan).toBeUndefined();
 
     enabled = true;
     let live = await read();
@@ -615,14 +597,12 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
         elapsed: expect.any(Number),
       },
     ]);
-    expect(live.plan).toBeUndefined();
     expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
     expect(
       runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
     ).toBe(false);
 
-    // Extra fields on a plan frame must still abort the publisher.
-    input.write(JSON.stringify({ plan, explanation: "private" }) + "\n");
+    input.write(JSON.stringify({ ...frame, runtime: "invalid" }) + "\n");
     await expect(writing).rejects.toMatchObject({ name: "AbortError" });
     expect(controller.signal.aborted).toBe(true);
   } finally {
@@ -632,7 +612,7 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
   }
 });
 
-it("submits only the latest raw evidence on subscribe and reconnect, even with native progress", async () => {
+it("submits only the latest raw evidence on subscribe and reconnect", async () => {
   const node = await agentContextFixture();
   vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
   vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
@@ -671,14 +651,6 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
     await node.register();
     const popover = node.connect("S");
     const update = (tokens: number) => {
-      input.write(
-        JSON.stringify({
-          plan: {
-            steps: [{ step: "Native plan", status: "inProgress" }],
-            truncated: false,
-          },
-        }) + "\n",
-      );
       const frame = {
         runtime: "antigravity",
         input: tokens,
@@ -692,7 +664,6 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
     const frame = update(1);
     const initial = await popover.next();
     expect(initial.context).toStrictEqual(frame);
-    expect(initial.plan).toBeUndefined();
     expect(requests).toEqual([]);
     const posted = once(updates, "post");
     const viewer = node.connect("T");
@@ -707,7 +678,6 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
     const nextFrame = await viewer.next();
     expect(nextFrame.context).toEqual(inBetween);
     expect(nextFrame.panel).toBeUndefined();
-    expect(nextFrame.plan).toBeUndefined();
     expect(requests).toHaveLength(1);
     const closed = once(viewer.socket, "close");
     viewer.socket.end();
@@ -730,7 +700,7 @@ it("submits only the latest raw evidence on subscribe and reconnect, even with n
 });
 
 it(
-  "shares one five-second poll and keeps generated tasks out of the diagnostics stream",
+  "shares one five-second poll and reuses the previous tasks on the next update",
   { timeout: 12000 },
   async () => {
     const node = await agentContextFixture();

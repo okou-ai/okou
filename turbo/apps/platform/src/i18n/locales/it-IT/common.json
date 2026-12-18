@@ -33,7 +33,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Aggiornati durante questa esecuzione",
       "computers": "Computer attivi",
       "connectors": "Connettori utilizzati",
       "tasks": "Attività",
@@ -46,7 +45,6 @@
     "peak": "Picco {{rate}}",
     "plan": {
       "inProgress": "In corso",
-      "partial": "Piano parziale",
       "pending": "In attesa",
       "title": "Piano"
     },

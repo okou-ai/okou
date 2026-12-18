@@ -1,0 +1,300 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.core.media.R
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.Extras
+import coil3.ImageLoader
+import coil3.decode.Decoder
+import coil3.fetch.SourceFetchResult
+import coil3.getExtra
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.repeatCount
+import coil3.request.ImageRequest
+import coil3.request.Options
+import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class AnimatedImageFormat {
+    Gif,
+    WebP,
+}
+
+enum class AnimatedImageBadgeKind {
+    Gif,
+    Animated,
+}
+
+private val allowAnimatedImageKey = Extras.Key(default = false)
+
+/**
+ * Opts one Coil request into native animated decoding (GIF / Animated WebP). Requests without this
+ * flag stay on static first-frame `Bitmap` decoding so thumbnail and memory-cache pipelines remain
+ * unaffected.
+ */
+fun ImageRequest.Builder.allowAnimatedImage(enabled: Boolean): ImageRequest.Builder = apply {
+    extras[allowAnimatedImageKey] = enabled
+}
+
+val Options.allowAnimatedImage: Boolean
+    get() = getExtra(allowAnimatedImageKey)
+
+/**
+ * Delegates to [AnimatedImageDecoder.Factory] only when both the host toggle and the request's
+ * [allowAnimatedImage] extra are enabled.
+ */
+class GatedAnimatedImageDecoderFactory(
+    private val enabled: () -> Boolean = { true },
+    private val delegate: Decoder.Factory = AnimatedImageDecoder.Factory(),
+) : Decoder.Factory {
+    override fun create(
+        result: SourceFetchResult,
+        options: Options,
+        imageLoader: ImageLoader,
+    ): Decoder? {
+        if (!enabled() || !options.allowAnimatedImage) return null
+        return delegate.create(result, options, imageLoader)
+    }
+}
+
+fun ImageLoader.Builder.configureAnimatedImageDecoding(
+    enabled: () -> Boolean = { true },
+): ImageLoader.Builder =
+    repeatCount(AnimatedImageDecoder.ENCODED_LOOP_COUNT).components {
+        add(GatedAnimatedImageDecoderFactory(enabled))
+    }
+
+/**
+ * Detects whether [file] is a multi-frame GIF or an Animated WebP (`VP8X` animation bit). Single-
+ * frame GIFs, static WebP files, other formats, and unreadable or malformed files return `null`.
+ */
+fun detectAnimatedImage(file: File): AnimatedImageFormat? =
+    try {
+        if (!file.isFile || !file.canRead()) {
+            null
+        } else {
+            BufferedInputStream(file.inputStream(), 16 * 1024).use(::detectAnimatedImage)
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+fun detectAnimatedImage(stream: InputStream): AnimatedImageFormat? =
+    try {
+        val header = ByteArray(21)
+        val count = readUpTo(stream, header)
+        when {
+            count >= 21 && isWebPHeader(header) ->
+                if (isAnimatedWebPHeader(header)) AnimatedImageFormat.WebP else null
+            count >= 13 && isGifHeader(header) -> {
+                val remainder =
+                    SequenceInputStream(
+                        ByteArrayInputStream(header, 13, count - 13),
+                        stream,
+                    )
+                if (hasMultipleGifFrames(header[10].toInt() and 0xFF, remainder)) {
+                    AnimatedImageFormat.Gif
+                } else {
+                    null
+                }
+            }
+            else -> null
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+fun resolveAnimatedImageBadgeKind(
+    detected: AnimatedImageFormat?,
+    contentType: String? = null,
+    filename: String? = null,
+    isGifSource: Boolean = false,
+): AnimatedImageBadgeKind? {
+    if (detected == null) return null
+    val gif =
+        detected == AnimatedImageFormat.Gif || isGifSource || isGifMediaType(contentType, filename)
+    return if (gif) AnimatedImageBadgeKind.Gif else AnimatedImageBadgeKind.Animated
+}
+
+fun isGifMediaType(contentType: String?, filename: String?): Boolean {
+    val normalizedType = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+    if (normalizedType == "image/gif") return true
+    if (
+        !normalizedType.isNullOrEmpty() &&
+            normalizedType != "application/octet-stream" &&
+            normalizedType != "image/*"
+    ) {
+        return false
+    }
+    val cleanName = filename?.substringBefore('#')?.substringBefore('?')?.trim().orEmpty()
+    return cleanName.substringAfterLast('.', "").lowercase(Locale.ROOT) == "gif"
+}
+
+@StringRes
+fun AnimatedImageBadgeKind.badgeLabelRes(): Int =
+    when (this) {
+        AnimatedImageBadgeKind.Gif -> R.string.artifact_image_gif_badge
+        AnimatedImageBadgeKind.Animated -> R.string.artifact_image_animated_badge
+    }
+
+@StringRes
+fun AnimatedImageBadgeKind.stateDescriptionRes(): Int =
+    when (this) {
+        AnimatedImageBadgeKind.Gif -> R.string.artifact_image_gif_state
+        AnimatedImageBadgeKind.Animated -> R.string.artifact_image_animated_state
+    }
+
+@Composable
+fun rememberLocalAnimatedImageBadge(
+    file: File?,
+    contentType: String? = null,
+    filename: String? = null,
+): AnimatedImageBadgeKind? =
+    if (file == null) {
+        null
+    } else {
+        key(file, contentType, filename) {
+            produceState<AnimatedImageBadgeKind?>(null) {
+                    val detected = withContext(Dispatchers.IO) { detectAnimatedImage(file) }
+                    value = resolveAnimatedImageBadgeKind(detected, contentType, filename)
+                }
+                .value
+        }
+    }
+
+@Composable
+fun AnimatedImageBadge(
+    kind: AnimatedImageBadgeKind,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .background(
+                colors.secondaryContainer.copy(alpha = 0.92f),
+                RoundedCornerShape(4.dp),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(kind.badgeLabelRes()),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSecondaryContainer,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun isWebPHeader(header: ByteArray): Boolean =
+    header[0] == 'R'.code.toByte() &&
+        header[1] == 'I'.code.toByte() &&
+        header[2] == 'F'.code.toByte() &&
+        header[3] == 'F'.code.toByte() &&
+        header[8] == 'W'.code.toByte() &&
+        header[9] == 'E'.code.toByte() &&
+        header[10] == 'B'.code.toByte() &&
+        header[11] == 'P'.code.toByte()
+
+private fun isAnimatedWebPHeader(header: ByteArray): Boolean =
+    header[12] == 'V'.code.toByte() &&
+        header[13] == 'P'.code.toByte() &&
+        header[14] == '8'.code.toByte() &&
+        header[15] == 'X'.code.toByte() &&
+        (header[20].toInt() and 0x02) != 0
+
+private fun isGifHeader(header: ByteArray): Boolean =
+    header[0] == 'G'.code.toByte() &&
+        header[1] == 'I'.code.toByte() &&
+        header[2] == 'F'.code.toByte() &&
+        header[3] == '8'.code.toByte() &&
+        (header[4] == '7'.code.toByte() || header[4] == '9'.code.toByte()) &&
+        header[5] == 'a'.code.toByte()
+
+private fun hasMultipleGifFrames(lsdPacked: Int, body: InputStream): Boolean {
+    val scratch = ByteArray(4096)
+    if ((lsdPacked and 0x80) != 0) {
+        val gctBytes = 3L * (1 shl ((lsdPacked and 0x07) + 1))
+        if (!skipExact(body, gctBytes, scratch)) return false
+    }
+    val descriptor = ByteArray(9)
+    var frames = 0
+    while (true) {
+        when (body.read()) {
+            -1,
+            0x3B -> return false
+            0x00 -> continue
+            0x2C -> {
+                frames++
+                if (frames >= 2) return true
+                if (readUpTo(body, descriptor) < descriptor.size) return false
+                val imagePacked = descriptor[8].toInt() and 0xFF
+                if ((imagePacked and 0x80) != 0) {
+                    val lctBytes = 3L * (1 shl ((imagePacked and 0x07) + 1))
+                    if (!skipExact(body, lctBytes, scratch)) return false
+                }
+                if (body.read() < 0) return false
+                if (!skipGifSubBlocks(body, scratch)) return false
+            }
+            0x21 -> {
+                if (body.read() < 0) return false
+                if (!skipGifSubBlocks(body, scratch)) return false
+            }
+            else -> return false
+        }
+    }
+}
+
+private fun skipGifSubBlocks(input: InputStream, scratch: ByteArray): Boolean {
+    while (true) {
+        val blockSize = input.read()
+        if (blockSize < 0) return false
+        if (blockSize == 0) return true
+        if (!skipExact(input, blockSize.toLong(), scratch)) return false
+    }
+}
+
+private fun readUpTo(input: InputStream, buffer: ByteArray): Int {
+    var total = 0
+    while (total < buffer.size) {
+        val read = input.read(buffer, total, buffer.size - total)
+        if (read < 0) break
+        total += read
+    }
+    return total
+}
+
+private fun skipExact(input: InputStream, count: Long, scratch: ByteArray): Boolean {
+    var remaining = count
+    while (remaining > 0L) {
+        val toRead = minOf(remaining, scratch.size.toLong()).toInt()
+        val read = input.read(scratch, 0, toRead)
+        if (read < 0) return false
+        remaining -= read
+    }
+    return true
+}
