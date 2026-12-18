@@ -28,19 +28,20 @@ class WarmedNativeRuntimeLoaderTest {
         val workers = Executors.newFixedThreadPool(workerCount)
         val start = CyclicBarrier(workerCount)
         try {
-            val tasks = List(workerCount) {
-                workers.submit {
-                    start.await(5, TimeUnit.SECONDS)
-                    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                    try {
-                        val buffer = IntBuffer.allocate(1)
-                        bitmap.copyPixelsToBuffer(buffer)
-                        assertEquals(1, buffer.position())
-                    } finally {
-                        bitmap.recycle()
+            val tasks =
+                List(workerCount) {
+                    workers.submit {
+                        start.await(5, TimeUnit.SECONDS)
+                        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                        try {
+                            val buffer = IntBuffer.allocate(1)
+                            bitmap.copyPixelsToBuffer(buffer)
+                            assertEquals(1, buffer.position())
+                        } finally {
+                            bitmap.recycle()
+                        }
                     }
                 }
-            }
             tasks.forEach { it.get(5, TimeUnit.SECONDS) }
         } finally {
             workers.shutdownNow()
