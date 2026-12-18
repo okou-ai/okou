@@ -401,7 +401,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             assertEquals(1, reads.get())
 
             settings.showConversation(false)
-            settings.visible(SettingsDestination.EffectiveFeatureSwitches)
+            settings.visible(SettingsDestination.FeatureSwitches)
             settings.featureSwitches.show()
             settings.featureSwitches.state.first { it.catalog.value != null }
             settings.featureSwitches.toggle("mailBatchSend", false)
