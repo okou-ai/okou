@@ -145,11 +145,13 @@ function workflowComposerHasContent(editor: Editor): boolean {
 function WorkflowComposerPlaceholder({
   composer,
   followup,
+  optionsFeedbackPlaceholder,
   showDefaultPlaceholder,
   acceptFollowup,
 }: {
   composer: ComposerSignals;
   followup: string;
+  optionsFeedbackPlaceholder: string;
   showDefaultPlaceholder: boolean;
   acceptFollowup: () => boolean;
 }) {
@@ -164,18 +166,26 @@ function WorkflowComposerPlaceholder({
   const hasTemplateAttachment = useGet(
     composer.template.hasTemplateAttachment$,
   );
-  if (hasInput || hasEditorContent || (!followup && !showDefaultPlaceholder)) {
+  if (
+    hasInput ||
+    hasEditorContent ||
+    (!optionsFeedbackPlaceholder && !followup && !showDefaultPlaceholder)
+  ) {
     return null;
   }
   return (
     <div
       className={cn(
         "pointer-events-none absolute right-0 left-0 z-10 px-4 text-[0.9375rem] leading-6 text-muted-foreground/80",
-        followup && "flex items-baseline gap-2",
+        !optionsFeedbackPlaceholder && followup && "flex items-baseline gap-2",
         hasTemplateAttachment ? "top-[54px]" : "top-0 pt-4",
       )}
     >
-      {followup ? (
+      {optionsFeedbackPlaceholder ? (
+        <span aria-hidden="true" className="block truncate">
+          {optionsFeedbackPlaceholder}
+        </span>
+      ) : followup ? (
         <>
           <span aria-hidden="true" className="min-w-0 truncate">
             {followup}
@@ -1094,8 +1104,14 @@ function useFollowupPlaceholder(
   showDefaultPlaceholder: boolean,
 ) {
   const { t } = useTranslation();
+  const optionsFeedback = useGet(composer.optionsFeedback.context$);
+  const optionsFeedbackPlaceholder = optionsFeedback
+    ? t(($) => {
+        return $.chat.options.feedbackPlaceholder;
+      })
+    : "";
   const source = useRecommendedFollowupSource(composer.followup);
-  const followupItem = source?.followups[0];
+  const followupItem = optionsFeedback ? undefined : source?.followups[0];
   const followup = followupItem?.prompt ?? "";
   const hasInput = useGet(composer.editor.hasInput$);
   const insertText = useSet(composer.editor.insertText$);
@@ -1128,13 +1144,15 @@ function useFollowupPlaceholder(
     return acceptFollowupWithMethod("button");
   };
   const displayPlaceholder =
+    optionsFeedbackPlaceholder ||
     followup ||
     (showDefaultPlaceholder
       ? t(($) => {
           return $.chat.composer.emptyPrompt;
         })
       : "");
-  const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;
+  const tabEnabled =
+    !optionsFeedback && Boolean(followup) && !hasInput && !sessionActive;
   const tabKey = tabEnabled ? (source?.eventId ?? "") : "";
   const placeholderRef = (element: HTMLDivElement | null) => {
     if (!element) {
@@ -1143,6 +1161,7 @@ function useFollowupPlaceholder(
     if (
       composer.threadId &&
       source &&
+      !optionsFeedback &&
       !hasInput &&
       !workflowComposerHasContent(editor)
     ) {
@@ -1186,7 +1205,12 @@ function useFollowupPlaceholder(
       },
     });
   };
-  return { followup, placeholderRef, acceptFollowup };
+  return {
+    followup,
+    optionsFeedbackPlaceholder,
+    placeholderRef,
+    acceptFollowup,
+  };
 }
 
 /**
@@ -1206,11 +1230,12 @@ function ComposerSuggestionMenu({
 }) {
   const sessionActive = useGet(composer.suggestion.sessionActive$);
   const showDefaultPlaceholder = !composer.editor.forwardComposer;
-  const { followup, placeholderRef, acceptFollowup } = useFollowupPlaceholder(
-    composer,
-    sessionActive,
-    showDefaultPlaceholder,
-  );
+  const {
+    followup,
+    optionsFeedbackPlaceholder,
+    placeholderRef,
+    acceptFollowup,
+  } = useFollowupPlaceholder(composer, sessionActive, showDefaultPlaceholder);
   const selectedTask = useGet(composer.taskChips.task$);
   const selectTask = useSet(composer.taskChips.selectTask$);
   const onKeyDown = useComposerKeyboard(composer, actions);
@@ -1243,6 +1268,7 @@ function ComposerSuggestionMenu({
         <WorkflowComposerPlaceholder
           composer={composer}
           followup={followup}
+          optionsFeedbackPlaceholder={optionsFeedbackPlaceholder}
           showDefaultPlaceholder={showDefaultPlaceholder}
           acceptFollowup={acceptFollowup}
         />

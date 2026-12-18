@@ -2207,6 +2207,13 @@
       "voice": "语音消息"
     },
     "newChat": "新建聊天",
+    "options": {
+      "clearFeedbackContext": "移除反馈上下文",
+      "confirmed": "已确认选择",
+      "feedbackPlaceholder": "告诉我需要修改什么...",
+      "loadFailed": "无法加载此请求。",
+      "submitFailed": "无法提交你的选择，请重试。"
+    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",

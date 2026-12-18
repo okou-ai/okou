@@ -3815,6 +3815,45 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
   );
 }
 
+function ComposerOptionsFeedbackBar({ signals }: { signals: ComposerSignals }) {
+  const { t } = useTranslation();
+  const context = useGet(signals.optionsFeedback.context$);
+  const clear = useSet(signals.optionsFeedback.clear$);
+
+  if (!context) {
+    return null;
+  }
+
+  return (
+    <div className="px-4 pt-3">
+      <div
+        data-testid="composer-options-feedback-chip"
+        className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1 text-xs text-foreground"
+      >
+        <span className="truncate font-medium">{context.title}</span>
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+          ·
+        </span>
+        <span className="truncate text-muted-foreground">
+          {context.optionLabel}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            clear();
+          }}
+          aria-label={t(($) => {
+            return $.chat.options.clearFeedbackContext;
+          })}
+          className="ml-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X className="size-3" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
@@ -4318,6 +4357,7 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
+          <ComposerOptionsFeedbackBar signals={signals} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

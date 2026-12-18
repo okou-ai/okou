@@ -82,6 +82,7 @@ type MarkdownAnchorProps = ComponentPropsWithRef<"a"> & MarkdownNodeProp;
 type MarkdownImageProps = ComponentPropsWithoutRef<"img"> & MarkdownNodeProp;
 type MarkdownVideoProps = ComponentPropsWithoutRef<"video"> & MarkdownNodeProp;
 type MarkdownSpanProps = ComponentPropsWithoutRef<"span"> & MarkdownNodeProp;
+type MarkdownMarkProps = ComponentPropsWithoutRef<"mark"> & MarkdownNodeProp;
 type MarkdownTimeProps = ComponentPropsWithoutRef<"time"> & MarkdownNodeProp;
 type MarkdownDivProps = ComponentPropsWithoutRef<"div"> & {
   node?: Element;
@@ -878,6 +879,22 @@ function MarkdownSpanRenderer(props: MarkdownSpanProps) {
   return <span {...omitMarkdownNodeProp(rest)}>{children}</span>;
 }
 
+function MarkdownMarkRenderer(props: MarkdownMarkProps) {
+  const templateVariable = props.node?.data?.templateVariable;
+  if (typeof templateVariable === "string") {
+    return (
+      <mark
+        data-slot="template-variable"
+        className="rounded-md bg-amber-100/90 px-1.5 py-0.5 font-medium text-amber-950 dark:bg-amber-500/20 dark:text-amber-200"
+      >
+        {templateVariable}
+      </mark>
+    );
+  }
+  const { children, ...rest } = props;
+  return <mark {...omitMarkdownNodeProp(rest)}>{children}</mark>;
+}
+
 const markdownDateTimeSchema = iso.datetime({ offset: true });
 
 function MarkdownTimeRenderer({
@@ -956,6 +973,7 @@ const PLAIN_MARKDOWN_COMPONENTS = {
   a: PlainLinkRenderer,
   img: PlainImageRenderer,
   span: MarkdownSpanRenderer,
+  mark: MarkdownMarkRenderer,
   time: MarkdownTimeRenderer,
   div: MarkdownDivRenderer,
 } as const;
@@ -968,6 +986,7 @@ const MEDIA_MARKDOWN_COMPONENTS = {
   img: MediaImageRenderer,
   video: MediaVideoRenderer,
   span: MarkdownSpanRenderer,
+  mark: MarkdownMarkRenderer,
   time: MarkdownTimeRenderer,
   div: MarkdownDivRenderer,
 } as const;

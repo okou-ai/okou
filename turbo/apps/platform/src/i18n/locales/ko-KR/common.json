@@ -2207,6 +2207,13 @@
       "voice": "음성 메시지"
     },
     "newChat": "새 채팅",
+    "options": {
+      "clearFeedbackContext": "피드백 컨텍스트 제거",
+      "confirmed": "선택이 확인되었습니다",
+      "feedbackPlaceholder": "수정할 내용을 알려주세요...",
+      "loadFailed": "이 요청을 불러올 수 없습니다.",
+      "submitFailed": "선택을 제출할 수 없습니다. 다시 시도해 주세요."
+    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",

@@ -2259,6 +2259,13 @@
       "voice": "Messaggio vocale"
     },
     "newChat": "Nuova chat",
+    "options": {
+      "clearFeedbackContext": "Rimuovi contesto del feedback",
+      "confirmed": "Selezione confermata",
+      "feedbackPlaceholder": "Dimmi cosa cambiare...",
+      "loadFailed": "Impossibile caricare questa richiesta.",
+      "submitFailed": "Impossibile inviare la selezione. Riprova."
+    },
     "origins": {
       "agentphone": "iMessage",
       "discord": "Discord",
