@@ -172,13 +172,20 @@ function isClosedFence(raw: string): boolean {
   return closing?.startsWith(opening) ?? false;
 }
 
+const HTML_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+]);
+
 function escapeRawHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  let escaped = "";
+  for (const char of value) {
+    escaped += HTML_ENTITIES.get(char) ?? char;
+  }
+  return escaped;
 }
 
 function createMarkedRenderer(
