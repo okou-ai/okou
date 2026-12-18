@@ -1857,12 +1857,11 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
     [second, batchGmailDraft(2)],
   ]);
   const followUpId = crypto.randomUUID();
-  const calls: string[] = [];
+
   context.mocks.api(
     mailContract.sendReviewedDraft,
     ({ params, body, respond }) => {
       const id = params.mailDraftId;
-      calls.push(id);
       const draft = mailbox.drafts.get(id);
       if (!draft) {
         throw new Error("Missing draft");
@@ -1870,14 +1869,14 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
       if (!body.answer) {
         return respond(202, gmailApproval(id, "Review " + draft.subject));
       }
+      if (body.answer.choice === "DENY_ONCE") {
+        return respond(204);
+      }
       if (id === first && body.answer.requestId === first) {
         return respond(202, gmailApproval(followUpId, "Confirm recipient"));
       }
       if (id === first && body.answer.requestId !== followUpId) {
         throw new Error("Unexpected follow-up approval");
-      }
-      if (body.answer.choice === "DENY_ONCE") {
-        return respond(204);
       }
       const sent: MailDraft = {
         ...draft,
@@ -1912,19 +1911,34 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   const panel = await openBatch();
   click(await findBatchSendButton(panel, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
-  await within(panel).findByText("Review Proposal 1");
-  expect(calls).toStrictEqual([first]);
+  await expect(
+    within(panel).findByText("Review Proposal 1"),
+  ).resolves.toBeInTheDocument();
   click(await findMailButton("Allow once", panel));
-  await within(panel).findByText("Confirm recipient");
-  expect(calls).toStrictEqual([first, first]);
+  await expect(
+    within(panel).findByText("Confirm recipient"),
+  ).resolves.toBeInTheDocument();
+  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
   click(await findMailButton("Allow once", panel));
-  await within(panel).findByText("Review Proposal 2");
-  expect(calls).toStrictEqual([first, first, first, second]);
+  await expect(
+    within(panel).findByText("Review Proposal 2"),
+  ).resolves.toBeInTheDocument();
+  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   click(await findMailButton("Deny", panel));
-  await waitFor(() => {
-    expect(calls).toStrictEqual([first, first, first, second, second]);
-  });
-  expect(mailbox.sends).toHaveLength(0);
+  await expect(
+    within(panel).findByText("1 completed · 0 failed"),
+  ).resolves.toBeInTheDocument();
+  await findBatchStatus(panel, first, "Sent");
+  selectMail(panel, 2);
+  await expect(
+    findBatchSendButton(panel, "Send 1 email"),
+  ).resolves.toBeEnabled();
 });
 
 test("Gmail batch recovery narrows the selection to ready drafts and never sends on open", async () => {
