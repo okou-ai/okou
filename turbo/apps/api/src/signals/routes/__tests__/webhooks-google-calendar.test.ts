@@ -30,8 +30,6 @@ import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { webhooksGoogleWorkspaceEventsRoutes } from "../webhooks-google-workspace-events";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { installHomeBackupDeleteHttp } from "./helpers/home-backup-storage-http";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -213,7 +211,6 @@ async function setupCalendarAutomation(
     actor,
     provider,
     automationId: created.body.id,
-    threadId: created.body.chatThreadId,
     automations,
     authenticate() {
       mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
@@ -255,32 +252,6 @@ async function setupDisabledAfterFailedStop() {
 }
 
 describe("POST /api/webhooks/google-calendar", () => {
-  it("requests Home deletion without waiting for Calendar to release the deleted Thread's watch", async () => {
-    const { actor, threadId, provider } = await setupCalendarAutomation();
-    if (!threadId || !actor.orgId) {
-      throw new Error(
-        "Expected a workflow Thread in the member's organization",
-      );
-    }
-    provider.stopStatus = 503;
-    const expectedKey = `home-backups/${actor.orgId}/${actor.userId}/${threadId}.tar.zst`;
-    const requestedBeforeStop: string[] = [];
-    installHomeBackupDeleteHttp(context, {
-      expectedKey,
-      onDelete(keys) {
-        if (provider.stopTokens.length === 0) {
-          requestedBeforeStop.push(...keys);
-        }
-      },
-    });
-
-    await createChatFilesBddApi(context).deleteThread(actor, threadId);
-    await flushWaitUntilForTest();
-    expect(provider.stopTokens).toHaveLength(1);
-    expect(requestedBeforeStop).toContain(expectedKey);
-    await accept(notify(provider.channel()), [401]);
-  });
-
   it("webhooks-google-calendar-017 acknowledges updated and cancelled events without dispatching", async () => {
     const existing = {
       id: `event-${randomUUID()}`,

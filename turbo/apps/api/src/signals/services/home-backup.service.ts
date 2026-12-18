@@ -6,7 +6,6 @@ import { command } from "ccstate";
 import { env } from "../../lib/env";
 import { notFound } from "../../lib/error";
 import {
-  deleteS3Objects,
   generatePresignedPutUrl,
   s3MetadataHeaders,
   s3ObjectHead,
@@ -23,24 +22,11 @@ const CONTENT_TYPE = "application/zstd";
 const unavailable = notFound("Home backup unavailable");
 const exists = { status: 200, body: { action: "exists" } } as const;
 
-type BackupOwner = Pick<HomeBackupTarget, "userId" | "orgId" | "threadId">;
-
-function homeKey(owner: BackupOwner) {
-  return `home-backups/${owner.orgId}/${owner.userId}/${owner.threadId.toLowerCase()}.tar.zst`;
+// DB cascade revokes new grants on Thread deletion; R2 lifecycle expires
+// orphaned objects and recreated Threads overwrite them via If-Match.
+function homeKey(target: HomeBackupTarget) {
+  return `home-backups/${target.orgId}/${target.userId}/${target.threadId.toLowerCase()}.tar.zst`;
 }
-
-// Only Thread deletion removes the shared key. R2 lifecycle expires leftovers.
-export const deleteThreadHomeBackup$ = command(
-  async ({ get }, owner: BackupOwner, signal: AbortSignal) => {
-    await get(
-      deleteS3Objects(
-        env("R2_USER_STORAGES_BUCKET_NAME"),
-        [homeKey(owner)],
-        signal,
-      ),
-    );
-  },
-);
 
 type Upload = Extract<HomeBackupRequest, { action: "upload" }>;
 

@@ -13,17 +13,12 @@ import {
 } from "../external/realtime";
 import { notFound, badRequestMessage } from "../../lib/error";
 import { logger } from "../../lib/log";
-import { cancelRun$ } from "../services/agent-run-cancellation.service";
-import type { CancelRunResult } from "../services/agent-run-terminal-transition.service";
-import { reconcileAutomationEventWatches$ } from "../services/automation-event-watch-lifecycle.service";
-import { deleteChatThreadDraft$ } from "../services/chat-thread-draft-write.service";
 import { deleteChatThread$ } from "../services/chat-thread.service";
 import { reconcileBrowsers$ } from "../services/browser-reconcile.service";
 import { cleanupBrowserScreenshots$ } from "../services/browser-screenshot-cleanup.service";
-import { deleteThreadHomeBackup$ } from "../services/home-backup.service";
 import { dispatchCancelSideEffects$ } from "../services/run-cancel.service";
 import { publishBrowserInvalidationsForRuns } from "../services/remote-runtime-wakeup.service";
-import { settle, settleIncludingAbort, tapError } from "../utils";
+import { tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
 const L = logger("ChatThreadDelete");
@@ -42,7 +37,16 @@ interface DeleteThreadArgs {
 /** Once admitted, deletion owns its finite post-commit cleanup. */
 const deleteAndCleanUp$ = command(
   async ({ set }, args: DeleteThreadArgs, signal: AbortSignal) => {
-    const result = await set(deleteChatThread$, args, signal);
+    const result = await set(
+      deleteChatThread$,
+      {
+        threadId: args.threadId,
+        userId: args.userId,
+        orgId: args.orgId,
+        eventId: args.eventId,
+      },
+      signal,
+    );
     signal.throwIfAborted();
 
     if (result === "conflict") {
@@ -52,46 +56,13 @@ const deleteAndCleanUp$ = command(
       return chatThreadNotFound();
     }
 
-    // Once deletion commits, a retry will see 404. Register the purge before
-    // any independent cleanup can fail or block on a provider.
     waitUntil(
-      (async () => {
-        const purged = await settleIncludingAbort(
-          set(deleteThreadHomeBackup$, args, AbortSignal.timeout(30_000)),
-        );
-        if (!purged.ok) {
-          L.error("Home backup purge failed", {
-            threadId: args.threadId,
-            error: purged.error,
-          });
-        }
-      })(),
+      set(synchronizeUserPushBadge$, args.userId, new AbortController().signal),
     );
 
-    // Drafts have no foreign key. Surface a draft failure only after the
-    // detached Runs have received their cancellation requests.
-    const draft = await settle(
-      set(deleteChatThreadDraft$, args.threadId, signal),
-      signal,
-    );
-    const cancelledRuns: CancelRunResult[] = [];
-    for (const run of result.activeRuns) {
-      const cancelled = await set(
-        cancelRun$,
-        {
-          runId: run.runId,
-          userId: args.userId,
-          orgId: run.orgId,
-          runnerCancellationMode: "hard",
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      // A Run can finish between the deletion and cancellation statements.
-      if (!("alreadyCancelled" in cancelled)) {
-        continue;
-      }
-      cancelledRuns.push(cancelled);
+    // Dispatch post-cancel side effects (runner halt, queue drain, credit
+    // reconciliation) for every run we stopped while tearing down the thread.
+    for (const cancelled of result.cancelledRuns) {
       const backgroundSignal = new AbortController().signal;
       waitUntil(
         tapError(
@@ -106,22 +77,9 @@ const deleteAndCleanUp$ = command(
       );
     }
 
-    if (!draft.ok) {
-      throw draft.error;
-    }
-    await set(
-      reconcileAutomationEventWatches$,
-      { automations: result.disabledAutomations },
-      signal,
-    );
-    signal.throwIfAborted();
-    waitUntil(
-      set(synchronizeUserPushBadge$, args.userId, new AbortController().signal),
-    );
-
     // The deleted thread no longer identifies the cancelled Runs in live discovery.
     await publishBrowserInvalidationsForRuns(
-      cancelledRuns.filter((run) => {
+      result.cancelledRuns.filter((run) => {
         return (
           run.runnerCancellationChanged &&
           (run.alreadyCancelled || run.previousStatus === "running")

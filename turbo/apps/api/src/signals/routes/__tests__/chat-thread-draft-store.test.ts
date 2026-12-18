@@ -11,7 +11,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { installHomeBackupDeleteHttp } from "./helpers/home-backup-storage-http";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -212,9 +211,6 @@ describe("thread drafts", () => {
     );
     await expect(draftThreadIds(owner)).resolves.toContain(threadId);
 
-    installHomeBackupDeleteHttp(context, {
-      expectedKey: `home-backups/${owner.orgId}/${owner.userId}/${threadId}.tar.zst`,
-    });
     await accept(
       threadsClient(owner)(chatThreadByIdContract).delete({
         headers: sessionHeaders,

@@ -25,10 +25,6 @@ import {
   requireOrgId,
   type EntitledChatActor,
 } from "./helpers/chat-events-fixture";
-import {
-  installHomeBackupDeleteHttp,
-  r2UserStoragesOrigin,
-} from "./helpers/home-backup-storage-http";
 import { publicRunOwner } from "./helpers/public-run-owner";
 
 const context = testContext();
@@ -92,12 +88,11 @@ function headResponse(object: {
 
 function homeStorage(key: string) {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-  const origin = r2UserStoragesOrigin();
+  const origin = `https://${bucket}.${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
   const objectUrl = `${origin}/${key}`;
   const signedPuts = new Map<string, PutObjectCommand["input"]>();
   const downloads: GetObjectCommand["input"][] = [];
   const puts: RecordedPut[] = [];
-  const deletedKeys: string[] = [];
   const headOverrides: (() => Response)[] = [];
   let stored: StoredBackup | undefined;
 
@@ -137,6 +132,7 @@ function homeStorage(key: string) {
     },
   );
 
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
   server.use(
     http.head(objectUrl, () => {
       const override = headOverrides.shift();
@@ -149,18 +145,10 @@ function homeStorage(key: string) {
       return headResponse(stored);
     }),
   );
-  installHomeBackupDeleteHttp(context, {
-    expectedKey: key,
-    onDelete(keys) {
-      deletedKeys.push(...keys);
-      stored = undefined;
-    },
-  });
 
   return {
     puts,
     downloads,
-    deletedKeys,
     current: () => {
       return stored;
     },
@@ -688,7 +676,6 @@ describe("Runner Home backups", () => {
       });
       // Replaying the earlier grant cannot overwrite the newer backup.
       expect(first.put().status).toBe(412);
-      expect(home.storage.deletedKeys).toStrictEqual([]);
     },
   );
 
@@ -757,21 +744,19 @@ describe("Runner Home backups", () => {
       await accept(access(read), [404]);
       await accept(access(home.uploadRequest), [404]);
       expect(home.storage.downloads).toHaveLength(1);
-      expect(home.storage.deletedKeys).toStrictEqual([home.key]);
-      expect(home.storage.current()).toBeUndefined();
+      // Thread deletion revokes grants immediately; R2 lifecycle expires the private object.
+      expect(home.storage.current()?.ETag).toBe(head?.ETag);
     },
   );
 
   it(
-    "a recreated Thread cannot read a late backup and replaces it via If-Match",
+    "a recreated Thread cannot read a deleted Thread's backup and replaces it via If-Match",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const home = await completedHome(entitled);
-      const late = await home.requestUpload();
+      const previous = await home.requestUpload();
+      expect(previous.put().status).toBe(200);
       await home.remove();
-      // A previously issued 60s PUT can still finish after deletion; Scheme C
-      // accepts this residual object and relies on read checks + R2 lifecycle.
-      expect(late.put().status).toBe(200);
       const stale = home.storage.current();
       expect(stale?.Metadata["source-run-id"]).toBe(home.producer.sourceRunId);
 
@@ -795,31 +780,4 @@ describe("Runner Home backups", () => {
       expect(restored.body).toMatchObject({ metadata: { sourceRunId: runId } });
     },
   );
-
-  it("completes Thread deletion and settles background cleanup when R2 purge reports an error", async () => {
-    const orgId = requireOrgId(entitled.actor);
-    const created = await chat.chat.createThread(entitled.actor, {
-      title: "Delete despite R2 error",
-    });
-    const expectedKey = `home-backups/${orgId}/${entitled.actor.userId}/${created.id}.tar.zst`;
-    const deleteBodies: string[] = [];
-    context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
-    server.use(
-      http.post(`${r2UserStoragesOrigin()}/`, async ({ request }) => {
-        if (!new URL(request.url).searchParams.has("delete")) {
-          return;
-        }
-        const body = await request.text();
-        deleteBodies.push(body);
-        return HttpResponse.xml(
-          `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Error><Key>${expectedKey}</Key><Code>InternalError</Code><Message>R2 unavailable</Message></Error></DeleteResult>`,
-        );
-      }),
-    );
-
-    await chat.chat.deleteThread(entitled.actor, created.id);
-    await flushWaitUntilForTest();
-    expect(deleteBodies).toHaveLength(1);
-    expect(deleteBodies[0]).toContain(expectedKey);
-  });
 });
