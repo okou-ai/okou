@@ -28,17 +28,31 @@ const HASH_VSOCK_PATH: &str = "/vsock";
 ///   "Invalid API key" but still loads the complete module graph. The claude
 ///   binary is a Bun-compiled executable (not Node.js), so
 ///   `NODE_COMPILE_CACHE` has no effect.
-/// - `codex --help`: npm `@openai/codex` uses a Node.js launcher to run the
-///   native Rust CLI. The help command runs without credentials and exits
-///   before the VM is paused, so no live CLI process or reusable process-local
-///   V8 JIT state is preserved. It may warm the guest's file/page cache for
-///   files read during startup; any startup benefit requires measurement.
-///   Each warmup is wrapped in its own
-///   `(... || true)` sub-shell so a failure on one framework does not block
-///   the other from warming.
+/// - `codex ... app-server --listen stdio://`: npm `@openai/codex` uses a
+///   Node.js launcher to run the native Rust CLI. Starting `app-server` with
+///   updates, analytics, plugins, apps, and goals disabled and immediate stdin
+///   EOF (`</dev/null`) initializes the `app-server` runtime pages without
+///   credentials or spawning background plugin `git` syncs, then exits cleanly
+///   before the VM is paused.
+/// - `okou __agent-loop --help`: loads the installed Pi command's Node/ESM
+///   module graph without Run configuration or starting an Agent session, then
+///   exits before capture.
+/// - `AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp --disable-telemetry --include-default-customizations=false`:
+///   enters the Antigravity ACP server startup path with auto-update,
+///   telemetry, and default customizations disabled, observes immediate stdin
+///   EOF (`</dev/null`), and exits cleanly before capture.
+///
+/// All warmups exit before VM pause, so restored VMs retain warmed guest
+/// file/page cache rather than live CLI processes or process-local JIT state.
+/// Each warmup redirects stdin from `/dev/null` and output to `/dev/null` so
+/// stdio servers exit deterministically and capture output stays bounded, and
+/// runs in its own `(... || true)` sub-shell so a missing binary or failure on
+/// one framework does not block the others from warming.
 pub const PREWARM_SCRIPT: &str = "\
-    (claude --print --verbose --output-format stream-json hi 2>/dev/null || true); \
-    (codex --help >/dev/null 2>&1 || true)";
+    (claude --print --verbose --output-format stream-json hi </dev/null >/dev/null 2>&1 || true); \
+    (codex -c check_for_update_on_startup=false -c analytics.enabled=false -c features.plugins=false -c features.apps=false -c features.goals=false app-server --listen stdio:// </dev/null >/dev/null 2>&1 || true); \
+    (okou __agent-loop --help </dev/null >/dev/null 2>&1 || true); \
+    (AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp --disable-telemetry --include-default-customizations=false </dev/null >/dev/null 2>&1 || true)";
 
 /// Invariant configuration shared by all sandboxes.
 ///
