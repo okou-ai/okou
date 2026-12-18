@@ -467,7 +467,7 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
         HomeSnapshotError::Archive(HomeArchiveError::SourceRunMismatch { .. })
     ));
 
-    // Destination cache must not expose any partial Home or temp files after failed import.
+    // Destination cache must not create an entry directory or expose any partial Home after failed import.
     let dest_key = dest_fixture
         .cache
         .scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
@@ -476,10 +476,10 @@ async fn cache_export_import_round_trip_and_failed_import_leaves_no_partial_home
         .entry_paths(&dest_key)
         .entry_dir()
         .to_path_buf();
-    assert_eq!(
-        fs::read_dir(&dest_entry_dir).unwrap().count(),
-        0,
-        "failed import must leave zero partial files in cache entry dir"
+    assert!(
+        !dest_entry_dir.exists(),
+        "failed import must not create cache entry dir {}",
+        dest_entry_dir.display()
     );
     let miss_lease = dest_fixture
         .cache

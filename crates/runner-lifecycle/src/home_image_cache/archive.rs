@@ -261,8 +261,14 @@ impl HomeImageCache {
                 return Err(HomeSnapshotError::NotFound);
             }
             Err(err) => {
-                // Check whether failure was caused by an incompatible formatVersion for clear reporting.
-                if let Ok(raw_bytes) = tokio::fs::read(&metadata_path).await
+                // Check whether failure was caused by an incompatible formatVersion using the
+                // same bounded, no-follow state-file reader (never follow symlinks or read unbounded bytes).
+                if let Ok(raw_bytes) = runner_host::state_file::read_to_bytes_required(
+                    &metadata_path,
+                    runner_host::state_file::HOME_METADATA_MAX_BYTES,
+                    runner_host::state_file::OwnerCheck::None,
+                )
+                .await
                     && let Ok(raw_val) = serde_json::from_slice::<serde_json::Value>(&raw_bytes)
                     && let Some(ver) = raw_val.get("formatVersion").and_then(|v| v.as_u64())
                     && ver != u64::from(CACHE_FORMAT_VERSION)
@@ -392,7 +398,6 @@ impl HomeImageCache {
             &target.reuse_key,
             target.image_size_bytes,
         );
-        self.ensure_home_cache_entry_dir(&cache_key).await?;
         let paths = self.entry_paths(&cache_key);
 
         // Stage, validate, and build the fresh ext4 image offline inside `import_request.scratch_dir`
@@ -439,6 +444,7 @@ impl HomeImageCache {
                 TryLock::Acquired(guard) => guard,
                 TryLock::Busy => return Err(HomeSnapshotError::EntryBusy),
             };
+        self.ensure_home_cache_entry_dir(&cache_key).await?;
 
         let source_run_id = header.source_run_id;
         let generation = source_run_id.to_string();
@@ -540,14 +546,28 @@ impl HomeImageCache {
         };
         let metadata_bytes = Self::serialize_metadata(&metadata)?;
         let mut metadata_pin = None;
-        self.write_metadata_bytes_with_progress(
-            &cache_key,
-            source_run_id,
-            &metadata,
-            &metadata_bytes,
-            &mut metadata_pin,
-        )
-        .await?;
+        if let Err(error) = self
+            .write_metadata_bytes_with_progress(
+                &cache_key,
+                source_run_id,
+                &metadata,
+                &metadata_bytes,
+                &mut metadata_pin,
+            )
+            .await
+        {
+            // A late error after `fs::rename` (for example on trailing `sync_directory`)
+            // means `metadata.json` may already commit `candidate_path`. Never delete a
+            // candidate whose generation is visible in `metadata.json`.
+            let committed_visible = self
+                .read_metadata_file(&paths.metadata())
+                .await
+                .is_ok_and(|committed| committed.image_generation == metadata.image_generation);
+            if committed_visible {
+                candidate_cleanup.disarm();
+            }
+            return Err(HomeSnapshotError::Lifecycle(error));
+        }
 
         // Metadata commit succeeded: disarm rollback cleanup and retire any superseded generation.
         candidate_cleanup.disarm();

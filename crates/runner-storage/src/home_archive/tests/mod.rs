@@ -1473,6 +1473,27 @@ fn rejects_corrupt_and_dirty_journal_ext4_images_and_non_empty_sqlite_journal() 
     );
     let err = export_ext4_home_archive(&symlink_session_img, &req, &mut Vec::new()).unwrap_err();
     assert!(matches!(err, HomeArchiveError::SessionValidation(_)));
+
+    // 5. Hardlinked Antigravity transient `-shm` sidecar must fail closed (never emit dangling hardlink).
+    let hardlink_shm_dir = work.path().join("hardlink-shm-src");
+    create_antigravity_wal_db(&hardlink_shm_dir, AGY_ID);
+    let shm_path = hardlink_shm_dir.join(format!(
+        ".gemini/antigravity-cli/conversations/{AGY_ID}.db-shm"
+    ));
+    if !shm_path.exists() {
+        fs::write(&shm_path, b"shm-placeholder").unwrap();
+    }
+    fs::create_dir_all(hardlink_shm_dir.join("workspace")).unwrap();
+    fs::hard_link(&shm_path, hardlink_shm_dir.join("workspace/shm-alias")).unwrap();
+    let hardlink_shm_img = work.path().join("hardlink-shm.ext4");
+    build_ext4_image(
+        &hardlink_shm_dir,
+        &hardlink_shm_img,
+        16 * 1024 * 1024,
+        owner(),
+    );
+    let err = export_ext4_home_archive(&hardlink_shm_img, &req, &mut Vec::new()).unwrap_err();
+    assert!(matches!(err, HomeArchiveError::SessionValidation(_)));
 }
 
 #[test]
