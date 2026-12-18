@@ -2088,15 +2088,23 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     server.shutdown().await;
     server_ep.close().await;
 
-    // 4. ticket_invalid: expired ticket rejected when opening new pipelined stream.
+    // 4. unauthorized: expired ticket rejected when opening new pipelined stream.
+    let initial_now = now_unix();
+    let exp_clock = Arc::new(std::sync::atomic::AtomicU64::new(initial_now));
     let exp_server_id = IrohIdentity::ephemeral();
-    let exp_ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Standalone,
-        desktop_version: None,
-        keys: signer.keys.clone(),
-        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
-        node_id: Some("node-1rtt-exp".into()),
-    });
+    let exp_ctx = NodeContext::with_clock(
+        NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys: signer.keys.clone(),
+            directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+            node_id: Some("node-1rtt-exp".into()),
+        },
+        {
+            let exp_clock = Arc::clone(&exp_clock);
+            Arc::new(move || exp_clock.load(std::sync::atomic::Ordering::Acquire))
+        },
+    );
     exp_ctx.update_state(|s| s.endpoint_id = Some(exp_server_id.endpoint_id_hex()));
     let exp_server_ep = build_endpoint(
         &exp_server_id,
@@ -2112,6 +2120,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     .unwrap();
     let exp_shutdown = CancellationToken::new();
     let exp_server = spawn_server(exp_server_ep.clone(), exp_ctx, exp_shutdown.clone());
+    let short_exp = initial_now + 10;
     let short_header = json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": signer.kid });
     let short_payload = json!({
         "iss": "okou-api",
@@ -2119,7 +2128,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         "sub": "org_test:user_test",
         "owner": false,
         "scope": [SCOPE_META],
-        "exp": now_unix() + 1,
+        "exp": short_exp,
         "jti": uuid::Uuid::new_v4().to_string(),
         "eid": exp_server_id.endpoint_id_hex(),
     });
@@ -2133,7 +2142,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let exp_session = IrohSession::connect(&client_ep, exp_addr, &short_ticket, "cli")
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(2100)).await;
+    exp_clock.store(short_exp, std::sync::atomic::Ordering::Release);
     let expired = exp_session
         .http_request(SCOPE_META, "GET", "/v1/meta", &short_ticket, None, None)
         .await
