@@ -5177,6 +5177,7 @@
   },
   "remoteDesktop": {
     "automatic": "自动",
+    "browserRelay": "浏览器主中继",
     "buffer": "抖动缓冲",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
@@ -5186,6 +5187,7 @@
     "clipTooLarge": "剪贴板内容过大",
     "clipTransfer": "传输中",
     "clipTryAgain": "请重新复制内容，再试一次。",
+    "computerRelay": "电脑主中继",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
@@ -5204,6 +5206,7 @@
     "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
     "options": "桌面选项",
+    "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
     "received": "已接收",
     "relay": "中继",
@@ -5323,6 +5326,16 @@
       "network": "网络",
       "relay": "中继",
       "relayNode": "中继节点",
+      "relayRegions": {
+        "ap-cn2": "亚太 CN2",
+        "apac": "亚太",
+        "eeur": "东欧",
+        "enam": "北美东部",
+        "sam": "南美",
+        "us-cn2": "美国 CN2",
+        "weur": "西欧",
+        "wnam": "北美西部"
+      },
       "unavailable": "暂时无法获取资源信息",
       "unknownLocation": "未知",
       "upload": "↑ 上行"
@@ -5787,6 +5800,12 @@
           "systemDefault": "系统默认",
           "title": "OpenRouter 预设",
           "unavailable": "不可用"
+        },
+        "runLogs": {
+          "deadline": "截止时间为 {{time}}",
+          "description": "在所选时段内启动的任务会上传调试日志。每次点击都会重新计时。",
+          "title": "运行调试日志",
+          "warning": "仅限 Okou 内部研发人员使用。非 Okou 团队成员切勿开启。开启即表示你在截止时间前放弃零数据留存（ZDR）保障。期间启动的所有任务内容都会写入日志。"
         },
         "welcomeThread": {
           "create": "创建欢迎对话",

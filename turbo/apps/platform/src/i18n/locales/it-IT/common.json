@@ -5266,6 +5266,7 @@
   },
   "remoteDesktop": {
     "automatic": "Automatica",
+    "browserRelay": "Relay principale del browser",
     "buffer": "Buffer jitter",
     "clipCopy": "Copia dal computer remoto",
     "clipDisconnected": "Appunti disconnessi",
@@ -5275,6 +5276,7 @@
     "clipTooLarge": "Contenuto degli appunti troppo grande",
     "clipTransfer": "Trasferimento",
     "clipTryAgain": "Copia di nuovo il contenuto e riprova il trasferimento.",
+    "computerRelay": "Relay principale del computer",
     "connecting": "Connessione al desktop…",
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
@@ -5293,6 +5295,7 @@
     "nativeUnavailable": "Impossibile condividere lo schermo. Controlla la sessione desktop e i permessi di controllo sul computer.",
     "offline": "Verifica che il dispositivo sia online.",
     "options": "Opzioni desktop",
+    "pathRelay": "Relay del percorso attivo",
     "popout": "Apri in una nuova scheda",
     "received": "Ricevuti",
     "relay": "Relay",
@@ -5412,6 +5415,16 @@
       "network": "Rete",
       "relay": "Relay",
       "relayNode": "Nodo relay",
+      "relayRegions": {
+        "ap-cn2": "Asia Pacifico CN2",
+        "apac": "Asia Pacifico",
+        "eeur": "Europa orientale",
+        "enam": "Nord America orientale",
+        "sam": "Sud America",
+        "us-cn2": "USA CN2",
+        "weur": "Europa occidentale",
+        "wnam": "Nord America occidentale"
+      },
       "unavailable": "Risorse non disponibili",
       "unknownLocation": "Sconosciuto",
       "upload": "↑ Caricamento"
@@ -5881,6 +5894,12 @@
           "systemDefault": "Predefinito di sistema",
           "title": "Preset OpenRouter",
           "unavailable": "Non disponibile"
+        },
+        "runLogs": {
+          "deadline": "Fine del periodo: {{time}}",
+          "description": "Carica i log di debug delle esecuzioni avviate nel periodo scelto. Ogni clic fa ripartire il timer.",
+          "title": "Log di debug delle esecuzioni",
+          "warning": "Solo per il team di sviluppo di Okou. Se non fai parte del team di Okou, non attivare mai questa funzione. Attivandola, rinunci alla garanzia Zero Data Retention (ZDR) fino alla scadenza. Okou registra nei log il contenuto di tutte le esecuzioni avviate in questo periodo."
         },
         "welcomeThread": {
           "create": "Crea chat di benvenuto",

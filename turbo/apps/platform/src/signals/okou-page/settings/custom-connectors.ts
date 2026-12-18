@@ -1005,7 +1005,12 @@ export const setCustomConnectorCreateField$ = command(
     if (field === "prefixesRaw") {
       set(internalInvalidPrefix$, false);
     }
-    set(internalCreateForm$, { ...get(internalCreateForm$), [field]: value });
+    const next = { ...get(internalCreateForm$), [field]: value };
+    if (field === "oauthClientAuthentication" && value === "none") {
+      next.oauthPkceMethod = "S256";
+      next.oauthClientSecret = "";
+    }
+    set(internalCreateForm$, next);
   },
 );
 export const addCustomConnectorInjection$ = command(({ get, set }) => {

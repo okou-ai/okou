@@ -100,7 +100,9 @@ mod wasm_client {
     use iroh::endpoint::{
         Connection, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
     };
-    use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr};
+    use iroh::{
+        Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr, Watcher,
+    };
     use js_sys::Uint8Array;
     use wasm_bindgen::prelude::*;
 
@@ -188,6 +190,19 @@ mod wasm_client {
         }
     }
 
+    /// A point-in-time view. Never export credentials, full URLs or direct peer IPs.
+    #[wasm_bindgen(getter_with_clone)]
+    pub struct WasmNetworkStats {
+        #[wasm_bindgen(readonly, js_name = rttMs)]
+        pub rtt_ms: Option<f64>,
+        #[wasm_bindgen(readonly, js_name = homeRelay)]
+        pub home_relay: Option<String>,
+        #[wasm_bindgen(readonly, js_name = pathRelay)]
+        pub path_relay: Option<String>,
+        #[wasm_bindgen(readonly)]
+        pub direct: bool,
+    }
+
     /// An active end-to-end encrypted `iroh` QUIC connection in the browser.
     #[wasm_bindgen]
     pub struct WasmIrohConnection {
@@ -201,6 +216,29 @@ mod wasm_client {
         #[wasm_bindgen(js_name = remoteEndpointId)]
         pub fn remote_endpoint_id(&self) -> String {
             self.conn.remote_id().to_string()
+        }
+
+        /// Read the selected path afresh, including after relay changes.
+        #[wasm_bindgen(js_name = networkStats)]
+        pub fn network_stats(&self) -> WasmNetworkStats {
+            let paths = self.conn.paths();
+            let selected = paths.iter().find(|path| path.is_selected());
+            let statuses = self.endpoint.home_relay_status().get();
+            WasmNetworkStats {
+                home_relay: statuses
+                    .iter()
+                    .find(|s| s.is_connected())
+                    .and_then(|s| s.url().host_str())
+                    .map(str::to_owned),
+                rtt_ms: selected
+                    .as_ref()
+                    .map(|path| path.rtt().as_secs_f64() * 1000.0),
+                direct: selected.as_ref().is_some_and(|path| path.is_ip()),
+                path_relay: selected.and_then(|path| match path.remote_addr() {
+                    TransportAddr::Relay(url) => url.host_str().map(str::to_owned),
+                    _ => None,
+                }),
+            }
         }
 
         /// Opens a new native QUIC bidirectional stream.

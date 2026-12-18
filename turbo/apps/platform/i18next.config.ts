@@ -35,6 +35,8 @@ export default defineConfig({
       "chat.errors.recovery.*",
       // Desktop connection status is selected by the active phase.
       "remoteDesktop.*",
+      // The network diagram looks up the region by relay hostname.
+      "remoteDevices.usage.relayRegions.*",
       // Bounce notices select the contract-defined delivery failure at runtime.
       "chat.mail.bounceReason.*",
       // Document purposes are selected from the shared catalog at runtime.

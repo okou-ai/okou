@@ -90,6 +90,7 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
         listener,
         node_id,
         hello: Control::Hello {
+            watch_relay: false,
             versions: [PROTOCOL_VERSION; 2],
             ticket: ticket.into(),
             client,

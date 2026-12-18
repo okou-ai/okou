@@ -1,5 +1,5 @@
 {
-  "id": "943c4675-1542-4ea0-aac4-8c3a6bbca0de",
+  "id": "b2d10503-d4d2-4a44-a6d5-dce16e049ada",
   "prevId": "741f1fdf-0cc2-446c-9ad3-f6376340ad78",
   "version": "7",
   "dialect": "postgresql",
@@ -20399,12 +20399,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "connector_slug": {
-          "name": "connector_slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "provider": {
           "name": "provider",
           "type": "text",
@@ -24274,6 +24268,12 @@
         },
         "onboarding_completed_at": {
           "name": "onboarding_completed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "debug_run_until": {
+          "name": "debug_run_until",
           "type": "timestamp",
           "primaryKey": false,
           "notNull": false

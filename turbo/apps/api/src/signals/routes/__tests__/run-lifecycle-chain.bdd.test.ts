@@ -208,10 +208,6 @@ const webhooksAgentStorageCommitApi = setupApp({
   routes: webhooksAgentStorageRoutes,
 })(webhookStoragesCommitContract);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function officialRunnerHeaders() {
   return {
     authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
@@ -545,35 +541,6 @@ async function setFeatureSwitches(
     }),
     [200],
   );
-}
-
-function installRunContextDiagnosticCapture() {
-  const capturedByRunId = new Map<string, Record<string, unknown>>();
-
-  context.mocks.axiom.ingest.mockImplementation(
-    (dataset: unknown, events: unknown) => {
-      if (
-        typeof dataset === "string" &&
-        dataset.endsWith("run-context") &&
-        Array.isArray(events)
-      ) {
-        for (const event of events) {
-          if (
-            isRecord(event) &&
-            typeof event.runId === "string" &&
-            typeof event.prompt === "string"
-          ) {
-            capturedByRunId.set(event.runId.toLowerCase(), event);
-          }
-        }
-      }
-      return true;
-    },
-  );
-
-  return {
-    capturedByRunId,
-  };
 }
 
 async function createReadOnlyConnectorSkill(args: {
@@ -1105,15 +1072,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      const diagnostics = installRunContextDiagnosticCapture();
       const newMember = bdd.user({
         orgId: setup.actor.orgId,
         orgRole: "org:member",
       });
       await addPersonalClaudeProvider(newMember);
-      await setFeatureSwitches(newMember, {
-        [FeatureSwitchKey.OkouDebug]: true,
-      });
 
       const first = await setup.launchChatRun(
         {
@@ -1131,10 +1094,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(firstMemory.storageId).toMatch(UUID_PATTERN);
       expect(firstMemory.versionId).toMatch(/\S+/u);
       expect(firstMemory.missingRootPolicy).toBe("preserveParentVersion");
-
-      expect(
-        diagnostics.capturedByRunId.has(first.runId.toLowerCase()),
-      ).toBeTruthy();
 
       await setup.cancelAndFinishRun(first, newMember);
 

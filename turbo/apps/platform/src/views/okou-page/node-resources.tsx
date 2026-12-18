@@ -24,6 +24,7 @@ import {
   nodeResources$,
   relayCity$,
 } from "../../signals/node-resources.ts";
+import { NetworkRoute } from "./network-route.tsx";
 import { RateChart } from "./rate-chart.tsx";
 
 function size(bytes: number) {
@@ -203,13 +204,7 @@ export function ResourceDetails({
             return $.remoteDevices.usage.network;
           })}
         </h4>
-        <div className="col-span-full flex items-center gap-2">
-          <span>
-            {t(($) => {
-              return $.remoteDevices.usage.browser;
-            })}
-          </span>
-          <span className="flex-1 border-t-2 border-dotted border-muted-foreground/50" />
+        <NetworkRoute network={data.network}>
           {data.link.transport === "Relay" ? (
             <RelayLocation link={data.link} city$={city$} />
           ) : data.link.transport === "WebRTC" ? (
@@ -221,13 +216,7 @@ export function ResourceDetails({
           ) : (
             <span>{data.link.transport}</span>
           )}
-          <span className="flex-1 border-t-2 border-dotted border-muted-foreground/50" />
-          <span>
-            {t(($) => {
-              return $.remoteDevices.usage.computer;
-            })}
-          </span>
-        </div>
+        </NetworkRoute>
         <RateChart
           showScale={!sidebar}
           compact

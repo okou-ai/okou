@@ -1,4 +1,7 @@
-import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
+import type {
+  IrohSessionStats,
+  NodeTunnelSession,
+} from "@okouai/core/node-tunnel/session";
 import { monotonicNow } from "../lib/time.ts";
 import { setLoop } from "./utils.ts";
 
@@ -19,6 +22,7 @@ interface Point {
 }
 
 export interface DesktopStats extends Traffic {
+  readonly network: IrohSessionStats | undefined;
   readonly latency: number | null;
   readonly fps: number | null;
   readonly download: number | null;
@@ -57,6 +61,20 @@ export function monitorDesktop(
     { signal },
   );
 
+  // QUIC keeps its own RTT estimate. Sample it together with the selected
+  // path so a handover never pairs the new relay with an old probe.
+  function networkSample(at: number) {
+    const network = document.hidden ? undefined : session.networkStats?.();
+    const latency = network
+      ? network.rttMs === undefined
+        ? null
+        : Math.round(network.rttMs)
+      : lastPing && at - lastPing.at <= STALE_MS
+        ? lastPing.ms
+        : null;
+    return { network, latency };
+  }
+
   function reset() {
     generation++;
     baseline = monotonicNow();
@@ -68,7 +86,7 @@ export function monitorDesktop(
     publish({
       ...traffic,
       history,
-      latency: null,
+      ...networkSample(baseline),
       fps: null,
       download: null,
       upload: null,
@@ -77,26 +95,28 @@ export function monitorDesktop(
   document.addEventListener("visibilitychange", reset, { signal });
   reset();
 
-  setLoop(
-    async () => {
-      if (!document.hidden) {
-        const start = generation;
-        const at = monotonicNow();
-        const [result] = await Promise.allSettled([session.ping()]);
-        if (
-          start === generation &&
-          result.status === "fulfilled" &&
-          result.value >= 0
-        ) {
-          lastPing = { at, ms: result.value };
+  if (!session.networkStats) {
+    setLoop(
+      async () => {
+        if (!document.hidden) {
+          const start = generation;
+          const at = monotonicNow();
+          const [result] = await Promise.allSettled([session.ping()]);
+          if (
+            start === generation &&
+            result.status === "fulfilled" &&
+            result.value >= 0
+          ) {
+            lastPing = { at, ms: result.value };
+          }
         }
-      }
-      return false;
-    },
-    SAMPLE_MS,
-    signal,
-    { testIntervalMs: 10 },
-  );
+        return false;
+      },
+      SAMPLE_MS,
+      signal,
+      { testIntervalMs: 10 },
+    );
+  }
 
   setLoop(
     () => {
@@ -112,8 +132,6 @@ export function monitorDesktop(
       const download = ((traffic.received - received) * 8) / (elapsed * 1000);
       const upload = ((traffic.sent - sent) * 8) / (elapsed * 1000);
       const fps = Math.round((frames * 1000) / elapsed);
-      const latency =
-        lastPing && at - lastPing.at <= STALE_MS ? lastPing.ms : null;
       history = history.filter((point) => {
         return point.at > at - 60_000;
       });
@@ -122,7 +140,14 @@ export function monitorDesktop(
       received = traffic.received;
       sent = traffic.sent;
       frames = 0;
-      publish({ ...traffic, history, latency, fps, download, upload });
+      publish({
+        ...traffic,
+        history,
+        ...networkSample(at),
+        fps,
+        download,
+        upload,
+      });
       return false;
     },
     SAMPLE_MS,
