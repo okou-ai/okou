@@ -402,81 +402,6 @@ class LocalizedResourcesTest {
             resourcesFor("zh-Hant").getString(SettingsR.string.settings_model_weekly_quota, model),
         )
     }
-
-    @Test
-    fun naturalContractionCopyResolvesInEnglishAndEveryAndroidLocale() {
-        val english = resourcesFor("en-US")
-        val plain =
-            mapOf(
-                R.string.updates_error_download to "The download didn’t finish.",
-                R.string.updates_error_identity to
-                    "This package can’t update this installation of Okou.",
-                ConnectorsR.string.connector_permissions_other_endpoints_copy to
-                    "Requests that don’t match a listed permission.",
-            )
-        for ((id, expected) in plain) {
-            assertEquals(expected, english.getString(id))
-        }
-        val englishExcludes =
-            english.getString(WorkflowsR.string.workflow_mail_match_excludes, "Subject", "“draft”")
-        val englishExcludesAll =
-            english.getString(
-                WorkflowsR.string.workflow_mail_match_excludes_all_terms,
-                "Body",
-                "“draft”, “internal”",
-            )
-        val englishResetConfirm =
-            english.getString(SettingsR.string.settings_account_reset_confirm, "Codex", "2")
-        assertEquals("Subject doesn’t contain “draft”", englishExcludes)
-        assertEquals("Body doesn’t contain any of “draft”, “internal”", englishExcludesAll)
-        assertEquals(
-            "Use 1 reset credit to reset current usage windows for Codex (2 remaining). This can’t be undone.",
-            englishResetConfirm,
-        )
-
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
-            val tag = locale.languageTag()
-            val localized = resourcesFor(tag)
-            for ((id, englishText) in plain) {
-                val text = localized.getString(id)
-                assertTrue(
-                    "$tag ${english.getResourceEntryName(id)}: $text",
-                    text.isNotBlank() && text != englishText,
-                )
-            }
-            val excludes =
-                localized.getString(
-                    WorkflowsR.string.workflow_mail_match_excludes,
-                    "Subject",
-                    "“draft”",
-                )
-            val excludesAll =
-                localized.getString(
-                    WorkflowsR.string.workflow_mail_match_excludes_all_terms,
-                    "Body",
-                    "“draft”, “internal”",
-                )
-            val resetConfirm =
-                localized.getString(SettingsR.string.settings_account_reset_confirm, "Codex", "2")
-            assertTrue(
-                "$tag workflow_mail_match_excludes: $excludes",
-                "Subject" in excludes && "“draft”" in excludes && excludes != englishExcludes,
-            )
-            assertTrue(
-                "$tag workflow_mail_match_excludes_all_terms: $excludesAll",
-                "Body" in excludesAll &&
-                    "“draft”, “internal”" in excludesAll &&
-                    excludesAll != englishExcludesAll,
-            )
-            assertTrue(
-                "$tag settings_account_reset_confirm: $resetConfirm",
-                "Codex" in resetConfirm &&
-                    "2" in resetConfirm &&
-                    resetConfirm != englishResetConfirm,
-            )
-        }
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -651,6 +576,85 @@ class ChatCardLocalizedResourcesTest {
                     label.isNotBlank() && label != englishLabel,
                 )
             }
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 35])
+class ContractionLocalizedResourcesTest {
+    @Test
+    fun naturalContractionCopyResolvesInEnglishAndEveryAndroidLocale() {
+        val english = resourcesFor("en-US")
+        val plain =
+            mapOf(
+                R.string.updates_error_download to "The download didn’t finish.",
+                R.string.updates_error_identity to
+                    "This package can’t update this installation of Okou.",
+                ConnectorsR.string.connector_permissions_other_endpoints_copy to
+                    "Requests that don’t match a listed permission.",
+            )
+        for ((id, expected) in plain) {
+            assertEquals(expected, english.getString(id))
+        }
+        val englishExcludes =
+            english.getString(WorkflowsR.string.workflow_mail_match_excludes, "Subject", "“draft”")
+        val englishExcludesAll =
+            english.getString(
+                WorkflowsR.string.workflow_mail_match_excludes_all_terms,
+                "Body",
+                "“draft”, “internal”",
+            )
+        val englishResetConfirm =
+            english.getString(SettingsR.string.settings_account_reset_confirm, "Codex", "2")
+        assertEquals("Subject doesn’t contain “draft”", englishExcludes)
+        assertEquals("Body doesn’t contain any of “draft”, “internal”", englishExcludesAll)
+        assertEquals(
+            "Use 1 reset credit to reset current usage windows for Codex (2 remaining). This can’t be undone.",
+            englishResetConfirm,
+        )
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            for ((id, englishText) in plain) {
+                val text = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}: $text",
+                    text.isNotBlank() && text != englishText,
+                )
+            }
+            val excludes =
+                localized.getString(
+                    WorkflowsR.string.workflow_mail_match_excludes,
+                    "Subject",
+                    "“draft”",
+                )
+            val excludesAll =
+                localized.getString(
+                    WorkflowsR.string.workflow_mail_match_excludes_all_terms,
+                    "Body",
+                    "“draft”, “internal”",
+                )
+            val resetConfirm =
+                localized.getString(SettingsR.string.settings_account_reset_confirm, "Codex", "2")
+            assertTrue(
+                "$tag workflow_mail_match_excludes: $excludes",
+                "Subject" in excludes && "“draft”" in excludes && excludes != englishExcludes,
+            )
+            assertTrue(
+                "$tag workflow_mail_match_excludes_all_terms: $excludesAll",
+                "Body" in excludesAll &&
+                    "“draft”, “internal”" in excludesAll &&
+                    excludesAll != englishExcludesAll,
+            )
+            assertTrue(
+                "$tag settings_account_reset_confirm: $resetConfirm",
+                "Codex" in resetConfirm &&
+                    "2" in resetConfirm &&
+                    resetConfirm != englishResetConfirm,
+            )
         }
     }
 }
