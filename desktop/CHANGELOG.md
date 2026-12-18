@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.36.0](https://github.com/okou-ai/okou/compare/desktop-v1.35.5...desktop-v1.36.0) (2026-12-18)
+
+
+### Features
+
+* **node:** use ably presence and api pairing for tunnel v3 ([#57625](https://github.com/okou-ai/okou/issues/57625)) ([04ead47](https://github.com/okou-ai/okou/commit/04ead47fb8c277a4093b50eceef914dd53b7dfcf))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.35.5](https://github.com/okou-ai/okou/compare/desktop-v1.35.4...desktop-v1.35.5) (2026-12-18)
 
 

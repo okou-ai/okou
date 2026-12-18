@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.137.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.137.1...guest-agent-v0.137.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runner:** harden http/1.1 and http/2 across guest builds, guest-agent, and mitm-addon ([#57541](https://github.com/okou-ai/okou/issues/57541)) ([0c02cfd](https://github.com/okou-ai/okou/commit/0c02cfde9d46f72c2b986f6db33ef67a895c91c4))
+
 ## [0.137.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.137.0...guest-agent-v0.137.1) (2026-12-18)
 
 
