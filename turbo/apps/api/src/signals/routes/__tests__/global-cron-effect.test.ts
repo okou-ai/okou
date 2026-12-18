@@ -3475,7 +3475,7 @@ describe("mail bounce checks", () => {
   ) => {
     const start = Date.parse("2026-12-09T08:00:00.000Z");
     mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const actor = bdd.user();
     // Later checks run after the first access token expires.
     const gmail = await connectGmail(actor, {
       grantedScope: "https://www.googleapis.com/auth/gmail.modify",
@@ -3699,10 +3699,13 @@ describe("mail bounce checks", () => {
     const start = Date.parse("2026-12-09T09:00:00.000Z");
     mockNow(start);
     const { actor, gmail, thread } = await gmailMember();
+    await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+      mailBounceStatus: false,
+    });
     mockGmail(gmail.token, { "plain-draft": gmailJson("plain-draft") });
     const plain = await linked(actor, thread.id, "plain-draft");
     expect((await send(actor, plain.mailDraftId)).status).toBe(200);
-    // Without the bounce switch the first check ends the schedule without reading Gmail.
+    // With the bounce switch opted out, the first check ends the schedule without reading Gmail.
     mockNow(start + 2 * MINUTE);
     await expect(checkBounces()).resolves.toStrictEqual(
       checked({ due: 1, skipped: 1 }),

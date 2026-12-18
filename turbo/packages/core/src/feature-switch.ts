@@ -128,8 +128,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.MailBounceStatus]: {
     maintainer: "bingjie@okou.ai",
     description: "Check emails sent through Gmail for bounced recipients.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
