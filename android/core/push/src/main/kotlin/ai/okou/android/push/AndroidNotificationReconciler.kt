@@ -1,7 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequestNotificationsItem
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
@@ -163,10 +161,10 @@ class AndroidNotificationReconciler(
             for (batch in candidates.chunked(MAX_RECONCILE_BATCH_SIZE)) {
                 if (authentication.state.value.pushSessionKey() != authKey) return
                 val request =
-                    ReconcileAndroidNotificationsRequest(
+                    PushNotificationReconcileRequest(
                         notifications =
                             batch.map { item ->
-                                ReconcileAndroidNotificationsRequestNotificationsItem(
+                                PushNotificationReconcileItem(
                                     identifier = item.notificationId,
                                     threadId = item.threadId,
                                     runId = item.runId,

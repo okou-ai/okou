@@ -105,13 +105,13 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                     ?: when (entry.action?.state) {
                         ActionState.SUCCEEDED -> ActionStatusNote(R.string.browser_input_succeeded)
                         ActionState.CANCELLED ->
-                            ActionStatusNote(R.string.conversation_action_cancelled)
+                            ActionStatusNote(UiR.string.conversation_action_cancelled)
                         ActionState.STALE -> ActionStatusNote(R.string.browser_input_stale)
                         ActionState.UNCERTAIN -> ActionStatusNote(R.string.browser_input_uncertain)
                         else ->
                             when {
                                 entry.problem == BrowserActionProblem.ReadFailed ->
-                                    ActionStatusNote(R.string.conversation_action_check_failed)
+                                    ActionStatusNote(UiR.string.conversation_action_check_failed)
                                 entry.action?.state == ActionState.APPLYING ->
                                     ActionStatusNote(R.string.browser_input_applying)
                                 else -> null
@@ -184,8 +184,8 @@ private fun BrowserActionButtons(
             }
         }
         showContinue -> {
-            val continueLabel = stringResource(R.string.conversation_action_continue)
-            val sendingLabel = stringResource(R.string.composer_sending)
+            val continueLabel = stringResource(UiR.string.conversation_action_continue)
+            val sendingLabel = stringResource(UiR.string.composer_sending)
             val sending = entry.followup == FollowupState.Sending
             ConversationActionButtons {
                 OkouActionButton(

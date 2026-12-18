@@ -6,6 +6,7 @@ import ai.okou.android.chat.formatWorkDuration
 import ai.okou.android.connectors.formatConnectorPolicyDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.preferences.languageTag
@@ -554,7 +555,7 @@ class ChatCardLocalizedResourcesTest {
             mapOf(
                 R.string.banking_connecting to "Starting bank connection…",
                 R.string.banking_revoking to "Revoking banking access…",
-                R.string.chat_remote_approval_failed to "Couldn’t allow access.",
+                RemoteDevicesR.string.chat_remote_approval_failed to "Couldn’t allow access.",
                 R.string.conversation_reset_applying to "Resetting Codex usage…",
                 R.string.recovery_reset_newer_message to
                     "Usage reset. Sent messages will continue as usual.",

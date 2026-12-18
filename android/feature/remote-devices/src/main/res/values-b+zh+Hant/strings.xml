@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_action_allow_hour">允許存取 1 小時</string>
+    <string name="chat_remote_access">遠端裝置存取</string>
+    <string name="chat_remote_approval_failed">無法允許存取。</string>
+    <string name="chat_remote_allowed">已授權存取</string>
+    <string name="chat_remote_mac_access_scope">授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。</string>
+    <string name="chat_remote_approving">正在授權…</string>
+    <string name="chat_remote_service_control">控制這台電腦</string>
+    <string name="chat_remote_service_exec">執行命令</string>
+    <string name="chat_remote_service_fs">存取檔案</string>
+    <string name="chat_remote_service_forward">轉送任意可連線的 TCP 連接埠</string>
+    <string name="chat_remote_service_desktop">遠端桌面</string>
+    <string name="chat_remote_service_resources">資源</string>
+</resources>

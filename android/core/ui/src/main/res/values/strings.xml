@@ -45,4 +45,16 @@
     <string name="conversation_table_copy_failed" tools:ignore="UnusedResources">Couldn’t copy table.</string>
     <string name="history_missing" tools:ignore="UnusedResources">This conversation was deleted or is unavailable.</string>
     <string name="mail_app_unavailable" tools:ignore="UnusedResources">Couldn’t open an email app.</string>
+    <string name="conversation_action_followup_sent">Follow-up sent</string>
+    <string name="chat_followup_rejected">Follow-up rejected</string>
+    <string name="chat_followup_revoked">Follow-up revoked</string>
+    <string name="conversation_action_unavailable_title">Action unavailable</string>
+    <string name="conversation_action_unavailable_description">This action doesn’t belong to this chat or is no longer valid.</string>
+    <string name="chat_remote_authorization_unavailable">This remote access link is no longer valid. Ask Okou to request remote device access.</string>
+    <string name="conversation_action_checking">Checking request…</string>
+    <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
+    <string name="conversation_action_cancelled">Request canceled</string>
+    <string name="conversation_action_check_failed">Couldn’t check this request.</string>
+    <string name="conversation_action_continue">Continue</string>
+    <string name="composer_sending">Sending…</string>
 </resources>

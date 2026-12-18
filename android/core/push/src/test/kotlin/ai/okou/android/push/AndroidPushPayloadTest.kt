@@ -1,6 +1,6 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -62,7 +62,7 @@ class AndroidPushPayloadTest {
         val release = FirebasePushConfigs.forApplicationId("ai.okou.android")
         assertNotNull(release)
         assertEquals(
-            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+            PushApplicationId.AI_OKOU_ANDROID,
             release?.apiApplicationId,
         )
         assertEquals("1:662642595011:android:ebbda5d6953a70cad33e76", release?.firebaseAppId)
@@ -72,11 +72,26 @@ class AndroidPushPayloadTest {
         val debug = FirebasePushConfigs.forApplicationId("ai.okou.android.debug")
         assertNotNull(debug)
         assertEquals(
-            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+            PushApplicationId.AI_OKOU_ANDROID_DEBUG,
             debug?.apiApplicationId,
         )
         assertEquals("1:662642595011:android:927751588203112cd33e76", debug?.firebaseAppId)
 
         assertNull(FirebasePushConfigs.forApplicationId("ai.okou.android.other"))
+    }
+
+    @Test
+    fun confirmedPushBindingPreservesLegacyPersistedApplicationIdWireFormat() {
+        val json = Json { ignoreUnknownKeys = true }
+        val legacyRelease =
+            """{"apiOrigin":"https://api.okou.ai","userId":"u1","sessionId":"s1","applicationId":"ai.okou.android","fcmToken":"tok1","revision":2}"""
+        val decodedRelease = json.decodeFromString<ConfirmedPushBinding>(legacyRelease)
+        assertEquals(PushApplicationId.AI_OKOU_ANDROID, decodedRelease.applicationId)
+        assertEquals(legacyRelease, json.encodeToString(decodedRelease))
+
+        val legacyDebug = legacyRelease.replace("ai.okou.android", "ai.okou.android.debug")
+        val decodedDebug = json.decodeFromString<ConfirmedPushBinding>(legacyDebug)
+        assertEquals(PushApplicationId.AI_OKOU_ANDROID_DEBUG, decodedDebug.applicationId)
+        assertEquals(legacyDebug, json.encodeToString(decodedDebug))
     }
 }

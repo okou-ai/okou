@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>
-    <string name="composer_sending">Sending…</string>
     <string name="composer_retry">Retry this same message</string>
     <string name="updates_title">App updates</string>
     <string name="updates_installed">Current version: %1$s</string>
@@ -96,28 +95,6 @@
         <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">Action unavailable</string>
-    <string name="conversation_action_unavailable_description">This action doesn’t belong to this chat or is no longer valid.</string>
-    <string name="chat_remote_access">Remote device access</string>
-    <string name="chat_remote_service_control">Control this computer</string>
-    <string name="chat_remote_service_exec">Run commands</string>
-    <string name="chat_remote_service_fs">Access files</string>
-    <string name="chat_remote_service_forward">Forward any reachable TCP port</string>
-    <string name="chat_remote_service_desktop">Remote desktop</string>
-    <string name="chat_remote_service_resources">Resources</string>
-    <string name="chat_remote_mac_access_scope">Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.</string>
-    <string name="chat_remote_authorization_unavailable">This remote access link is no longer valid. Ask Okou to request remote device access.</string>
-    <string name="conversation_action_allow_hour">Allow for 1 hour</string>
-    <string name="conversation_action_checking">Checking request…</string>
-    <string name="conversation_action_check_failed">Couldn’t check this request.</string>
-    <string name="chat_remote_approving">Allowing access…</string>
-    <string name="chat_remote_approval_failed">Couldn’t allow access.</string>
-    <string name="chat_remote_allowed">Access allowed</string>
-    <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
-    <string name="conversation_action_followup_sent">Follow-up sent</string>
-    <string name="chat_followup_rejected">Follow-up rejected</string>
-    <string name="chat_followup_revoked">Follow-up revoked</string>
-    <string name="conversation_action_cancelled">Request canceled</string>
     <string name="conversation_browser_session_title">Cloud Browser</string>
     <string name="conversation_browser_session_live">Live</string>
     <string name="conversation_browser_session_stopped">Stopped</string>
@@ -127,7 +104,6 @@
     <string name="banking_title">Personal banking access</string>
     <string name="banking_scope">Read-only access · Automation runs off</string>
     <string name="conversation_action_check_status">Check status</string>
-    <string name="conversation_action_continue">Continue</string>
     <string name="banking_connect">Connect bank</string>
     <string name="banking_review">Select accounts</string>
     <string name="banking_manage">Manage</string>

@@ -8,12 +8,18 @@ import {
   enum as zEnum,
 } from "zod";
 import {
+  generatedKotlinCommonRelativeDirectory,
+  generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
+  generatedKotlinRemoteDevicesRelativeDirectory,
+  renderKotlinDomainFiles,
   renderKotlinFiles,
   renderKotlinProductionFiles,
   renderKotlinTypes,
 } from "../generate";
 import { mailContract } from "../../contracts/mail";
+import { androidPushRegistrationsContract } from "../../contracts/android-push-registrations";
+import { remoteDevicesContract } from "../../contracts/remote-devices";
 
 describe("selected Kotlin wire generation", () => {
   it("binds native banking status and mutations to the current workspace contract", () => {
@@ -218,5 +224,127 @@ describe("selected Kotlin wire generation", () => {
     expect(catalog).toContain(
       'ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\\$\\$\\$", true, false, null),',
     );
+  });
+
+  it("splits production Kotlin bindings into common, push, remote-devices, and core domains without duplication", () => {
+    const files = renderKotlinProductionFiles();
+    const commonModels = files.get(
+      `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
+    )!;
+    const commonHeaders = files.get(
+      `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
+    )!;
+    const pushApi = files.get(
+      `${generatedKotlinPushRelativeDirectory}/PushApi.kt`,
+    )!;
+    const pushModels = files.get(
+      `${generatedKotlinPushRelativeDirectory}/PushModels.kt`,
+    )!;
+    const remoteApi = files.get(
+      `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesApi.kt`,
+    )!;
+    const remoteModels = files.get(
+      `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesModels.kt`,
+    )!;
+    const coreApi = files.get(
+      `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
+    )!;
+    const coreModels = files.get(
+      `${generatedKotlinRelativeDirectory}/ApiModels.kt`,
+    )!;
+
+    expect(commonHeaders).toContain("package ai.okou.android.api.generated");
+    expect(commonHeaders).toContain('CLIENT_TYPE = "Android"');
+    expect(
+      files.has(`${generatedKotlinRelativeDirectory}/ApiHeaders.kt`),
+    ).toBe(false);
+
+    expect(commonModels).toContain("data class ApiError(");
+    expect(commonModels).toContain("data class AndroidUpgradeRequired(");
+    expect(commonModels).toContain("data object CanonicalTrue");
+    expect(commonModels).toContain("sealed interface CanonicalOptional<out T>");
+
+    expect(pushApi).toContain("package ai.okou.android.api.generated.push");
+    expect(pushApi).toContain("interface PushApi {");
+    expect(pushApi).toContain('@POST("/api/android-push-registrations")');
+    expect(pushApi).toContain(
+      '@HTTP(method = "DELETE", path = "/api/android-push-registrations", hasBody = true)',
+    );
+    expect(pushApi).toContain('@POST("/api/android-notifications/reconcile")');
+    expect(pushModels).toContain("package ai.okou.android.api.generated.push");
+    expect(pushModels).toContain("data class RegisterAndroidPushRequest(");
+    expect(pushModels).not.toContain("data object CanonicalTrue");
+
+    expect(remoteApi).toContain(
+      "package ai.okou.android.api.generated.remotedevices",
+    );
+    expect(remoteApi).toContain("interface RemoteDevicesApi {");
+    expect(remoteApi).toContain('@GET("/api/remote-devices/directory")');
+    expect(remoteApi).toContain(
+      '@POST("/api/chat-threads/{threadId}/remote-connection-approval")',
+    );
+    expect(remoteApi).toContain(
+      '@PUT("/api/remote-devices/{deviceId}/service-access")',
+    );
+    expect(remoteModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalTrue",
+    );
+    expect(remoteModels).toContain("data class RemoteDeviceDirectory(");
+    expect(remoteModels).not.toContain("data object CanonicalTrue");
+
+    expect(coreApi).not.toContain("/api/android-push-registrations");
+    expect(coreApi).not.toContain("/api/android-notifications/reconcile");
+    expect(coreApi).not.toContain("/api/remote-devices");
+    expect(coreApi).not.toContain("/remote-connection-approval");
+    expect(coreModels).not.toContain("data class ApiError(");
+    expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
+    expect(coreModels).not.toContain("data object CanonicalTrue");
+    expect(coreModels).not.toContain("data class RegisterAndroidPushRequest(");
+    expect(coreModels).not.toContain("data class RemoteDeviceDirectory(");
+  });
+
+  it("rejects routes placed in the common domain or referencing DTOs from another domain", () => {
+    expect(() => {
+      return renderKotlinDomainFiles({
+        types: [
+          {
+            name: "RegisterAndroidPushRequest",
+            domain: "push",
+            schema: androidPushRegistrationsContract.register.body,
+            direction: "input",
+          },
+        ],
+        routes: [
+          {
+            name: "registerAndroidPush",
+            domain: "common",
+            request: "RegisterAndroidPushRequest",
+            response: "Unit",
+            route: androidPushRegistrationsContract.register,
+          },
+        ],
+      });
+    }).toThrow(/common domain/u);
+
+    expect(() => {
+      return renderKotlinDomainFiles({
+        types: [
+          {
+            name: "RemoteDeviceDirectory",
+            domain: "core",
+            schema: remoteDevicesContract.list.responses[200],
+            direction: "output",
+          },
+        ],
+        routes: [
+          {
+            name: "remoteDeviceDirectory",
+            domain: "remote-devices",
+            response: "RemoteDeviceDirectory",
+            route: remoteDevicesContract.list,
+          },
+        ],
+      });
+    }).toThrow(/DTO binding does not match/u);
   });
 });

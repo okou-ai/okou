@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -57,7 +58,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val notice =
         when {
             entry.busy && entry.followup != FollowupState.Sending ->
-                ActionStatusNote(R.string.conversation_action_checking)
+                ActionStatusNote(UiR.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
                 ActionStatusNote(R.string.handoff_plan_check_failed)
             (entry.failed && status == null && !entry.isSettled) || canOpenProviderWithoutStatus ->
@@ -79,7 +80,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 ActionStatusNote(R.string.handoff_wallet_failed, error = true)
             status == HandoffStatus.Stopped -> ActionStatusNote(R.string.handoff_wallet_stopped)
             status == HandoffStatus.Unavailable ->
-                ActionStatusNote(R.string.conversation_action_unavailable_title)
+                ActionStatusNote(UiR.string.conversation_action_unavailable_title)
             else -> null
         }
     ConversationActionCard(title, modifier, testTag = "conversation_handoff") {
@@ -104,7 +105,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         val buttonLabel =
             when {
                 settledFollowup != null -> null
-                status == HandoffStatus.Authorized -> R.string.conversation_action_continue
+                status == HandoffStatus.Authorized -> UiR.string.conversation_action_continue
                 canOpenProviderWithoutStatus -> R.string.handoff_wallet_open_link
                 status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
                 request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
@@ -114,9 +115,9 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 else -> R.string.handoff_wallet_open_link
             }
         if (buttonLabel != null) {
-            val isContinueAction = buttonLabel == R.string.conversation_action_continue
+            val isContinueAction = buttonLabel == UiR.string.conversation_action_continue
             val idleLabel = stringResource(buttonLabel)
-            val sendingLabel = stringResource(R.string.composer_sending)
+            val sendingLabel = stringResource(UiR.string.composer_sending)
             val sending = entry.followup == FollowupState.Sending
             ConversationActionButtons {
                 OkouActionButton(

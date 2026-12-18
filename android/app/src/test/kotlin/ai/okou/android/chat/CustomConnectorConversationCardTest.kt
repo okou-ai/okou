@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
@@ -10,6 +9,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -230,7 +230,7 @@ class CustomConnectorConversationCardTest {
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
         withCustomServer(CustomUiApi(authMode = "manual", failListStatus = 500)) { service ->
             renderCard(service, reconnectBlock())
-            val failedText = compose.activity.getString(R.string.conversation_action_check_failed)
+            val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
             await(hasText(failedText))
             assertTrue(
                 compose

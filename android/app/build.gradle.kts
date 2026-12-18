@@ -589,6 +589,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":feature:artifacts"))
     implementation(project(":feature:connectors"))
+    implementation(project(":feature:remote-devices"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)

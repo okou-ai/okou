@@ -43,4 +43,16 @@
     <string name="conversation_table_copy_failed">无法复制表格</string>
     <string name="history_missing">此会话已删除或不可用。</string>
     <string name="mail_app_unavailable">未能打开邮件应用</string>
+    <string name="conversation_action_followup_sent">后续消息已发送</string>
+    <string name="chat_followup_rejected">后续消息已被拒绝</string>
+    <string name="chat_followup_revoked">后续消息已撤回</string>
+    <string name="conversation_action_unavailable_title">操作不可用</string>
+    <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
+    <string name="chat_remote_authorization_unavailable">此远程访问链接已失效。请让 Okou 重新申请远程设备访问权限。</string>
+    <string name="conversation_action_checking">正在检查请求…</string>
+    <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
+    <string name="conversation_action_cancelled">已取消请求</string>
+    <string name="conversation_action_check_failed">无法检查此请求。</string>
+    <string name="conversation_action_continue">继续</string>
+    <string name="composer_sending">正在发送…</string>
 </resources>

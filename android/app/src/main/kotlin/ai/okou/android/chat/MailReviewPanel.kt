@@ -1108,7 +1108,7 @@ internal fun MailReviewPanel(
                 }
             } else if (batchEntry?.failed == true) {
                 MailReviewNotice(
-                    if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
+                    if (batchEntry.unavailable) UiR.string.conversation_action_unavailable_title
                     else R.string.mail_review_batch_read_failed,
                 )
             } else {

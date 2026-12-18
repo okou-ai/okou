@@ -4,9 +4,6 @@ import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.SessionModel
@@ -62,21 +59,19 @@ class PushSessionSignOutTest {
     }
 
     private class RecordingPushService : TestAndroidPushService() {
-        val registered = mutableListOf<Pair<NativeSession, RegisterAndroidPushRequest>>()
-        var registerAction: suspend (NativeSession, RegisterAndroidPushRequest) -> Unit = { _, _ ->
+        val registered = mutableListOf<Pair<NativeSession, PushRegistrationRequest>>()
+        var registerAction: suspend (NativeSession, PushRegistrationRequest) -> Unit = { _, _ -> }
+        var unregisterAction: suspend (NativeSession, PushUnregistrationRequest) -> Unit = { _, _ ->
         }
-        var unregisterAction: suspend (NativeSession, UnregisterAndroidPushRequest) -> Unit =
-            { _, _ ->
-            }
 
-        override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) {
+        override suspend fun register(session: NativeSession, request: PushRegistrationRequest) {
             registered += session to request
             registerAction(session, request)
         }
 
         override suspend fun unregister(
             session: NativeSession,
-            request: UnregisterAndroidPushRequest,
+            request: PushUnregistrationRequest,
         ) {
             unregisterAction(session, request)
         }
@@ -99,7 +94,7 @@ class PushSessionSignOutTest {
                 service = service,
                 tokenProvider = { PushTokenResult.Available("tok-a") },
                 apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                applicationId = PushApplicationId.AI_OKOU_ANDROID,
                 notificationsEnabled = { true },
                 ensureChannel = {},
                 scope = backgroundScope,
