@@ -134,6 +134,7 @@ export function SidebarUpgradeCard({
     openBillingPlans(
       placement === "sidebar" ? "sidebar_upgrade" : "pwa_me_upgrade",
     );
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     detach(openSettings(true, pageSignal), Reason.DomCallback);
   };
   const handleTopUpContinue = (newTab: boolean) => {

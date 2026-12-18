@@ -744,6 +744,7 @@ function BrowserAddress({
           }}
           onChange={(event) => {
             notifySubmission(null);
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             return edit(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
@@ -773,6 +774,7 @@ function BrowserAddress({
               // Select the reset value after React commits the controlled input.
               flushSync(() => {
                 reset();
+                // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
                 beginEdit("interaction");
               });
               event.currentTarget.select();

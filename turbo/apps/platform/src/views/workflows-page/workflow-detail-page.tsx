@@ -5452,6 +5452,7 @@ function CreateWebhookAutomationDialog({
           if (createdAutomation) {
             reloadWorkflows();
           }
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           setCreatedAutomation(null);
         }
         onOpenChange(nextOpen);
@@ -5478,6 +5479,7 @@ function CreateWebhookAutomationDialog({
                 type="button"
                 onClick={() => {
                   reloadWorkflows();
+                  // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
                   setCreatedAutomation(null);
                   onOpenChange(false);
                 }}

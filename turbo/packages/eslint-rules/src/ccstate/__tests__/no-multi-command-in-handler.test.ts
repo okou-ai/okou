@@ -1,0 +1,535 @@
+import { RuleTester } from "@typescript-eslint/rule-tester";
+import { afterAll, describe, it } from "vitest";
+import rule from "../rules/no-multi-command-in-handler.ts";
+
+RuleTester.afterAll = afterAll;
+RuleTester.describe = describe;
+RuleTester.it = it;
+
+const ruleTester = new RuleTester({
+  languageOptions: {
+    parserOptions: { ecmaFeatures: { jsx: true } },
+  },
+});
+
+ruleTester.run("no-multi-command-in-handler", rule, {
+  valid: [
+    // Single command in event handler
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const save = useSet(save$);
+          return <button onClick={() => { save(); }}>Save</button>;
+        }
+      `,
+    },
+    // Single detached command with local React state setter
+    {
+      code: `
+        import { useState } from "react";
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const [open, setOpen] = useState(false);
+          const save = useSet(save$);
+          return (
+            <button onClick={() => {
+              setOpen(false);
+              detach(save(signal), Reason.DomCallback);
+            }}>
+              Save
+            </button>
+          );
+        }
+      `,
+    },
+    // Mutually exclusive if / else branches
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ isOpen }: { isOpen: boolean }) {
+          const open = useSet(open$);
+          const close = useSet(close$);
+          return (
+            <button onClick={() => {
+              if (isOpen) {
+                close();
+              } else {
+                open();
+              }
+            }}>
+              Toggle
+            </button>
+          );
+        }
+      `,
+    },
+    // Early return guard clause separates calls onto mutually exclusive paths
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ isPrivate }: { isPrivate: boolean }) {
+          const change = useSet(changeVisibility$);
+          return (
+            <button onClick={() => {
+              if (isPrivate) {
+                change("private");
+                return;
+              }
+              change("public");
+            }}>
+              Switch
+            </button>
+          );
+        }
+      `,
+    },
+    // Ternary branch chooses one command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ mode }: { mode: "a" | "b" }) {
+          const runA = useSet(runA$);
+          const runB = useSet(runB$);
+          return (
+            <button onClick={() => {
+              detach(mode === "a" ? runA(signal) : runB(signal), Reason.DomCallback);
+            }}>
+              Run
+            </button>
+          );
+        }
+      `,
+    },
+    // Switch statement with explicit breaks
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          const handleKey = (key: string) => {
+            switch (key) {
+              case "a":
+                a();
+                break;
+              case "b":
+                b();
+                break;
+              default:
+                break;
+            }
+          };
+          return <div onKeyDown={() => handleKey("a")} />;
+        }
+      `,
+    },
+    // Independent inner callback does not count toward outer callback
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const openDialog = useSet(openDialog$);
+          const confirm = useSet(confirm$);
+          return (
+            <button onClick={() => {
+              openDialog({
+                onConfirm: () => {
+                  confirm();
+                },
+              });
+            }}>
+              Open
+            </button>
+          );
+        }
+      `,
+    },
+    // Loop that unconditionally exits on the first matched call
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ items }: { items: string[] }) {
+          const select = useSet(select$);
+          const handleFind = () => {
+            for (const item of items) {
+              if (item === "target") {
+                select(item);
+                return;
+              }
+            }
+          };
+          return <button onClick={handleFind}>Find</button>;
+        }
+      `,
+    },
+    // Different handlers in the same component each call one command
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const save = useSet(save$);
+          const cancel = useSet(cancel$);
+          return (
+            <div>
+              <button onClick={() => { save(); }}>Save</button>
+              <button onClick={() => { cancel(); }}>Cancel</button>
+            </div>
+          );
+        }
+      `,
+    },
+    // Non-ccstate useSet import is ignored
+    {
+      code: `
+        import { useSet } from "./custom-set-hook";
+        function MyView() {
+          const setField = useSet();
+          return (
+            <button onClick={() => {
+              setField("a", "1");
+              setField("b", "2");
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+    },
+    // Shadowed parameter inside handler is not treated as outer setter
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const save = useSet(save$);
+          const runWith = (save: (x: string) => void) => {
+            save("a");
+            save("b");
+          };
+          return <button onClick={() => { save(); runWith(() => {}); }}>Go</button>;
+        }
+      `,
+    },
+    // Same-file child component with only a single forwarded prop call
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Child({ setField }: { setField: (k: string, v: string) => void }) {
+          return <input onChange={(e) => { setField("name", e.target.value); }} />;
+        }
+        function Parent() {
+          const setField = useSet(setField$);
+          return <Child setField={setField} />;
+        }
+      `,
+    },
+    // Top-level render calls are owned by no-side-effect-in-render, not this rule
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          a();
+          b();
+          return <div />;
+        }
+      `,
+    },
+  ],
+  invalid: [
+    // Two sequential useSet commands in an inline handler
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const dismiss = useSet(dismiss$);
+          const addToChat = useSet(addToChat$);
+          return (
+            <button onClick={() => {
+              dismiss();
+              detach(addToChat(id, signal), Reason.DomCallback);
+            }}>
+              Add
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "dismiss", second: "addToChat" },
+        },
+      ],
+    },
+    // Calling the same useSet setter twice sequentially
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const setField = useSet(setField$);
+          return (
+            <button onClick={() => {
+              setField("a", "1");
+              setField("b", "2");
+            }}>
+              Update
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "setField", second: "setField" },
+        },
+      ],
+    },
+    // Mixing useSet and useLoadableSet in one handler
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        import { useLoadableSet } from "ccstate-react/experimental";
+        function MyView() {
+          const close = useSet(close$);
+          const [, submit] = useLoadableSet(submit$);
+          const handleSubmit = () => {
+            close();
+            detach(submit(signal), Reason.DomCallback);
+          };
+          return <button onClick={handleSubmit}>Submit</button>;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "close", second: "submit" },
+        },
+      ],
+    },
+    // Conditional follow-up after an unconditional setter call
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const setField = useSet(setField$);
+          return (
+            <button onClick={(value: string) => {
+              setField("auth", value);
+              if (value === "none") {
+                setField("pkce", "S256");
+              }
+            }}>
+              Select
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "setField", second: "setField" },
+        },
+      ],
+    },
+    // PR #57489 regression: multi-hop same-file JSX prop forwarding declared before parent
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function OAuth2AuthenticationFields({ setField }: { setField: (k: string, v: string) => void }) {
+          return (
+            <select onChange={(e) => {
+              const value = e.target.value;
+              setField("oauthClientAuthentication", value);
+              if (value === "none") {
+                setField("oauthPkceMethod", "S256");
+                setField("oauthClientSecret", "");
+              }
+            }} />
+          );
+        }
+        function AuthenticationFields({ setField }: { setField: (k: string, v: string) => void }) {
+          return <OAuth2AuthenticationFields setField={setField} />;
+        }
+        function CustomConnectorFormBody() {
+          const setField = useSet(setCustomConnectorCreateField$);
+          return <AuthenticationFields setField={setField} />;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "setField", second: "setField" },
+        },
+      ],
+    },
+    // Same-file JSX prop forwarding via props.x and spread
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Leaf(props: { onChange: (k: string, v: string) => void }) {
+          return (
+            <button onClick={() => {
+              props.onChange("a", "1");
+              props.onChange("b", "2");
+            }}>
+              Go
+            </button>
+          );
+        }
+        function Wrapper(props: { onChange: (k: string, v: string) => void }) {
+          return <Leaf {...props} />;
+        }
+        function Root() {
+          const setField = useSet(setField$);
+          return <Wrapper onChange={setField} />;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "props.onChange", second: "props.onChange" },
+        },
+      ],
+    },
+    // Aliased and namespace imports from ccstate-react
+    {
+      code: `
+        import { useSet as useCommand } from "ccstate-react";
+        import * as ccstateExp from "ccstate-react/experimental";
+        function MyView() {
+          const open = useCommand(open$);
+          const [, reload] = ccstateExp.useLoadableSet(reload$);
+          return (
+            <button onClick={() => {
+              open();
+              reload(signal);
+            }}>
+              Open
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "open", second: "reload" },
+        },
+      ],
+    },
+    // Switch fallthrough executes two commands on one path
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          const handleKey = (key: string) => {
+            switch (key) {
+              case "a":
+                a();
+              case "b":
+                b();
+                break;
+            }
+          };
+          return <div onKeyDown={() => handleKey("a")} />;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Setter invoked inside a loop dispatches multiple Store writes
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView({ ids }: { ids: string[] }) {
+          const select = useSet(select$);
+          return (
+            <button onClick={() => {
+              for (const id of ids) {
+                select(id);
+              }
+            }}>
+              Select all
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "commandInLoop",
+          data: { name: "select" },
+        },
+      ],
+    },
+    // Custom hook building a multi-command handler
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function useActions() {
+          const reset = useSet(reset$);
+          const open = useSet(open$);
+          const onOpen = () => {
+            reset();
+            open();
+          };
+          return { onOpen };
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "reset", second: "open" },
+        },
+      ],
+    },
+    // Expression-bodied arrow handler with sequence expression
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          return <button onClick={() => (a(), b())}>Go</button>;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+    // Only reports once per violating handler even when 3+ calls occur
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function MyView() {
+          const a = useSet(a$);
+          const b = useSet(b$);
+          const c = useSet(c$);
+          return (
+            <button onClick={() => {
+              a();
+              b();
+              c();
+            }}>
+              Go
+            </button>
+          );
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "a", second: "b" },
+        },
+      ],
+    },
+  ],
+});

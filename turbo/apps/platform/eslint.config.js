@@ -222,6 +222,7 @@ export default [
     ],
     rules: {
       "okou/no-abort-signal-in-object-params": "error",
+      "ccstate/no-multi-command-in-handler": "error",
     },
   },
   {

@@ -2162,6 +2162,7 @@ export function OrgBillingTab({
           currentTier === "team" && scheduledChange?.type === "cancel"
             ? () => {
                 setBillingSubPage(false);
+                // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
                 setLockedTarget("pro");
                 openDowngrade();
               }
@@ -2182,6 +2183,7 @@ export function OrgBillingTab({
         migration={migration}
         onDowngrade={() => {
           setLockedTarget(migration ? "limited-free-1" : null);
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           openDowngrade();
         }}
         onOpenPortal={(event) => {

@@ -1017,6 +1017,7 @@ function DeleteChatThreadDialogBody() {
     }
     const threadId = pendingDeleteThreadId;
     setPendingDeleteThreadId(null);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     detach(deleteChatThread(threadId, pageSignal), Reason.DomCallback);
   }
 

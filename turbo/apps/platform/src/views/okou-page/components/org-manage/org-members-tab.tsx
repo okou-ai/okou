@@ -576,6 +576,7 @@ function InviteDialogFields({
           disabled={sending}
           onChange={(event) => {
             setEmail(event.target.value);
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             setTouched(false);
           }}
           onBlur={() => {
@@ -833,6 +834,7 @@ function InviteDialog() {
     setOpen(false);
     if (mode === "setup") {
       detach(
+        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
         openUsagePackConfiguration("member_invitation", pageSignal),
         Reason.DomCallback,
       );

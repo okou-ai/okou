@@ -499,6 +499,7 @@ export function AutomationMenuButton({
         pressed: sidebarTarget?.type === "automations",
         onClick: () => {
           reloadAutomations();
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           openAutomationSidebar(thread);
         },
       }}
@@ -705,6 +706,7 @@ function ChatThreadEmojiMenuButton({
         onOpenChange={(nextOpen) => {
           if (nextOpen) {
             setEmojiQuery("");
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             setEmojiActiveCategory(null);
             setEmojiPendingJump(null);
             setEmojiPreview(null);
@@ -1027,6 +1029,7 @@ function ChatThreadEmojiPicker({
     if (isSearching) {
       setQuery("");
     }
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     setActiveCategory(key);
     // The sections may only mount once the query clears, so scroll on the next
     // frame rather than against the pre-clear layout. Only hold the highlight

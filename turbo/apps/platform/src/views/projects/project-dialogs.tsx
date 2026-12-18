@@ -131,6 +131,7 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
     // A newly visible Project can be used while its creation is still in flight.
     if (dialog.projectId) {
       const completion = rename(dialog.projectId, name, signal);
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       close(dialog);
       await completion;
       return;

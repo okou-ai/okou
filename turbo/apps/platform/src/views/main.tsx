@@ -50,6 +50,7 @@ function GlobalKeyboardShortcuts() {
         return project.id;
       }) ?? [];
     const stopGlobal = setupGlobal(signal);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     const stopActions = setupActions(signal);
     const stopFold = setupFold(ids, signal);
     const stopOrder = setupOrder(ids, reorderEnabled === true, signal);
@@ -76,6 +77,7 @@ function AppToaster() {
       "handle-billing-redirect",
     );
     detach(
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       handleInvitationRedirect(signal),
       Reason.DomCallback,
       "invitation-redirect",
