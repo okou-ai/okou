@@ -167,6 +167,7 @@ export const clientDescriptorManifest = [
       "chatThreadDraftContract",
       "chatThreadEstimatesContract",
       "chatThreadEventsContract",
+      "chatThreadInstantContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",
       "chatThreadMarkUnreadContract",

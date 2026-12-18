@@ -4239,6 +4239,9 @@
     },
     "title": "Ide & Use Case"
   },
+  "instant": {
+    "preview": "Pratinjau"
+  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "Undangan diterima untuk akun lain"

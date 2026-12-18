@@ -4315,6 +4315,9 @@
     },
     "title": "Ideias e casos de uso"
   },
+  "instant": {
+    "preview": "Prévia"
+  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "Convite aceito para outra conta"

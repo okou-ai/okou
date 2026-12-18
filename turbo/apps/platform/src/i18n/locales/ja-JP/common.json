@@ -4239,6 +4239,9 @@
     },
     "title": "アイデアと使用例"
   },
+  "instant": {
+    "preview": "プレビュー"
+  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "別のアカウントで招待を承諾しました"

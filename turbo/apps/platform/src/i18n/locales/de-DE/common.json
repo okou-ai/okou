@@ -4264,6 +4264,9 @@
     },
     "title": "Ideen und Anwendungsfälle"
   },
+  "instant": {
+    "preview": "Vorschau"
+  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "Einladung für ein anderes Konto angenommen"

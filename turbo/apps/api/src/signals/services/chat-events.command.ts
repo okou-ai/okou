@@ -229,6 +229,7 @@ export const chatEnqueueTiming$ = computed((get) => {
 type SendBody =
   import("@okouai/api-contracts/contracts/chat-event-send").ChatEventSendBody;
 interface NormalSendBody {
+  readonly instantPreview?: string;
   readonly prompt: string;
   readonly threadId?: string;
   readonly clientThreadId?: string;
@@ -2788,6 +2789,10 @@ const startNormalSendReads$ = command(
       },
       {
         inputId,
+        instantPreview:
+          auth.tokenType === "session" && body.threadId && !body.sourceRunId
+            ? body.instantPreview
+            : undefined,
         newThread: body.threadId === undefined,
         warmRunnerGroup: currentRunnerDispatchTransport()?.warmOrigin
           ? optionalEnv("RUNNER_DEFAULT_GROUP")

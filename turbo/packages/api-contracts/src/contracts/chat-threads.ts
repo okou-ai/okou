@@ -634,6 +634,29 @@ export const chatThreadRunEstimateSchema = object({
 });
 export type ChatThreadRunEstimate = zInfer<typeof chatThreadRunEstimateSchema>;
 
+export const chatThreadInstantContract = c.router({
+  preview: {
+    method: "POST",
+    path: "/api/chat-threads/:id/instant",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({ text: string().trim().min(1).max(4096) }).strict(),
+    responses: {
+      200: c.otherResponse({
+        contentType: "application/x-ndjson",
+        body: c.type<ReadableStream<Uint8Array>>(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      429: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary: "Preview a plain text reply in an existing Web conversation",
+  },
+});
+
 export const chatThreadEstimatesContract = c.router({
   read: {
     method: "POST",

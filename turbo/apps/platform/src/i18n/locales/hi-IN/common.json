@@ -4264,6 +4264,9 @@
     },
     "title": "विचार एवं उपयोग के मामले"
   },
+  "instant": {
+    "preview": "झलक"
+  },
   "invitationRedirect": {
     "accountMismatch": {
       "title": "किसी अन्य खाते के लिए आमंत्रण स्वीकार किया गया"

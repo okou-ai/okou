@@ -45,6 +45,7 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
   ChatForms = "chatForms",
+  InstantMode = "instantMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
   NodeTunnelV3 = "nodeTunnelV3",
