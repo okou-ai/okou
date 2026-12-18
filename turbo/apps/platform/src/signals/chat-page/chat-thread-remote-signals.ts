@@ -309,10 +309,7 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
   });
   const receive$ = command(
     async ({ get, set }, payload: unknown, signal: AbortSignal) => {
-      const remote =
-        payload === null
-          ? await set(read$, signal)
-          : chatThreadDraftSchema.parse(payload);
+      const remote = chatThreadDraftSchema.parse(payload);
       signal.throwIfAborted();
       if (!remote.sync) {
         return false;
@@ -499,7 +496,7 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       const result =
         threadId === null
           ? await accept(
-              api(composerDraftContract).patch({
+              api(composerDraftContract).sync({
                 body: request,
                 fetchOptions: { signal },
               }),
@@ -507,7 +504,7 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
               signal,
             )
           : await accept(
-              api(chatThreadByIdContract).patch({
+              api(chatThreadDraftContract).sync({
                 params: { id: threadId },
                 body: request,
                 fetchOptions: { signal },
@@ -516,9 +513,12 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
               signal,
             );
       signal.throwIfAborted();
-      // An acknowledgement across epochs means the submitted edit was stale.
-      // Force a fresh projection even if the receipt carries the latest bytes.
-      const stale = action === "save" && sync.epoch !== result.body.sync.epoch;
+      // On a rejected write the matching projection arrives via Ably. Do not
+      // mark those bytes applied until the editor has consumed the projection.
+      const stale =
+        action === "clear"
+          ? result.body.refresh
+          : sync.epoch !== result.body.sync.epoch;
       set(snapshot$, stale ? null : result.body.sync);
       if (changes === get(changes$)) {
         set(dirty$, false);
@@ -526,9 +526,6 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
         set(queuedRemote$, null);
         if (queued?.sync && queued.sync.revision >= result.body.sync.revision) {
           await set(receive$, queued, signal);
-        } else if (stale) {
-          // The old epoch was rejected and there may be no matching live push.
-          await set(receive$, null, signal);
         }
       }
       if (threadId) {
@@ -617,11 +614,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       }
       const client = get(apiClient$)(chatThreadByIdContract);
       const params = { id: threadId };
-      await accept(
-        client.patch({ params, body, fetchOptions }),
-        [200, 204],
-        signal,
-      );
+      await accept(client.patch({ params, body, fetchOptions }), [204], signal);
       signal.throwIfAborted();
       // Editing an already listed draft does not change the sidebar indicator.
       const listed = await get(sidebarDraftThreadIds$);

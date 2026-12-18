@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "正在访问的电脑",
-      "connectors": "已用连接器",
+      "computers": "设备",
+      "connectors": "连接器",
+      "subagents": "子 Agent",
       "tasks": "任务",
       "title": "任务动态"
     },
@@ -2958,7 +2959,7 @@
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "team": "分享给我的设备",
     "teamHint": "在所有者授权的范围内使用分享给你的设备。",
-    "title": "Okou 云电脑",
+    "title": "电脑",
     "usage": "工作区已用 {{active}} / {{limit}} 台",
     "view": "查看 Okou 云电脑",
     "waitHint": "所有 Okou 云电脑都在忙。空闲后，新任务会自动开始。",
@@ -5079,7 +5080,6 @@
     "description": "将相关聊天归入同一项目。",
     "empty": "暂无聊天",
     "expand": "展开",
-    "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
     "localFolder": "本地文件夹（可选）",
@@ -5094,7 +5094,6 @@
     "new": "新建项目",
     "noMatches": "未找到匹配的项目",
     "noProject": "不关联项目",
-    "openExistingProject": "打开项目",
     "openHome": "在 {{name}} 中新建聊天",
     "options": "Options for {{name}}",
     "project": "Project",

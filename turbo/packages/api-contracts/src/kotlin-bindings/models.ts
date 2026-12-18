@@ -1127,12 +1127,13 @@ ${types
     preserveOptionalNullable = binding.preserveOptionalNullable ?? [];
     const name = kotlinTypeName(binding.name);
     const reusable = reusableModels[binding.direction];
+    const schemaToRender = binding.readSchema ?? binding.schema;
     const result = render(
-      toJSONSchema(binding.readSchema ?? binding.schema, {
+      toJSONSchema(schemaToRender, {
         io: binding.direction,
         override: ({ zodSchema, jsonSchema }) => {
           const shared = reusable.get(zodSchema);
-          if (shared && !Object.is(zodSchema, binding.schema)) {
+          if (shared && !Object.is(zodSchema, schemaToRender)) {
             for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
             Object.assign(jsonSchema, { $kotlinReference: shared });
           }
@@ -1158,6 +1159,7 @@ ${types
       if (binding.direction !== reuseDirection || result !== name)
         throw new Error(`${name}: expected a named reusable ${reuseDirection}`);
       reusable.set(binding.schema, name);
+      if (binding.readSchema) reusable.set(binding.readSchema, name);
     }
     if (result !== name) {
       if (!result.startsWith("List<") && !result.startsWith("Map<"))

@@ -14,6 +14,7 @@ import io.ably.pubsub.types.AblyException
 import io.ably.pubsub.types.ErrorInfo
 import io.ably.pubsub.util.Log
 import java.io.Closeable
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
@@ -352,12 +353,18 @@ internal fun walletChange(data: Any?, workspaceId: String): ChatChanges? {
 }
 
 internal fun connectorChange(data: Any?): ChatChanges? {
-    val slug = payloadString(data, "connectorSlug")?.takeIf { it.isNotBlank() } ?: return null
-    val slugs = setOf(slug)
-    return ChatChanges(
-        connectorSlugs = slugs,
-        mailConnectorSlugs = if (slug == "gmail" || slug == "outlook-mail") slugs else emptySet(),
-    )
+    val slug = payloadString(data, "connectorSlug")?.takeIf { it.isNotBlank() }
+    if (slug != null) {
+        val slugs = setOf(slug)
+        return ChatChanges(
+            connectorSlugs = slugs,
+            mailConnectorSlugs =
+                if (slug == "gmail" || slug == "outlook-mail") slugs else emptySet(),
+        )
+    }
+    val customId =
+        payloadString(data, "customConnectorId")?.takeIf { it.isNotBlank() } ?: return null
+    return ChatChanges(connectorSlugs = setOf("custom:${customId.lowercase(Locale.ROOT)}"))
 }
 
 internal fun browserSessionChange(data: Any?): ChatChanges? {

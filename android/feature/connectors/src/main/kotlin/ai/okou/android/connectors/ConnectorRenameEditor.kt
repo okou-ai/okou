@@ -8,11 +8,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 
 class ConnectorRenameEditor(
-    slug: String,
+    target: ConnectorTarget,
     val accountId: String,
     initialName: String,
 ) {
-    val target = ConnectorAccountTarget(slug, accountId)
+    val target = ConnectorAccountTarget(target, accountId)
     val draft = RenameDraft(initialName)
     var focusedSelection: TextRange = draft.input.selection
     var submitted by mutableStateOf<String?>(null)

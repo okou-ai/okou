@@ -150,6 +150,38 @@ export function realtimeDraft(target: Target) {
   });
 }
 
+function editBranch(body: ChatThreadDraftRequest, base: DraftSnapshot) {
+  const content: DraftContent = {
+    draftUserMessage: body.draftUserMessage
+      ? repairUserMessageText(body.draftUserMessage)
+      : null,
+    draftAttachments: body.draftAttachments ?? null,
+    ...(body.suggestionPreset
+      ? { suggestionPreset: body.suggestionPreset }
+      : {}),
+  };
+  // Replaying the same request must reuse its element IDs even after a lost response.
+  const writer = createHash("sha256")
+    .update(base.signature)
+    .update(JSON.stringify(content))
+    .digest()
+    .readUInt32BE(0);
+  return body.sent
+    ? emptyDraft()
+    : editDraft(Buffer.from(base.ydoc, "base64"), content, writer);
+}
+
+// A late send receipt must not erase another editor's newer draft.
+function superseded(
+  base: DraftSnapshot,
+  current: DraftSnapshot,
+  sent?: boolean,
+) {
+  return (
+    base.epoch !== current.epoch || (sent && base.revision !== current.revision)
+  );
+}
+
 export const commitDraft$ = command(
   async (
     { get, set },
@@ -168,24 +200,7 @@ export const commitDraft$ = command(
         "A send receipt must not contain a replacement draft",
       );
     }
-    const content: DraftContent = {
-      draftUserMessage: body.draftUserMessage
-        ? repairUserMessageText(body.draftUserMessage)
-        : null,
-      draftAttachments: body.draftAttachments ?? null,
-      ...(body.suggestionPreset
-        ? { suggestionPreset: body.suggestionPreset }
-        : {}),
-    };
-    // Replaying the same request must reuse its element IDs even after a lost response.
-    const writer = createHash("sha256")
-      .update(base.signature)
-      .update(JSON.stringify(content))
-      .digest()
-      .readUInt32BE(0);
-    const branch = body.sent
-      ? emptyDraft()
-      : editDraft(Buffer.from(base.ydoc, "base64"), content, writer);
+    const branch = editBranch(body, base);
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
     // Only a competing commit requires another merge.
@@ -197,7 +212,13 @@ export const commitDraft$ = command(
         return chatThreadNotFound();
       }
       const { epoch, revision, ydoc } = current.sync;
-      if (base.epoch !== epoch) {
+      if (superseded(base, current.sync, body.sent)) {
+        await publishChatDatabaseSignal(
+          target,
+          "draftChanged:" + (target.threadId ?? "new"),
+          current,
+        );
+        signal.throwIfAborted();
         return {
           status: 200 as const,
           body: { sync: current.sync, refresh: true },
@@ -265,11 +286,10 @@ export const commitDraft$ = command(
         draftUserMessage: readStoredDraftMessage(draftUserMessage),
         sync,
       };
-      // Keep large histories out of Ably frames. Receivers can always fetch the full state.
       await publishChatDatabaseSignal(
         target,
         "draftChanged:" + (target.threadId ?? "new"),
-        Buffer.byteLength(JSON.stringify(payload)) < 48_000 ? payload : null,
+        payload,
       );
       signal.throwIfAborted();
       // When a concurrent edit merged, the typing device still has its own

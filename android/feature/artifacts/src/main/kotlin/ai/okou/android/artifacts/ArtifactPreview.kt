@@ -13,8 +13,10 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.workspaceSearchFocusOutline
 import android.text.format.Formatter
@@ -780,6 +782,8 @@ fun AudioMediaPreview(
             ?: (source as? ViewerMediaSource.Artifact)?.localFile
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
     val position = mediaState?.position ?: rememberArtifactMediaPosition()
+    val speed = mediaState?.speed ?: rememberArtifactMediaSpeed()
+    val muted = mediaState?.muted ?: rememberArtifactMediaMuted()
     val currentRead by rememberUpdatedState(content)
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
     var failedWithoutRemote by remember(localFile) { mutableStateOf(false) }
@@ -803,6 +807,8 @@ fun AudioMediaPreview(
                 playbackPosition = position,
                 onPlaybackFailure = onPlaybackFailure,
                 paging = paging,
+                playbackSpeed = speed,
+                muted = muted,
             )
         }
     }

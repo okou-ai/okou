@@ -546,20 +546,6 @@ final class WorkspaceStore {
     didRefreshReadState()
   }
 
-  func refreshDraft(_ id: String) {
-    if id == "new" {
-      newComposer.remoteDraftChanged()
-    } else {
-      conversations[id]?.composer.remoteDraftChanged()
-    }
-  }
-
-  /// Sidebar activation observes the cached draft resource without invalidating it.
-  func activateDrafts() async {
-    guard !closed, !needsUpgrade, !Task.isCancelled, draftRepository != nil else { return }
-    await sidebarDrafts.activate()
-  }
-
   func reportWorkspaceFailure(_ failure: Error) { handle(failure) }
 
   private func handle(_ failure: Error) {
@@ -760,4 +746,21 @@ extension WorkspaceStore {
       return false
     }
   }
+}
+
+extension WorkspaceStore {
+  func refreshDraft(_ id: String) {
+    if id == "new" {
+      newComposer.remoteDraftChanged()
+    } else {
+      conversations[id]?.composer.remoteDraftChanged()
+    }
+  }
+
+  /// Sidebar activation observes the cached draft resource without invalidating it.
+  func activateDrafts() async {
+    guard !closed, !needsUpgrade, !Task.isCancelled, draftRepository != nil else { return }
+    await sidebarDrafts.activate()
+  }
+
 }

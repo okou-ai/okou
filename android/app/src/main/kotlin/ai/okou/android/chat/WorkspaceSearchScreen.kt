@@ -24,6 +24,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.connectors.ConnectorDirectoryStatus
+import ai.okou.android.connectors.customConnectorSubtitle
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
@@ -689,7 +690,7 @@ private sealed interface SearchItem {
     }
 
     data class Connector(val connector: SearchConnectorHit) : SearchItem {
-        override val key = "$ConnectorKeyPrefix${connector.slug}"
+        override val key = "$ConnectorKeyPrefix${connector.target.wireKey}"
     }
 }
 
@@ -1227,6 +1228,11 @@ private fun SearchResults(
                     }
                     is SearchItem.Connector -> {
                         val hit = row.connector
+                        val snippetText =
+                            if (hit.accounts.isEmpty()) {
+                                if (hit.entry.isCustom) customConnectorSubtitle(hit.entry)
+                                else hit.entry.description.takeIf(String::isNotBlank)
+                            } else null
                         SearchResult(
                             search,
                             row.key,
@@ -1247,13 +1253,12 @@ private fun SearchResults(
                                             )
                                         }
                                     }
-                                    hit.entry.description.isNotBlank() -> {
+                                    snippetText != null -> {
                                         {
-                                            val description = hit.entry.description
-                                            val match = description.searchMatch(keyword)
+                                            val match = snippetText.searchMatch(keyword)
                                             if (match == null)
-                                                SearchExcerptText(AnnotatedString(description))
-                                            else SearchResultExcerpt(description, listOf(match))
+                                                SearchExcerptText(AnnotatedString(snippetText))
+                                            else SearchResultExcerpt(snippetText, listOf(match))
                                         }
                                     }
                                     else -> null

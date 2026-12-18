@@ -179,7 +179,7 @@ internal class ServerDraftSynchronizer(
                         if (
                             draft.sync != null &&
                                 !draft.resetAfterSend &&
-                                composer.journal?.entries?.get(target.key)?.pending != null
+                                composer.journal.entries[target.key]?.pending != null
                         )
                             break
                         // Keep the shared source draft while an empty next editor awaits

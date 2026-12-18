@@ -30,8 +30,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectorPolicySaveTest {
-    private val primaryKey = ConnectorAccountKey(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
-    private val secondaryKey = ConnectorAccountKey(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY)
+    private val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+    private val primaryKey = ConnectorAccountKey(calendarTarget, CONNECTOR_CALENDAR_PRIMARY)
+    private val secondaryKey = ConnectorAccountKey(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
     private val allowedPolicy =
         ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
 
@@ -63,7 +64,7 @@ class ConnectorPolicySaveTest {
                 store.saveCalendarPolicy(ConnectorAccountPolicyChoice.AllowHour)
                 val optimistic =
                     store.state.value.displayedPolicy(
-                        CONNECTOR_CALENDAR,
+                        calendarTarget,
                         CONNECTOR_CALENDAR_PRIMARY,
                         allowedPolicy,
                     )
@@ -208,7 +209,7 @@ class ConnectorPolicySaveTest {
             fixture.rejectPolicyWrite = 400
             store.saveCalendarPolicy(ConnectorAccountPolicyChoice.Deny)
             store.awaitSingleFailure(primaryKey)
-            store.cancelAccount(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            store.cancelAccount(calendarTarget, CONNECTOR_CALENDAR_PRIMARY)
             assertTrue(store.state.value.policyFailures.isEmpty())
 
             // Queue a long retry wait, then cancel the account (as on disconnect).
@@ -220,7 +221,7 @@ class ConnectorPolicySaveTest {
             retryQueued.awaitAssert()
             assertTrue(primaryKey in store.state.value.pendingPolicies)
 
-            store.cancelAccount(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            store.cancelAccount(calendarTarget, CONNECTOR_CALENDAR_PRIMARY)
             assertTrue(store.state.value.pendingPolicies.isEmpty())
 
             // Service-wide cancel stops pending writes and purges service failures.
@@ -244,7 +245,7 @@ class ConnectorPolicySaveTest {
                         it.policyFailures.size == 1
                 }
             }
-            store.cancelService(CONNECTOR_CALENDAR)
+            store.cancelService(calendarTarget)
             assertTrue(store.state.value.pendingPolicies.isEmpty())
             assertTrue(store.state.value.policyFailures.isEmpty())
         }
@@ -324,8 +325,8 @@ class ConnectorPolicySaveTest {
                     CoroutineScope(coroutineContext + owner),
                     { true },
                     wallClock = wallClock,
-                    onPolicySaved = { slug, connectionId, policy ->
-                        saved[ConnectorAccountKey(slug, connectionId)] = policy
+                    onPolicySaved = { target, connectionId, policy ->
+                        saved[ConnectorAccountKey(target, connectionId)] = policy
                     },
                     onError = onError,
                 )
@@ -341,7 +342,7 @@ class ConnectorPolicySaveTest {
         choice: ConnectorAccountPolicyChoice,
         connectionId: String = CONNECTOR_CALENDAR_PRIMARY,
         confirmed: ConnectorMemberPolicy? = allowedPolicy,
-    ) = savePolicy(CONNECTOR_CALENDAR, connectionId, choice, confirmed)
+    ) = savePolicy(calendarTarget, connectionId, choice, confirmed)
 
     private suspend fun ConnectorMemberPolicyStore.awaitPendingCleared(key: ConnectorAccountKey) {
         withTimeout(10.seconds) { state.first { key !in it.pendingPolicies } }

@@ -170,14 +170,16 @@ fun ArtifactStartupPlaceholder(
                 modifier = modifier,
             )
         ArtifactPreviewMode.Video ->
-            ViewerStartupPlaceholder(
-                loading = loading,
-                ratio = 16f / 9f,
-                loadingLabel = R.string.inline_video_loading,
-                tag = "artifact_video_loading_skeleton",
-                modifier = modifier,
-                bottomReservedHeight = VideoControlsBarHeight,
-            )
+            BoxWithConstraints(modifier) {
+                ViewerStartupPlaceholder(
+                    loading = loading,
+                    ratio = 16f / 9f,
+                    loadingLabel = R.string.inline_video_loading,
+                    tag = "artifact_video_loading_skeleton",
+                    modifier = Modifier.matchParentSize(),
+                    bottomReservedHeight = videoControlsReservedHeight(maxWidth),
+                )
+            }
         ArtifactPreviewMode.Pdf ->
             ViewerStartupPlaceholder(
                 loading = loading,

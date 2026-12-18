@@ -37,13 +37,25 @@ export const composerDraftContract = c.router({
     },
     summary: "Get the member’s draft for a new chat",
   },
+  sync: {
+    method: "PUT",
+    path: "/api/chat-drafts/composer",
+    headers: authHeadersSchema,
+    body: composerDraftRequestSchema,
+    responses: {
+      200: draftReceiptSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Merge a signed workspace composer snapshot",
+  },
   patch: {
     method: "PATCH",
     path: "/api/chat-drafts/composer",
     headers: authHeadersSchema,
     body: composerDraftRequestSchema,
     responses: {
-      200: draftReceiptSchema,
       204: c.noBody(),
       400: apiErrorSchema,
       401: apiErrorSchema,

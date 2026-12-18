@@ -683,7 +683,6 @@ export const chatThreadByIdContract = c.router({
       draftAttachments: array(persistedAttachmentSchema).nullable().optional(),
     }).superRefine(requireUserMessageForDraftAttachments),
     responses: {
-      200: draftReceiptSchema,
       204: c.noBody(),
       400: apiErrorSchema,
       401: apiErrorSchema,
@@ -738,6 +737,34 @@ export const chatThreadDraftContract = c.router({
     },
     summary:
       "Read a private thread draft or report that the thread is unavailable",
+  },
+  sync: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/draft",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: chatThreadByIdContract.patch.body,
+    responses: {
+      200: draftReceiptSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Merge a signed draft snapshot",
+  },
+  syncComposer: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/composer-draft",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: chatThreadByIdContract.patch.body,
+    responses: {
+      200: draftReceiptSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Merge a signed composer-draft snapshot",
   },
   saveComposer: {
     method: "PATCH",

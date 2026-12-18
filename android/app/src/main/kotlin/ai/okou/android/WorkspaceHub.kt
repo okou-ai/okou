@@ -27,10 +27,12 @@ import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorFilterButton
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionSave
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowScope
@@ -78,7 +80,7 @@ internal fun WorkspaceHubPane(
     connectorPosition: LazyListState,
     connectorReturnFocus: DirectoryReturnFocus,
     connectorAnnouncements: PaneReadAnnouncements,
-    connectorSelectedSlug: String?,
+    connectorSelectedTarget: ConnectorTarget?,
     searchInputFocus: WorkspaceSearchInputFocus,
     wide: Boolean,
     workspaceReady: Boolean,
@@ -102,7 +104,7 @@ internal fun WorkspaceHubPane(
     onSelectWorkflowItem: (String) -> Unit,
     onCreateWorkflow: (Boolean) -> Unit,
     onWorkflowDraftFocusRestored: () -> Unit,
-    onSelectConnectorConnectedOnly: (Boolean) -> Unit,
+    onSelectConnectorScope: (ConnectorDirectoryScope) -> Unit,
     onSelectConnectorCategory: (String?) -> Unit,
     onSelectConnectorItem: (ConnectorEntry) -> Unit,
 ) {
@@ -126,24 +128,33 @@ internal fun WorkspaceHubPane(
     val connectorRead =
         remember(
             connectorState.connected,
+            connectorState.customConnectors,
             connectorState.matches,
-            connectorState.slug,
+            connectorState.target,
             connectorState.accounts,
             allKeyword,
         ) {
             allKeyword?.let(connectorState::searchCatalog)
         }
     val connectorReadStartedAt =
-        remember(connectorState.connected.startedAt, connectorState.matches, allKeyword) {
+        remember(
+            connectorState.connected.startedAt,
+            connectorState.customConnectors.startedAt,
+            connectorState.matches,
+            allKeyword,
+        ) {
             if (allKeyword == null) return@remember null
             val matchStart =
                 connectorState.matches
                     ?.takeIf { it.filter == ConnectorBrowseFilter.of(allKeyword, null) }
                     ?.entries
                     ?.startedAt
-            listOfNotNull(connectorState.connected.startedAt, matchStart).maxByOrNull {
-                it.elapsedNow()
-            }
+            listOfNotNull(
+                    connectorState.connected.startedAt,
+                    connectorState.customConnectors.startedAt,
+                    matchStart,
+                )
+                .maxByOrNull { it.elapsedNow() }
         }
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
     val resolvedWorkflowState = workflowState ?: remember { WorkflowState() }
@@ -151,7 +162,7 @@ internal fun WorkspaceHubPane(
     val workflowWriting = resolvedWorkflowState.writing
     val hubWriting =
         workflowWriting ||
-            (connectorSelectedSlug != null &&
+            (connectorSelectedTarget != null &&
                 connectorState.permissionsOpen &&
                 connectorState.permissionSave == ConnectorPermissionSave.Saving)
     val artifactQuery = ArtifactQuery(artifactPage.filter, searchState.keyword)
@@ -194,10 +205,10 @@ internal fun WorkspaceHubPane(
             WorkspaceSearchType.Connectors -> {
                 { onMenuOpened ->
                     ConnectorFilterButton(
-                        connectedOnly = connectorDirectory.connected,
+                        scope = connectorDirectory.scope,
                         category = connectorDirectory.category,
                         categories = connectorCategories,
-                        setConnectedOnly = onSelectConnectorConnectedOnly,
+                        setScope = onSelectConnectorScope,
                         setCategory = onSelectConnectorCategory,
                         onMenuOpened = onMenuOpened,
                         focusRequester = connectorFilterFocus,
@@ -231,12 +242,12 @@ internal fun WorkspaceHubPane(
             LocalDestinationInteractive.current &&
                 artifactSelectedId == null &&
                 workflowRoute.id == null &&
-                connectorSelectedSlug == null,
+                connectorSelectedTarget == null,
         onOpenWorkflow = if (!searchWorkflowsAvailable) null else onOpenSearchWorkflow,
         onOpenArtifact = if (!searchArtifactsAvailable) null else onOpenSearchArtifact,
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
         workflowCount = workflowState?.catalog?.size,
-        connectedServiceCount = connectorState.connected.data?.size,
+        connectedServiceCount = connectorState.visibleConnected?.size,
         typesEnabled = !hubWriting,
         onSelectType = onSelectType,
         guardResultNavigation = guardResultNavigation,
@@ -316,7 +327,7 @@ internal fun WorkspaceHubPane(
         },
         connectorsTab = { clearQuery, fallbackFocus ->
             ConnectorCatalogBody(
-                connectedOnly = connectorDirectory.connected,
+                scope = connectorDirectory.scope,
                 category = connectorDirectory.category,
                 query = searchState.keyword,
                 hasPendingInput = searchState.hasPendingInput,
@@ -324,27 +335,27 @@ internal fun WorkspaceHubPane(
                 filter = connectorFilter,
                 position = connectorPosition,
                 announcements = connectorAnnouncements,
-                selected = connectorSelectedSlug.takeIf { wide },
+                selected = connectorSelectedTarget.takeIf { wide },
                 returnFocus = connectorReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = connectorFilterFocus,
-                rowStillPresent = { slug ->
+                rowStillPresent = { target ->
                     val latest = connectors?.uiState?.value
                     latest == null ||
                         connectorDirectorySections(
                                 state = latest,
-                                connectedOnly = connectorDirectory.connected,
+                                scope = connectorDirectory.scope,
                                 category = connectorDirectory.category,
                                 filter = connectorFilter,
                                 query = searchState.keyword,
                             )
-                            ?.containsSlug(slug) == true
+                            ?.containsTarget(target) == true
                 },
                 waitingForWorkspace = connectors == null,
                 startupRecovery =
-                    toolStartupRecovery.takeIf { connectorSelectedSlug == null || wide },
+                    toolStartupRecovery.takeIf { connectorSelectedTarget == null || wide },
                 onClearQuery = clearQuery,
-                setConnectedOnly = onSelectConnectorConnectedOnly,
+                setScope = onSelectConnectorScope,
                 setCategory = onSelectConnectorCategory,
                 open = onSelectConnectorItem,
             )

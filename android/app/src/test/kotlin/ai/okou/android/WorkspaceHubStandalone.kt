@@ -15,8 +15,10 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.state.ArtifactCatalogOpening
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberArtifactPageHolder
@@ -76,6 +78,7 @@ internal fun WorkspaceHubStandalone(
     initialArtifactMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     initialWorkflowId: String? = null,
     initialConnectorSlug: String? = null,
+    initialConnectorTarget: ConnectorTarget? = initialConnectorSlug?.let(ConnectorTarget::Builtin),
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
     timezone: String = TimeZone.getDefault().id,
@@ -113,15 +116,17 @@ internal fun WorkspaceHubStandalone(
 
     val connectorModelState = connectors?.uiState?.collectAsStateWithLifecycle()
     val connectorState = connectorModelState?.value ?: remember { ConnectorUiState() }
-    val connectorDirectory = rememberConnectorDirectory(initialConnectorSlug)
+    val connectorDirectory = rememberConnectorDirectory(initialConnectorTarget)
     val connectorPosition = rememberLazyListState()
     val connectorBrowseFilter =
         when (searchState.type) {
             WorkspaceSearchType.Connectors ->
-                if (connectorDirectory.connected) {
-                    ConnectorBrowseFilter.of("", connectorDirectory.category)
-                } else {
-                    ConnectorBrowseFilter.of(searchState.keyword, connectorDirectory.category)
+                when (connectorDirectory.scope) {
+                    ConnectorDirectoryScope.Custom -> null
+                    ConnectorDirectoryScope.Connected ->
+                        ConnectorBrowseFilter.of("", connectorDirectory.category)
+                    ConnectorDirectoryScope.All ->
+                        ConnectorBrowseFilter.of(searchState.keyword, connectorDirectory.category)
                 }
             WorkspaceSearchType.All ->
                 if (searchState.keyword.isNotEmpty()) {
@@ -131,14 +136,14 @@ internal fun WorkspaceHubStandalone(
         }
     val connectorReturnFocus =
         rememberDirectoryReturnFocus(
-            connectorDirectory.connected,
+            connectorDirectory.scope,
             connectorBrowseFilter?.keyword,
             connectorBrowseFilter?.category,
             searchState.keyword,
         )
     var connectorOpeningRow by
         rememberDirectoryOpeningRow(
-            connectorDirectory.connected,
+            connectorDirectory.scope,
             connectorBrowseFilter?.keyword,
             connectorBrowseFilter?.category,
             searchState.keyword,
@@ -208,17 +213,32 @@ internal fun WorkspaceHubStandalone(
     }
     DisposableEffect(workflows) { onDispose { workflows?.visibilityChanged(false) } }
 
+    val connectorsAllSearchOpen =
+        searchState.type == WorkspaceSearchType.All && searchState.keyword.isNotEmpty()
     val connectorsOpen =
         searchState.type == WorkspaceSearchType.Connectors ||
-            connectorDirectory.slug != null ||
-            (searchState.type == WorkspaceSearchType.All && searchState.keyword.isNotEmpty())
+            connectorDirectory.target != null ||
+            connectorsAllSearchOpen
     val connectorsLoadBrowse = searchState.type == WorkspaceSearchType.Connectors
+    val connectorsLoadCustom = connectorsLoadBrowse || connectorsAllSearchOpen
     DisposableEffect(connectors, connectorsOpen) {
-        if (connectorsOpen) connectors?.setOpen(true, loadBrowse = connectorsLoadBrowse)
+        if (connectorsOpen) {
+            connectors?.setOpen(
+                true,
+                loadBrowse = connectorsLoadBrowse,
+                loadCustom = connectorsLoadCustom,
+            )
+        }
         onDispose { connectors?.setOpen(false) }
     }
-    LaunchedEffect(connectors, connectorsOpen, connectorsLoadBrowse) {
-        if (connectorsOpen) connectors?.setOpen(true, loadBrowse = connectorsLoadBrowse)
+    LaunchedEffect(connectors, connectorsOpen, connectorsLoadBrowse, connectorsLoadCustom) {
+        if (connectorsOpen) {
+            connectors?.setOpen(
+                true,
+                loadBrowse = connectorsLoadBrowse,
+                loadCustom = connectorsLoadCustom,
+            )
+        }
     }
     LifecycleStartEffect(connectors, connectorsOpen) {
         if (connectorsOpen) connectors?.resume()
@@ -227,28 +247,28 @@ internal fun WorkspaceHubStandalone(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (connectorsOpen) connectors?.resume()
     }
-    LaunchedEffect(connectors, connectorsOpen, connectorDirectory.slug) {
-        if (connectorsOpen) connectors?.select(connectorDirectory.slug)
+    LaunchedEffect(connectors, connectorsOpen, connectorDirectory.target) {
+        if (connectorsOpen) connectors?.select(connectorDirectory.target)
     }
     LaunchedEffect(connectors, connectorsOpen, connectorBrowseFilter) {
         if (connectorsOpen) connectors?.setFilter(connectorBrowseFilter)
     }
     var enteredConnectorDirectory by remember(connectors) { mutableStateOf(false) }
-    var enteredConnectorConnected by
+    var enteredConnectorScope by
         remember(connectors) {
-            mutableStateOf(connectorDirectory.connected)
+            mutableStateOf(connectorDirectory.scope)
         }
     val connectorDirectoryVisible =
-        connectorsLoadBrowse && (wide || connectorDirectory.slug == null)
-    LaunchedEffect(connectors, connectorDirectory.connected, connectorDirectoryVisible) {
+        connectorsLoadBrowse && (wide || connectorDirectory.target == null)
+    LaunchedEffect(connectors, connectorDirectory.scope, connectorDirectoryVisible) {
         if (!connectorDirectoryVisible) {
             enteredConnectorDirectory = false
         } else if (
-            !enteredConnectorDirectory || enteredConnectorConnected != connectorDirectory.connected
+            !enteredConnectorDirectory || enteredConnectorScope != connectorDirectory.scope
         ) {
             enteredConnectorDirectory = true
-            enteredConnectorConnected = connectorDirectory.connected
-            connectors?.enterDirectoryTab(connectorDirectory.connected)
+            enteredConnectorScope = connectorDirectory.scope
+            connectors?.enterDirectoryTab(connectorDirectory.scope)
         }
     }
 
@@ -328,26 +348,26 @@ internal fun WorkspaceHubStandalone(
     fun closeConnectorDetail() {
         focus.clearFocus()
         keyboard?.hide()
-        val slug = connectorDirectory.slug
+        val target = connectorDirectory.target
         if (
-            slug != null &&
+            target != null &&
                 (!wide || searchState.type == WorkspaceSearchType.All) &&
-                initialConnectorSlug == null
+                initialConnectorTarget == null
         ) {
             if (!wide && searchState.type == WorkspaceSearchType.Connectors) {
                 connectorReturnFocus.returningFrom(
-                    "connector-$slug",
+                    target.rowKey,
                     inputMode.inputMode,
                     keyboardOnly = false,
                     previousIndex = connectorOpeningRow?.index,
                     rowOffset = connectorOpeningRow?.offset,
                 )
                 enteredConnectorDirectory = true
-                enteredConnectorConnected = connectorDirectory.connected
-                connectors?.enterDirectoryTab(connectorDirectory.connected)
+                enteredConnectorScope = connectorDirectory.scope
+                connectors?.enterDirectoryTab(connectorDirectory.scope)
             }
             connectorOpeningRow = null
-            connectorDirectory.slug = null
+            connectorDirectory.target = null
             connectors?.select(null)
         } else {
             connectorOpeningRow = null
@@ -359,7 +379,7 @@ internal fun WorkspaceHubStandalone(
     val activeDetail: HubDetailKind? =
         when {
             workflowRoute.id != null -> HubDetailKind.Workflow
-            connectorDirectory.slug != null -> HubDetailKind.Connector
+            connectorDirectory.target != null -> HubDetailKind.Connector
             artifactPage.selectedId != null -> HubDetailKind.Artifact
             wide && searchState.type == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
             wide && searchState.type == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
@@ -369,7 +389,7 @@ internal fun WorkspaceHubStandalone(
     val phoneDetailVisible =
         !wide &&
             (workflowRoute.id != null ||
-                connectorDirectory.slug != null ||
+                connectorDirectory.target != null ||
                 artifactPage.selectedId != null)
 
     val workflowHandlesBack =
@@ -401,7 +421,7 @@ internal fun WorkspaceHubStandalone(
                         active =
                             artifactPage.selectedId == null &&
                                 workflowRoute.id == null &&
-                                connectorDirectory.slug == null,
+                                connectorDirectory.target == null,
                     )
                     .testTag("chat_search"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -437,7 +457,7 @@ internal fun WorkspaceHubStandalone(
                     connectorPosition = connectorPosition,
                     connectorReturnFocus = connectorReturnFocus,
                     connectorAnnouncements = connectorDirectoryAnnouncements,
-                    connectorSelectedSlug = connectorDirectory.slug,
+                    connectorSelectedTarget = connectorDirectory.target,
                     searchInputFocus = searchInputFocus,
                     wide = wide,
                     workspaceReady = actionsEnabled,
@@ -455,7 +475,7 @@ internal fun WorkspaceHubStandalone(
                                 workflowRoute = workflowRoute.copy(id = null)
                             }
                             if (next != WorkspaceSearchType.Connectors) {
-                                connectorDirectory.slug = null
+                                connectorDirectory.target = null
                             }
                             searchState.selectType(next)
                         }
@@ -465,21 +485,21 @@ internal fun WorkspaceHubStandalone(
                     onOpenMessage = {},
                     onOpenSearchWorkflow = { hit ->
                         artifactPage.selectedId = null
-                        connectorDirectory.slug = null
+                        connectorDirectory.target = null
                         workflowRoute =
                             workflowRoute.copy(id = hit.id, tab = WorkflowTab.Instructions)
                     },
                     onOpenSearchArtifact = { id, visit ->
                         workflowRoute = workflowRoute.copy(id = null)
-                        connectorDirectory.slug = null
+                        connectorDirectory.target = null
                         artifacts?.showArtifactVisit(visit)
                         artifactPage.selectedId = id
                     },
                     onOpenSearchConnector = { hit ->
                         workflowRoute = workflowRoute.copy(id = null)
                         artifactPage.selectedId = null
-                        connectorDirectory.slug = hit.slug
-                        connectors?.select(hit.slug, hit.entry)
+                        connectorDirectory.target = hit.target
+                        connectors?.select(hit.target, hit.entry)
                     },
                     onSelectArtifactFilter = { next ->
                         if (artifactPage.filter != next) {
@@ -550,11 +570,14 @@ internal fun WorkspaceHubStandalone(
                     onWorkflowDraftFocusRestored = {
                         workflowRoute = workflowRoute.copy(draftReturn = null)
                     },
-                    onSelectConnectorConnectedOnly = { next ->
-                        if (connectorDirectory.connected != next) {
+                    onSelectConnectorScope = { next ->
+                        if (connectorDirectory.scope != next) {
                             connectorOpeningRow = null
                             connectorPosition.requestScrollToItem(0)
-                            connectorDirectory.connected = next
+                            connectorDirectory.scope = next
+                            if (next == ConnectorDirectoryScope.Custom) {
+                                connectorDirectory.category = null
+                            }
                         }
                     },
                     onSelectConnectorCategory = { next ->
@@ -562,6 +585,12 @@ internal fun WorkspaceHubStandalone(
                             connectorOpeningRow = null
                             connectorPosition.requestScrollToItem(0)
                             connectorDirectory.category = next
+                            if (
+                                next != null &&
+                                    connectorDirectory.scope == ConnectorDirectoryScope.Custom
+                            ) {
+                                connectorDirectory.scope = ConnectorDirectoryScope.All
+                            }
                         }
                     },
                     onSelectConnectorItem = { entry ->
@@ -570,7 +599,7 @@ internal fun WorkspaceHubStandalone(
                             connectorReturnFocus.cancel()
                             val row =
                                 connectorPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                                    it.key == "connector-${entry.slug}"
+                                    it.key == entry.target.rowKey
                                 }
                             connectorOpeningRow = row?.let {
                                 DirectoryOpeningRow(it.index, it.offset)
@@ -578,8 +607,8 @@ internal fun WorkspaceHubStandalone(
                             if (!wide || inputMode.inputMode != InputMode.Keyboard)
                                 focus.clearFocus()
                             keyboard?.hide()
-                            connectorDirectory.slug = entry.slug
-                            connectors?.select(entry.slug, entry)
+                            connectorDirectory.target = entry.target
+                            connectors?.select(entry.target, entry)
                         }
                     },
                 )
@@ -640,9 +669,9 @@ internal fun WorkspaceHubStandalone(
                         ConnectorDetailHost(
                             model = connectors,
                             state = connectorState,
-                            selected = connectorDirectory.slug,
+                            selected = connectorDirectory.target,
                             filter = connectorBrowseFilter,
-                            connectedOnly = connectorDirectory.connected,
+                            scope = connectorDirectory.scope,
                             wide = wide,
                             detailAnnouncements = connectorDetailAnnouncements,
                             actionsEnabled = actionsEnabled,

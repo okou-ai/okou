@@ -333,7 +333,8 @@ class NativeChatListTest {
                 path == "/api/chat/search" ||
                     path == "/api/artifacts/catalog" ||
                     path == "/api/workflows" ||
-                    path?.startsWith("/api/connectors/") == true
+                    path?.startsWith("/api/connectors/") == true ||
+                    path?.startsWith("/api/custom-connectors") == true
             ) {
                 searchRequests.add(checkNotNull(path))
             }

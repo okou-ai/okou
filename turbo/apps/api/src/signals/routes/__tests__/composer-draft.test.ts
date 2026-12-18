@@ -225,6 +225,13 @@ test("draft reads expose the computer label and identity in text spans and feedb
   ]);
 });
 
+function syncDraft(
+  member: Member,
+  body: input<typeof composerDraftContract.patch.body>,
+) {
+  return drafts(member).sync({ headers, body });
+}
+
 test("realtime composer merges edits from the same rich draft and fences pre-send snapshots", async () => {
   const member = newMember();
   await accept(
@@ -236,7 +243,7 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
   expect(first).toBeDefined();
   const write = (text: string) => {
     return accept(
-      saveDraft(member, { sync: first, draftUserMessage: textDocument(text) }),
+      syncDraft(member, { sync: first, draftUserMessage: textDocument(text) }),
       [200],
     );
   };
@@ -248,7 +255,7 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
     textDocument("明天🍵一起开会吗？"),
   );
   await accept(
-    saveDraft(member, { sync: merged.sync, draftUserMessage: null }),
+    syncDraft(member, { sync: merged.sync, draftUserMessage: null }),
     [200],
   );
   const cleared = (await readDraft(member)).body;
@@ -259,8 +266,19 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
     textDocument("，补充"),
   );
   await accept(
-    saveDraft(member, {
+    syncDraft(member, {
       sync: cleared.sync,
+      draftUserMessage: null,
+      sent: true,
+    }),
+    [200],
+  );
+  const preserved = (await readDraft(member)).body;
+  expect(preserved.draftUserMessage).toStrictEqual(textDocument("，补充"));
+  expect(preserved.sync?.epoch).toBe(cleared.sync?.epoch);
+  await accept(
+    syncDraft(member, {
+      sync: preserved.sync,
       draftUserMessage: null,
       sent: true,
     }),
@@ -280,7 +298,7 @@ test("an alpha draft cannot be overwritten through the legacy or another member'
   const sync = (await readDraft(alice)).body.sync;
   await updateFeatureSwitchesForUser(context, bob, { realtimeDrafts: true });
   await accept(
-    saveDraft(bob, { sync, draftUserMessage: textDocument("foreign") }),
+    syncDraft(bob, { sync, draftUserMessage: textDocument("foreign") }),
     [400],
   );
   await accept(

@@ -60,6 +60,8 @@ data class CustomConnectorAuthorizationState(
     val accountLabel: String?,
     val missingRequiredFields: List<String>,
     val configuredFieldKeys: List<String>,
+    val addingAccount: Boolean = false,
+    val proactiveReconnect: Boolean = false,
     val busy: Boolean = false,
     val step: CustomConnectorAuthorizationStep? = null,
     val browserOpened: Boolean = false,
@@ -100,6 +102,8 @@ class CustomConnectorAuthorization(
         connector: CustomConnectorDefinition,
         account: CustomConnectorAccountReview?,
         connectionId: String?,
+        addingAccount: Boolean = false,
+        proactiveReconnect: Boolean = false,
     ) {
         clear()
         val missingRequired =
@@ -124,6 +128,8 @@ class CustomConnectorAuthorization(
                 accountLabel = account?.label,
                 missingRequiredFields = missingRequired,
                 configuredFieldKeys = configuredKeys,
+                addingAccount = addingAccount,
+                proactiveReconnect = proactiveReconnect,
             )
     }
 

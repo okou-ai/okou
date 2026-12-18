@@ -270,7 +270,6 @@ export function createRunActivity(
     });
     return {
       runId,
-      historical: historical !== null,
       panel$,
       connectors$,
       devices$,

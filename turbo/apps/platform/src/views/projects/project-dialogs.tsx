@@ -42,8 +42,6 @@ import {
   ProjectFolderPicker,
   ProjectLocalFolderSection,
 } from "./project-local-folder-picker.tsx";
-import { detachedNavigateTo$ } from "../../signals/route.ts";
-import { ROUTES } from "../../signals/route-paths.ts";
 import { eventDrivenChatThreads$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import {
   projectDeletionThreads$,
@@ -119,8 +117,6 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const { t } = useTranslation();
   const name = useGet(projectEditorName$);
   const folder = useGet(projectEditorFolder$);
-  const projects = useGet(projects$);
-  const navigateTo = useSet(detachedNavigateTo$);
   const close = useSet(closeProjectDialog$);
   const completeClose = useSet(completeProjectDialogClose$);
   const cancelPicker = useSet(projectEditorFolderBrowser.reset$);
@@ -131,24 +127,12 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const creationSignal = useGet(rootSignal$);
   const pending = creation.state === "loading" || renaming.state === "loading";
   const error = creation.state === "hasError" || renaming.state === "hasError";
-  const duplicateProject =
-    !dialog.projectId && folder
-      ? (projects.find((item) => {
-          return (
-            item.connectionId === folder.connectionId &&
-            item.path === folder.path
-          );
-        }) ?? null)
-      : null;
   async function submit() {
     // A newly visible Project can be used while its creation is still in flight.
     if (dialog.projectId) {
       const completion = rename(dialog.projectId, name, signal);
       close(dialog);
       await completion;
-      return;
-    }
-    if (duplicateProject) {
       return;
     }
     await create(dialog, name, folder, creationSignal);
@@ -200,15 +184,7 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
               className="flex min-w-0 flex-col gap-5"
             >
               <ProjectNameField />
-              {!dialog.projectId && (
-                <ProjectLocalFolderSection
-                  duplicateProject={duplicateProject}
-                  onOpenExistingProject={(projectId) => {
-                    close(dialog);
-                    navigateTo(ROUTES.project, { pathParams: { projectId } });
-                  }}
-                />
-              )}
+              {!dialog.projectId && <ProjectLocalFolderSection />}
             </fieldset>
             {error && (
               <p role="alert" className="text-sm text-destructive">
@@ -217,23 +193,21 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
                 })}
               </p>
             )}
-            {!duplicateProject && (
-              <DialogFooter>
-                <Button type="submit" disabled={pending || !name.trim()}>
-                  {pending
+            <DialogFooter>
+              <Button type="submit" disabled={pending || !name.trim()}>
+                {pending
+                  ? t(($) => {
+                      return $.projects.saving;
+                    })
+                  : dialog.projectId
                     ? t(($) => {
-                        return $.projects.saving;
+                        return $.projects.save;
                       })
-                    : dialog.projectId
-                      ? t(($) => {
-                          return $.projects.save;
-                        })
-                      : t(($) => {
-                          return $.projects.createAction;
-                        })}
-                </Button>
-              </DialogFooter>
-            )}
+                    : t(($) => {
+                        return $.projects.createAction;
+                      })}
+              </Button>
+            </DialogFooter>
           </form>
         )}
       </DialogContent>

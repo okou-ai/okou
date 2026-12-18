@@ -18,6 +18,7 @@ import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
 import {
+  type WorkspaceDraftEntry,
   clearComposerDraft$,
   ensureDraft$,
 } from "../okou-page/workspace-draft.ts";
@@ -431,6 +432,21 @@ function requiresThreadBeforeSend(
   return Boolean(request.workspace || customDirection);
 }
 
+const flushNewThreadDraft$ = command(
+  async (
+    { set },
+    cleared: Promise<WorkspaceDraftEntry | undefined>,
+    sent: Promise<void>,
+    signal: AbortSignal,
+  ) => {
+    const entry = await cleared;
+    signal.throwIfAborted();
+    if (entry) {
+      await set(entry.flushDraftClear$, sent, signal);
+    }
+  },
+);
+
 const sendNewThreadMessage$ = command(
   async (
     { get, set },
@@ -438,7 +454,7 @@ const sendNewThreadMessage$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly threadId: string;
-    readonly sendResult: Promise<void>;
+    readonly sendResult: Promise<[void, void]>;
   } | null> => {
     const { prompt } = request;
     const draft = request.draft ?? get(talkDraft$);
@@ -554,14 +570,10 @@ const sendNewThreadMessage$ = command(
           },
           signal,
         );
-    const sendResult = (async () => {
-      const entry = await cleared;
-      if (entry) {
-        await set(entry.flushDraftClear$, sent, signal);
-      } else {
-        await sent;
-      }
-    })();
+    const sendResult = Promise.all([
+      sent,
+      set(flushNewThreadDraft$, cleared, sent, signal),
+    ]);
     return { threadId, sendResult };
   },
 );
@@ -577,17 +589,19 @@ export const sendNewThread$ = command(
       return false;
     }
 
-    await set(
-      routeMainChatThread$,
-      {
-        threadId: result.threadId,
-        ...(request.routeSearchParams
-          ? { searchParams: request.routeSearchParams }
-          : {}),
-      },
-      signal,
-    );
-    await result.sendResult;
+    await Promise.all([
+      result.sendResult,
+      set(
+        routeMainChatThread$,
+        {
+          threadId: result.threadId,
+          ...(request.routeSearchParams
+            ? { searchParams: request.routeSearchParams }
+            : {}),
+        },
+        signal,
+      ),
+    ]);
     signal.throwIfAborted();
     return true;
   },

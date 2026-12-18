@@ -28,16 +28,18 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
 
     private fun verifyReceiptAfterAuthorizationHostDisposes(accountsFirst: Boolean) =
         withModel(CONNECTOR_CALENDAR) { fixture, directory ->
-            directory.await { it.connected.data?.get("slack") != null }
-            val changes = mutableListOf<Pair<String, String?>>()
+            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            val slackTarget = ConnectorTarget.Builtin("slack")
+            directory.await { it.connected.data?.get(slackTarget) != null }
+            val changes = mutableListOf<Pair<ConnectorTarget, String?>>()
             val authorization =
                 ConnectorModel(
                     fixture.service,
                     authorized = { true },
                     snapshotClock = TimeSource.Monotonic,
-                    onAccountChanged = { slug, id ->
-                        changes += slug to id
-                        directory.invalidateExternalChange(slug, id)
+                    onAccountChanged = { target, id ->
+                        changes += target to id
+                        directory.invalidateExternalChange(target, id)
                     },
                     sessionFailure = { throw it },
                 )
@@ -48,7 +50,7 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                 if (accountsFirst) fixture.detailReplyGate = releaseSecondReply
                 else fixture.accountsReplyGate = releaseSecondReply
                 authorization.setOpen(true, loadBrowse = false)
-                authorization.select(CONNECTOR_CALENDAR)
+                authorization.select(calendarTarget)
                 if (accountsFirst) {
                     assertNull(authorization.await { it.accounts.data != null }.detail.data)
                 } else {
@@ -75,10 +77,10 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                 authorization.await { it.action?.result == ConnectorResult.Authorized }
 
                 assertEquals(1, fixture.oauthStartRequests.get())
-                assertEquals(listOf(CONNECTOR_CALENDAR to CONNECTOR_CALENDAR_SECONDARY), changes)
+                assertEquals(listOf(calendarTarget to CONNECTOR_CALENDAR_SECONDARY), changes)
                 assertNull(directory.uiState.value.selectedAccountContent)
-                assertNull(directory.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
-                assertNotNull(directory.uiState.value.connected.data?.get("slack"))
+                assertNull(directory.uiState.value.connected.data?.get(calendarTarget))
+                assertNotNull(directory.uiState.value.connected.data?.get(slackTarget))
 
                 directory.setOpen(true)
                 val refreshed = directory.await {
@@ -99,7 +101,9 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
     @Test
     fun visibleExternalChangeSupersedesAnInFlightOverview() =
         withModel(CONNECTOR_CALENDAR) { fixture, directory ->
-            directory.await { it.connected.data?.get(CONNECTOR_CALENDAR) != null }
+            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            val slackTarget = ConnectorTarget.Builtin("slack")
+            directory.await { it.connected.data?.get(calendarTarget) != null }
             val started = CountDownLatch(1)
             val release = CountDownLatch(1)
             fixture.overviewReplyStarted = started
@@ -108,16 +112,16 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                 directory.resume()
                 withContext(Dispatchers.IO) { assertTrue(started.await(10, TimeUnit.SECONDS)) }
                 fixture.reauthorizeCalendar()
-                directory.invalidateExternalChange(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY)
+                directory.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
             } finally {
                 release.countDown()
             }
             directory.await {
-                it.connected.data?.get(CONNECTOR_CALENDAR)?.accounts?.any { account ->
+                it.connected.data?.get(calendarTarget)?.accounts?.any { account ->
                     account.id == CONNECTOR_CALENDAR_SECONDARY &&
                         account.status == ConnectorAccountStatus.Connected
                 } == true
             }
-            assertNotNull(directory.uiState.value.connected.data?.get("slack"))
+            assertNotNull(directory.uiState.value.connected.data?.get(slackTarget))
         }
 }

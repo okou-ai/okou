@@ -158,10 +158,14 @@ fun ConnectorAuthorizationSheet(
     contentKey: Any? = null,
 ) {
     val actionLabel =
-        remember(account?.id, reauthorizing) {
+        remember(account?.id, account?.status, reauthorizing) {
             when {
                 account?.status == ConnectorAccountStatus.UpdatePermissions ->
                     R.string.connector_update_permissions
+                account?.status == ConnectorAccountStatus.SetupIncomplete ||
+                    account?.status == ConnectorAccountStatus.SetupUnavailable ->
+                    R.string.connector_reconnect
+                account != null && !account.status.needsAttention -> R.string.connector_reconnect
                 account != null || reauthorizing -> R.string.connector_reauthorize
                 addingAccount -> R.string.connector_add
                 else -> R.string.connector_connect
@@ -662,11 +666,12 @@ internal fun ConnectorInput(
     reserveSupportingSpace: Boolean = false,
     supportingReferences: List<String> = emptyList(),
     isError: Boolean = false,
+    testTag: String = "connector-input",
 ) {
     val placeholderContent: (@Composable () -> Unit)? = placeholder?.let {
         { Text(it, style = connectorBodyType()) }
     }
-    val field = modifier.testTag("connector-input")
+    val field = modifier.testTag(testTag)
     if (secret) {
         OkouOutlinedSecureTextField(
             state = state,

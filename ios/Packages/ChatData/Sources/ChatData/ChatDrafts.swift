@@ -108,11 +108,11 @@ public struct ChatDraftRepository: Sendable {
     switch target {
     case .unassigned: throw ChatError.composerUnavailable
     case .workspace:
-      return try await client.request("/api/chat-drafts/composer", method: "PATCH", body: body)
+      return try await client.request("/api/chat-drafts/composer", method: "PUT", body: body)
     case .thread(let id):
       return try await withExistingChatThread(id, at: .composerDraft) {
         try await client.request(
-          "/api/chat-threads/\(id)/composer-draft", method: "PATCH", body: body)
+          "/api/chat-threads/\(id)/composer-draft", method: "PUT", body: body)
       }
     }
   }

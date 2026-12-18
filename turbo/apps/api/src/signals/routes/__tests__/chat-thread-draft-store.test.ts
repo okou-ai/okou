@@ -289,6 +289,18 @@ describe("sends and drafts", () => {
   });
 });
 
+function syncDraft(
+  member: Member,
+  threadId: string,
+  body: input<typeof chatThreadDraftContract.saveComposer.body>,
+) {
+  return threadsClient(member)(chatThreadDraftContract).syncComposer({
+    headers: sessionHeaders,
+    params: { id: threadId },
+    body,
+  });
+}
+
 test("concurrent thread edits retain inline references, attachment metadata and the private draft indicator", async () => {
   const member = newMember();
   const id = await createThread(member);
@@ -313,12 +325,12 @@ test("concurrent thread edits retain inline references, attachment metadata and 
     threadId: other,
     titleSnapshot: "Other",
   };
-  const left = saveDraft(member, id, {
+  const left = syncDraft(member, id, {
     sync: initial.sync,
     draftUserMessage: { version: 1, parts: [reference, file] },
     draftAttachments: [attachment],
   });
-  const right = saveDraft(member, id, {
+  const right = syncDraft(member, id, {
     sync: initial.sync,
     draftUserMessage: textDocument("hello"),
   });
@@ -330,11 +342,11 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   expect(view.draftAttachments).toStrictEqual([attachment]);
   await expect(draftThreadIds(member)).resolves.toContain(id);
   await accept(
-    saveDraft(member, other, { sync: view.sync, draftUserMessage: null }),
+    syncDraft(member, other, { sync: view.sync, draftUserMessage: null }),
     [400],
   );
   await accept(
-    saveDraft(member, id, { sync: view.sync, draftUserMessage: null }),
+    syncDraft(member, id, { sync: view.sync, draftUserMessage: null }),
     [200],
   );
   await expect(draftThreadIds(member)).resolves.not.toContain(id);

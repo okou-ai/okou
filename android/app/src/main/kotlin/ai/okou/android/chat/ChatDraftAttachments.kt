@@ -7,14 +7,17 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.AnimatedImageBadge
+import ai.okou.android.artifacts.ArtifactOpenResult
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.copyLocalFileToOutput
+import ai.okou.android.artifacts.launchExternalOpenIntent
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalAnimatedImageBadge
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.artifacts.rememberPackageOpenConfirmation
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -26,9 +29,7 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -702,6 +703,7 @@ internal fun ChatAttachmentFilePreview(
     val savedMessage = stringResource(MediaR.string.artifact_saved)
     val saveDeniedMessage = stringResource(MediaR.string.artifact_save_denied)
     val saveFailedMessage = stringResource(MediaR.string.artifact_save_failed)
+    val openNoAppMessage = stringResource(MediaR.string.artifact_open_no_app)
     val openFailedMessage = stringResource(R.string.chat_attachment_open_failed)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)
@@ -732,7 +734,13 @@ internal fun ChatAttachmentFilePreview(
                 }
             },
         )
-    val saveEnabled = !documentSave.busy
+    val packageConfirmation =
+        rememberPackageOpenConfirmation(
+            activeKey = "$safeFilename:$contentType:${readyFile?.path.orEmpty()}",
+            enabled = readyFile != null && !documentSave.busy,
+            canConfirm = { currentReadyFile != null && !documentSave.busy },
+        )
+    val actionsEnabled = !documentSave.busy && !packageConfirmation.active
     SettingsSheet(
         title = filename,
         onDismiss = close,
@@ -752,10 +760,16 @@ internal fun ChatAttachmentFilePreview(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                readyFile?.let { targetFile ->
+                if (readyFile != null) {
                     TextButton(
                         onClick = {
-                            if (documentSave.busy || currentReadyFile == null) return@TextButton
+                            if (
+                                documentSave.busy ||
+                                    packageConfirmation.active ||
+                                    currentReadyFile == null
+                            ) {
+                                return@TextButton
+                            }
                             snackbar.currentSnackbarData?.dismiss()
                             if (
                                 !documentSave.launch(AttachmentExportKey, safeFilename, mediaType)
@@ -763,32 +777,46 @@ internal fun ChatAttachmentFilePreview(
                                 scope.launch { snackbar.showFeedbackFailure(saveFailedMessage) }
                             }
                         },
-                        enabled = saveEnabled,
+                        enabled = actionsEnabled,
                     ) {
                         Text(stringResource(R.string.chat_attachment_save))
                     }
                     TextButton(
                         onClick = {
-                            snackbar.currentSnackbarData?.dismiss()
-                            val uri =
-                                FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.chat-attachments",
-                                    targetFile,
-                                    safeFilename,
-                                )
-                            try {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW)
-                                        .setDataAndType(uri, mediaType)
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                )
-                            } catch (_: ActivityNotFoundException) {
-                                scope.launch { snackbar.showFeedbackFailure(openFailedMessage) }
-                            } catch (_: SecurityException) {
-                                scope.launch { snackbar.showFeedbackFailure(openFailedMessage) }
+                            packageConfirmation.request(safeFilename, contentType) {
+                                allowPackageInstall ->
+                                val currentFile = currentReadyFile ?: return@request
+                                snackbar.currentSnackbarData?.dismiss()
+                                val uri =
+                                    FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.chat-attachments",
+                                        currentFile,
+                                        safeFilename,
+                                    )
+                                when (
+                                    launchExternalOpenIntent(
+                                        context = context,
+                                        uri = uri,
+                                        filename = safeFilename,
+                                        contentType = contentType,
+                                        allowPackageInstall = allowPackageInstall,
+                                    )
+                                ) {
+                                    ArtifactOpenResult.Opened -> Unit
+                                    ArtifactOpenResult.NoApp ->
+                                        scope.launch {
+                                            snackbar.showFeedbackFailure(openNoAppMessage)
+                                        }
+                                    ArtifactOpenResult.Denied,
+                                    ArtifactOpenResult.Failed ->
+                                        scope.launch {
+                                            snackbar.showFeedbackFailure(openFailedMessage)
+                                        }
+                                }
                             }
                         },
+                        enabled = actionsEnabled,
                     ) {
                         Text(stringResource(R.string.chat_attachment_open))
                     }

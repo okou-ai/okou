@@ -9,8 +9,10 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactWebScroll
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -153,6 +155,8 @@ fun ArtifactPreviewViewportBody(
         ArtifactPreviewMode.Video -> {
             val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
             val position = mediaState?.position ?: rememberArtifactMediaPosition()
+            val speed = mediaState?.speed ?: rememberArtifactMediaSpeed()
+            val muted = mediaState?.muted ?: rememberArtifactMediaMuted()
             VideoViewerPage(
                 source = source,
                 description = description,
@@ -165,6 +169,8 @@ fun ArtifactPreviewViewportBody(
                 chrome = chrome,
                 playerOpened = opened,
                 playbackPosition = position,
+                playbackSpeed = speed,
+                muted = muted,
             )
         }
         ArtifactPreviewMode.Pdf -> {
@@ -217,6 +223,7 @@ fun rememberArtifactExportControls(
     id: String,
     saveLauncher: ActivityResultLauncher<Intent>,
     shareableOriginal: ArtifactSave?,
+    allowOpenWith: Boolean = true,
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
@@ -264,33 +271,65 @@ fun rememberArtifactExportControls(
                 onFailure = { _, message -> reportFailure(message) },
             )
 
+        val canOpenWith = allowOpenWith && shareableOriginal != null
+        val packageConfirmationKey =
+            listOf(
+                    id,
+                    shareableOriginal?.filename.orEmpty(),
+                    shareableOriginal?.contentType.orEmpty(),
+                )
+                .joinToString(":")
+        val packageConfirmation =
+            rememberPackageOpenConfirmation(
+                activeKey = packageConfirmationKey,
+                enabled = canOpenWith && !isSaveBusyNow() && !handoff.active,
+                canConfirm = { !isSaveBusyNow() && !handoff.active },
+            )
+
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
-                handoff.start(PreviewHandoffKind.Share, id) {
-                    executeExportShare { shareArtifactOriginal(context, model, id, file) }
-                        .toShareFailureMessageRes()
+                if (!packageConfirmation.active) {
+                    handoff.start(PreviewHandoffKind.Share, id) {
+                        executeExportShare { shareArtifactOriginal(context, model, id, file) }
+                            .toShareFailureMessageRes()
+                    }
                 }
             }
         }
         val openWith: (() -> Unit)? =
             shareableOriginal
-                ?.takeIf { canOpenOriginalExternally(it.contentType, it.filename) }
+                ?.takeIf { allowOpenWith }
                 ?.let { file ->
                     {
-                        handoff.start(PreviewHandoffKind.Open, id) {
-                            executeExportOpen { openArtifactOriginal(context, model, id, file) }
-                                .toOpenFailureMessageRes()
+                        packageConfirmation.request(file.filename, file.contentType) {
+                            allowPackageInstall ->
+                            handoff.start(PreviewHandoffKind.Open, id) {
+                                executeExportOpen {
+                                    openArtifactOriginal(
+                                        context = context,
+                                        model = model,
+                                        id = id,
+                                        original = file,
+                                        allowPackageInstall = allowPackageInstall,
+                                    )
+                                }
+                                    .toOpenFailureMessageRes()
+                            }
                         }
                     }
                 }
         ArtifactExportControls(
-            enabled = !saving && !handoff.active && page.pickerArtifactId == null,
+            enabled =
+                !saving &&
+                    !handoff.active &&
+                    !packageConfirmation.active &&
+                    page.pickerArtifactId == null,
             sharing = handoff.isActive(PreviewHandoffKind.Share),
             opening = handoff.isActive(PreviewHandoffKind.Open),
             snackbar = snackbar,
             result = saveResult?.second,
             save = { file ->
-                if (!isSaveBusyNow() && !handoff.active) {
+                if (!isSaveBusyNow() && !handoff.active && !packageConfirmation.active) {
                     model.previewStore.clearSaveResult()
                     page.pickerArtifactId = id
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
@@ -308,6 +347,7 @@ fun rememberArtifactExportControls(
             onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
+                packageConfirmation.dismiss()
                 handoff.cancel()
                 actionFailures.clear()
                 copyResult = null

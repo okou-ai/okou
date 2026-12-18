@@ -10,8 +10,7 @@ import XCTest
 
 @MainActor
 final class ComposerDraftTests: XCTestCase {
-  func testRealtimeRemoteTextKeepsTheMountedEditorAndDoesNotAskForConflictResolution() async throws
-  {
+  func testRealtimeUpdateKeepsEditorWithoutConflict() async throws {
     let snapshot = try JSONDecoder().decode(
       DraftSnapshot.self,
       from: Data(#"{"epoch":0,"revision":1,"ydoc":"AAA=","signature":"test"}"#.utf8))

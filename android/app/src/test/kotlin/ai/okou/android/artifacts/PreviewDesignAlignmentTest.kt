@@ -390,7 +390,7 @@ class PreviewDesignAlignmentTest {
             }
             val openLabel = string(R.string.chat_attachment_open)
             text(openLabel).assertIsEnabled().performClick()
-            waitOne(hasText(string(R.string.chat_attachment_open_failed)))
+            waitOne(hasText(string(MediaR.string.artifact_open_no_app)))
             text(string(R.string.chat_attachment_preview_unavailable)).assertDoesNotExist()
             text(openLabel).assertIsEnabled()
             text(string(R.string.chat_attachment_save)).assertIsEnabled()

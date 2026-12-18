@@ -33,6 +33,7 @@ import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.settings.ModelAccountProvider
@@ -253,7 +254,8 @@ class FormAndChoiceControlsTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            val editor = ConnectorRenameEditor("google-calendar", "acc-1", "Work calendar")
+            val calendarTarget = ConnectorTarget.Builtin("google-calendar")
+            val editor = ConnectorRenameEditor(calendarTarget, "acc-1", "Work calendar")
             val action = mutableStateOf<ConnectorAction?>(null)
             compose.setContent {
                 OkouTheme(dark = false) {
@@ -283,7 +285,7 @@ class FormAndChoiceControlsTest {
             compose.runOnIdle {
                 action.value =
                     ConnectorAction(
-                        target = ConnectorAccountTarget("google-calendar", "acc-1"),
+                        target = ConnectorAccountTarget(calendarTarget, "acc-1"),
                         busy = true,
                     )
             }

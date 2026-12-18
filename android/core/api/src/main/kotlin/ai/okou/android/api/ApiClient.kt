@@ -219,32 +219,37 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     }
 
     suspend fun saveComposerDocument(target: ServerDraftTarget, body: JsonObject) {
-        saveDraft(target, body, 204)
+        writeNoContent {
+            if (target.threadId != null)
+                saveThreadDraft(
+                    it,
+                    target.threadId,
+                    transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
+                )
+            else
+                saveWorkspaceDraft(
+                    it,
+                    transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                )
+        }
     }
 
     suspend fun commitDraft(target: ServerDraftTarget, body: JsonObject): DraftReceipt =
-        saveDraft(target, body, 200) ?: throw ApiFailure.IncompatibleResponse()
-
-    private suspend fun saveDraft(
-        target: ServerDraftTarget,
-        body: JsonObject,
-        status: Int,
-    ): DraftReceipt? =
         transport
-            .sendWrite(service, status, renewOnUnauthorized = false) {
+            .sendWrite(service, 200, renewOnUnauthorized = false) {
                 if (target.threadId != null)
-                    saveThreadDraft(
+                    syncThreadDraft(
                         it,
                         target.threadId,
                         transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
                     )
                 else
-                    saveWorkspaceDraft(
+                    syncWorkspaceDraft(
                         it,
                         transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
                     )
             }
-            .body()
+            .body() ?: throw ApiFailure.IncompatibleResponse()
 
     /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
     suspend fun transcribeVoice(body: MultipartBody): String? {

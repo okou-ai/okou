@@ -10,8 +10,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -538,7 +540,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun previewOnlyAndBlockedApkHideOpenWithActions() {
+    fun apkPromptsBeforeOpeningWhilePreviewOnlyHidesOpenWithActions() {
         val fixture = ArtifactApiFixture(app.fixture, summaryDownloadAllowed = false)
         fixture.install()
         stubChecklistAsFile(
@@ -549,17 +551,59 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             downloadAllowed = true,
         )
 
-        // Blocked APK hides both inline and overflow Open with while preserving Save/Share.
+        val cache = File(compose.activity.cacheDir, "artifact-shares")
+        val priorCopies = cache.list()?.toSet().orEmpty()
+
+        // Authorized APK exposes inline and overflow Open with, gated behind confirmation.
         openFile(fixture.checklist.title)
         awaitText("No preview is available for this file")
-        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+        awaitText("Open app package?")
+        compose
+            .onNodeWithText(
+                "release-build.apk is an Android app package and may install an app on your device. Only open it if you trust the source.",
+            )
+            .assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Open app package?").assertDoesNotExist()
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(priorCopies, cache.list()?.toSet().orEmpty())
+
+        // Overflow menu exposes Open with alongside Save/Share and confirms before handoff.
         openArtifactActions()
-        compose.onNodeWithText("Open with").assertDoesNotExist()
+        val overflowOpenWith = compose.onNode(hasText("Open with") and hasAnyAncestor(isPopup()))
+        overflowOpenWith.assertIsDisplayed()
         compose.onNodeWithText("Save file").assertIsDisplayed()
         compose.onNodeWithText("Share file").assertIsDisplayed()
-        closeArtifactActions()
+        overflowOpenWith.performClick()
+        awaitText("Open app package?")
+        compose.onNodeWithText("Open anyway").performClick()
 
-        // previewOnly remote file hides Open with, Share file, and Save file.
+        var launched: Intent? = null
+        compose.waitUntil(10_000) {
+            launched = shadowOf(compose.activity).nextStartedActivity
+            launched != null
+        }
+        val view = checkNotNull(launched)
+        assertEquals(Intent.ACTION_VIEW, view.action)
+        assertEquals("application/vnd.android.package-archive", view.type)
+        assertEquals(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            view.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+        )
+        val uri = checkNotNull(view.data)
+        assertEquals("content", uri.scheme)
+        assertEquals("release-build.apk", view.clipData?.description?.label)
+        assertEquals(
+            "apk",
+            compose.activity.contentResolver.openInputStream(uri)?.use {
+                it.readBytes().decodeToString()
+            },
+        )
+
+        // previewOnly remote file still hides Open with, Share file, and Save file.
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()

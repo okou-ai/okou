@@ -15,7 +15,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
-import { notFound } from "../../lib/error";
+import { badRequestMessage, notFound } from "../../lib/error";
 import { canWriteProjectReferences } from "../services/project-reference.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -53,6 +53,29 @@ const getComposerDraft$ = computed(async (get) => {
   };
 });
 
+const syncComposerDraft$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const result = await get(bodyResultOf(composerDraftContract.sync));
+    signal.throwIfAborted();
+    if (!result.ok) {
+      return result.response;
+    }
+    if (!(await get(realtimeDrafts$))) {
+      return badRequestMessage("Reload the draft before editing");
+    }
+    signal.throwIfAborted();
+    if (
+      !canWriteProjectReferences(
+        get(organizationAuthContext$),
+        result.data.draftUserMessage,
+      )
+    ) {
+      return notFound("Projects unavailable");
+    }
+    return set(commitDraft$, { threadId: null }, result.data, signal);
+  },
+);
+
 const patchComposerDraft$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -67,12 +90,14 @@ const patchComposerDraft$ = command(
     }
     signal.throwIfAborted();
 
-    if (await get(realtimeDrafts$)) {
-      return set(commitDraft$, { threadId: null }, bodyResult.data, signal);
+    if (
+      bodyResult.data.sync ||
+      bodyResult.data.sent ||
+      (await get(realtimeDrafts$))
+    ) {
+      return badRequestMessage("Reload the draft before editing");
     }
-    if (bodyResult.data.sync || bodyResult.data.sent) {
-      return notFound("Reload the draft before editing");
-    }
+    signal.throwIfAborted();
     const draftAttachments = bodyResult.data.draftAttachments ?? null;
     const draftUserMessage = bodyResult.data.draftUserMessage;
     const writeDb = set(writeDb$);
@@ -125,6 +150,10 @@ export const composerDraftRoutes: readonly RouteEntry[] = [
     route: composerDraftContract.get,
     handler: authRoute(auth, getComposerDraft$),
     responseTransforms: composerDraftArtifactTransforms,
+  },
+  {
+    route: composerDraftContract.sync,
+    handler: authRoute(auth, syncComposerDraft$),
   },
   {
     route: composerDraftContract.patch,

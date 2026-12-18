@@ -183,42 +183,6 @@ final class ComposerDraftStore {
   private var refreshPending = false
   private var sendingDraft = false
 
-  func remoteDraftChanged() {
-    if syncTask != nil { refreshPending = true } else { requestSync() }
-  }
-
-  func beginDraftSubmission() {
-    if let baseline, baseline.sync == nil { return }
-    sendingDraft = true
-    debounceTask?.cancel()
-    debounceTask = nil
-  }
-
-  func finishDraftSubmission(accepted: Bool) async {
-    guard sendingDraft else { return }
-    defer {
-      sendingDraft = false
-      requestSync()
-    }
-    await syncTask?.value
-    guard !closed, let repository else { return }
-    do {
-      let previous: ComposerDraft
-      if let baseline { previous = baseline } else { previous = try await repository.load(target) }
-      guard let base = previous.sync else { return }
-      if !hasContent { dirty = false }
-      if accepted {
-        let result = try await repository.commit(
-          ComposerDraft(), to: target, base: base, sent: true)
-        var empty = ComposerDraft()
-        empty.sync = result.sync
-        baseline = empty
-      }
-      persist()
-    } catch {
-      report(error)
-    }
-  }
   private var cleared = false
   private var revision = 0
   private var applying = false
@@ -355,153 +319,6 @@ final class ComposerDraftStore {
       localError = "Cannot save this draft on the device. " + error.localizedDescription
       didFail(error)
     }
-  }
-
-  /// Reconciles a confirmed read without replacing concurrent local edits or imports.
-  private func reconcileRemote(_ remote: ComposerDraft, startedRevision: Int) -> Bool {
-    if remote.sync != nil {
-      conflictingRemote = nil
-      if !dirty && startedRevision == revision {
-        guard editor.view?.markedTextRange == nil, attachments.importingCount == 0,
-          !attachments.savedItems.contains(where: { $0.uploaded == nil })
-        else { return false }
-        var content = remote
-        content.sync = nil
-        if content != value {
-          let newDocument = content.draftUserMessage ?? ChatDraftDocument()
-          // Preserve the mounted native editor, focus and selection for text-only updates.
-          if content.draftAttachments == value.draftAttachments,
-            document.parts.allSatisfy({ $0["type"]?.string == "text" }),
-            newDocument.parts.allSatisfy({ $0["type"]?.string == "text" })
-          {
-            document = newDocument
-            cleared = false
-          } else {
-            apply(content)
-          }
-        }
-      }
-      return true
-    }
-    if dirty {
-      // The API has no conditional writes. Refuse a known changed snapshot on reconnect;
-      // overlapping writes after this read still follow the API's last-writer semantics.
-      let changedElsewhere = baseline.map { $0 != remote } ?? (remote != ComposerDraft())
-      if changedElsewhere && remote != value
-        && (baseline != nil || startedRevision == revision)
-      {
-        conflictingRemote = remote
-        syncError = "This draft changed on another device. Choose which draft to keep."
-        persist()
-        return false
-      }
-    } else if startedRevision == revision {
-      if cleared && remote != value {
-        conflictingRemote = remote
-        syncError =
-          "A draft appeared after this device cleared it. Choose which draft to keep."
-        persist()
-        return false
-      }
-      // Providers can still be preparing their file. Preserve that action
-      // through the same conflict path as interrupted local attachments.
-      if revision == 0 && attachments.importingCount == 0
-        && !attachments.savedItems.contains(where: { $0.uploaded == nil })
-      {
-        if remote != value { apply(remote) }
-      } else if remote != baseline && remote != value {
-        conflictingRemote = remote
-        syncError = "This draft changed on another device. Choose which draft to keep."
-        persist()
-        return false
-      }
-    }
-    return true
-  }
-
-  func synchronize() async {
-    guard !sendingDraft, !closed, isForeground, !Task.isCancelled, !localReadFailed,
-      let repository
-    else { return }
-    if let syncTask {
-      await syncTask.value
-      return
-    }
-    let generation = syncGeneration
-    let task = Task { [weak self] in
-      guard let self else { return }
-      defer {
-        if syncGeneration == generation {
-          syncTask = nil
-          if refreshPending && !sendingDraft {
-            refreshPending = false
-            requestSync()
-          }
-        }
-      }
-      var retryAttempt = 0
-      var retryPending = false
-      repeat {
-        retryPending = false
-        let startedRevision = revision
-        do {
-          let remote = try await repository.load(target)
-          try Task.checkCancellation()
-          guard !closed, !sendingDraft else { return }
-          syncWarning = nil
-          guard reconcileRemote(remote, startedRevision: startedRevision) else { return }
-          if !dirty || baseline?.sync == nil || remote.sync == nil { baseline = remote }
-          guard document.isSupported else {
-            syncError = "This draft contains content this app cannot edit. Open it on the web."
-            persist()
-            return
-          }
-          guard dirty else {
-            syncError = nil
-            persist()
-            return
-          }
-          let sentRevision = revision
-          var sent = value
-          if let base = baseline?.sync {
-            let result = try await repository.commit(sent, to: target, base: base, sent: false)
-            sent.sync = result.sync
-            if result.refresh { refreshPending = true }
-          } else {
-            try await repository.save(sent, to: target)
-          }
-          try Task.checkCancellation()
-          guard !closed else { return }
-          baseline = sent
-          if sentRevision == revision { dirty = false }
-          conflictingRemote = nil
-          syncError = nil
-          persist()
-          await didSave(sent)
-          if sendingDraft { return }
-        } catch is CancellationError { return } catch let missing as UnavailableChatThread {
-          guard !closed, !Task.isCancelled else { return }
-          didFail(missing)
-          return
-        } catch {
-          guard !closed, !Task.isCancelled else { return }
-          persist()
-          if let delay = ChatReadRecovery.retryDelay(for: error, attempt: retryAttempt) {
-            retryAttempt += 1
-            do { try await syncSleep(delay) } catch { return }
-            guard !closed, !Task.isCancelled, syncGeneration == generation else { return }
-            // Every retry reads the remote draft before writing, preserving conflict detection.
-            retryPending = true
-          } else {
-            report(error)
-            return
-          }
-        }
-      } while (dirty || retryPending) && !closed && !Task.isCancelled
-    }
-    lifecycleTasks.track(task)
-    syncTask = task
-    await task.value
   }
 
   func prependSuggestion(_ suggestion: ComposerDraft) async throws {
@@ -643,5 +460,200 @@ extension ComposerDraftStore {
       for item in record.files { item.file.remove() }
     }
     try storage.removeThreadDraft(id)
+  }
+}
+
+extension ComposerDraftStore {
+  func remoteDraftChanged() {
+    if syncTask != nil { refreshPending = true } else { requestSync() }
+  }
+
+  func beginDraftSubmission() {
+    if let baseline, baseline.sync == nil { return }
+    sendingDraft = true
+    debounceTask?.cancel()
+    debounceTask = nil
+  }
+
+  func finishDraftSubmission(accepted: Bool) async {
+    guard sendingDraft else { return }
+    defer {
+      sendingDraft = false
+      requestSync()
+    }
+    await syncTask?.value
+    guard !closed, let repository else { return }
+    do {
+      let previous: ComposerDraft
+      if let baseline { previous = baseline } else { previous = try await repository.load(target) }
+      try Task.checkCancellation()
+      guard !closed, let base = previous.sync else { return }
+      if !hasContent { dirty = false }
+      if accepted {
+        let result = try await repository.commit(
+          ComposerDraft(), to: target, base: base, sent: true)
+        try Task.checkCancellation()
+        guard !closed else { return }
+        var empty = ComposerDraft()
+        empty.sync = result.sync
+        baseline = empty
+      }
+      persist()
+    } catch {
+      report(error)
+    }
+  }
+  /// Reconciles a confirmed read without replacing concurrent local edits or imports.
+  private func reconcileRemote(_ remote: ComposerDraft, startedRevision: Int) -> Bool {
+    if remote.sync != nil {
+      conflictingRemote = nil
+      if !dirty && startedRevision == revision {
+        guard editor.view?.markedTextRange == nil, attachments.importingCount == 0,
+          !attachments.savedItems.contains(where: { $0.uploaded == nil })
+        else { return false }
+        var content = remote
+        content.sync = nil
+        if content != value {
+          let newDocument = content.draftUserMessage ?? ChatDraftDocument()
+          // Preserve the mounted native editor, focus and selection for text-only updates.
+          if content.draftAttachments == value.draftAttachments,
+            document.parts.allSatisfy({ $0["type"]?.string == "text" }),
+            newDocument.parts.allSatisfy({ $0["type"]?.string == "text" })
+          {
+            document = newDocument
+            cleared = false
+          } else {
+            apply(content)
+          }
+        }
+      }
+      return true
+    }
+    if dirty {
+      // The API has no conditional writes. Refuse a known changed snapshot on reconnect;
+      // overlapping writes after this read still follow the API's last-writer semantics.
+      let changedElsewhere = baseline.map { $0 != remote } ?? (remote != ComposerDraft())
+      if changedElsewhere && remote != value
+        && (baseline != nil || startedRevision == revision)
+      {
+        conflictingRemote = remote
+        syncError = "This draft changed on another device. Choose which draft to keep."
+        persist()
+        return false
+      }
+    } else if startedRevision == revision {
+      if cleared && remote != value {
+        conflictingRemote = remote
+        syncError =
+          "A draft appeared after this device cleared it. Choose which draft to keep."
+        persist()
+        return false
+      }
+      // Providers can still be preparing their file. Preserve that action
+      // through the same conflict path as interrupted local attachments.
+      if revision == 0 && attachments.importingCount == 0
+        && !attachments.savedItems.contains(where: { $0.uploaded == nil })
+      {
+        if remote != value { apply(remote) }
+      } else if remote != baseline && remote != value {
+        conflictingRemote = remote
+        syncError = "This draft changed on another device. Choose which draft to keep."
+        persist()
+        return false
+      }
+    }
+    return true
+  }
+
+  func synchronize() async {
+    guard !sendingDraft, !closed, isForeground, !Task.isCancelled, !localReadFailed,
+      let repository
+    else { return }
+    if let syncTask {
+      await syncTask.value
+      return
+    }
+    let generation = syncGeneration
+    let task = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        if syncGeneration == generation {
+          syncTask = nil
+          if refreshPending && !sendingDraft {
+            refreshPending = false
+            requestSync()
+          }
+        }
+      }
+      var retryAttempt = 0
+      var retryPending = false
+      repeat {
+        retryPending = false
+        let startedRevision = revision
+        do {
+          let remote = try await repository.load(target)
+          try Task.checkCancellation()
+          guard !closed, !sendingDraft else { return }
+          syncWarning = nil
+          guard reconcileRemote(remote, startedRevision: startedRevision) else { return }
+          if !dirty || baseline?.sync == nil || remote.sync == nil { baseline = remote }
+          guard document.isSupported else {
+            syncError = "This draft contains content this app cannot edit. Open it on the web."
+            persist()
+            return
+          }
+          guard dirty else {
+            syncError = nil
+            persist()
+            return
+          }
+          try await saveCurrentDraft(repository)
+          try Task.checkCancellation()
+          if sendingDraft { return }
+        } catch is CancellationError { return } catch let missing as UnavailableChatThread {
+          guard !closed, !Task.isCancelled else { return }
+          didFail(missing)
+          return
+        } catch {
+          guard !closed, !Task.isCancelled else { return }
+          persist()
+          if let delay = ChatReadRecovery.retryDelay(for: error, attempt: retryAttempt) {
+            retryAttempt += 1
+            do { try await syncSleep(delay) } catch { return }
+            guard !closed, !Task.isCancelled, syncGeneration == generation else { return }
+            // Every retry reads the remote draft before writing, preserving conflict detection.
+            retryPending = true
+          } else {
+            report(error)
+            return
+          }
+        }
+      } while (dirty || retryPending) && !closed && !Task.isCancelled
+    }
+    lifecycleTasks.track(task)
+    syncTask = task
+    await task.value
+  }
+
+  private func saveCurrentDraft(_ repository: ChatDraftRepository) async throws {
+    let sentRevision = revision
+    var sent = value
+    if let base = baseline?.sync {
+      let result = try await repository.commit(sent, to: target, base: base, sent: false)
+      try Task.checkCancellation()
+      guard !closed else { return }
+      sent.sync = result.sync
+      if result.refresh { refreshPending = true }
+    } else {
+      try await repository.save(sent, to: target)
+    }
+    try Task.checkCancellation()
+    guard !closed else { return }
+    baseline = sent
+    if sentRevision == revision { dirty = false }
+    conflictingRemote = nil
+    syncError = nil
+    persist()
+    await didSave(sent)
   }
 }

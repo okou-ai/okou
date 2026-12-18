@@ -11,6 +11,7 @@ import ai.okou.android.connectors.ConnectorMemberApprovalTarget
 import ai.okou.android.connectors.ConnectorPermissionGrant
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.MemberApprovalReview
 import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Clock
@@ -34,7 +35,7 @@ internal class ConnectorPolicyApprovalStore(
     onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
     private val overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
-    private val onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
+    private val onConnectorChanged: (ConnectorTarget, String?) -> Unit = { _, _ -> },
     history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
@@ -417,8 +418,11 @@ internal class ConnectorPolicyApprovalStore(
                                     ),
                             ),
                         )
-                        if (!action.custom)
-                            onConnectorChanged(action.connector, action.connectionId)
+                        onConnectorChanged(
+                            if (action.custom) ConnectorTarget.Custom(action.connector)
+                            else ConnectorTarget.Builtin(action.connector),
+                            action.connectionId,
+                        )
                     }
                     is Permissions ->
                         applyPermissions(

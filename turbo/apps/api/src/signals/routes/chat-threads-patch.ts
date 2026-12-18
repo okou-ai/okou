@@ -19,9 +19,13 @@ import type { RouteEntry } from "../route-entry";
 function patchDraft(
   route:
     | typeof chatThreadByIdContract.patch
+    | typeof chatThreadDraftContract.sync
+    | typeof chatThreadDraftContract.syncComposer
     | typeof chatThreadDraftContract.saveComposer,
 ) {
-  const legacyMemberDraft = route === chatThreadByIdContract.patch;
+  const legacyMemberDraft =
+    route === chatThreadByIdContract.patch ||
+    route === chatThreadDraftContract.sync;
   return command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(route));
@@ -35,7 +39,12 @@ function patchDraft(
       return badRequestMessage("Projects unavailable");
     }
     signal.throwIfAborted();
-    if (await get(realtimeDrafts$)) {
+    const realtime = await get(realtimeDrafts$);
+    signal.throwIfAborted();
+    if (realtime !== (route.method === "PUT")) {
+      return badRequestMessage("Reload the draft before editing");
+    }
+    if (realtime) {
       return set(
         commitDraft$,
         { threadId: params.id, legacyMemberDraft },
@@ -69,6 +78,20 @@ function patchDraft(
 }
 
 export const chatThreadPatchRoutes: readonly RouteEntry[] = [
+  {
+    route: chatThreadDraftContract.sync,
+    handler: authRoute(
+      { requireOrganization: true },
+      patchDraft(chatThreadDraftContract.sync),
+    ),
+  },
+  {
+    route: chatThreadDraftContract.syncComposer,
+    handler: authRoute(
+      { requireOrganization: true },
+      patchDraft(chatThreadDraftContract.syncComposer),
+    ),
+  },
   {
     route: chatThreadByIdContract.patch,
     handler: authRoute(

@@ -8,7 +8,6 @@ import {
   CircleAlert,
   Blocks,
   Monitor,
-  History,
   ListChecks,
 } from "lucide-react";
 import {
@@ -80,18 +79,15 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
         className="pointer-events-auto absolute top-4 right-4 hidden max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-surface-border bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm run-activity-wide:block"
       >
         <div className="divide-y divide-divider [&>section]:py-4">
-          {run.historical && (
-            <p className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
-              <History aria-hidden="true" className="size-4" />
-              {t(($) => {
-                return $.chat.automations.lastRun;
+          {tasks.length > 0 && <ActivityTasks tasks={tasks} />}
+          {agents.length > 0 && (
+            <Subagents
+              agents={agents}
+              title={t(($) => {
+                return $.agentContext.activity.subagents;
               })}
-            </p>
+            />
           )}
-          {tasks.length > 0 && (
-            <ActivityTasks tasks={tasks} historical={run.historical} />
-          )}
-          {agents.length > 0 && <Subagents agents={agents} />}
           {connectors.length > 0 && (
             <section>
               <h3 className={heading}>
@@ -139,9 +135,7 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
 const heading = "mb-2 flex items-center gap-2 font-medium text-foreground";
 function ActivityTasks({
   tasks,
-  historical,
 }: {
-  readonly historical: boolean;
   readonly tasks: ActivityData["panel"]["tasks"];
 }) {
   const { t } = useTranslation();
@@ -169,33 +163,25 @@ function ActivityTasks({
       </h3>
       <ol className="space-y-2">
         {tasks.map(({ id, label, status }) => {
-          // A checkpoint is evidence of work observed, not a final task verdict.
-          const unfinished =
-            historical && (status === "inProgress" || status === "pending");
-          const Icon = unfinished
-            ? Circle
-            : {
-                completed: CircleCheck,
-                pending: Circle,
-                inProgress: CircleDot,
-                failed: CircleAlert,
-              }[status];
+          const Icon = {
+            completed: CircleCheck,
+            pending: Circle,
+            inProgress: CircleDot,
+            failed: CircleAlert,
+          }[status];
           return (
             <li
               key={id}
               className={cn(
                 "flex items-start gap-2 text-muted-foreground",
-                !historical &&
-                  status === "inProgress" &&
+                status === "inProgress" &&
                   "font-medium text-foreground [&>svg]:text-primary",
                 status === "failed" && "text-destructive",
               )}
             >
               <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0 wrap-anywhere">
-                {!unfinished && (
-                  <span className="sr-only">{labels[status]} </span>
-                )}
+                <span className="sr-only">{labels[status]} </span>
                 {label}
               </span>
             </li>

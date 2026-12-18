@@ -18,11 +18,20 @@ export const composerDraftContract: ClientDescriptor<
       404: true,
     },
   },
+  sync: {
+    method: "PUT",
+    path: "/api/chat-drafts/composer",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      404: true,
+    },
+  },
   patch: {
     method: "PATCH",
     path: "/api/chat-drafts/composer",
     statuses: {
-      200: true,
       204: true,
       400: true,
       401: true,

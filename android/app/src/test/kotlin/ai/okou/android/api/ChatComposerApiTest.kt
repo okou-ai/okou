@@ -129,7 +129,7 @@ class ChatComposerApiTest {
     }
 
     @Test
-    fun realtimeDraftPatchPreservesTheSignedSnapshotAndReturnsTheReceipt() = runTest {
+    fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() = runTest {
         ComposerApiFixture().use { fixture ->
             val sync =
                 Json.parseToJsonElement(

@@ -633,7 +633,7 @@ test("realtime new chat applies remote input and saves the next edit against tha
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, { ...textContinuityDraft("First"), sync });
   });
-  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saved.resolve(body);
     return respond(200, { sync: { ...remote, revision: 3 }, refresh: false });
   });
@@ -682,7 +682,7 @@ test("realtime thread waits for message acceptance before starting the next draf
       sync: initial,
     });
   });
-  context.mocks.api(chatThreadByIdContract.patch, ({ body, respond }) => {
+  context.mocks.api(chatThreadDraftContract.sync, ({ body, respond }) => {
     if (body.sent && body.sync) {
       resets.push(body.sync.epoch);
     }
@@ -739,7 +739,7 @@ test("a newly created chat reads one draft after creation and follows phone edit
       sync,
     });
   });
-  context.mocks.api(composerDraftContract.patch, ({ respond }) => {
+  context.mocks.api(composerDraftContract.sync, ({ respond }) => {
     return respond(200, {
       sync: { ...sync, epoch: 1, revision: 2, ydoc: "AAA=" },
       refresh: false,
@@ -825,7 +825,7 @@ test("a concurrent phone edit merges with an in-flight save without another draf
     return respond(200, { ...textContinuityDraft("Initial"), sync });
   });
   context.mocks.api(
-    chatThreadByIdContract.patch,
+    chatThreadDraftContract.sync,
     async ({ respond, withSignal }) => {
       saving.resolve();
       await withSignal(release.promise);
