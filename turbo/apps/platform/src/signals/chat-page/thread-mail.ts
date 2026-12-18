@@ -264,11 +264,11 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
         readonly target: MailConfirmation<Row>;
         readonly drafts: readonly MailDraftSignals[];
         readonly counters: MutableMailCounters;
-        readonly retire: () => void;
       },
+      ownerSignal: AbortSignal,
       signal: AbortSignal,
-    ) => {
-      const { target, drafts, counters, retire } = args;
+    ): Promise<void> => {
+      const { target, drafts, counters } = args;
       const activeDrafts = drafts.filter((draft) => {
         if (set(draft.beginBatchSend$)) {
           return true;
@@ -277,7 +277,6 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
         return false;
       });
       if (activeDrafts.length === 0) {
-        signal.removeEventListener("abort", retire);
         if (get(pending$) === target) {
           set(result$, { ...counters });
           set(pending$, null);
@@ -307,7 +306,6 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
       ]);
       signal.throwIfAborted();
       signal.removeEventListener("abort", markInterrupted);
-      signal.removeEventListener("abort", retire);
       if (write.status === "rejected") {
         const error: unknown = write.reason;
         const confirmedRejected = isConfirmedBatchRejection(error);
@@ -356,8 +354,11 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
         set(result$, { ...counters });
         set(pending$, null);
         // Queued drafts refresh from the API via Ably `mailDraftChanged`.
+        // Run synchronously in the same tick as `applyBatchSendItem$` so
+        // `reviewReader.versions` matches the bumped `reloadVersion$` before
+        // rows re-evaluate.
         if (!stoppedByRateLimit && counters.queued === 0) {
-          set(refresh$, signal);
+          set(refresh$, ownerSignal);
         }
       }
     },
@@ -527,19 +528,15 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
     signal.throwIfAborted();
 
-    if (target.action === "send" && !review) {
-      await set(
-        runServerBatchSend$,
-        { target, drafts, counters, retire },
-        signal,
-      );
-      running = false;
-      set(activeDraft$, null);
-      return;
-    }
-
     const [settled] = await Promise.allSettled([
-      set(runSequential$, { target, drafts, counters, review }, signal),
+      target.action === "send" && !review
+        ? set(
+            runServerBatchSend$,
+            { target, drafts, counters },
+            ownerSignal,
+            signal,
+          )
+        : set(runSequential$, { target, drafts, counters, review }, signal),
     ]);
     signal.removeEventListener("abort", retire);
     running = false;
@@ -550,7 +547,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
     if (settled.status === "rejected") {
       throw settled.reason;
     }
-    if (settled.value) {
+    if (settled.value === true) {
       set(refresh$, ownerSignal);
     }
   });

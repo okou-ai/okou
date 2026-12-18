@@ -5,16 +5,17 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { searchParams$ } from "../route.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { onRef } from "../utils.ts";
 
 const reload$ = state(0);
 const internalDialogOpen$ = state(false);
-const codeRequestVersion$ = state(0);
+const internalCodeRequest$ = state<Promise<{
+  readonly code: string;
+  readonly expiresAt: string;
+}> | null>(null);
 const internalTrigger$ = state<HTMLButtonElement | null>(null);
-
 export const emailConnectionTriggerRef$ = onRef(
   command(({ set }, element: HTMLButtonElement, signal: AbortSignal) => {
     set(internalTrigger$, element);
@@ -27,64 +28,67 @@ export const emailConnectionTriggerRef$ = onRef(
     );
   }),
 );
-
 export const emailConnectionFinalFocus$ = command(({ get }) => {
   return get(internalTrigger$);
 });
-
 export const emailConnectionCode$ = computed(async (get) => {
-  if (get(codeRequestVersion$) === 0) {
-    return null;
-  }
-  const response = await accept(
-    get(apiClient$)(integrationsEmailContract).createLinkCode({
-      headers: {},
-    }),
-    [200],
-    undefined,
-    { showErrorToast: false },
-  );
-  return response.body;
+  return await get(internalCodeRequest$);
 });
-
-export const createEmailConnectionCode$ = command(({ set }) => {
-  set(codeRequestVersion$, (version) => {
-    return version + 1;
-  });
-});
-
+const requestEmailConnectionCode$ = command(
+  async ({ get }, signal: AbortSignal) => {
+    const response = await accept(
+      get(apiClient$)(integrationsEmailContract).createLinkCode({
+        headers: {},
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    return response.body;
+  },
+);
+export const createEmailConnectionCode$ = command(
+  ({ set }, signal: AbortSignal) => {
+    const request = set(requestEmailConnectionCode$, signal);
+    set(internalCodeRequest$, request);
+    return request;
+  },
+);
 export const emailConnectDialogOpen$ = computed((get) => {
   return get(internalDialogOpen$);
 });
-
 export const setEmailConnectDialogOpen$ = command(({ set }, open: boolean) => {
   if (open) {
-    set(codeRequestVersion$, 0);
+    set(internalCodeRequest$, null);
   }
   set(internalDialogOpen$, open);
 });
-
-export const addEmailConnection$ = command(({ set }) => {
-  set(internalDialogOpen$, true);
-  set(codeRequestVersion$, (version) => {
-    return version + 1;
-  });
+export const addEmailConnection$ = command(({ set }, signal: AbortSignal) => {
+  set(setEmailConnectDialogOpen$, true);
+  return set(createEmailConnectionCode$, signal);
 });
-
+const connectionRequest$ = state<Promise<{
+  readonly emailAddress: string;
+}> | null>(null);
+export const emailConnection$ = computed(async (get) => {
+  return await get(connectionRequest$);
+});
+export const resetEmailConnection$ = command(({ set }) => {
+  set(connectionRequest$, null);
+});
 export const emailLinkStatus$ = computed(async (get) => {
   get(reload$);
   return (
     await accept(
-      get(apiClient$)(integrationsEmailContract).getLinkStatus({
-        headers: {},
-      }),
+      get(apiClient$)(integrationsEmailContract).getLinkStatus({ headers: {} }),
       [200],
       undefined,
       { showErrorToast: false },
     )
   ).body;
 });
-
 export const emailConnectParams$ = computed((get) => {
   const params = get(searchParams$);
   if (
@@ -100,22 +104,22 @@ export const emailConnectParams$ = computed((get) => {
     signature: params.get("signature"),
   });
 });
-
-export const emailConnection$ = computed(async (get) => {
-  get(pageVersion$);
+const connectOriginalEmail$ = command(async ({ get }, signal: AbortSignal) => {
   const params = get(emailConnectParams$);
   if (!params?.success) {
-    return null;
+    throw new Error("Invalid email connection link");
   }
   const response = await accept(
     get(apiClient$)(integrationsEmailContract).connect({
       headers: {},
       body: params.data,
+      fetchOptions: { signal },
     }),
     [200],
-    undefined,
+    signal,
     { showErrorToast: false },
   );
+  signal.throwIfAborted();
   toast.success(
     i18n.t(($) => {
       return $.works.email.connected;
@@ -124,6 +128,17 @@ export const emailConnection$ = computed(async (get) => {
   );
   return response.body;
 });
+export const connectEmailFromLink$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!get(emailConnectParams$)?.success) {
+      return;
+    }
+    const request = set(connectOriginalEmail$, signal);
+    set(connectionRequest$, request);
+    return request;
+  },
+);
 
 export const deleteEmailConnection$ = command(
   async ({ get, set }, emailAddress: string, signal: AbortSignal) => {
@@ -141,18 +156,15 @@ export const deleteEmailConnection$ = command(
     set(reloadEmailLinkStatus$);
   },
 );
-
 const reloadEmailLinkStatus$ = command(({ set }) => {
   set(reload$, (value) => {
     return value + 1;
   });
 });
-
 const refreshEmailFromChange$ = command(({ set }) => {
   set(reloadEmailLinkStatus$);
   return false;
 });
-
 export const watchEmailConnection$ = command(({ set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   set(

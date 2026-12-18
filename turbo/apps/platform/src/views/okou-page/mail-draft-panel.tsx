@@ -25,13 +25,15 @@ import type {
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
 import { Button, buttonVariants, cn } from "@okouai/ui";
+import type { Command } from "ccstate";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  MailDraftSignals,
-  MailInlineImagePreview,
+import {
+  deleteStandaloneMailDraft$,
+  type MailDraftSignals,
+  type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -54,9 +56,15 @@ export function mailSendClass(google: boolean, standalone: boolean) {
   return standalone ? STANDALONE_ACTION_CLASS_NAME : undefined;
 }
 
+type DeleteMailDraftCommand = Command<
+  Promise<void>,
+  [MailDraftSignals, AbortSignal]
+>;
+
 interface MailDraftPanelProps {
   readonly signals: MailDraftSignals;
   readonly onClose?: () => void;
+  readonly deleteDraft$?: DeleteMailDraftCommand;
   readonly showCloseButton?: boolean;
 }
 
@@ -1271,14 +1279,18 @@ function MailDraftActions({
   draft,
   signals,
   close,
+  deleteDraft$,
 }: {
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
   readonly close: (() => void) | undefined;
+  readonly deleteDraft$: DeleteMailDraftCommand | undefined;
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const [deleteLoadable, deleteDraft] = useLoadableSet(signals.delete$);
+  const [deleteLoadable, deleteDraft] = useLoadableSet(
+    deleteDraft$ ?? deleteStandaloneMailDraft$,
+  );
   const approval = useGet(signals.approval$);
   const [sendLoadable, send] = useLoadableSet(signals.send$);
   const google = useGoogleRemediation() && draft.provider === "gmail";
@@ -1293,7 +1305,7 @@ function MailDraftActions({
   const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
-    detach(deleteDraft(pageSignal), Reason.DomCallback);
+    detach(deleteDraft(signals, pageSignal), Reason.DomCallback);
   };
   const onSend = () => {
     detach(send(pageSignal), Reason.DomCallback);
@@ -1382,11 +1394,13 @@ function MailDraftDetail({
   draft,
   signals,
   close,
+  deleteDraft$,
   showCloseButton,
 }: {
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
   readonly close: (() => void) | undefined;
+  readonly deleteDraft$: DeleteMailDraftCommand | undefined;
   readonly showCloseButton: boolean;
 }) {
   const { t } = useTranslation();
@@ -1421,7 +1435,12 @@ function MailDraftDetail({
           })}
         </p>
       ) : null}
-      <MailDraftActions draft={draft} signals={signals} close={close} />
+      <MailDraftActions
+        draft={draft}
+        signals={signals}
+        close={close}
+        deleteDraft$={deleteDraft$}
+      />
     </Container>
   );
 }
@@ -1429,6 +1448,7 @@ function MailDraftDetail({
 export function MailDraftPanel({
   signals,
   onClose,
+  deleteDraft$,
   showCloseButton = true,
 }: MailDraftPanelProps) {
   const { t } = useTranslation();
@@ -1492,6 +1512,7 @@ export function MailDraftPanel({
       draft={draftLoadable.data}
       signals={signals}
       close={onClose}
+      deleteDraft$={deleteDraft$}
       showCloseButton={showCloseButton}
     />
   );

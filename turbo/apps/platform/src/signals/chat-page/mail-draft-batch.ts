@@ -262,6 +262,7 @@ function createMailDraftBatchRow(
   reviewReader$: Computed<MailReviewReader | null>,
 ) {
   let snapshot: MailReviewDraft | null = null;
+  let readSeq = 0;
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
       return null;
@@ -272,12 +273,17 @@ function createMailDraftBatchRow(
     if (review === null) {
       return null;
     }
+    const seq = ++readSeq;
     const readPromise =
       version !== (review.versions.get(signals.mailDraftId) ?? 0)
         ? get(signals.draft$)
         : review.read(signals.mailDraftId);
     const [draftResult] = await Promise.allSettled([readPromise]);
-    if (draftResult.status === "fulfilled" && draftResult.value) {
+    if (
+      seq === readSeq &&
+      draftResult.status === "fulfilled" &&
+      draftResult.value
+    ) {
       snapshot = draftResult.value;
     }
     return buildBatchRow(signals, outcome, draftResult, snapshot);
@@ -343,10 +349,13 @@ function createBatchSummarySignals(batchId: string) {
   const batchReloadVersion$ = state(0);
   let lastPreview: MailDraftBatchCardPreview | null | undefined;
   let knownMemberIds: ReadonlySet<string> | null = null;
+  let storedBatchSeq = 0;
+  let previewSeq = 0;
 
   const storedBatch$ = computed(
     async (get): Promise<StoredMailDraftBatch | null> => {
       get(batchReloadVersion$);
+      const seq = ++storedBatchSeq;
       const features = await get(featureSwitches$);
       if (!features[FeatureSwitchKey.MailBatchSend]) {
         return null;
@@ -358,25 +367,32 @@ function createBatchSummarySignals(batchId: string) {
         [200, 404],
       );
       if (response.status === 200) {
-        knownMemberIds = new Set(
-          response.body.drafts.map((draft) => {
-            return draft.mailDraftId.toLowerCase();
-          }),
-        );
+        if (seq === storedBatchSeq) {
+          knownMemberIds = new Set(
+            response.body.drafts.map((draft) => {
+              return draft.mailDraftId.toLowerCase();
+            }),
+          );
+        }
         return response.body;
       }
-      knownMemberIds = new Set();
+      if (seq === storedBatchSeq) {
+        knownMemberIds = new Set();
+      }
       return null;
     },
   );
 
   const cardSummary$ = computed(
     async (get): Promise<MailDraftBatchCardPreview | null> => {
+      const seq = ++previewSeq;
       const batch = await get(storedBatch$);
       const preview = batch
         ? mailDraftBatchCardPreview(batch.title, batch.drafts)
         : null;
-      lastPreview = preview;
+      if (seq === previewSeq) {
+        lastPreview = preview;
+      }
       return preview;
     },
   );

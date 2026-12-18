@@ -35,10 +35,6 @@ import {
   parseMailDraftUrl,
   type MailDraftDescriptor,
 } from "./mail-draft-url.ts";
-import {
-  closeThreadMailLocation$,
-  threadMailLocation$,
-} from "./thread-mail-location.ts";
 
 export { parseMailDraftUrl, type MailDraftDescriptor };
 
@@ -167,6 +163,13 @@ export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftDescriptor,
   MailDraftSignals
 >;
+
+export const deleteStandaloneMailDraft$: Command<
+  Promise<void>,
+  [MailDraftSignals, AbortSignal]
+> = command(async ({ set }, draft: MailDraftSignals, signal: AbortSignal) => {
+  await set(draft.delete$, signal);
+});
 
 function createAttachmentPreviews(
   descriptor: MailDraftDescriptor,
@@ -346,7 +349,6 @@ function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
 
 interface MailDraftMutationContext {
   readonly descriptor: MailDraftDescriptor;
-  readonly threadId: string | undefined;
   readonly draft$: Computed<Promise<MailDraft | null>>;
   readonly outcome$: ReturnType<typeof state<MailDraftOutcome | null>>;
   readonly reloadDraft$: Command<void, []>;
@@ -530,7 +532,7 @@ function createBatchItemCommands(
 }
 
 function createMailDraftMutations(context: MailDraftMutationContext) {
-  const { descriptor, threadId, draft$, outcome$ } = context;
+  const { draft$, outcome$ } = context;
   let inFlight = false;
   const lock = {
     acquire: () => {
@@ -576,20 +578,10 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   );
 
   const delete$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async ({ set }, signal: AbortSignal): Promise<void> => {
       const result = await set(mutate$, "delete", signal);
       if (result.outcome !== "deleted") {
         throw result.error ?? new Error("The draft was not discarded");
-      }
-      if (threadId !== undefined) {
-        const location = get(threadMailLocation$);
-        if (
-          location?.threadId === threadId &&
-          location.view === "detail" &&
-          location.mailDraftId === descriptor.mailDraftId
-        ) {
-          set(closeThreadMailLocation$, threadId);
-        }
       }
     },
   );
@@ -683,7 +675,6 @@ export function createMailDraftSignals(
 
   const mutations = createMailDraftMutations({
     descriptor,
-    threadId,
     draft$,
     outcome$,
     reloadDraft$,

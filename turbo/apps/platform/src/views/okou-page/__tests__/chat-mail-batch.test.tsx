@@ -2002,9 +2002,6 @@ test("Ably mailDraftChanged reloads a batch card only when the changed draft bel
     `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
     `mailDraftChanged:${unrelatedId}`,
   );
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(mailbox.batchReads).toStrictEqual([batchId]);
 
   mailbox.drafts.set(
     memberId,

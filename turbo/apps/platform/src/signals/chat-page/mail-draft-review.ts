@@ -81,9 +81,9 @@ export function createMailReviewReader(
   }
   const queue: MailReviewStreamItem[] = [];
   let finished = false;
-  let wake = createDeferredPromise<void>({ rejection: "owner" }, signal);
+  let wake: DeferredPromise<void> | null = null;
   const notify = () => {
-    if (!wake.settled()) {
+    if (wake && !wake.settled()) {
       wake.resolve();
     }
   };
@@ -133,8 +133,9 @@ export function createMailReviewReader(
         if (finished || signal.aborted) {
           return;
         }
-        await wake.promise;
         wake = createDeferredPromise<void>({ rejection: "owner" }, signal);
+        await wake.promise;
+        wake = null;
       }
     },
   };

@@ -6,11 +6,14 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { i18n } from "../../i18n/index.ts";
 import {
+  resetEmailConnection$,
   watchEmailConnection$,
+  connectEmailFromLink$,
   emailConnectParams$,
   emailLinkStatus$,
   setEmailConnectDialogOpen$,
 } from "./email.ts";
+import { detach, Reason } from "../utils.ts";
 import { replacePathSilently$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { setupWorksPage$ } from "../works-page/works-page-setup.ts";
@@ -26,6 +29,7 @@ export const setupEmailConnectPage$ = command(
       set(setEmailConnectDialogOpen$, status.configured);
       return;
     }
+    set(resetEmailConnection$);
     set(updatePage$, createElement(EmailConnectPage));
     set(
       updateDocumentTitle$,
@@ -34,6 +38,13 @@ export const setupEmailConnectPage$ = command(
       }),
     );
     set(watchEmailConnection$, signal);
+    const connection = set(connectEmailFromLink$, signal);
+    // The route owns continuation; the request loadable presents its result.
+    detach(
+      connection,
+      Reason.Daemon,
+      "Connect the original email for this route",
+    );
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
   },

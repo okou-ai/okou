@@ -298,6 +298,11 @@ export interface ThreadSidebarSignals {
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
   readonly close$: Command<void, []>;
+  /** Delete an open mail draft and close this thread's sidebar if it is still active. */
+  readonly deleteMailDraft$: Command<
+    Promise<void>,
+    [MailDraftSignals, AbortSignal]
+  >;
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
   /**
@@ -594,6 +599,28 @@ function createCancelSidebarMailBatch(
   });
 }
 
+function createSidebarMailCloseCommands(
+  threadId: string,
+  target$: Computed<ThreadSidebarTarget | null>,
+  dismiss$: Command<void, []>,
+) {
+  const close$ = command(({ set }) => {
+    set(dismiss$);
+    set(closeThreadMailLocation$, threadId);
+  });
+  const deleteMailDraft$ = command(
+    async ({ get, set }, draft: MailDraftSignals, signal: AbortSignal) => {
+      await set(draft.delete$, signal);
+      signal.throwIfAborted();
+      const target = get(target$);
+      if (target?.type === "email-draft" && target.signals === draft) {
+        set(close$);
+      }
+    },
+  );
+  return { close$, deleteMailDraft$ };
+}
+
 export function createThreadSidebarSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
@@ -693,10 +720,7 @@ export function createThreadSidebarSignals(
     openCatalogArtifact$,
     openAttachment$,
     refreshPreviewSessions$,
-    close$: command(({ set }) => {
-      set(dismiss$);
-      set(closeThreadMailLocation$, threadId);
-    }),
+    ...createSidebarMailCloseCommands(threadId, targets.target$, dismiss$),
     dismiss$,
     animateEntry$: computed((get) => {
       const location = get(threadMailLocation$);

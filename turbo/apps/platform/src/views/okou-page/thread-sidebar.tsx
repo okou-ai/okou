@@ -477,7 +477,13 @@ function ThreadMailDraftPanel({
   const backLinkRef = useSet(thread.mail.backLinkRef$);
   const { t } = useTranslation();
   if (!fromMailList && !fromMailBatchId) {
-    return <MailDraftPanel signals={signals} onClose={close} />;
+    return (
+      <MailDraftPanel
+        signals={signals}
+        onClose={close}
+        deleteDraft$={thread.sidebar.deleteMailDraft$}
+      />
+    );
   }
   return (
     <div className="flex h-full w-full min-h-0 min-w-0 flex-col bg-background">
@@ -514,6 +520,7 @@ function ThreadMailDraftPanel({
         <MailDraftPanel
           signals={signals}
           onClose={close}
+          deleteDraft$={thread.sidebar.deleteMailDraft$}
           showCloseButton={false}
         />
       </div>
