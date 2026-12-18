@@ -4,6 +4,7 @@ import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-r
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import userEvent from "@testing-library/user-event";
 import {
+  billingStatusContract,
   billingUsagePackManagementContract,
   billingUsagePackMigrationContract,
   billingConcurrencySubscriptionContract,
@@ -85,6 +86,32 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
     "Choose a paid package for each member in the next step, or select No package.",
   );
   expect(within(chooser).queryByRole("combobox")).not.toBeInTheDocument();
+});
+test("Plan chooser hides fallback prices and Pro slot counts until billing and catalog resolve", async () => {
+  const billingReady = createDeferredPromise<void>(context.signal);
+  const catalogReady = createDeferredPromise<void>(context.signal);
+  context.mocks.api(billingStatusContract.get, async ({ respond }) => {
+    await billingReady.promise;
+    return respond(200, {
+      ...billing("limited-free-1"),
+      proPlanConcurrencyLimit: 2,
+    });
+  });
+  packages(context, catalogReady.promise, 400);
+  await openWorkspace(context, "/?settings=billing&billingView=plans");
+  const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
+  const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
+  const team = within(chooser).getByRole("article", { name: "Team plan" });
+  expect(pro).not.toHaveTextContent(/cloud computers/);
+  expect(team).not.toHaveTextContent(/\$160|\$180/);
+  expect(findAction("Start with Pro", chooser)).toBeUndefined();
+  expect(findAction("Start with Team", chooser)).toBeUndefined();
+
+  billingReady.resolve();
+  catalogReady.resolve();
+  await action("Start with Pro", chooser);
+  expect(pro).toHaveTextContent("2 cloud computers for you");
+  expect(team).toHaveTextContent("from $420/month · 21,234 credits");
 });
 async function openPlanChooserWithEnterprise(enabled: boolean) {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
