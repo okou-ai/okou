@@ -64,7 +64,7 @@ jobs:
             archive=false
             if [[ "$SOURCE_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
               jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100")
-              simulator=$(jq 'any(.jobs[]; .name == "build-test" and .conclusion != "skipped" and .runner_id > 0)' <<< "$jobs")
+              simulator=$(jq 'any(.jobs[]; (.name == "build-test" or .name == "build-test-mini") and .conclusion != "skipped" and .runner_id > 0)' <<< "$jobs")
               if [[ "$SOURCE_EVENT" == merge_group ]]; then
                 archive=$(jq 'any(.jobs[]; .name == "build-archive" and .runner_id > 0 and
                   any(.steps[]?; .name == "Request Release cache refill" and .conclusion == "success"))' <<< "$jobs")

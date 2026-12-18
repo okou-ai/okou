@@ -373,10 +373,13 @@ evidence is reused. A release merge group skips lint when `resolve-release`
 verifies both the published archive and matching test evidence.
 On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
-an app build, standalone ChatDomain/ChatData tests, and simulator tests on the
-`xcode-27` runner with Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. Native build/test
-jobs do not rerun on main pushes; release publication consumes verified archive
-evidence. The workflow owns the pinned toolchain and simulator configuration.
+an app build, standalone ChatDomain/ChatData tests, and simulator tests with
+Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
+An eligible main merge group can opt into the
+[dedicated simulator runner](../ops/ios-simulator-runner/README.md) for App
+tests only. Busy, offline or unknown status keeps the job on GitHub at dispatch.
+Main pushes consume verified archive evidence without repeating native jobs.
+The workflow owns the pinned toolchain and simulator configuration.
 Device archive builds, the optional archive proof, and TestFlight signing/export
 select the same Xcode version. Toolchain changes invalidate prior archive and
 test fingerprints, so the merge group must produce fresh matching evidence.
@@ -469,7 +472,7 @@ are separate milestones, so shell/Python startup is visible as well.
 `ios-build-cache.yml` refreshes shared SwiftPM and Xcode caches in R2 after
 iOS changes reach main. GitHub Actions Cache holds only their verification
 receipts. PRs and merge groups can restore these caches but never publish them.
-Same-repository runs that start `build-test` also refresh the simulator and
+Same-repository runs that start `build-test` or `build-test-mini` refresh the simulator and
 Staging caches, including failed or cancelled builds. Only a merge group that
 reports missing locked sources or no compatible compiler cache requests a
 Release refill on completion. A Linux check reads job metadata. Shared writers

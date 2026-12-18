@@ -2,7 +2,6 @@
 """Exact-input iOS test evidence and immutable archive promotion protocol."""
 
 import argparse
-from functools import cache
 import hashlib
 import io
 import json
@@ -14,6 +13,7 @@ import tarfile
 import time
 import tomllib
 import urllib.parse
+from functools import cache
 from pathlib import Path, PurePosixPath
 
 INPUT_PATHS = (
@@ -429,6 +429,21 @@ def job_pending(jobs, required_step):
     return job["conclusion"] == "success" and job_step_pending(job, required_step)
 
 
+def matching_jobs(jobs, name):
+    matches = [job for job in jobs if job["name"] == name]
+    if name == NATIVE_JOBS[TEST_STEP]:
+        # Preserve the original, possibly skipped, hosted record for historical
+        # runs. Two active producers remain ambiguous and fail verification.
+        mini = [
+            job
+            for job in jobs
+            if job["name"] == "build-test-mini" and job["conclusion"] != "skipped"
+        ]
+        if mini:
+            return [job for job in matches if job["conclusion"] != "skipped"] + mini
+    return matches
+
+
 def github_jobs(route, job_name):
     key = (route, job_name)
     if key not in TERMINAL_JOBS:
@@ -439,14 +454,14 @@ def github_jobs(route, job_name):
         # Only terminal records are immutable within this exact run attempt.
         # Pending job or step results remain uncached so API-lag retries see fresh state.
         for required_step, name in NATIVE_JOBS.items():
-            matches = [job for job in jobs if job["name"] == name]
+            matches = matching_jobs(jobs, name)
             if matches and all(
                 job["conclusion"] is not None
                 and not job_step_pending(job, required_step)
                 for job in matches
             ):
                 TERMINAL_JOBS[(route, name)] = matches
-        return [job for job in jobs if job["name"] == job_name]
+        return matching_jobs(jobs, job_name)
     return TERMINAL_JOBS[key]
 
 

@@ -156,6 +156,7 @@ jobs:
           python3 ios/scripts/prepare-package-sources.test.py
           python3 ios/scripts/run-ci-tests.test.py
           python3 ios/scripts/parallel-ci-tests.test.py
+          python3 ios/scripts/select-simulator-runner.test.py
           python3 ios/scripts/sample-xcode-startup.test.py
           python3 ios/scripts/build-cache.test.py
           python3 ios/scripts/reset-oversized-compilation-cache.test.py
@@ -390,11 +391,49 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-test:
+  # Keep the inventory token on hosted Linux and run only code from the queue
+  # base. Probe immediately before dispatch. Missing configuration costs no job.
+  select-simulator:
     needs: [detect, prepare-package-sources]
-    # Source preparation carries the event selection: main pushes consume previously
-    # built archives in release-please and never rebuild/test.
-    if: "!cancelled() && needs.prepare-package-sources.result == 'success'"
+    if: >-
+      !cancelled() && needs.prepare-package-sources.result == 'success' &&
+      github.repository == 'okou-ai/okou' && github.event_name == 'merge_group' &&
+      github.event.merge_group.base_ref == 'refs/heads/main' &&
+      github.run_attempt == 1 && needs.detect.outputs.release == 'false' &&
+      needs.detect.outputs.parallel-tests == 'true' && vars.IOS_SIMULATOR_RUNNER_ID != ''
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      mini: ${{ steps.route.outcome == 'success' && steps.route.outputs.mini == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: base
+        continue-on-error: true
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+          persist-credentials: false
+          sparse-checkout: /ios/scripts/select-simulator-runner.py
+          sparse-checkout-cone-mode: false
+      - name: Check trusted queue entry and simulator capacity
+        id: route
+        if: steps.base.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_SIMULATOR_RUNNER_ID: ${{ vars.IOS_SIMULATOR_RUNNER_ID }}
+          IOS_SIMULATOR_RUNNER_READ_TOKEN: ${{ secrets.IOS_SIMULATOR_RUNNER_READ_TOKEN }}
+        run: python3 -I ios/scripts/select-simulator-runner.py
+
+  build-test:
+    needs: [detect, prepare-package-sources, select-simulator]
+    # A skipped or inconclusive capacity check keeps the original hosted path.
+    if: >-
+      !cancelled() && needs.prepare-package-sources.result == 'success' &&
+      !(needs.select-simulator.result == 'success' && needs.select-simulator.outputs.mini == 'true')
     runs-on: xcode-27
     timeout-minutes: 30
     outputs:
@@ -413,11 +452,13 @@ jobs:
           # Keep the bounded squash-group ancestry, not the entire repository history.
           fetch-depth: 32
           sparse-checkout: ${{ github.event_name == 'pull_request' && env.IOS_PR_PATHS || '' }}
-      - name: Configure archive workspace
+      - &test-workspace
+        name: Configure archive workspace
         run: |
           echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
           echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
-      - name: Capture promotion inputs
+      - &test-inputs
+        name: Capture promotion inputs
         run: |
           mkdir "$IOS_ARCHIVE_DIR"
           python3 ios/scripts/archive-promotion.py toolchain "$IOS_ARCHIVE_DIR/toolchain.json"
@@ -447,13 +488,15 @@ jobs:
         uses: ./.github/actions/setup-ios-build-cache
         with:
           toolchain-file: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
-      - name: Receive locked source repositories
+      - &receive-sources
+        name: Receive locked source repositories
         if: env.IOS_PARALLEL_APP_TESTS != 'true' && (github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true')
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-package-sources-${{ github.sha }}
           path: ${{ env.IOS_PACKAGE_SOURCES_DIR }}
-      - name: Configure locked package sources
+      - &locked-sources
+        name: Configure locked package sources
         if: env.IOS_PARALLEL_APP_TESTS != 'true' && (github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true')
         run: |
           mkdir -p "$RUNNER_TEMP/okou-ios-ci"
@@ -461,12 +504,14 @@ jobs:
           # Expose locked sources to Xcode's SCM helper on this ephemeral runner.
           printf '\n' >> "$HOME/.gitconfig"
           cat "$RUNNER_TEMP/okou-ios-ci/package-sources.gitconfig" >> "$HOME/.gitconfig"
-      - name: Check Swift formatting and property lists
+      - &simulator-format
+        name: Check Swift formatting and property lists
         run: |
           xcodebuild -version
           xcrun swift-format lint --strict --parallel --recursive ios/Okou ios/OkouTests ios/Push ios/Widgets
           plutil -lint ios/Okou/Resources/Info.plist ios/Okou/Resources/Okou.entitlements ios/NotificationExtension/Info.plist ios/NotificationExtension/NotificationExtension.entitlements ios/Widgets/Info.plist ios/Widgets/OkouWidgets.entitlements ios/Okou.xcodeproj/project.pbxproj
-      - name: Build app and run isolated simulator tests
+      - &run-simulator
+        name: Build app and run isolated simulator tests
         if: github.event_name != 'merge_group' || steps.evidence.outputs.run_tests == 'true'
         env:
           IOS_PRODUCT_TOOLCHAIN: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
@@ -490,12 +535,14 @@ jobs:
           path: ${{ runner.temp }}/okou-ios-ci/startup-samples
           if-no-files-found: ignore
           retention-days: 7
-      - name: Record simulator inputs and test decision
+      - &test-decision
+        name: Record simulator inputs and test decision
         if: github.event_name == 'merge_group'
         run: |
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/test-inputs.json"
           echo "${{ steps.evidence.outputs.run_tests }}" > "$IOS_ARCHIVE_DIR/ran-tests.txt"
-      - name: Transfer simulator inputs and evidence
+      - &test-evidence
+        name: Transfer simulator inputs and evidence
         if: github.event_name == 'merge_group'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -506,7 +553,8 @@ jobs:
             ${{ env.IOS_ARCHIVE_DIR }}/ran-tests.txt
           if-no-files-found: error
           retention-days: 7
-      - name: Upload failed test results
+      - &failed-tests
+        name: Upload failed test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -514,6 +562,70 @@ jobs:
           path: ${{ runner.temp }}/okou-ios-ci/*.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+  # This job never receives storage credentials, including in skipped steps.
+  # Failed-only reruns may retain the old selection without the original producer.
+  # Rebuild on a hosted Mac in that case instead of reusing stale availability.
+  build-test-mini:
+    needs: [detect, prepare-package-sources, select-simulator]
+    if: >-
+      !cancelled() && needs.prepare-package-sources.result == 'success' &&
+      needs.select-simulator.result == 'success' && needs.select-simulator.outputs.mini == 'true'
+    runs-on: ${{ github.run_attempt == 1 && 'okou-ios-simulator-sea-mini-1' || 'xcode-27' }}
+    timeout-minutes: 30
+    outputs:
+      producer-attempt: ${{ github.run_attempt }}
+    env:
+      IOS_PARALLEL_APP_TESTS: ${{ github.run_attempt == 1 && 'true' || 'false' }}
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_BUILD_CACHE_ENABLED: "true"
+    steps:
+      - name: Check dedicated account and reserve the idle simulator
+        if: github.run_attempt == 1
+        id: device
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == self-hosted && "$RUNNER_NAME" == sea-mini-1-ios ]] || exit 1
+          [[ "$(id -un)" == okouci && " $(id -Gn) " != *" admin "* ]] || exit 1
+          major=$(sw_vers -productVersion | cut -d. -f1)
+          [[ "$major" == 27 && "$(uname -m)" == arm64 ]] || exit 1
+          echo "ImageOS=macos$major" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/ios-global.gitconfig" >> "$GITHUB_ENV"
+          echo "$HOME/.local/opt/okou-ios-ci/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/opt/okou-ios-ci/bin/python3" -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, subprocess
+          info = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"])
+          devices = json.loads(info)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
+          device, = [d for d in devices if d["name"] == "iPhone 18 Pro"]
+          if device["state"] != "Shutdown":
+              raise SystemExit("The CI simulator must be idle")
+          print("id=" + device["udid"])
+          PYTHON
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *test-workspace
+      - *test-inputs
+      - name: Require a fresh App test result
+        id: evidence
+        run: echo "run_tests=true" >> "$GITHUB_OUTPUT"
+      - *receive-sources
+      - *locked-sources
+      - *simulator-format
+      - *run-simulator
+      - *test-decision
+      - *test-evidence
+      - *failed-tests
+      - name: Stop the reserved simulator
+        if: always() && steps.device.outputs.id != ''
+        env:
+          DEVICE: ${{ steps.device.outputs.id }}
+        run: |
+          set -euo pipefail
+          if xcrun simctl list devices booted | grep -F "$DEVICE"; then
+            xcrun simctl shutdown "$DEVICE"
+          fi
 
   build-preview:
     needs: detect
@@ -637,6 +749,7 @@ jobs:
         swiftlint,
         test-packages,
         build-test,
+        build-test-mini,
         build-archive,
       ]
     # Every producer must have run and passed; verified release reuse publishes nothing.
@@ -645,7 +758,9 @@ jobs:
       ((needs.detect.outputs.scripts-needed == 'true' && needs.script-checks.result == 'success') ||
       (needs.detect.outputs.scripts-needed == 'false' && needs.script-checks.result == 'skipped')) &&
       needs.swiftlint.result == 'success' &&
-      needs.test-packages.result == 'success' && needs.build-test.result == 'success' &&
+      needs.test-packages.result == 'success' &&
+      ((needs.build-test.result == 'success' && needs.build-test-mini.result == 'skipped') ||
+       (needs.build-test.result == 'skipped' && needs.build-test-mini.result == 'success')) &&
       needs.build-archive.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -670,7 +785,7 @@ jobs:
           path: ${{ runner.temp }}/okou-ios-promotion
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-tests-${{ github.sha }}-${{ needs.build-test.outputs.producer-attempt }}
+          name: ios-tests-${{ github.sha }}-${{ needs.build-test.outputs.producer-attempt || needs.build-test-mini.outputs.producer-attempt }}
           path: ${{ runner.temp }}/okou-ios-promotion
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -692,6 +807,7 @@ jobs:
         swiftlint,
         test-packages,
         build-test,
+        build-test-mini,
         build-preview,
         build-archive,
         publish-archive,
@@ -717,6 +833,7 @@ jobs:
           RELEASE_REUSE: ${{ needs.resolve-release.outputs.reuse }}
           PACKAGES_RESULT: ${{ needs.test-packages.result }}
           BUILD_RESULT: ${{ needs.build-test.result }}
+          MINI_RESULT: ${{ needs.build-test-mini.result }}
           PREVIEW_RESULT: ${{ needs.build-preview.result }}
           ARCHIVE_RESULT: ${{ needs.build-archive.result }}
           PUBLISH_RESULT: ${{ needs.publish-archive.result }}

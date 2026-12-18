@@ -41,6 +41,16 @@ case "$EVENT_NAME:${IOS_NEEDED:-}:${PREVIEW_RESULT:-}" in
     ;;
 esac
 
+# Exactly one simulator producer may run. Never hide a failed test behind the other host.
+case "$EVENT_NAME:${BUILD_RESULT:?BUILD_RESULT is required}:${MINI_RESULT:?MINI_RESULT is required}" in
+  merge_group:skipped:success) BUILD_RESULT=success ;;
+  *:*:skipped) ;;
+  *)
+    echo "::error::Unexpected simulator results: event=$EVENT_NAME, hosted=$BUILD_RESULT, mini=$MINI_RESULT"
+    exit 1
+    ;;
+esac
+
 case "$EVENT_NAME:${IOS_NEEDED:-}:$release_reuse:${PACKAGES_RESULT:-}:${BUILD_RESULT:-}:${ARCHIVE_RESULT:-}:${PUBLISH_RESULT:-}" in
   merge_group:true:false:success:success:success:success)
     echo 'Swift package tests, simulator tests or exact-input evidence, device archive, and immutable publication passed.'

@@ -802,6 +802,18 @@ esac
         self.assertEqual(output, "simulator=false\narchive=false\n")
         self.assertFalse(requested)
 
+    def test_mini_tests_refresh_the_parallel_producers_cache(self):
+        result, output, _ = self.warm_decision(
+            "workflow_run",
+            [
+                {"name": "build-test", "conclusion": "skipped", "runner_id": None},
+                {"name": "build-test-mini", "conclusion": "success", "runner_id": 42},
+            ],
+            source_event="merge_group",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output, "simulator=true\narchive=false\n")
+
     def test_only_a_merge_queue_archive_without_a_usable_seed_requests_repair(self):
         workflow = yaml(ROOT / ".github/workflows/ios.yml")
         job = workflow["jobs"]["build-archive"]
