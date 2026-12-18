@@ -464,12 +464,23 @@ class ArtifactZipPreviewUiTest {
         compose.onNodeWithContentDescription(backToArchive).performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_dir_sub"), 5_000)
 
-        // Swipe to the second local item (corrupt ZIP) -> shows invalid status.
+        // Swipe to the second local item (corrupt ZIP) -> shows invalid status and inline Open
+        // with.
         compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
         compose.waitUntilExactlyOneExists(
             hasText(compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)),
             5_000,
         )
+        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+        var launched: Intent? = null
+        compose.waitUntil(5_000) {
+            launched = shadowOf(compose.activity).nextStartedActivity
+            launched != null
+        }
+        val view = checkNotNull(launched)
+        assertEquals(Intent.ACTION_VIEW, view.action)
+        assertEquals("application/zip", view.type)
+        assertEquals("broken-local.zip", view.clipData?.description?.label)
     }
 
     @Test

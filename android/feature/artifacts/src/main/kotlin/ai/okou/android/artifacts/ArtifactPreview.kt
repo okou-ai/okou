@@ -554,7 +554,8 @@ private fun PreviewContent(
                     ratio = preview.item?.kind != ArtifactKind.Audio,
                     onOpenWith =
                         onOpenWith.takeIf {
-                            problem == null && content == ArtifactContent.Unsupported
+                            problem == ArtifactProblem.Unsupported ||
+                                (problem == null && content == ArtifactContent.Unsupported)
                         },
                     openWithEnabled = openWithEnabled,
                     openWithFocusable = interactiveActive,

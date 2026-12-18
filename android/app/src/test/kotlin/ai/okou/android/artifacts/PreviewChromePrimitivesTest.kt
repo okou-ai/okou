@@ -555,6 +555,15 @@ class PreviewChromePrimitivesTest {
             assertFalse(export.isOpening("first"))
             assertFalse(export.isOpening("second"))
             assertTrue(export.enabled)
+            // Stale-key openWith callbacks are ignored once activeKey has moved on.
+            var staleStarted = false
+            export.openWith("first") {
+                staleStarted = true
+                ArtifactOpenResult.Opened
+            }
+            assertFalse(staleStarted)
+            assertFalse(export.isOpening("first"))
+            assertTrue(export.enabled)
         }
         compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
     }
@@ -622,6 +631,72 @@ class PreviewChromePrimitivesTest {
             export.openWith("archive") { ArtifactOpenResult.Opened }
             assertFalse(export.isOpening("archive"))
             assertTrue(export.enabled)
+        }
+    }
+
+    @Test
+    fun localPreviewExportExplicitInteractiveOverrideCancelsInFlightOpenWithWhileOuterLayerStaysInteractive() {
+        val layerInteractive = mutableStateOf(true)
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme(interactive = true) {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = "root-zip",
+                        pickerTarget = pickerTarget,
+                        feedbackKey = "root-zip",
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                        interactive = layerInteractive.value,
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing("root-zip"),
+                                saveResult = export.saveResultFor("root-zip"),
+                                opening = export.isOpening("root-zip"),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("root-zip") {
+                started = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingLabel)
+        compose.waitUntil(5_000) { started }
+
+        // Simulates LocalFileViewer pushing a child ZipEntryOverlay above its root export owner.
+        compose.runOnIdle { layerInteractive.value = false }
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("root-zip"))
+            assertTrue(export.enabled)
+            var restarted = false
+            export.openWith("root-zip") {
+                restarted = true
+                ArtifactOpenResult.Opened
+            }
+            assertFalse(restarted)
+            assertFalse(export.isOpening("root-zip"))
         }
     }
 

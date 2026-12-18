@@ -318,6 +318,12 @@ internal fun LocalFileViewer(
 
     val expandedState = rememberImageViewerExpanded()
     val pickerTargetState = rememberLocalFileSaveTarget()
+    val hasZipItems = items.any { it.kind == LocalFilePreviewKind.Zip }
+    var zipStack by remember { mutableStateOf<List<ZipEntryOverlay>>(emptyList()) }
+    var zipReturnFocus by remember { mutableStateOf<ZipReturnFocus?>(null) }
+    val currentZipStack by rememberUpdatedState(zipStack)
+    val rootInteractive = LocalDestinationInteractive.current && zipStack.isEmpty()
+    val currentRootInteractive by rememberUpdatedState(rootInteractive)
     val export =
         rememberLocalPreviewExport(
             activeKey = selectedItem.accessKey,
@@ -345,15 +351,12 @@ internal fun LocalFileViewer(
                 }
             },
             shouldReportShareFailure = { key -> key == currentSelectedKey },
+            interactive = rootInteractive,
         )
 
     val wideDetail = wide && !expandedState.value
     var pdfPagingLocked by
         remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
-    val hasZipItems = items.any { it.kind == LocalFilePreviewKind.Zip }
-    var zipStack by remember { mutableStateOf<List<ZipEntryOverlay>>(emptyList()) }
-    var zipReturnFocus by remember { mutableStateOf<ZipReturnFocus?>(null) }
-    val currentZipStack by rememberUpdatedState(zipStack)
     val mediaHost = context.applicationContext as? ArtifactMediaHost
     fun disposeLocalZipOverlays(overlays: List<ZipEntryOverlay>) {
         if (overlays.isEmpty()) return
@@ -473,14 +476,18 @@ internal fun LocalFileViewer(
                         openOriginalFile(context, selectedSafeFilename, selectedMediaType) { copy ->
                             val targetFile = targetFileFor(openKey)
                             when {
-                                openKey != currentSelectedKey || !currentCanAccess(openKey) ->
-                                    ArtifactSaveResult.Denied
+                                !currentRootInteractive ||
+                                    zipStack.isNotEmpty() ||
+                                    openKey != currentSelectedKey ||
+                                    !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
                                 targetFile == null -> ArtifactSaveResult.Failed
                                 else -> {
                                     val copied =
                                         copyLocalFileToOutput(targetFile) { copy.outputStream() }
                                     when {
-                                        openKey != currentSelectedKey ||
+                                        !currentRootInteractive ||
+                                            zipStack.isNotEmpty() ||
+                                            openKey != currentSelectedKey ||
                                             !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
                                         targetFileFor(openKey) == null -> ArtifactSaveResult.Failed
                                         else -> copied

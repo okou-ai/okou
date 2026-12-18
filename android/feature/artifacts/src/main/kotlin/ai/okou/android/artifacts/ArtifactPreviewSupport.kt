@@ -241,12 +241,13 @@ fun rememberArtifactExportControls(
         LaunchedEffect(saveResult) {
             if (saveResult?.second?.toSaveFailureMessageRes() != null) copyResult = null
         }
-        LaunchedEffect(interactive) {
+        DisposableEffect(interactive) {
             if (!interactive && opening) {
                 openingJob?.cancel()
                 openingJob = null
                 opening = false
             }
+            onDispose {}
         }
 
         ArtifactExportFeedback(
@@ -305,18 +306,20 @@ fun rememberArtifactExportControls(
                             lateinit var launchedJob: Job
                             launchedJob =
                                 scope.launch(start = CoroutineStart.LAZY) {
+                                    var currentAttempt = false
                                     val outcome =
                                         try {
                                             executeExportOpen {
                                                 openArtifactOriginal(context, model, id, file)
                                             }
                                         } finally {
-                                            if (openingJob === launchedJob) {
+                                            currentAttempt = openingJob === launchedJob
+                                            if (currentAttempt) {
                                                 openingJob = null
                                                 opening = false
                                             }
                                         }
-                                    if (currentInteractive) {
+                                    if (currentAttempt && currentInteractive) {
                                         outcome.toOpenFailureMessageRes()?.let(::reportFailure)
                                     }
                                 }

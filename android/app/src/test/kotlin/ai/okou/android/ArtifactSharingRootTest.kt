@@ -520,6 +520,41 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Open with").assertDoesNotExist()
     }
 
+    @Test
+    fun oversizedRemoteDocumentShowsInlineOpenWithAndLaunchesActionView() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val oversizedJson = "{\"payload\":\"" + "a".repeat(270 * 1024) + "\"}"
+        stubChecklistAsFile(
+            fixture = fixture,
+            filename = "large-export.json",
+            contentType = "application/json",
+            body = oversizedJson,
+            downloadAllowed = true,
+        )
+
+        openFile(fixture.checklist.title)
+        awaitText("No preview is available for this file")
+        val inlineButton =
+            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().assertIsEnabled()
+        inlineButton.performClick()
+
+        var launched: Intent? = null
+        compose.waitUntil(10_000) {
+            launched = shadowOf(compose.activity).nextStartedActivity
+            launched != null
+        }
+        val view = checkNotNull(launched)
+        assertEquals(Intent.ACTION_VIEW, view.action)
+        assertEquals("application/json", view.type)
+        val uri = checkNotNull(view.data)
+        assertEquals("large-export.json", view.clipData?.description?.label)
+        assertEquals(
+            oversizedJson.length,
+            compose.activity.contentResolver.openInputStream(uri)?.use { it.readBytes().size },
+        )
+    }
+
     private fun stubChecklistAsFile(
         fixture: ArtifactApiFixture,
         filename: String,

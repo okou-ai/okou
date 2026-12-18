@@ -50,7 +50,10 @@ private val externalOpenExtensionMimeTypes =
         "ts" to "text/plain",
     )
 
-private fun String.normalizedBaseMime(): String = substringBefore(';').trim().lowercase(Locale.ROOT)
+private val concreteMimePattern = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
+
+private fun String.normalizedBaseMime(): String =
+    substringBefore(';').filterNot { it.isISOControl() }.trim().lowercase(Locale.ROOT)
 
 private fun String.sanitizedBasename(): String =
     substringAfterLast('/').substringAfterLast('\\').filterNot { it.isISOControl() }.trim()
@@ -81,12 +84,7 @@ fun canOpenOriginalExternally(contentType: String, filename: String): Boolean {
  */
 fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
     val normalized = contentType.normalizedBaseMime()
-    if (
-        normalized.isNotEmpty() &&
-            '/' in normalized &&
-            normalized != "application/octet-stream" &&
-            normalized != "*/*"
-    ) {
+    if (concreteMimePattern.matches(normalized) && normalized != "application/octet-stream") {
         return normalized
     }
     val ext = filename.normalizedExtension()
@@ -99,7 +97,7 @@ fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
         }
             .getOrNull()
             ?.normalizedBaseMime()
-            ?.takeIf { '/' in it && it != "application/octet-stream" && it != "*/*" }
+            ?.takeIf { concreteMimePattern.matches(it) && it != "application/octet-stream" }
         if (mapped != null) return mapped
     }
     return "application/octet-stream"

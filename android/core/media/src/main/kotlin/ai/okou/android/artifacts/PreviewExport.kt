@@ -16,6 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -255,9 +257,9 @@ fun rememberLocalPreviewExport(
         true
     },
     shouldReportShareFailure: (String) -> Boolean = { true },
+    interactive: Boolean = LocalDestinationInteractive.current,
 ): LocalPreviewExport {
     val scope = rememberCoroutineScope()
-    val interactive = LocalDestinationInteractive.current
     val snackbar = remember(feedbackKey) { SnackbarHostState() }
     val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
     val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
@@ -268,14 +270,16 @@ fun rememberLocalPreviewExport(
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
     }
-    LaunchedEffect(activeKey, interactive) {
+    DisposableEffect(activeKey, interactive) {
         if (openingKey != null && (!interactive || openingKey != activeKey)) {
             openingJob?.cancel()
             openingJob = null
             openingKey = null
         }
+        onDispose {}
     }
 
+    val currentActiveKey by rememberUpdatedState(activeKey)
     val currentInteractive by rememberUpdatedState(interactive)
     val currentActionFailures by rememberUpdatedState(actionFailures)
     val currentCopyResult by rememberUpdatedState(copyResultState)
@@ -306,15 +310,17 @@ fun rememberLocalPreviewExport(
     val effectiveSaveResult =
         documentSave.writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
 
-    ArtifactExportFeedback(
-        snackbar = snackbar,
-        failure = actionFailures.firstOrNull(),
-        dismissFailure = { actionFailures.remove(it) },
-        saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
-        dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
-        copyResult = copyResultState.value,
-        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
-    )
+    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+        ArtifactExportFeedback(
+            snackbar = snackbar,
+            failure = actionFailures.firstOrNull(),
+            dismissFailure = { actionFailures.remove(it) },
+            saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
+            dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
+            copyResult = copyResultState.value,
+            dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
+        )
+    }
 
     fun isBusyNow(): Boolean = documentSave.busy || sharingKey != null || openingKey != null
 
@@ -357,7 +363,12 @@ fun rememberLocalPreviewExport(
             }
         },
         openAction = { key, performOpen ->
-            if (currentInteractive && !isBusyNow() && currentCanStartExport(key)) {
+            if (
+                currentInteractive &&
+                    key == currentActiveKey &&
+                    !isBusyNow() &&
+                    currentCanStartExport(key)
+            ) {
                 saveResult = null
                 currentCopyResult.value = null
                 currentActionFailures.clear()
@@ -365,18 +376,21 @@ fun rememberLocalPreviewExport(
                 lateinit var launchedJob: Job
                 launchedJob =
                     scope.launch(start = CoroutineStart.LAZY) {
+                        var currentAttempt = false
                         val outcome =
                             try {
                                 executeExportOpen(performOpen)
                             } finally {
-                                if (openingJob === launchedJob) {
+                                currentAttempt = openingJob === launchedJob
+                                if (currentAttempt) {
                                     openingJob = null
                                     openingKey = null
                                 }
                             }
                         val message = outcome.toOpenFailureMessageRes()
                         if (
-                            message != null &&
+                            currentAttempt &&
+                                message != null &&
                                 currentInteractive &&
                                 currentShouldReportShareFailure(key)
                         ) {
