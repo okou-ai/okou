@@ -18,6 +18,7 @@ use super::{
     },
     link_relay, link_ws,
     mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
+    sandbox::GuestEndpoint,
     session::MAX_STREAMS,
 };
 use crate::config::validate_wss_or_loopback;
@@ -55,9 +56,10 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
         )
         .await
         .map_err(|_| "endpoint_setup")?;
+        let endpoint = GuestEndpoint(endpoint);
         let conn = tokio::time::timeout(
             Duration::from_secs(15),
-            endpoint.connect(addr, TUNNEL_V3_ALPN),
+            endpoint.0.connect(addr, TUNNEL_V3_ALPN),
         )
         .await
         .map_err(|_| "dial_timeout")?
@@ -124,7 +126,7 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
     }
     streams.shutdown().await;
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"client_closed");
-    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.0.close()).await;
     Ok(())
 }
 

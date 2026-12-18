@@ -63,7 +63,7 @@ fn spawn_server_inner(
     sandbox_publication: Option<Arc<Publication>>,
     shutdown: CancellationToken,
 ) -> IrohServerHandle {
-    let cancel = CancellationToken::new();
+    let cancel = shutdown.child_token();
     let local_endpoint_id = endpoint.id().to_string();
     let loop_endpoint = endpoint.clone();
     let loop_cancel = cancel.clone();
@@ -71,14 +71,6 @@ fn spawn_server_inner(
     let task = tokio::spawn(async move {
         loop {
             let incoming = tokio::select! {
-                _ = shutdown.cancelled() => {
-                    // Each Sandbox publication owns its endpoint. Flush QUIC
-                    // CONNECTION_CLOSE before dropping the last endpoint handle.
-                    if sandbox_publication.is_some() {
-                        loop_endpoint.close().await;
-                    }
-                    break;
-                }
                 _ = loop_cancel.cancelled() => break,
                 incoming = loop_endpoint.accept() => match incoming {
                     Some(incoming) => incoming,

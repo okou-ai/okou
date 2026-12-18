@@ -30,6 +30,20 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+/// The owning future can be dropped while waiting for the first offer,
+/// between listener generations, or during a dial. A listener alone cannot
+/// own cleanup. Never share this guard across publications.
+pub(super) struct GuestEndpoint(pub(super) iroh::Endpoint);
+
+impl Drop for GuestEndpoint {
+    fn drop(&mut self) {
+        if !self.0.is_closed() {
+            let endpoint = self.0.clone();
+            tokio::spawn(async move { endpoint.close().await });
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publication {
     subject: String,
@@ -328,8 +342,9 @@ impl Node {
                 },
             )
             .await?;
+            let ep = GuestEndpoint(ep);
             if !v3_relay_urls.is_empty() {
-                let _ = wait_relay_online(&ep, Duration::from_secs(5)).await;
+                let _ = wait_relay_online(&ep.0, Duration::from_secs(5)).await;
             }
             Some(ep)
         } else {
@@ -353,7 +368,7 @@ impl Node {
                     .ok_or("Invalid registration")?
                     .insert(key.into(), json!(id));
             }
-            if let (Some(identity), Some(endpoint)) = (&v3_identity, &v3_endpoint) {
+            if let (Some(identity), Some(GuestEndpoint(endpoint))) = (&v3_identity, &v3_endpoint) {
                 let proof_ts = now_unix();
                 let proof = identity.sign_endpoint_proof(&v3_proof_binding, proof_ts);
                 body.as_object_mut().ok_or("Invalid registration")?.insert(
@@ -440,20 +455,20 @@ impl Node {
             let first = previous.is_none();
             previous = Some(lease_id);
             while sessions.try_join_next().is_some() {}
-            if let (Some(identity), Some(endpoint)) = (&v3_identity, v3_endpoint.as_mut()) {
+            if let (Some(identity), Some(GuestEndpoint(endpoint))) =
+                (&v3_identity, v3_endpoint.as_mut())
+            {
                 if !offer.iroh_relays.is_empty() {
                     if v3_relay_urls.is_empty() {
-                        if let Ok(applied) = apply_relay_urls(
+                        v3_relay_urls = apply_relay_urls(
                             endpoint,
                             &offer.iroh_relays,
                             offer.iroh_relay_token.as_deref(),
                         )
                         .await
-                        {
-                            v3_relay_urls = applied;
-                            v3_relay_token = offer.iroh_relay_token;
-                            let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
-                        }
+                        .map_err(|_| "Invalid Sandbox relay configuration")?;
+                        v3_relay_token = offer.iroh_relay_token;
+                        let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                     } else if offer.iroh_relay_token.is_some()
                         && offer.iroh_relay_token != v3_relay_token
                         && relay_auth_denied(endpoint)
@@ -469,11 +484,11 @@ impl Node {
                         )
                         .await
                     {
+                        let old_ep = GuestEndpoint(std::mem::replace(endpoint, rebound));
                         if let Some(old_server) = v3_server.take() {
                             old_server.shutdown().await;
                         }
-                        let old_ep = std::mem::replace(endpoint, rebound);
-                        let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
+                        drop(old_ep);
                         v3_relay_urls = offer.iroh_relays.clone();
                         v3_relay_token = offer.iroh_relay_token;
                         let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
@@ -481,6 +496,9 @@ impl Node {
                 }
                 if let Some(old_server) = v3_server.take() {
                     old_server.shutdown().await;
+                }
+                if Instant::now() >= lease {
+                    return Err("Sandbox lease expired".into());
                 }
                 v3_server = Some(spawn_server_sandbox(
                     endpoint.clone(),
