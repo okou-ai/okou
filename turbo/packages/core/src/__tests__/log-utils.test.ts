@@ -195,6 +195,30 @@ describe("extractFields", () => {
     expect(extracted.self).toBe(cyclic);
   });
 
+  it("bounds diamond-DAG traversal and tolerates throwing proxies inside fields", () => {
+    let dag: Record<string, unknown> = { leaf: new Error("leaf error") };
+    for (let level = 0; level < 25; level += 1) {
+      dag = { left: dag, right: dag };
+    }
+    const extractedDag = extractFields(["dag", dag]);
+    expect(extractedDag).toBeTypeOf("object");
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const fieldsWithProxy = {
+      revoked,
+      error: new Error("still serialized"),
+    };
+    const extractedProxy = extractFields(["proxy", fieldsWithProxy]);
+    expect(extractedProxy).toMatchObject({
+      error: {
+        name: "Error",
+        message: "still serialized",
+      },
+    });
+    expect(extractedProxy.revoked).toBe(revoked);
+  });
+
   it("extracts messages from strings and direct Error arguments", () => {
     expect(formatMessage(["hello"])).toBe("hello");
     expect(formatMessage([new Error("direct")])).toBe("direct");

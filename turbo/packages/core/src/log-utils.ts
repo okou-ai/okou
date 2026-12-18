@@ -308,6 +308,27 @@ function serializeErrorValue(
   return serializePlainObjectValue(value, state, depth);
 }
 
+interface NestedErrorScanState {
+  readonly ancestors: WeakSet<object>;
+  nodes: number;
+}
+
+function safeIsError(value: unknown): value is Error {
+  try {
+    return value instanceof Error;
+  } catch {
+    return false;
+  }
+}
+
+function safeIsArray(value: unknown): value is readonly unknown[] {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function safeOwnKeys(value: object): readonly string[] | null {
   try {
     return Object.keys(value);
@@ -317,13 +338,17 @@ function safeOwnKeys(value: object): readonly string[] | null {
 }
 
 function isPlainRecord(value: object): value is Record<string, unknown> {
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  try {
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
 }
 
 function serializeNestedErrorsInArray(
   value: readonly unknown[],
-  ancestors: WeakSet<object>,
+  state: NestedErrorScanState,
   depth: number,
 ): readonly unknown[] {
   const items: unknown[] = [];
@@ -332,7 +357,7 @@ function serializeNestedErrorsInArray(
     const child = safeReadValue(() => {
       return value[index];
     });
-    const serialized = serializeNestedErrors(child, ancestors, depth + 1);
+    const serialized = serializeNestedErrors(child, state, depth + 1);
     if (!Object.is(serialized, child)) {
       changed = true;
     }
@@ -343,7 +368,7 @@ function serializeNestedErrorsInArray(
 
 function serializeNestedErrorsInRecord(
   value: Record<string, unknown>,
-  ancestors: WeakSet<object>,
+  state: NestedErrorScanState,
   depth: number,
 ): Record<string, unknown> {
   const keys = safeOwnKeys(value);
@@ -356,7 +381,7 @@ function serializeNestedErrorsInRecord(
     const child = safeReadValue(() => {
       return value[key];
     });
-    const serialized = serializeNestedErrors(child, ancestors, depth + 1);
+    const serialized = serializeNestedErrors(child, state, depth + 1);
     if (!Object.is(serialized, child)) {
       changed = true;
     }
@@ -374,29 +399,31 @@ function serializeNestedErrorsInRecord(
 
 function serializeNestedErrors(
   value: unknown,
-  ancestors: WeakSet<object>,
+  state: NestedErrorScanState,
   depth: number,
 ): unknown {
-  if (value instanceof Error) {
+  if (safeIsError(value)) {
     return serializeError(value);
   }
   if (
     !isObjectValue(value) ||
     depth >= SERIALIZED_VALUE_MAX_DEPTH ||
-    ancestors.has(value)
+    state.ancestors.has(value) ||
+    state.nodes >= SERIALIZED_VALUE_MAX_NODES
   ) {
     return value;
   }
-  if (Array.isArray(value)) {
-    ancestors.add(value);
-    const result = serializeNestedErrorsInArray(value, ancestors, depth);
-    ancestors.delete(value);
+  state.nodes += 1;
+  if (safeIsArray(value)) {
+    state.ancestors.add(value);
+    const result = serializeNestedErrorsInArray(value, state, depth);
+    state.ancestors.delete(value);
     return result;
   }
   if (isPlainRecord(value)) {
-    ancestors.add(value);
-    const result = serializeNestedErrorsInRecord(value, ancestors, depth);
-    ancestors.delete(value);
+    state.ancestors.add(value);
+    const result = serializeNestedErrorsInRecord(value, state, depth);
+    state.ancestors.delete(value);
     return result;
   }
   return value;
@@ -412,7 +439,7 @@ function serializeNestedErrors(
  */
 export function extractFields(args: unknown[]): Record<string, unknown> {
   if (args.length <= 1) {
-    if (args.length === 1 && args[0] instanceof Error) {
+    if (args.length === 1 && safeIsError(args[0])) {
       return { error: serializeError(args[0]) };
     }
     return {};
@@ -422,18 +449,23 @@ export function extractFields(args: unknown[]): Record<string, unknown> {
     fields.length === 1 &&
     typeof fields[0] === "object" &&
     fields[0] !== null &&
-    !Array.isArray(fields[0])
+    !safeIsArray(fields[0])
   ) {
     const value = fields[0];
-    if (value instanceof Error) {
+    if (safeIsError(value)) {
       return { error: serializeError(value) };
     }
-    return serializeNestedErrors(value, new WeakSet<object>(), 0) as Record<
-      string,
-      unknown
-    >;
+    return serializeNestedErrors(
+      value,
+      { ancestors: new WeakSet<object>(), nodes: 0 },
+      0,
+    ) as Record<string, unknown>;
   }
   return {
-    args: serializeNestedErrors(fields, new WeakSet<object>(), 0),
+    args: serializeNestedErrors(
+      fields,
+      { ancestors: new WeakSet<object>(), nodes: 0 },
+      0,
+    ),
   };
 }
