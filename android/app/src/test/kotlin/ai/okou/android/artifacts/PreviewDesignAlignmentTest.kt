@@ -405,7 +405,15 @@ class PreviewDesignAlignmentTest {
         val loadingLabel = string(R.string.conversation_code_loading)
         compose.mainClock.autoAdvance = false
         try {
-            setInteractiveContent { FullCodePage(null, false, false, {}, {}) }
+            setInteractiveContent {
+                FullCodePage(
+                    source = null,
+                    wide = false,
+                    expanded = false,
+                    back = {},
+                    expand = {},
+                )
+            }
             advanceAndIdle(200L)
             tag("conversation_full_code_loading").assertDoesNotExist()
             text(loadingLabel).assertDoesNotExist()
@@ -423,16 +431,16 @@ class PreviewDesignAlignmentTest {
         var shared = false
         setInteractiveContent {
             ImageViewerToolbar(
-                UiR.string.back,
-                {},
-                false,
-                false,
-                null,
-                true,
-                null,
-                { shared = true },
-                null,
-                null,
+                backLabel = UiR.string.back,
+                onBack = {},
+                wide = false,
+                expanded = false,
+                onExpand = null,
+                saveEnabled = true,
+                onSave = null,
+                onShare = { shared = true },
+                onSource = null,
+                links = null,
                 scopeTitle = "Images",
             )
         }
@@ -460,13 +468,13 @@ class PreviewDesignAlignmentTest {
                 setInteractiveContent {
                     Box(Modifier.width(140.dp)) {
                         ConversationInlineImage(
-                            "Diagram",
-                            "/artifacts/slowimg001.png",
-                            null,
-                            "img-narrow",
-                            actions,
-                            null,
-                            null,
+                            alt = "Diagram",
+                            source = "/artifacts/slowimg001.png",
+                            outerLink = null,
+                            focusKey = "img-narrow",
+                            artifacts = actions,
+                            links = null,
+                            find = null,
                         )
                     }
                 }
@@ -598,19 +606,20 @@ class PreviewDesignAlignmentTest {
                         )
                     } else {
                         ArtifactPreview(
-                            ViewerMediaSource.Artifact(
-                                ArtifactPreviewState(item.id, item),
-                                null,
-                                blockingFile,
-                            ),
-                            rememberScrollState(),
-                            false,
-                            null,
-                            false,
-                            {},
-                            {},
-                            ViewerPageChrome(),
-                            null,
+                            source =
+                                ViewerMediaSource.Artifact(
+                                    ArtifactPreviewState(item.id, item),
+                                    model = null,
+                                    localFile = blockingFile,
+                                ),
+                            position = rememberScrollState(),
+                            wide = false,
+                            sourceChat = null,
+                            restoreSourceFocus = false,
+                            onSourceFocusRestored = {},
+                            onSource = {},
+                            chrome = ViewerPageChrome(),
+                            onBrowserLaunchFailure = null,
                             modifier = Modifier.size(360.dp, 480.dp),
                         )
                     }
@@ -835,7 +844,15 @@ class PreviewDesignAlignmentTest {
                 closed = true,
             )
         setInteractiveContent {
-            Box(Modifier.size(320.dp, 400.dp)) { FullCodePage(code, false, false, {}, {}) }
+            Box(Modifier.size(320.dp, 400.dp)) {
+                FullCodePage(
+                    source = code,
+                    wide = false,
+                    expanded = false,
+                    back = {},
+                    expand = {},
+                )
+            }
         }
 
         val pageBounds = tag("conversation_full_code").getUnclippedBoundsInRoot()

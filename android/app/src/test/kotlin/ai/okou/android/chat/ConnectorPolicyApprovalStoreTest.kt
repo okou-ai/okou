@@ -43,6 +43,36 @@ class ConnectorPolicyApprovalStoreTest {
             ),
         )
 
+    private fun <C : Clock> withPolicyEnv(
+        overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
+        makeClock: TestScope.() -> C,
+        block:
+            suspend TestScope.(
+                ConnectorApiFixture,
+                ComposerApiFixture,
+                ConnectorPolicyApprovalStore,
+                C,
+            ) -> Unit,
+    ) =
+        runTest(timeout = 5.seconds) {
+            val clock = makeClock()
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            onAccepted = {},
+                            onSessionFailure = { throw it },
+                            scope = backgroundScope,
+                            overlays = overlays,
+                            clock = clock,
+                        )
+                    block(fixture, composer, policy, clock)
+                }
+            }
+        }
+
     private fun withClockPolicy(
         start: Instant = Clock.System.now(),
         block:
@@ -52,25 +82,7 @@ class ConnectorPolicyApprovalStoreTest {
                 ConnectorPolicyApprovalStore,
                 TestClock,
             ) -> Unit,
-    ) =
-        runTest(timeout = 5.seconds) {
-            val clock = TestClock(start) { testScheduler.currentTime }
-            ConnectorApiFixture().use { fixture ->
-                ComposerApiFixture().use { composer ->
-                    val policy =
-                        ConnectorPolicyApprovalStore(
-                            fixture.service,
-                            composer.service,
-                            {},
-                            { throw it },
-                            backgroundScope,
-                            overlays = ConversationCardOverlaySlot(),
-                            clock = clock,
-                        )
-                    block(fixture, composer, policy, clock)
-                }
-            }
-        }
+    ) = withPolicyEnv(makeClock = { TestClock(start) { testScheduler.currentTime } }, block = block)
 
     private fun withPolicy(
         overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
@@ -81,22 +93,12 @@ class ConnectorPolicyApprovalStoreTest {
                 ConnectorPolicyApprovalStore,
             ) -> Unit,
     ) =
-        runTest(timeout = 5.seconds) {
-            ConnectorApiFixture().use { fixture ->
-                ComposerApiFixture().use { composer ->
-                    val policy =
-                        ConnectorPolicyApprovalStore(
-                            fixture.service,
-                            composer.service,
-                            {},
-                            { throw it },
-                            backgroundScope,
-                            overlays = overlays,
-                            clock = Clock.System,
-                        )
-                    block(fixture, composer, policy)
-                }
-            }
+        withPolicyEnv(overlays = overlays, makeClock = { Clock.System }) {
+            fixture,
+            composer,
+            policy,
+            _ ->
+            block(fixture, composer, policy)
         }
 
     private fun ConnectorPolicyApprovalStore.entry(id: String) = entries.value[id]
@@ -294,15 +296,17 @@ class ConnectorPolicyApprovalStoreTest {
             val id = cardId(34)
             val book =
                 ConnectorCardBook<ConnectorPolicyApprovalStore.Entry>(
-                    TestChatComposerService(),
-                    {},
-                    { throw it },
-                    backgroundScope,
-                    null,
-                    ConnectorCardClaims(),
-                    { e, p, f -> e.copy(phase = p, followup = f) },
-                    { _, _ -> },
-                    {},
+                    composer = TestChatComposerService(),
+                    onAccepted = {},
+                    onSessionFailure = { throw it },
+                    scope = backgroundScope,
+                    history = null,
+                    claims = ConnectorCardClaims(),
+                    withOutcome = { entry, phase, followup ->
+                        entry.copy(phase = phase, followup = followup)
+                    },
+                    onPrepare = { _, _ -> },
+                    onPrune = {},
                 )
             fun phase() = book.entries.value[id]?.phase
             val firstStarted = CompletableDeferred<Unit>()

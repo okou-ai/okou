@@ -74,32 +74,34 @@ class ConnectorAccountFlowTest {
 
     private val onSheet = hasAnyAncestor(hasTestTag(SHEET_TAG))
 
-    private fun n(text: String) = compose.onNodeWithText(text)
+    private fun text(label: String) = compose.onNodeWithText(label)
 
-    private fun t(tag: String) = compose.onNodeWithTag(tag)
+    private fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun sheet(text: String) = compose.onNode(hasText(text) and onSheet)
+    private fun sheet(label: String) = compose.onNode(hasText(label) and onSheet)
 
     private fun policyNode(label: String) =
         compose.onNode(hasText("Access policy") and hasText(label))
 
-    private fun click(vararg texts: String) = texts.forEach { n(it).performClick() }
+    private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
 
-    private fun shown(vararg texts: String) = texts.forEach { n(it).assertIsDisplayed() }
+    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
 
-    private fun absent(vararg texts: String) = texts.forEach { n(it).assertDoesNotExist() }
+    private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
-    private fun enabled(vararg texts: String) = texts.forEach { n(it).assertIsEnabled() }
+    private fun enabled(vararg labels: String) = labels.forEach { text(it).assertIsEnabled() }
 
     private fun disabled(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
         it.assertIsNotEnabled()
     }
 
-    private fun sheetShown(vararg texts: String) = texts.forEach { sheet(it).assertIsDisplayed() }
+    private fun sheetShown(vararg labels: String) = labels.forEach {
+        sheet(it).assertIsDisplayed()
+    }
 
     private fun filter(vararg options: String) = options.forEach {
-        t(FILTER_TAG).performClick()
-        n(it).performClick()
+        tag(FILTER_TAG).performClick()
+        text(it).performClick()
     }
 
     private fun back() {
@@ -151,12 +153,15 @@ class ConnectorAccountFlowTest {
     @Test
     fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() = withKeyboard {
         withCalendar { fixture, model ->
-            assertEquals(33.dp, n("Accounts").bounds().top - n("查看日程、查找空闲时间和创建会议。").bounds().bottom)
+            assertEquals(
+                33.dp,
+                text("Accounts").bounds().top - text("查看日程、查找空闲时间和创建会议。").bounds().bottom,
+            )
             back()
-            val filter = t(FILTER_TAG)
+            val filter = tag(FILTER_TAG)
             filter("Connected only")
-            val slack = t("connector-slack").assertIsDisplayed()
-            val directory = t("connector-directory")
+            val slack = tag("connector-slack").assertIsDisplayed()
+            val directory = tag("connector-directory")
             val directoryBounds = directory.bounds()
             filter.focus()
             compose.runOnIdle { model.pause() }
@@ -168,16 +173,16 @@ class ConnectorAccountFlowTest {
             compose.waitUntilDoesNotExist(hasTestTag("connector-slack"), 10_000)
             filter.assertIsFocused().assertIsEnabled()
             filter.assertState("Connected only")
-            val search = t(SEARCH_TAG)
+            val search = tag(SEARCH_TAG)
             search.performTextReplacement("Missing service")
             click("Clear search")
             search.assertIsFocused()
             filter.performClick()
-            n("Connected only").assertIsSelected()
+            text("Connected only").assertIsSelected()
             click("Meetings and scheduling")
             search.performTextReplacement("calendar")
             awaitTag(CAL_TAG)
-            val calendar = t(CAL_TAG)
+            val calendar = tag(CAL_TAG)
             calendar.focus()
             calendar.performKeyInput { pressKey(Key.Enter) }
             await("Permission update required")
@@ -194,7 +199,7 @@ class ConnectorAccountFlowTest {
             filter("Connected only")
             await("No accounts connected yet")
             click("Discover connectors")
-            t(FILTER_TAG).assertIsFocused()
+            tag(FILTER_TAG).assertIsFocused()
             await("Google Calendar")
         }
     }
@@ -208,14 +213,14 @@ class ConnectorAccountFlowTest {
             awaitCalendar = true,
             configure = { it.omittedFromDefaultBrowse = setOf("gmail") },
         ) { fixture, _ ->
-            val search = t(SEARCH_TAG)
+            val search = tag(SEARCH_TAG)
             search.performTextReplacement("gmail")
             awaitTag(GMAIL_TAG)
             val gmailDetail =
                 compose.onNode(hasText("Gmail") and hasAnyAncestor(hasTestTag("connector-detail")))
             fixture.denyCatalogDetail = true
             withLatch({ fixture.detailReplyGate = it }) {
-                val gmail = t(GMAIL_TAG)
+                val gmail = tag(GMAIL_TAG)
                 gmail.focus()
                 gmail.performKeyInput { pressKey(Key.Enter) }
                 gmail.assertIsSelected().assertIsFocused()
@@ -235,7 +240,7 @@ class ConnectorAccountFlowTest {
             await("Couldn’t load connectors.")
             gmailDetail.assertDoesNotExist()
             fixture.denyCatalogDetail = false
-            t(CAL_TAG).performClick()
+            tag(CAL_TAG).performClick()
             await("Permission update required")
             gmailDetail.assertDoesNotExist()
         }
@@ -247,11 +252,11 @@ class ConnectorAccountFlowTest {
             val empty = "No accounts connected yet"
             filter("Connected only")
             await(empty)
-            t(FILTER_TAG).performClick()
+            tag(FILTER_TAG).performClick()
             compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
             await("Google Calendar")
-            val directory = t("connector-directory")
-            val calendar = t(CAL_TAG)
+            val directory = tag("connector-directory")
+            val calendar = tag(CAL_TAG)
             val directoryBounds = directory.bounds()
             val rowBounds = calendar.bounds()
             fixture.discoveryRetryAfterSeconds = 0
@@ -281,16 +286,16 @@ class ConnectorAccountFlowTest {
     fun uncachedAccountsAndPermissionsLoadInTheSelectedService() = withDirectory { fixture, _ ->
         await("Gmail")
         withLatch({ fixture.detailReplyGate = it }) {
-            t(GMAIL_TAG).performClick()
+            tag(GMAIL_TAG).performClick()
             shown("Gmail")
             absent("Connect account")
         }
         awaitNode(hasText("Connect account") and isEnabled())
-        val accounts = n("Accounts").bounds()
-        val connect = n("Connect account")
+        val accounts = text("Accounts").bounds()
+        val connect = text("Connect account")
         val action = connect.bounds()
         val touch = connect.fetchSemanticsNode().touchBoundsInRoot
-        val permissions = n("Permissions")
+        val permissions = text("Permissions")
         assertEquals(accounts.left, action.left)
         assertTrue(action.right < permissions.bounds().right)
         assertTrue(touch.height >= with(compose.density) { 48.dp.toPx() })
@@ -304,22 +309,22 @@ class ConnectorAccountFlowTest {
     fun firstAccountReadFailureAnnouncesTheErrorAndKeepsBack() = withDirectory { fixture, _ ->
         await("Gmail")
         fixture.denyAccountReads = true
-        t(GMAIL_TAG).performClick()
+        tag(GMAIL_TAG).performClick()
         await("Couldn’t load accounts.")
-        n("Couldn’t load accounts.").assertWidthIsAtLeast(300.dp).assertPolite()
+        text("Couldn’t load accounts.").assertWidthIsAtLeast(300.dp).assertPolite()
         back()
-        t(GMAIL_TAG).assertIsDisplayed()
+        tag(GMAIL_TAG).assertIsDisplayed()
     }
 
     @Test
     fun firstPermissionReadFailureAnnouncesTheErrorAndKeepsBack() = withDirectory { fixture, _ ->
         await("Gmail")
-        t(GMAIL_TAG).performClick()
+        tag(GMAIL_TAG).performClick()
         await("Permissions")
         fixture.denyPermissionReads = true
         click("Permissions")
         await("Couldn’t load permissions.")
-        n("Couldn’t load permissions.").assertWidthIsAtLeast(300.dp).assertPolite()
+        text("Couldn’t load permissions.").assertWidthIsAtLeast(300.dp).assertPolite()
         back()
         shown("Permissions")
     }
@@ -328,7 +333,7 @@ class ConnectorAccountFlowTest {
     fun unavailableServicePermissionsCanCloseAfterTheirLaunchControlDisappears() =
         withDirectory(configure = { it.authorizeGmail() }) { fixture, model ->
             await("Gmail")
-            t(GMAIL_TAG).performClick()
+            tag(GMAIL_TAG).performClick()
             await("gmail@example.com")
             await("Permissions")
             click("Permissions")
@@ -342,7 +347,7 @@ class ConnectorAccountFlowTest {
             absent("Permissions")
             back()
             filter("Connected only")
-            t(GMAIL_TAG).performClick()
+            tag(GMAIL_TAG).performClick()
             shown("Couldn’t load connectors.")
         }
 
@@ -362,9 +367,9 @@ class ConnectorAccountFlowTest {
                 absent("No connectors in this category")
             }
             await("Gmail")
-            t(SEARCH_TAG).performTextReplacement("gmail@example.com")
-            t(GMAIL_TAG).assertIsDisplayed()
-            t(CAL_TAG).assertDoesNotExist()
+            tag(SEARCH_TAG).performTextReplacement("gmail@example.com")
+            tag(GMAIL_TAG).assertIsDisplayed()
+            tag(CAL_TAG).assertDoesNotExist()
         }
 
     @Test
@@ -390,7 +395,7 @@ class ConnectorAccountFlowTest {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun accountPanelUsesTheSharedWideWidth() = withCalendar { _, _ ->
         click("工作日历")
-        t(SHEET_TAG).assertIsDisplayed().assertWidthIsEqualTo(460.dp)
+        tag(SHEET_TAG).assertIsDisplayed().assertWidthIsEqualTo(460.dp)
         policyNode("Allow always").assertIsDisplayed()
     }
 
@@ -399,9 +404,9 @@ class ConnectorAccountFlowTest {
         withDirectory(awaitCalendar = true) { fixture, _ ->
             val updatePermissions = sheet("Update permissions")
             withLatch({ fixture.detailReplyGate = it }) {
-                t(CAL_TAG).performClick()
+                tag(CAL_TAG).performClick()
                 await("Permission update required")
-                t("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
+                tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
                 updatePermissions.performClick()
                 shown("Update permissions · Google Calendar")
                 sheetShown("协作日历")
@@ -414,10 +419,10 @@ class ConnectorAccountFlowTest {
             updatePermissions.performClick()
             click("Continue to provider")
             await("Check authorization")
-            val cancelBounds = n("Cancel").bounds()
-            val reopen = n("Open provider page")
+            val cancelBounds = text("Cancel").bounds()
+            val reopen = text("Open provider page")
             val reopenBounds = reopen.bounds()
-            val check = n("Check authorization")
+            val check = text("Check authorization")
             val checkBounds = check.bounds()
             assertTrue(reopenBounds.top >= cancelBounds.top)
             assertTrue(checkBounds.top >= reopenBounds.top)
@@ -428,8 +433,8 @@ class ConnectorAccountFlowTest {
                 withLatch({ fixture.calendarReadbackReplyGate = it }) {
                     check.performClick()
                     await("Checking…")
-                    val checking = n("Checking…")
-                    disabled(checking, reopen, n("Cancel"))
+                    val checking = text("Checking…")
+                    disabled(checking, reopen, text("Cancel"))
                     assertEquals(checkBounds, checking.bounds())
                     absent("Checking account…")
                     sheetShown("协作日历")
@@ -453,7 +458,7 @@ class ConnectorAccountFlowTest {
     fun deniedMethodsKeepTheAuthorizationPanelAndReturnToTheAccount() =
         withDirectory(awaitCalendar = true) { fixture, _ ->
             fixture.denyCatalogDetail = true
-            t(CAL_TAG).performClick()
+            tag(CAL_TAG).performClick()
             await("Permission update required")
             click("协作日历", "Update permissions")
             shown("Update permissions · Google Calendar")
@@ -472,15 +477,15 @@ class ConnectorAccountFlowTest {
         await("This account is no longer available.")
         absent("Continue to provider")
         click("Close")
-        n("工作日历").assertExists()
+        text("工作日历").assertExists()
     }
 
     @Test
     fun renameComparesTrimmedNamesAndExplainsInvalidInput() = withCalendar { _, _ ->
         click("工作日历", "Rename")
         absent("Enter an account name.")
-        val input = t("connector-input").performClick()
-        val save = n("Save")
+        val input = tag("connector-input").performClick()
+        val save = text("Save")
         input.performTextReplacement("  工作日历  ")
         save.assertIsNotEnabled()
         input.performTextReplacement("   ")
@@ -525,12 +530,12 @@ class ConnectorAccountFlowTest {
     fun aFailedRenameCanBeDismissedBeforeNormalRefreshFindsTheNewName() =
         withCalendar { fixture, model ->
             click("工作日历", "Rename")
-            t("connector-input").performTextReplacement("Meeting calendar")
+            tag("connector-input").performTextReplacement("Meeting calendar")
             fixture.loseRenameReply = true
             fixture.failAccountReads = true
             click("Save")
             await("Couldn’t save. Your changes are kept.")
-            n("Cancel").assertIsEnabled().performClick()
+            text("Cancel").assertIsEnabled().performClick()
             absent("Rename account")
             enabled("Rename")
             await("工作日历")
@@ -545,10 +550,10 @@ class ConnectorAccountFlowTest {
         withCalendar { fixture, _ ->
             awaitNode(hasText("Add account") and isEnabled())
             click("工作日历")
-            n("Rename").assertIsEnabled().performClick()
-            val input = t("connector-input").assertHeightIsAtLeast(56.dp).performClick()
+            text("Rename").assertIsEnabled().performClick()
+            val input = tag("connector-input").assertHeightIsAtLeast(56.dp).performClick()
             input.performTextReplacement("Meeting calendar")
-            val save = n("Save").assertIsEnabled()
+            val save = text("Save").assertIsEnabled()
             absent(NET_FAIL)
             fixture.rejectConnection = true
             save.performClick()
@@ -605,7 +610,7 @@ class ConnectorAccountFlowTest {
 
     private fun withCalendar(exercise: (ConnectorApiFixture, ConnectorModel) -> Unit) =
         withDirectory(awaitCalendar = true) { fixture, model ->
-            t(CAL_TAG).performClick()
+            tag(CAL_TAG).performClick()
             await("Permission update required")
             exercise(fixture, model)
         }

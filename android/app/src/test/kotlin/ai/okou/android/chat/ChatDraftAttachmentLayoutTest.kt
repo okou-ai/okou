@@ -182,13 +182,13 @@ internal class ChatDraftAttachmentLayoutTest {
                             model,
                             listOf(attachment),
                             emptyMap(),
-                            {},
-                            { opened += it },
-                            null,
-                            "",
-                            { error("Unexpected full-screen preview") },
-                            null,
-                            {},
+                            reselect = {},
+                            openUploaded = { opened += it },
+                            remoteImages = null,
+                            threadId = "",
+                            openLocalPreview = { error("Unexpected full-screen preview") },
+                            restoreImage = null,
+                            onImageFocusRestored = {},
                         )
                     }
                 }

@@ -211,7 +211,8 @@ class ArtifactZipPreviewStoreTest {
             val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 0)
             model.showArtifactVisit(visit)
             model.select(id1, item1)
-            assertEquals(1 to 1, model.awaitZip(id1).index.entries.size to dl1.get())
+            assertEquals(1, model.awaitZip(id1).index.entries.size)
+            assertEquals(1, dl1.get())
 
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
             assertNull(model.await<ArtifactContent.PreparedZip>(id2).access?.save)
@@ -306,7 +307,8 @@ class ArtifactZipPreviewStoreTest {
             val (layer1, midIdx) = push(layer0, root.index, "mid.zip")
             assertEquals(1, layer1.depth)
             val (layer2, leafIdx) = push(layer1, midIdx, "leaf.zip")
-            assertEquals(3 to 2, store.zipEntryStack.size to layer2.depth)
+            assertEquals(3, store.zipEntryStack.size)
+            assertEquals(2, layer2.depth)
 
             popAt1(layer2)
             assertEquals(2, store.zipEntryStack.size)
@@ -316,13 +318,12 @@ class ArtifactZipPreviewStoreTest {
             )
 
             popAt1(layer1)
-            assertEquals(
-                1 to layer0.overlayId,
-                store.zipEntryStack.size to store.zipReturnFocus?.targetOverlayId,
-            )
+            assertEquals(1, store.zipEntryStack.size)
+            assertEquals(layer0.overlayId, store.zipReturnFocus?.targetOverlayId)
 
             popAt1(layer0)
-            assertTrue(store.zipEntryStack.isEmpty() && store.hasPendingZipReturn(id))
+            assertTrue(store.zipEntryStack.isEmpty())
+            assertTrue(store.hasPendingZipReturn(id))
             assertEquals(ZipReturnFocus(id, null, root.index.entries[1].key), store.zipReturnFocus)
         }
     }
@@ -396,10 +397,8 @@ class ArtifactZipPreviewStoreTest {
                 ChatAttachmentReference("chat-octet-zip", "Bundle.ZIP", "application/octet-stream")
                     .attachmentPreviewId()
             val info = api.service.artifacts.info(chatZipId)
-            assertEquals(
-                ArtifactKind.Zip to "application/zip",
-                info.item.kind to info.resolvedAccess?.save?.contentType,
-            )
+            assertEquals(ArtifactKind.Zip, info.item.kind)
+            assertEquals("application/zip", info.resolvedAccess?.save?.contentType)
         }
     }
 

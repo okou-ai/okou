@@ -622,7 +622,8 @@ internal class ArtifactPdfViewerTest {
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
         val pdfView = requirePdfView()
-        assertFalse(pdfView.isSaveEnabled || pdfView.isSaveFromParentEnabled)
+        assertFalse(pdfView.isSaveEnabled)
+        assertFalse(pdfView.isSaveFromParentEnabled)
 
         val savedState = Bundle()
         compose.runOnIdle {
@@ -648,7 +649,8 @@ internal class ArtifactPdfViewerTest {
                 chrome = { ViewerPageChrome(onFeedback = { notices.add(it) }) },
             )
         fun assertLastError(count: Int, message: String) {
-            assertEquals(count to true, notices.size to notices.last().isError)
+            assertEquals(count, notices.size)
+            assertTrue(notices.last().isError)
             assertEquals(message, compose.activity.getString(notices.last().message))
         }
         val listener = requireLinkListener()

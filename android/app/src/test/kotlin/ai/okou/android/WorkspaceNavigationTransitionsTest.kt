@@ -66,14 +66,18 @@ internal class WorkspaceNavigationTransitionsTest {
         check(
             SettingsDestination.OpenSourceLicenses,
             SettingsDestination.OpenSourceLicenseDetail,
-            true,
-            true,
-            false,
+            direct = true,
+            find = true,
+            reset = false,
         )
-        check(SettingsDestination.DeveloperOptions, SettingsDestination.FeatureSwitches, true)
+        check(
+            SettingsDestination.DeveloperOptions,
+            SettingsDestination.FeatureSwitches,
+            direct = true,
+        )
         check(null, SettingsDestination.Overview, clear = true)
         check(SettingsDestination.Overview, SettingsDestination.ModelAccounts)
-        check(null, SettingsDestination.ModelAccounts, true)
+        check(null, SettingsDestination.ModelAccounts, direct = true)
     }
 
     @Test
@@ -270,11 +274,41 @@ internal class WorkspaceNavigationTransitionsTest {
             wf: Boolean,
             forYou: String,
         ) = assertEquals(expected, resolveMissingChatFallback("c1", art, linked, wf, forYou))
-        checkMissing(MissingChatFallback.ReturnFromArtifactSource, "c1", true, true, "c1")
-        checkMissing(MissingChatFallback.ReturnFromUnavailableLink, null, true, true, "c1")
-        checkMissing(MissingChatFallback.ReturnToWorkflows, null, false, true, "c1")
-        checkMissing(MissingChatFallback.ReturnToForYou, null, false, false, "c1")
-        checkMissing(MissingChatFallback.ReturnToListWithError, null, false, false, "other")
+        checkMissing(
+            MissingChatFallback.ReturnFromArtifactSource,
+            art = "c1",
+            linked = true,
+            wf = true,
+            forYou = "c1",
+        )
+        checkMissing(
+            MissingChatFallback.ReturnFromUnavailableLink,
+            art = null,
+            linked = true,
+            wf = true,
+            forYou = "c1",
+        )
+        checkMissing(
+            MissingChatFallback.ReturnToWorkflows,
+            art = null,
+            linked = false,
+            wf = true,
+            forYou = "c1",
+        )
+        checkMissing(
+            MissingChatFallback.ReturnToForYou,
+            art = null,
+            linked = false,
+            wf = false,
+            forYou = "c1",
+        )
+        checkMissing(
+            MissingChatFallback.ReturnToListWithError,
+            art = null,
+            linked = false,
+            wf = false,
+            forYou = "other",
+        )
 
         fun checkDelete(
             expected: DeleteActiveChatFallback?,
@@ -492,8 +526,8 @@ internal class WorkspaceNavigationTransitionsTest {
                 SearchRoute.Open,
                 SearchRoute.Closed,
                 WorkflowsMode.Chat,
-                true,
-                true,
+                workflowOriginSearchOpen = true,
+                chatFromWorkflows = true,
             ),
         )
         assertTrue(
@@ -501,8 +535,8 @@ internal class WorkspaceNavigationTransitionsTest {
                 SearchRoute.Closed,
                 SearchRoute.Closed,
                 WorkflowsMode.Closed,
-                false,
-                true,
+                workflowOriginSearchOpen = false,
+                chatFromWorkflows = true,
             ),
         )
     }

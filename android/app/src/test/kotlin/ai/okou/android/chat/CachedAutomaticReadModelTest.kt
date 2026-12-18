@@ -21,16 +21,10 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
     private val newer = "2026-11-13T00:00:01.000Z"
     private val nextTerminalId = "88888888-8888-4888-8888-888888888889"
 
-    private fun cachedCheckpoint(createdAt: String = CHAT_DATE): HistoryCheckpoint {
+    private fun cachedCheckpoint(): HistoryCheckpoint {
         val event =
             HistoryEvent.decode(
-                historyEventWire(
-                    HISTORY_LAST_EVENT,
-                    37,
-                    CHAT_IN_PROJECT,
-                    "run.completed",
-                    createdAt = createdAt,
-                ),
+                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed"),
             )
         return HistoryCheckpoint(
             CHAT_IN_PROJECT,
@@ -113,9 +107,9 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
     ) {
         fun unread() = model.uiState.value.isUnread(CHAT_IN_PROJECT)
 
-        fun assertRead(count: Int, isUnread: Boolean) {
-            assertEquals(count, service.submissions())
-            assertEquals(isUnread, unread())
+        fun assertReadState(submissions: Int, unread: Boolean) {
+            assertEquals("submissions", submissions, service.submissions())
+            assertEquals("unread", unread, unread())
         }
 
         fun canConfirmCached() =
@@ -179,14 +173,14 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
             assertNull(cachedState.confirmation)
             assertTrue(canConfirmCached())
             confirm()
-            assertRead(1, false)
+            assertReadState(1, unread = false)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.unreadChatIds())
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
             assertNull(model.history.uiState.value.confirmation)
 
             syncAndConfirm(checkCacheCleared = true)
-            assertRead(1, false)
+            assertReadState(1, unread = false)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
         }
 
@@ -196,12 +190,12 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
             setup = { mark = { throw ApiFailure.Network(ConnectException("Offline")) } },
         ) {
             confirm()
-            assertRead(1, false)
+            assertReadState(1, unread = false)
             model.history.endVisit(visit)
             advance(3_000)
-            assertRead(2, false)
+            assertReadState(2, unread = false)
             advance(3_000)
-            assertRead(3, true)
+            assertReadState(3, unread = true)
             assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
             assertTrue(model.uiState.value.rowActionFailures.isEmpty())
             service.syncGate.complete(Unit)
@@ -218,9 +212,9 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
         ) {
             assertFalse(canConfirmCached())
             confirm()
-            assertRead(0, true)
+            assertReadState(0, unread = true)
             syncAndConfirm()
-            assertRead(1, false)
+            assertReadState(1, unread = false)
             assertEquals(listOf(nextTerminalId), service.readBoundaries)
         }
 
@@ -245,7 +239,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
         ) {
             assertFalse(canConfirmCached())
             confirm()
-            assertRead(0, true)
+            assertReadState(0, unread = true)
             manualUnreadGate.complete(ReadState(null))
             service.syncGate.complete(Unit)
         }
@@ -265,7 +259,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
             visit.confirmDisplayed(cached)
             val _ = visit.readState.first { it == HistoryReadState.Failed }
             scope.runCurrent()
-            assertRead(1, true)
+            assertReadState(1, unread = true)
 
             // Simulate recomposition seeing unread again with the same cached confirmation.
             confirm()
@@ -288,7 +282,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
             visit.confirmDisplayed(checkNotNull(refreshed.confirmation))
             val _ = visit.readState.first { it == HistoryReadState.Confirmed }
             scope.advanceUntilIdle()
-            assertRead(2, false)
+            assertReadState(2, unread = false)
         }
 
     @Test
@@ -386,7 +380,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                         checkNotNull(restored.cachedConfirmation),
                     )
                 env.confirm()
-                env.assertRead(1, false)
+                env.assertReadState(1, unread = false)
                 assertNull(model.history.uiState.value.confirmation)
                 env.syncAndConfirm(checkCacheCleared = true)
                 assertEquals(1, service.submissions())

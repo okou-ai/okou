@@ -201,7 +201,7 @@ class MessageArtifactLinkTest {
         assertEquals(ArtifactKind.Image to "j0cekeay38.png", img?.kind to img?.defaultTitle)
 
         val hex24 = parseMessageArtifact("https://files.sites.vm7.io/0123456789abcdef01234567.mp4")
-        assertTrue(hex24 is MessageArtifact.PublishedFile && hex24.kind == ArtifactKind.Video)
+        assertEquals(ArtifactKind.Video, (hex24 as? MessageArtifact.PublishedFile)?.kind)
 
         val clip = "/artifacts/user_1/dir/clip.mp3"
         val cdn = pub("https://cdn.okou.io$clip", stagingWeb, stagingApi)
@@ -267,7 +267,7 @@ class MessageArtifactLinkTest {
     fun publishedSitesAndOfficialTemplatePreviewsAreDistinguishedFromHostedSites() {
         val tpl = "https://static.vm0.io/vm0/artifact-templates"
         val pv = parseMessageArtifact("https://pv-demo.okou.app/index.html")
-        assertTrue(pv is MessageArtifact.PublishedSite && pv.kind == ArtifactKind.Website)
+        assertEquals(ArtifactKind.Website, (pv as? MessageArtifact.PublishedSite)?.kind)
         assertTrue(
             parseMessageArtifact("https://demo.sites.vm0.io/") is MessageArtifact.PublishedSite,
         )

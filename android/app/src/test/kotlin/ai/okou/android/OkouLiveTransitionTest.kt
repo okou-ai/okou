@@ -89,7 +89,6 @@ internal class OkouLiveTransitionTest {
 
             override fun requestInputMode(inputMode: InputMode) = true
         }
-    private lateinit var navScope: CoroutineScope
     private var showingDetail by mutableStateOf(true)
     private var clicks = 0
     private var homeBacks = 0
@@ -165,7 +164,12 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             CompositionLocalProvider(LocalDestinationInteractive provides false) {
                 Box(Modifier.size(240.dp)) {
-                    ImageViewerSurface(true, true, {}, { _, _ -> }) { modifier ->
+                    ImageViewerSurface(
+                        wide = true,
+                        expanded = true,
+                        setExpanded = {},
+                        toolbar = { _, _ -> },
+                    ) { modifier ->
                         Box(modifier.testTag("expanded_inline_body"))
                     }
                     ModalLocalFileViewerDialog(onBack = {}) {
@@ -307,7 +311,9 @@ internal class OkouLiveTransitionTest {
     fun inactiveLayerSuppressesDateTimePickerAndSettingsSnackbarWindows() {
         showingDetail = false
         val snackbar = SnackbarHostState()
+        lateinit var scope: CoroutineScope
         renderNav(trackOwners = true) {
+            scope = rememberCoroutineScope()
             Column(Modifier.fillMaxSize()) {
                 ConversationDateTimeActions(
                     "2026-12-11",
@@ -320,14 +326,14 @@ internal class OkouLiveTransitionTest {
                 SettingsModalSnackbar(
                     SettingsSheetFeedback(snackbar, manageTimeout = false),
                     320.dp,
-                    false,
+                    above = false,
                 )
             }
         }
         compose
             .onNodeWithText(compose.activity.getString(R.string.browser_input_choose_date))
             .performClick()
-        compose.runOnIdle { navScope.launch { snackbar.showSnackbar("Saved") } }
+        compose.runOnIdle { scope.launch { snackbar.showSnackbar("Saved") } }
         compose.waitForIdle()
         assertWindows(present = true)
 
@@ -817,9 +823,9 @@ internal class OkouLiveTransitionTest {
                         localFile?.let(ViewerMediaSource::Local)
                             ?: ViewerMediaSource.Artifact(preview, model = null),
                         "Photo",
-                        null,
-                        null,
-                        Modifier.size(360.dp, 400.dp),
+                        zoom = null,
+                        viewer = null,
+                        modifier = Modifier.size(360.dp, 400.dp),
                         animationScale = 0f,
                         pagingFocus =
                             ViewerPagingFocus(
@@ -1248,10 +1254,10 @@ internal class OkouLiveTransitionTest {
             val layer: @Composable () -> Unit = {
                 LiveTransitionContent(
                     updateTransition(true, label = label),
-                    0,
-                    0,
-                    0,
-                    Modifier.size(360.dp, 640.dp),
+                    enterMillis = 0,
+                    enterDelayMillis = 0,
+                    exitMillis = 0,
+                    modifier = Modifier.size(360.dp, 640.dp),
                     liveState = interactive(),
                     enabled = false,
                 ) {
@@ -1277,7 +1283,6 @@ internal class OkouLiveTransitionTest {
     ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
-            navScope = rememberCoroutineScope()
             val display: @Composable () -> Unit = {
                 OkouNavDisplay(
                     backStack = if (showingDetail) listOf(false, true) else listOf(false),

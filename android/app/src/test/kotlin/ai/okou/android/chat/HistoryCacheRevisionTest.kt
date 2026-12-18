@@ -375,7 +375,8 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         lease.save(history(37..37), 100)
         val batch = lease.baseline()
         lease.save(history(37..38), 200)
-        val page = lease.beginRecoveryRequest(lease.beginRecoveryRequest(batch, true), false)
+        val snapshot = lease.beginRecoveryRequest(batch, startsSnapshot = true)
+        val page = lease.beginRecoveryRequest(snapshot, startsSnapshot = false)
         val latest = history(36..39)
         lease.saveWarmed(latest.copy(replaced = true), 300, page)
         assertEquals(latest, lease.cp())
@@ -549,10 +550,10 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val restored = history(36..37)
         withLeaseAndCloseStore(cache(root)) { lease ->
             lease.save(initial, 100)
-            val snapshot = lease.beginRecoveryRequest(lease.baseline(), true)
+            val snapshot = lease.beginRecoveryRequest(lease.baseline(), startsSnapshot = true)
             lease.save(restored.copy(replaced = true), 200)
             val earlier = lease.baseline()
-            val page = lease.beginRecoveryRequest(snapshot, false)
+            val page = lease.beginRecoveryRequest(snapshot, startsSnapshot = false)
             lease.saveWarmed(initial.copy(replaced = true), 300, page)
             lease.deleteHistory(CHAT_PERSONAL, earlier.request)
         }

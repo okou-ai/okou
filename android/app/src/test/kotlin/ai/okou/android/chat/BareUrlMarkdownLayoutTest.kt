@@ -919,7 +919,11 @@ class BareUrlMarkdownLayoutTest {
                     "img-action",
                     { source },
                     artifacts =
-                        artifactActions(images, threadId, { link, _ -> openedImages += link }),
+                        artifactActions(
+                            images,
+                            threadId,
+                            openInlineImage = { link, _ -> openedImages += link },
+                        ),
                     links = linkActions { link, _ -> openedLinks += link },
                     scrollable = true,
                 )

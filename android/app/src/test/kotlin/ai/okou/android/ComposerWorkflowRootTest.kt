@@ -35,24 +35,25 @@ private const val OPTIONS_WF = "chat-options-workflows"
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
-    private fun n(text: String) = compose.onNodeWithText(text)
+    private fun text(label: String) = compose.onNodeWithText(label)
 
-    private fun t(tag: String) = compose.onNodeWithTag(tag)
+    private fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun shown(vararg texts: String) = texts.forEach { n(it).assertIsDisplayed() }
+    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
 
-    private fun absentTags(vararg tags: String) = tags.forEach { t(it).assertDoesNotExist() }
+    private fun absentTags(vararg names: String) = names.forEach { tag(it).assertDoesNotExist() }
 
-    private fun await(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 8_000)
+    private fun await(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 8_000)
 
-    private fun awaitNode(m: SemanticsMatcher) = compose.waitUntilExactlyOneExists(m, 8_000)
+    private fun awaitNode(matcher: SemanticsMatcher) =
+        compose.waitUntilExactlyOneExists(matcher, 8_000)
 
-    private fun awaitClick(text: String) {
-        await(text)
-        n(text).performClick()
+    private fun awaitClick(label: String) {
+        await(label)
+        text(label).performClick()
     }
 
-    private fun inDialog(m: SemanticsMatcher) = m and hasAnyAncestor(isDialog())
+    private fun inDialog(matcher: SemanticsMatcher) = matcher and hasAnyAncestor(isDialog())
 
     private fun latestDialog() = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
@@ -75,7 +76,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun openChat(personal: Boolean = false): SemanticsNodeInteraction {
-        if (personal) awaitClick("Personal chat") else n("New chat").performClick()
+        if (personal) awaitClick("Personal chat") else text("New chat").performClick()
         val input = hasTestTag("message_input") and isEnabled()
         awaitNode(input)
         return compose.onNode(input)
@@ -119,9 +120,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val _ = startWorkflows()
         val input = openChat(personal = true)
         input.performClick().performTextInput("/rel")
-        val popup = t(POPUP_TAG)
+        val popup = tag(POPUP_TAG)
         await("/release-check")
-        val conversation = t("conversation")
+        val conversation = tag("conversation")
         val bounds = conversation.bounds()
         val back = PredictiveBackGesture(compose)
         back.start()
@@ -144,9 +145,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val input = compose.onNode(inputMatcher)
         input.performClick().performTextInput("/rel")
         await("/release-check")
-        t("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
-        t(POPUP_TAG).assertIsDisplayed()
-        n(emptyTranscript).performTouchInput { click() }
+        tag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
+        tag(POPUP_TAG).assertIsDisplayed()
+        text(emptyTranscript).performTouchInput { click() }
         absentTags(POPUP_TAG)
         input.assertTextContains("/rel")
     }
@@ -187,7 +188,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             catalog.countDown()
             await("/release-check")
             assertEquals(1, workflows.catalogReads.size)
-            n("/release-check").performClick()
+            text("/release-check").performClick()
             input.assertIsFocused().assertTextContains("Please run /release-check ")
             absentTags(POPUP_TAG)
             assertTrue(app.fixture.inputs.isEmpty())
@@ -240,11 +241,11 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 val input = openChat(personal = true)
                 input.performClick().performTextInput("/")
                 await("/daily-digest")
-                val initialBounds = n("/daily-digest").bounds()
+                val initialBounds = text("/daily-digest").bounds()
                 recent.countDown()
                 awaitRecentLoaded()
-                n("Recently used").assertDoesNotExist()
-                assertEquals(initialBounds, n("/daily-digest").bounds())
+                text("Recently used").assertDoesNotExist()
+                assertEquals(initialBounds, text("/daily-digest").bounds())
                 input.performTextInput("r")
                 input.performTextReplacement("/")
                 await("Recently used")
@@ -256,12 +257,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 input.performTextInput("Keep this text")
                 val start = "/review-changes Keep ".length
                 input.performTextInputSelection(TextRange(start + "this".length, start))
-                t(OPTIONS_BTN).performClick()
-                t(OPTIONS_WF).performClick()
-                val query = t(SEARCH_TAG)
+                tag(OPTIONS_BTN).performClick()
+                tag(OPTIONS_WF).performClick()
+                val query = tag(SEARCH_TAG)
                 query.performClick().assertIsFocused().performTextInput("release")
                 shown("/release-check")
-                n("/daily-digest").assertDoesNotExist()
+                text("/daily-digest").assertDoesNotExist()
                 compose
                     .onNodeWithContentDescription("Clear search")
                     .assertWidthIsEqualTo(40.dp)
@@ -273,7 +274,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 shown("Recently used")
                 query.performTextInput("daily")
                 await("/daily-digest")
-                n("/daily-digest").assertIsDisplayed().performClick()
+                text("/daily-digest").assertIsDisplayed().performClick()
                 input
                     .assertTextContains("/review-changes Keep this /daily-digest text")
                     .assertIsFocused()
@@ -289,9 +290,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     fun workflowCanBeSelectedWithLittleSpaceAboveTheKeyboard() {
         val _ = startWorkflows()
         val input = openChat()
-        t(OPTIONS_BTN).performClick()
-        t(OPTIONS_WF).performScrollTo().performClick()
-        val search = t(SEARCH_TAG)
+        tag(OPTIONS_BTN).performClick()
+        tag(OPTIONS_WF).performScrollTo().performClick()
+        val search = tag(SEARCH_TAG)
         awaitRecentLoaded()
         // Grouped rows require a new query after the initial read completes.
         search.performClick().performTextInput("d")
@@ -307,7 +308,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         await("/daily-digest")
         dispatchImeInset(132) { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
         search.performTouchInput { swipeUp() }
-        n("/daily-digest").assertIsDisplayed().performTouchInput { click() }
+        text("/daily-digest").assertIsDisplayed().performTouchInput { click() }
         input.assertTextContains("/daily-digest ")
     }
 
@@ -394,10 +395,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val input = openChat(personal = true)
             input.performClick().assertIsFocused().performTextInput("Draft note")
             input.performTextInputSelection(TextRange(5))
-            t(OPTIONS_BTN).performClick()
+            tag(OPTIONS_BTN).performClick()
             awaitNode(hasTestTag(OPTIONS_WF))
             val dialog = latestDialog()
-            t(OPTIONS_WF).performClick()
+            tag(OPTIONS_WF).performClick()
             awaitNode(hasTestTag(SEARCH_TAG))
             assertSame(dialog, latestDialog())
             compose
@@ -411,9 +412,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            t(OPTIONS_WF).assertIsDisplayed().assertIsFocused()
+            tag(OPTIONS_WF).assertIsDisplayed().assertIsFocused()
             assertSame(dialog, latestDialog())
-            t(OPTIONS_WF).performClick()
+            tag(OPTIONS_WF).performClick()
             awaitNode(hasTestTag(SEARCH_TAG))
             compose
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))

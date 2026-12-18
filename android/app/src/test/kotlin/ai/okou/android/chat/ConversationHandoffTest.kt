@@ -78,7 +78,7 @@ class ConversationHandoffTest {
 
     private fun handoffTest(
         read: suspend TestScope.(ConversationHandoff) -> HandoffResult,
-        onSend: suspend (SendRequestVariant1) -> Unit = {},
+        onSend: (suspend (SendRequestVariant1) -> Unit)? = null,
         onAccepted: (String) -> Unit = {},
         onPlanChanged: () -> Unit = {},
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
@@ -86,14 +86,16 @@ class ConversationHandoffTest {
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val sent = mutableListOf<SendRequestVariant1>()
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    sent += request
-                    onSend(request)
-                    return AcceptedInput(thread)
+        val composer: ChatComposerService =
+            if (onSend == null) TestChatComposerService()
+            else
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request
+                        onSend(request)
+                        return AcceptedInput(thread)
+                    }
                 }
-            }
         val store = ViewModelStore()
         val cards =
             ConversationActionCards.forTesting(emptyFlow()) {
@@ -257,7 +259,7 @@ class ConversationHandoffTest {
     fun consentWaitsForVerifiedStatusAndUsesTheSameInputIdentity() {
         val history = MutableStateFlow(ConversationUiState())
         var current = HandoffResult(HandoffStatus.Pending)
-        handoffTest({ current }, history = history) {
+        handoffTest({ current }, onSend = {}, history = history) {
             activate(consentReq)
             model.continueConsent(consentReq, "Please continue")
             assertEquals(emptyList<SendRequestVariant1>(), sent)
@@ -355,7 +357,7 @@ class ConversationHandoffTest {
     fun refreshedAuthorizationUsesUpdatedIdOnContinue() {
         val replacement = "10000000-0000-7000-8000-000000000003"
         var currentId = authorization
-        handoffTest({ authorized(currentId) }) {
+        handoffTest({ authorized(currentId) }, onSend = {}) {
             activate(consentReq)
             currentId = replacement
             refreshWallet()

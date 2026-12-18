@@ -490,7 +490,7 @@ internal class WorkspacePageMotionTest {
     private fun markerInMotion(
         detail: Boolean,
         settledCenter: Float,
-        expectDimmed: Boolean = true,
+        expectDimmed: Boolean,
     ): Marker {
         var last: Marker? = null
         repeat(16) {

@@ -85,7 +85,7 @@ internal class BrowserAuthorizationModelTest {
     private fun browserTest(
         read: suspend (String) -> BrowserAuthorizationRequest,
         allow: suspend (String) -> Unit = {},
-        onSend: suspend (SendRequestVariant1) -> Unit = {},
+        onSend: (suspend (SendRequestVariant1) -> Unit)? = null,
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         block: suspend Env.() -> Unit,
     ) = runTest {
@@ -98,14 +98,16 @@ internal class BrowserAuthorizationModelTest {
 
                 override suspend fun allowBrowser(token: String) = allow(token)
             }
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    sent += request
-                    onSend(request)
-                    return AcceptedInput(thread)
+        val composer: ChatComposerService =
+            if (onSend == null) TestChatComposerService()
+            else
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request
+                        onSend(request)
+                        return AcceptedInput(thread)
+                    }
                 }
-            }
         val store = ViewModelStore()
         val cards =
             ConversationActionCards.forTesting(invalidations) {
@@ -168,6 +170,7 @@ internal class BrowserAuthorizationModelTest {
                 if (failAllow) throw http(503, 0)
                 authorized += token
             },
+            onSend = {},
         ) {
             activate(uncertain)
             allow(uncertain)

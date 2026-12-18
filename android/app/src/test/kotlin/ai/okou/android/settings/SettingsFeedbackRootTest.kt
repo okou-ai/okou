@@ -62,26 +62,27 @@ class SettingsFeedbackRootTest {
     private val app: SettingsFeedbackApplication
         get() = ApplicationProvider.getApplicationContext()
 
-    private fun n(text: String) = compose.onNodeWithText(text)
+    private fun text(label: String) = compose.onNodeWithText(label)
 
-    private fun t(tag: String) = compose.onNodeWithTag(tag)
+    private fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun shown(vararg texts: String) = texts.forEach { n(it).assertIsDisplayed() }
+    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
 
-    private fun absent(vararg texts: String) = texts.forEach { n(it).assertDoesNotExist() }
+    private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
-    private fun await(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 10_000)
+    private fun await(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 10_000)
 
-    private fun awaitNode(m: SemanticsMatcher) = compose.waitUntilExactlyOneExists(m, 10_000)
+    private fun awaitNode(matcher: SemanticsMatcher) =
+        compose.waitUntilExactlyOneExists(matcher, 10_000)
 
-    private fun awaitShown(vararg texts: String) = texts.forEach {
+    private fun awaitShown(vararg labels: String) = labels.forEach {
         await(it)
-        n(it).assertIsDisplayed()
+        text(it).assertIsDisplayed()
     }
 
-    private fun awaitClick(text: String) {
-        await(text)
-        n(text).performClick()
+    private fun awaitClick(label: String) {
+        await(label)
+        text(label).performClick()
     }
 
     private fun awaitIdle(msg: String, p: () -> Boolean) =
@@ -91,7 +92,7 @@ class SettingsFeedbackRootTest {
         repeat(times) { compose.onNodeWithContentDescription("Back").performClick() }
 
     private fun openSection(title: String) {
-        n(title).performScrollTo().performClick()
+        text(title).performScrollTo().performClick()
     }
 
     private fun pressBack() = compose.runOnIdle {
@@ -122,7 +123,7 @@ class SettingsFeedbackRootTest {
         expectedUrl: String,
         label: String = expectedUrl,
     ) {
-        val error = n("Couldn’t open a browser.")
+        val error = text("Couldn’t open a browser.")
         trigger.performClick()
         val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(label, Intent.ACTION_VIEW, intent.action)
@@ -151,12 +152,12 @@ class SettingsFeedbackRootTest {
     fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = withKeyboard {
         try {
             openSettings()
-            val row = n("Account and security").performScrollTo()
+            val row = text("Account and security").performScrollTo()
             row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             compose.mainClock.autoAdvance = false
             row.performKeyInput { pressKey(Key.Enter) }
             compose.mainClock.advanceTimeBy(128)
-            n("Manage account on Web").assertExists()
+            text("Manage account on Web").assertExists()
             pressBack()
             compose.mainClock.autoAdvance = true
             row.assertIsFocused()
@@ -195,7 +196,11 @@ class SettingsFeedbackRootTest {
                     .addQueryParameter("settings", section)
                     .build()
                     .toString()
-            assertCustomTabAndBrowserError(n(action).performScrollTo(), url, label = "page=$page")
+            assertCustomTabAndBrowserError(
+                text(action).performScrollTo(),
+                url,
+                label = "page=$page",
+            )
             clickBack()
             absent("Couldn’t open a browser.")
         }
@@ -206,7 +211,7 @@ class SettingsFeedbackRootTest {
         openRecoveryFailure("insufficient_credits")
         await("Open Credit balance")
         await("2,400")
-        n("Open Credit balance").performClick()
+        text("Open Credit balance").performClick()
         await("Credit balance")
         clickBack()
         shown("Out of Okou credits")
@@ -216,17 +221,17 @@ class SettingsFeedbackRootTest {
     fun recoveryNewChatReturnsToTheSourceDraft() {
         openRecoveryFailure("context_window_exceeded")
         await("This chat is too long")
-        t("message_input").performTextInput("Source draft")
+        tag("message_input").performTextInput("Source draft")
         compose
             .onNode(hasText("New chat") and hasAnyAncestor(hasTestTag("conversation")))
             .performClick()
         absent("This chat is too long")
         compose.activityRule.scenario.recreate()
         val back = PredictiveBackGesture(compose)
-        back.assertSlides(t("message_input"))
+        back.assertSlides(tag("message_input"))
         back.commit()
         await("This chat is too long")
-        t("message_input").assertTextContains("Source draft")
+        tag("message_input").assertTextContains("Source draft")
     }
 
     @Test
@@ -251,8 +256,8 @@ class SettingsFeedbackRootTest {
             openRecoveryFailure("unsupported_model", selectedModel = "auto")
             await("Change model")
             compose.onNode(retry).assertDoesNotExist()
-            n("Change model").performClick()
-            t("model-picker").assertIsDisplayed()
+            text("Change model").performClick()
+            tag("model-picker").assertIsDisplayed()
             awaitClick("Replacement model")
             compose.waitUntil("Model selection request started", 10_000) { saving.count == 0L }
             compose
@@ -260,7 +265,7 @@ class SettingsFeedbackRootTest {
                     hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")),
                 )
                 .performClick()
-            t("model-picker").assertDoesNotExist()
+            tag("model-picker").assertDoesNotExist()
             compose.onNode(retry).assertDoesNotExist()
             release.countDown()
             awaitNode(retry)
@@ -292,7 +297,7 @@ class SettingsFeedbackRootTest {
     fun claudeTermsActionOpensClaudeAndReportsBrowserFailureInTheConversation() {
         openRecoveryFailure("terms_acceptance_required")
         await("Open Claude")
-        assertCustomTabAndBrowserError(n("Open Claude"), "https://claude.ai")
+        assertCustomTabAndBrowserError(text("Open Claude"), "https://claude.ai")
     }
 
     @Test
@@ -304,7 +309,7 @@ class SettingsFeedbackRootTest {
         val settings = settingsModel()
         app.settings.activationStatus = 400
         app.failAccounts.set(true)
-        n(account).assertIsEnabled().performClick()
+        text(account).assertIsEnabled().performClick()
         awaitIdle("Account switch failure reaches the pane") {
             settings.uiState.value.actionFailures.isNotEmpty()
         }
@@ -341,14 +346,14 @@ class SettingsFeedbackRootTest {
                     settingsModel.uiState.value.conversationOptions.value?.debug == false
             }
             val readsBefore = app.settings.featureSwitchReads.get()
-            t("message_input").performTextInput("Draft to preserve")
-            n("Open Model accounts").performClick()
+            tag("message_input").performTextInput("Draft to preserve")
+            text("Open Model accounts").performClick()
             await("google-personal@example.com")
             absent("No model accounts connected")
             shown("Google AI")
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
             clickBack()
-            val openAction = n("Open Model accounts").assertIsDisplayed().assertIsNotFocused()
+            val openAction = text("Open Model accounts").assertIsDisplayed().assertIsNotFocused()
             shown("Draft to preserve")
             absent("Default model")
             openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
@@ -418,13 +423,13 @@ class SettingsFeedbackRootTest {
                 ?.firstOrNull { it.id == CHAT_PERSONAL }
                 ?.selectedModel == "gemini-4-neon"
         }
-        n("Personal chat").performClick()
+        text("Personal chat").performClick()
         await("google-personal@example.com")
         absent("google-work@example.com")
         compose.openChatListSettings()
         openSection("Model accounts")
         await("google-work@example.com")
-        n("google-work@example.com").assertIsEnabled().performClick()
+        text("google-work@example.com").assertIsEnabled().performClick()
         awaitIdle("Google AI account switch confirmed") {
             app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
         }

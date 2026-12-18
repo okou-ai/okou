@@ -150,7 +150,10 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
         val startedAt = testScheduler.currentTime
         val deferred = async {
             runCatching {
-                retryUnexecutedWrite({ active.value }, { active.first { !it } }) {
+                retryUnexecutedWrite(
+                    canWrite = { active.value },
+                    awaitRetired = { active.first { !it } },
+                ) {
                     scopeAttempts++
                     throw tooMany(40L)
                 }

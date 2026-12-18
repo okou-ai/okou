@@ -89,7 +89,8 @@ class SettingsSheetPredictiveBackTest {
         val dialog = currentDialog()
         pressBackTo(0)
         assertSame(dialog, currentDialog())
-        assertEquals(1 to 0, backs to dismisses)
+        assertEquals(1, backs)
+        assertEquals(0, dismisses)
 
         val panel = compose.onNodeWithTag("panel")
         val bounds = panel.fetchSemanticsNode().boundsInRoot
@@ -124,7 +125,8 @@ class SettingsSheetPredictiveBackTest {
         }
         pressBackTo(0)
         assertSame(dialog, currentDialog())
-        assertEquals(2 to 0, backs to dismisses)
+        assertEquals(2, backs)
+        assertEquals(0, dismisses)
         pressBack()
         assertDismissed()
     }
@@ -142,7 +144,8 @@ class SettingsSheetPredictiveBackTest {
         assertEquals(toolbarBounds, toolbar.getUnclippedBoundsInRoot())
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         assertSame(dialog, currentDialog())
-        assertEquals(1 to 0, backs to dismisses)
+        assertEquals(1, backs)
+        assertEquals(0, dismisses)
         pressBack()
         assertDismissed()
     }
@@ -159,7 +162,8 @@ class SettingsSheetPredictiveBackTest {
             awaitPage(0)
             assertEquals(Color.Red, pixel(start))
         }
-        assertEquals(1 to 0, backs to dismisses)
+        assertEquals(1, backs)
+        assertEquals(0, dismisses)
     }
 
     @Test
@@ -173,17 +177,20 @@ class SettingsSheetPredictiveBackTest {
         openNextPage()
         compose.runOnIdle { dismissible = false }
         pressBackTo(1)
-        assertEquals(0 to 0, backs to confirmations)
+        assertEquals(0, backs)
+        assertEquals(0, confirmations)
 
         val dialog = currentDialog()
         compose.runOnIdle { dismissible = true }
         setImeVisible(dialog, true)
         pressBackTo(1)
-        assertEquals(1 to 0, keyboardHides to confirmations)
+        assertEquals(1, keyboardHides)
+        assertEquals(0, confirmations)
 
         setImeVisible(dialog, false)
         pressBackTo(1)
-        assertEquals(0 to 1, backs to confirmations)
+        assertEquals(0, backs)
+        assertEquals(1, confirmations)
 
         compose.runOnIdle { discardAllowed = true }
         pressBackTo(0)
@@ -221,16 +228,11 @@ class SettingsSheetPredictiveBackTest {
         withManualClock {
             pressBack()
             awaitPage(0)
-            assertEquals(
-                listOf(Lifecycle.State.RESUMED, true, 2, Lifecycle.State.CREATED, false),
-                listOf(
-                    lifecycles[0]?.currentState,
-                    interactiveStates[0],
-                    parentEffects,
-                    lifecycles[1]?.currentState,
-                    interactiveStates[1],
-                ),
-            )
+            assertEquals(Lifecycle.State.RESUMED, lifecycles[0]?.currentState)
+            assertEquals(true, interactiveStates[0])
+            assertEquals(2, parentEffects)
+            assertEquals(Lifecycle.State.CREATED, lifecycles[1]?.currentState)
+            assertEquals(false, interactiveStates[1])
             compose.mainClock.advanceTimeBy(240)
             compose.waitForIdle()
             assertEquals(Lifecycle.State.DESTROYED, lifecycles[1]?.currentState)
@@ -243,7 +245,8 @@ class SettingsSheetPredictiveBackTest {
     fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossBackTransition() {
         depth = 1
         render(longChild = true, pinnedActions = true)
-        assertEquals(1 to null, mountCounts[1] to mountCounts[0])
+        assertEquals(null, mountCounts[0])
+        assertEquals(1, mountCounts[1])
         val footer = compose.onNodeWithText("Footer")
         footer.assertIsNotDisplayed()
         footer.performScrollTo().assertIsDisplayed()
@@ -252,10 +255,12 @@ class SettingsSheetPredictiveBackTest {
         withManualClock {
             pressBack()
             awaitPage(0)
-            assertEquals(1 to 1, mountCounts[0] to mountCounts[1])
+            assertEquals(1, mountCounts[0])
+            assertEquals(1, mountCounts[1])
             compose.mainClock.advanceTimeBy(240)
             compose.waitForIdle()
-            assertEquals(1 to 1, mountCounts[0] to mountCounts[1])
+            assertEquals(1, mountCounts[0])
+            assertEquals(1, mountCounts[1])
         }
     }
 

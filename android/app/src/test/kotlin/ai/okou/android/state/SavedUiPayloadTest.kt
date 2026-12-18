@@ -251,7 +251,9 @@ class SavedUiPayloadTest {
                         find.position.firstVisibleItemScrollOffset,
                 )
                 assertEquals(DirectoryOpeningRow(3, 11), find.openingRow)
-                assertTrue(find.restoreActionsFocus && find.focusOnEntry && find.needsSnapshot)
+                assertTrue(find.restoreActionsFocus)
+                assertTrue(find.focusOnEntry)
+                assertTrue(find.needsSnapshot)
                 val f = checkNotNull(find.returnFocus.pending)
                 assertEquals("return" to InputMode.Keyboard, f.rowKey to f.inputMode)
                 assertEquals(7 to 13, f.previousIndex to f.rowOffset)
@@ -367,7 +369,8 @@ class SavedUiPayloadTest {
                 }
                 restore { (workspace, page) ->
                     val label = expected.name
-                    assertTrue(label, transformedNav && transformedPage)
+                    assertTrue("$label: nav", transformedNav)
+                    assertTrue("$label: page", transformedPage)
                     assertEquals(
                         label,
                         expected to expected,
@@ -508,10 +511,7 @@ class SavedUiPayloadTest {
     }
 
     @Composable
-    private fun ThroughParcel(
-        transform: (Any?) -> Any? = { it },
-        content: @Composable () -> Unit,
-    ) {
+    private fun ThroughParcel(transform: (Any?) -> Any?, content: @Composable () -> Unit) {
         val parent = checkNotNull(LocalSaveableStateRegistry.current)
         val registry =
             remember(parent) {

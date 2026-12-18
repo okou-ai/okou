@@ -37,23 +37,23 @@ private const val PERMS_LIST = "connector-permissions-list"
 class ConnectorPermissionsScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun n(text: String) = compose.onNodeWithText(text)
+    private fun text(label: String) = compose.onNodeWithText(label)
 
-    private fun t(tag: String) = compose.onNodeWithTag(tag)
+    private fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun d(desc: String) = compose.onNodeWithContentDescription(desc)
+    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
 
-    private fun click(vararg texts: String) = texts.forEach { n(it).performClick() }
+    private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
 
-    private fun shown(vararg texts: String) = texts.forEach { n(it).assertIsDisplayed() }
+    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
 
-    private fun absent(vararg texts: String) = texts.forEach { n(it).assertDoesNotExist() }
+    private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
-    private fun await(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
+    private fun await(label: String) = compose.waitUntilAtLeastOneExists(hasText(label), 10_000)
 
-    private fun awaitClick(text: String) {
-        await(text)
-        n(text).performClick()
+    private fun awaitClick(label: String) {
+        await(label)
+        text(label).performClick()
     }
 
     private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
@@ -71,12 +71,12 @@ class ConnectorPermissionsScreenTest {
         withEditor { fixture, model ->
             await("Calendar")
             absent(CAL_READ)
-            d("Change policies for Calendar").performClick()
+            desc("Change policies for Calendar").performClick()
             click("Allow for 1h")
-            n("Apply").assertIsEnabled()
+            text("Apply").assertIsEnabled()
             shown("Other endpoints")
             assertOtherUntouched(model)
-            d("Search permissions").performTextReplacement("Read saved")
+            desc("Search permissions").performTextReplacement("Read saved")
             await(CAL_READ)
             absent("Calendar", CAL_WRITE)
             click("Cancel")
@@ -95,11 +95,11 @@ class ConnectorPermissionsScreenTest {
             compose.activityRule.scenario.recreate()
             withEditor(dark = true) { _, _ ->
                 await("Calendar")
-                d("Search permissions").assertIsDisplayed()
-                t(PERMS_LIST).performScrollToNode(hasText("Apply"))
-                n("Apply").assertIsDisplayed().assertIsNotEnabled()
-                d("More actions").performClick()
-                n("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
+                desc("Search permissions").assertIsDisplayed()
+                tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
+                text("Apply").assertIsDisplayed().assertIsNotEnabled()
+                desc("More actions").performClick()
+                text("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
             }
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
@@ -129,7 +129,8 @@ class ConnectorPermissionsScreenTest {
         ) { _, _ ->
             awaitClick("Calendar")
             click("Events")
-            fun row(v: String) = compose.onNode(hasText(v) and hasClickAction()).assertIsDisplayed()
+            fun row(label: String) =
+                compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed()
             val first = row("calendars:read").bounds()
             val last = row("calendars:write").bounds()
             val heading = row("Events").bounds()
@@ -143,11 +144,11 @@ class ConnectorPermissionsScreenTest {
         val restoration = StateRestorationTester(compose)
         withEditor(restoration = restoration) { fixture, _ ->
             await("Calendar")
-            d("Change policies for Calendar").performClick()
+            desc("Change policies for Calendar").performClick()
             click("Allow for 1h")
             restoration.emulateSavedInstanceStateRestore()
             await("Apply")
-            n("Apply").assertIsEnabled()
+            text("Apply").assertIsEnabled()
             assertTrue(fixture.firewallWrites.isEmpty())
         }
     }
@@ -158,10 +159,10 @@ class ConnectorPermissionsScreenTest {
         withEditor(wide = true) { _, _ ->
             val entry = "connector-$CONNECTOR_CALENDAR"
             compose.waitUntilAtLeastOneExists(hasTestTag(entry), 10_000)
-            t(entry).performClick()
+            tag(entry).performClick()
             awaitClick("Permissions")
             await("Apply")
-            t("connector-directory").assertIsDisplayed()
+            tag("connector-directory").assertIsDisplayed()
             compose
                 .onNode(
                     hasContentDescription("Back") and
@@ -169,7 +170,7 @@ class ConnectorPermissionsScreenTest {
                 )
                 .performClick()
             shown("Accounts")
-            t(entry).assertIsDisplayed()
+            tag(entry).assertIsDisplayed()
         }
 
     @Test
@@ -181,7 +182,7 @@ class ConnectorPermissionsScreenTest {
                 compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
             )
             absent("Apply", "Cancel")
-            d("More actions").assertDoesNotExist()
+            desc("More actions").assertDoesNotExist()
             assertTrue(fixture.firewallReads.isEmpty())
         }
 
@@ -197,17 +198,17 @@ class ConnectorPermissionsScreenTest {
         ) { _, _ ->
             await("Couldn’t load")
             absent(CONNECT_PROMPT, "Retry", "Apply")
-            d("Back").assertIsEnabled()
+            desc("Back").assertIsEnabled()
         }
 
     @Test
     fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
         withEditor(categorized = false, configure = { it.denyAccountReads = true }) { _, _ ->
             await("Couldn’t load permissions.")
-            n("Couldn’t load permissions.").polite()
+            text("Couldn’t load permissions.").polite()
             absent(CONNECT_PROMPT, "Apply")
             shown(CAL_READ)
-            d("More actions").assertDoesNotExist()
+            desc("More actions").assertDoesNotExist()
         }
 
     @Test
@@ -215,9 +216,9 @@ class ConnectorPermissionsScreenTest {
         withEditor(categorized = false) { _, model ->
             awaitClick("All permissions")
             click("Allow for 1h")
-            n("Apply").assertIsEnabled()
+            text("Apply").assertIsEnabled()
             assertOtherUntouched(model)
-            d("Search permissions").performTextReplacement("no-matching-rule")
+            desc("Search permissions").performTextReplacement("no-matching-rule")
             awaitClick("Clear search")
             await("All permissions")
         }
@@ -234,7 +235,7 @@ class ConnectorPermissionsScreenTest {
         ) { _, _ ->
             await("Couldn’t load")
             absent("Couldn’t load permissions.", CONNECT_PROMPT, "Apply")
-            d("Back").assertIsEnabled()
+            desc("Back").assertIsEnabled()
         }
 
     @Test
@@ -259,8 +260,8 @@ class ConnectorPermissionsScreenTest {
             awaitClick(CAL_WRITE)
             compose.onNode(hasText("Deny") and hasAnyAncestor(isPopup())).performClick()
             applyAndAwaitSave(fixture, model, 1, "patch")
-            d("More actions").performClick()
-            n("Reset to defaults").assertIsEnabled().performClick()
+            desc("More actions").performClick()
+            text("Reset to defaults").assertIsEnabled().performClick()
             applyAndAwaitSave(fixture, model, 2, "replace")
             assertTrue(
                 compose
@@ -282,9 +283,9 @@ class ConnectorPermissionsScreenTest {
         ) { _, model ->
             awaitClick(CAL_READ)
             click("Allow for 1h")
-            val list = t(PERMS_LIST)
-            val apply = n("Apply").assertIsEnabled()
-            val cancel = n("Cancel")
+            val list = tag(PERMS_LIST)
+            val apply = text("Apply").assertIsEnabled()
+            val cancel = text("Cancel")
             val initialList = list.bounds()
             val initialApply = apply.bounds()
             val initialCancel = cancel.bounds()
@@ -314,7 +315,9 @@ class ConnectorPermissionsScreenTest {
                 assertTrue(listDuringTransition.bottom < initialList.bottom)
                 assertTrue(listDuringTransition.bottom > settledList.bottom)
             }
-            n("Couldn’t confirm permissions. Your changes are kept.").assertIsDisplayed().polite()
+            text("Couldn’t confirm permissions. Your changes are kept.")
+                .assertIsDisplayed()
+                .polite()
             assertEquals(initialApply, apply.assertIsEnabled().bounds())
             assertEquals(initialCancel, cancel.bounds())
         }
@@ -326,13 +329,13 @@ class ConnectorPermissionsScreenTest {
                 val state = model.uiState.value
                 state.permissions.startedAt == null && state.permissionGrants.startedAt == null
             }
-            val list = t(PERMS_LIST)
+            val list = tag(PERMS_LIST)
             val viewport = list.bounds()
             fixture.failPermissionReads = true
             compose.runOnIdle { model.resume() }
             val message = "Couldn’t refresh. Showing the last loaded connectors."
             await(message)
-            val feedback = n(message).assertIsDisplayed().bounds()
+            val feedback = text(message).assertIsDisplayed().bounds()
             assertTrue(viewport.bottom - feedback.bottom in 7.dp..23.dp)
             assertEquals(viewport, list.bounds())
         }
@@ -343,7 +346,7 @@ class ConnectorPermissionsScreenTest {
         writeCount: Int,
         mode: String,
     ) {
-        n("Apply").assertIsEnabled().performClick()
+        text("Apply").assertIsEnabled().performClick()
         compose.waitUntil("$mode save settled", 10_000) {
             shadowOf(Looper.getMainLooper()).idle()
             fixture.firewallWrites.size >= writeCount &&
@@ -352,7 +355,7 @@ class ConnectorPermissionsScreenTest {
         assertEquals(ConnectorPermissionSave.Idle, model.uiState.value.permissionSave)
         assertEquals(writeCount, fixture.firewallWrites.size)
         assertEquals(JsonPrimitive(mode), fixture.firewallWrites.last()["mode"])
-        n("Apply").assertIsNotEnabled()
+        text("Apply").assertIsNotEnabled()
     }
 
     private fun withEditor(
@@ -408,7 +411,7 @@ class ConnectorPermissionsScreenTest {
                 else restoration.setContent(content)
                 if (!wide) {
                     await("Permissions")
-                    n("Permissions").performScrollTo().performClick()
+                    text("Permissions").performScrollTo().performClick()
                 }
                 verify(fixture, model)
             } finally {

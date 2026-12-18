@@ -328,11 +328,13 @@ class MessageArtifactResolutionTest {
                 ArtifactKind.Website to url,
                 info.item.kind to info.browserUrl?.toString(),
             )
-            assertTrue(url, info.resource is ArtifactResource.ResolvedHtml && seen.isEmpty())
+            assertTrue(url, info.resource is ArtifactResource.ResolvedHtml)
+            assertTrue(url, seen.isEmpty())
         }
         val welcome = svc.info("https://sproutpop-launch-deck-p9jk.okou.app/")
         assertEquals(ArtifactKind.Website, welcome.item.kind)
-        assertTrue(welcome.resource is ArtifactResource.Site && seen.isEmpty())
+        assertTrue(welcome.resource is ArtifactResource.Site)
+        assertTrue(seen.isEmpty())
     }
 
     @Test

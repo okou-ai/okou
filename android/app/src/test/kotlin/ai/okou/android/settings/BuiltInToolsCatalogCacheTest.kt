@@ -288,9 +288,9 @@ class BuiltInToolsCatalogCacheTest {
                     api.service.proactivePreferences,
                     api.identity,
                     cache,
-                    { true },
-                    {},
-                    {},
+                    authorized = { true },
+                    onSessionFailure = {},
+                    notice = {},
                     nowMillis = { fixed },
                 )
             m.show()
@@ -686,10 +686,10 @@ class BuiltInToolsCatalogCacheTest {
                                     service,
                                     api.identity,
                                     store,
-                                    false,
-                                    { false },
-                                    { auth.ok },
-                                    { auth.revoke() },
+                                    initialWorkspaceAdmin = false,
+                                    readWorkspaceAdmin = { false },
+                                    authorized = { auth.ok },
+                                    onSessionFailure = { auth.revoke() },
                                     nowMillis = nowMillis ?: { testScheduler.currentTime },
                                     monotonicMillis = { testScheduler.currentTime },
                                 )
