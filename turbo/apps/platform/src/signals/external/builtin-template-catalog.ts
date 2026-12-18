@@ -23,6 +23,7 @@ export interface BuiltinTemplateCatalog {
   readonly illustrations: readonly BuiltinIllustrationTemplateItem[];
   readonly posters: readonly BuiltinIllustrationTemplateItem[];
   readonly technicalImages: readonly BuiltinIllustrationTemplateItem[];
+  readonly productMaterialImages: readonly BuiltinIllustrationTemplateItem[];
   readonly websites: readonly BuiltinWebsiteTemplateItem[];
   readonly workflows: readonly BuiltinWorkflowTemplateItem[];
   findPresentationByTemplateId(
@@ -64,6 +65,8 @@ export function createBuiltinTemplateCatalog(
     illustrations: response.illustrations,
     posters: response.posters,
     technicalImages: response.technicalImages,
+    // Remove the default once pre-product-material catalogs have drained from the API, rollback targets and client caches.
+    productMaterialImages: response.productMaterialImages ?? [],
     websites: response.websites,
     workflows: response.workflows,
     findPresentationByTemplateId(templateId) {

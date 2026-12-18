@@ -1,4 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
+import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -40,6 +42,9 @@ test("Image offers plain styles when image categories are off", async () => {
   expect(
     picker.queryByLabelText("Use template Flow Visualization"),
   ).not.toBeInTheDocument();
+  expect(
+    picker.queryByLabelText("Use template Precision Minimalism"),
+  ).not.toBeInTheDocument();
   click(style);
   await expectInlineTemplate("Emboss & Deboss");
 });
@@ -62,6 +67,9 @@ test("Image filters the posters and sends the selected style with the original b
     picker.getByLabelText("Use template Flow Visualization"),
   ).toBeInTheDocument();
   expect(
+    picker.getByLabelText("Use template Precision Minimalism"),
+  ).toBeInTheDocument();
+  expect(
     picker.getByLabelText("Use template Emboss & Deboss"),
   ).toBeInTheDocument();
   expect(within(tabs).queryByText("Custom")).not.toBeInTheDocument();
@@ -78,6 +86,9 @@ test("Image filters the posters and sends the selected style with the original b
   ).not.toBeInTheDocument();
   expect(
     illustrations.queryByLabelText("Use template Flow Visualization"),
+  ).not.toBeInTheDocument();
+  expect(
+    illustrations.queryByLabelText("Use template Precision Minimalism"),
   ).not.toBeInTheDocument();
 
   click(getAction("tab", "Poster", tabs));
@@ -141,6 +152,31 @@ test.each([
     title: "Flow Visualization",
     slug: "flow-visualization",
   },
+  {
+    category: "Product & Material",
+    title: "Precision Minimalism",
+    slug: "precision-minimalism",
+  },
+  {
+    category: "Product & Material",
+    title: "Functional Design",
+    slug: "functional-design",
+  },
+  {
+    category: "Product & Material",
+    title: "Glassmorphism",
+    slug: "glassmorphism",
+  },
+  {
+    category: "Product & Material",
+    title: "Cyber Minimalism",
+    slug: "cyber-minimalism",
+  },
+  {
+    category: "Product & Material",
+    title: "Screen Print",
+    slug: "screen-print",
+  },
 ])(
   "$category sends $title with the original brief",
   async ({ category, title, slug }) => {
@@ -173,3 +209,54 @@ test.each([
     });
   },
 );
+
+test("Product & Material shows the five styles in order", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  const tabs = await picker.findByRole("tablist", {
+    name: "Filter by category",
+  });
+  click(getAction("tab", "Product & Material", tabs));
+  const productMaterial = within(
+    await picker.findByRole("tabpanel", { name: "Product & Material" }),
+  );
+  expect(
+    productMaterial.getAllByLabelText(/^Use template /u).map((card) => {
+      return card.textContent;
+    }),
+  ).toStrictEqual([
+    "Precision Minimalism",
+    "Functional Design",
+    "Glassmorphism",
+    "Cyber Minimalism",
+    "Screen Print",
+  ]);
+  expect(
+    productMaterial.queryByLabelText("Use template Bauhaus"),
+  ).not.toBeInTheDocument();
+  expect(
+    productMaterial.queryByLabelText("Use template Emboss & Deboss"),
+  ).not.toBeInTheDocument();
+  expect(
+    productMaterial.queryByLabelText("Use template Flow Visualization"),
+  ).not.toBeInTheDocument();
+});
+
+test("opening Image directly against an older catalog omits Product & Material", async () => {
+  const catalog = buildBuiltinTemplatesResponse();
+  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...catalog,
+      productMaterialImages: undefined,
+    });
+  });
+  await setupImagePage();
+  click(await findAction("button", "Image"));
+  const picker = await screen.findByRole("group", { name: "Image styles" });
+  click(await findAction("tab", "Illustration", picker));
+  await within(picker).findByLabelText("Use template Emboss & Deboss");
+  expect(
+    within(picker).queryByText("Product & Material"),
+  ).not.toBeInTheDocument();
+});

@@ -163,6 +163,16 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "1376d0ce-8986-4d39-ad8c-ff7c792f57bd/ref-polar-research-ship.png",
     "refs/flow-visualization/ref-slipstream.png":
       "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
+    "refs/precision-minimalism/ref-camera.png":
+      "5f094ec7-03b4-4593-826a-f1eaf261a3d4/ref-camera.png",
+    "refs/functional-design/ref-table-radio.png":
+      "98b4d8ee-a5b4-4845-8687-887bb629916b/ref-table-radio.png",
+    "refs/glassmorphism/ref-glass-player.png":
+      "e69939e6-292a-4e88-a556-10c2076146b6/ref-glass-player.png",
+    "refs/cyber-minimalism/ref-concept-car.png":
+      "adee8a76-6da4-40f2-a2be-d857a7b656a8/ref-concept-car.png",
+    "refs/screen-print/ref-coastal-egret.png":
+      "3c880b6e-943f-4281-a3b7-4571971e08c4/ref-coastal-egret.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":
