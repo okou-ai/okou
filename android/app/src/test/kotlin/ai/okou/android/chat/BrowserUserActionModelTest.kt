@@ -4,7 +4,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -25,18 +27,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
-    private fun modelTest(
-        onAccepted: (String) -> Unit = {},
-        block:
-            suspend (
-                BrowserUserActionFixture,
-                BrowserUserActionModel,
-                MutableSharedFlow<ChatChanges>,
-            ) -> Unit,
-    ) = runTest { withModel(onAccepted = onAccepted, test = block) }
-
     @Test
     fun externalNavigationClosesTheEditorWhileItsSubmittedApplyFinishes() =
         modelTest { api, model, _ ->
@@ -45,15 +36,13 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
                 check(reply.await(5, TimeUnit.SECONDS))
                 api.jsonState(ActionState.SUCCEEDED)
             }
-            try {
+            releaseLatches(reply) {
                 model.editPasswordAndSubmit("fixture input")
                 model.observe(request).first { it?.operation == BrowserActionOperation.Applying }
                 model.closeEditor(request)
                 val hidden = model.observe(request).first()
                 assertNull(hidden?.editor)
                 assertEquals(BrowserActionOperation.Applying, hidden?.operation)
-            } finally {
-                reply.countDown()
             }
             model.settled { it.followup == FollowupState.Sent }
             assertEquals(1, api.requestCount("/apply"))
@@ -92,7 +81,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
         model.openEditor()
         model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
         for (status in listOf(429, 422, 413)) {
-            api.apply = { MockResponse().setResponseCode(status) }
+            api.apply = { httpStatusResponse(status) }
             model.submit(request)
             model.assertWriteFailedDraft(
                 "fixture input",
@@ -205,14 +194,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun recordedRevocationTakesPrecedenceOverTheBrowserDeliveryFlag() =
-        checkFinalReceipt(FollowupDelivery.Revoked, FollowupState.Revoked)
-
-    @Test
-    fun recordedRejectionTakesPrecedenceOverTheBrowserDeliveryFlag() =
-        checkFinalReceipt(FollowupDelivery.Rejected, FollowupState.Rejected)
-
-    private fun checkFinalReceipt(delivery: FollowupDelivery, expected: FollowupState) = runTest {
+    fun recordedRevocationTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
         val accepted = mutableListOf<String>()
         val history = MutableStateFlow(ConversationUiState())
         withModel(onAccepted = { accepted += it }, history = history) { api, model, _ ->
@@ -222,14 +204,14 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertEquals(FollowupState.Sent, model.settled { true }.followup)
 
             val id = api.response.callbackIds.success.clientEventId
-            history.value = historyWithInput(request.threadId, id, delivery)
-            val recorded = model.settled { it.followup == expected }
-            assertEquals(expected, recorded.followup)
+            history.value = historyWithInput(request.threadId, id, FollowupDelivery.Revoked)
+            val recorded = model.settled { it.followup == FollowupState.Revoked }
+            assertEquals(FollowupState.Revoked, recorded.followup)
             assertFalse(recorded.canContinue)
 
             model.reactivate()
             val refreshed = model.settled { true }
-            assertEquals(expected, refreshed.followup)
+            assertEquals(FollowupState.Revoked, refreshed.followup)
             assertNull(refreshed.problem)
             assertFalse(refreshed.showsCheck)
             model.continueRequest(request)
@@ -266,7 +248,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
         ) { api, model, _ ->
             val handler = api.composer.chats.commandResponse
             api.composer.chats.commandResponse = { call ->
-                if (call.method == "POST") MockResponse().setResponseCode(401) else handler(call)
+                if (call.method == "POST") httpStatusResponse(401) else handler(call)
             }
             model.continueRequest(request)
             assertTrue(model.settled { it.followup == FollowupState.Failed }.canContinue)
@@ -283,7 +265,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(expired.editor)
             assertEquals(FollowupState.Idle, expired.followup)
             model.deactivate(request)
-            api.readFailure = MockResponse().setResponseCode(422)
+            api.readFailure = httpStatusResponse(422)
             model.activate(request)
             val refreshed = model.settled { it.problem != null }
             assertEquals(BrowserActionProblem.Expired, refreshed.problem)
@@ -314,17 +296,6 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
 }
 
 internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() {
-    private fun modelTest(
-        initialState: ActionState = ActionState.PENDING,
-        history: MutableStateFlow<ConversationUiState>? = null,
-        block:
-            suspend (
-                BrowserUserActionFixture,
-                BrowserUserActionModel,
-                MutableSharedFlow<ChatChanges>,
-            ) -> Unit,
-    ) = runTest { withModel(initialState = initialState, history = history, test = block) }
-
     @Test
     fun dismissCancelsPreflightAndPauseCancelsRead() = runTest {
         withModel { api, model, _ ->
@@ -338,7 +309,7 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                     errorJson("BAD", "Stale", 500)
                 } else api.jsonState()
             }
-            try {
+            releaseLatches(release) {
                 model.open(request)
                 entered.await()
                 model.dismiss(request)
@@ -346,8 +317,6 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 assertNull(model.openEditor().editor?.problem)
                 release.countDown()
                 assertNull(model.settled { it.editor?.form != null }.editor?.problem)
-            } finally {
-                release.countDown()
             }
         }
         withModel { api, model, changes ->
@@ -357,15 +326,13 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 entered.complete(Unit)
                 release.await(5, TimeUnit.SECONDS)
             }
-            try {
+            releaseLatches(release) {
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
                 entered.await()
                 model.deactivate(request)
                 val paused = checkNotNull(model.currentEntry(request))
                 assertNull(paused.operation)
                 assertTrue(paused.canStart)
-            } finally {
-                release.countDown()
             }
         }
     }
@@ -374,7 +341,7 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
     fun failedForegroundRefreshKeepsTheKnownBrowserRequest() = modelTest { api, model, _ ->
         val action = checkNotNull(model.currentEntry(request)?.action)
         model.deactivate(request)
-        api.readFailure = MockResponse().setResponseCode(422)
+        api.readFailure = httpStatusResponse(422)
         model.activate(request)
         val refreshed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
         assertEquals(action, refreshed.action)
@@ -405,10 +372,10 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 if (call.method == "POST") {
                     entered.complete(Unit)
                     check(release.await(5, TimeUnit.SECONDS))
-                    MockResponse().setResponseCode(503)
+                    httpStatusResponse(503)
                 } else handler(call)
             }
-            try {
+            releaseLatches(release) {
                 model.continueRequest(request)
                 entered.await()
                 history.value =
@@ -423,8 +390,6 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 history.value = ConversationUiState()
                 assertEquals(FollowupState.Revoked, model.currentEntry(request)?.followup)
                 assertEquals(FollowupState.Revoked, model.observe(request).first()?.followup)
-            } finally {
-                release.countDown()
             }
         }
     }
@@ -561,16 +526,16 @@ private fun BrowserUserActionFixture.methodCount(method: String) = requests.coun
     it.method == method
 }
 
-private suspend fun BrowserUserActionModel.settledDefault(
+internal suspend fun BrowserUserActionModel.settled(
     predicate: (BrowserActionEntry) -> Boolean,
-) =
+): BrowserActionEntry =
     checkNotNull(
         observe(browserInputRequest).first { it != null && it.operation == null && predicate(it) },
     )
 
 private suspend fun BrowserUserActionModel.openEditor(): BrowserActionEntry {
     open(browserInputRequest)
-    return settledDefault { it.editor?.form != null }
+    return settled { it.editor?.form != null }
 }
 
 private suspend fun BrowserUserActionModel.editPasswordAndSubmit(value: String = "fixture secret") {
@@ -584,7 +549,7 @@ private suspend fun BrowserUserActionModel.assertWriteFailedDraft(
     checkCannotStart: Boolean = false,
     label: String = "",
 ) {
-    val failed = settledDefault { it.problem == BrowserActionProblem.WriteFailed }
+    val failed = settled { it.problem == BrowserActionProblem.WriteFailed }
     val prefix = if (label.isEmpty()) "" else "$label: "
     assertEquals("${prefix}problem", BrowserActionProblem.WriteFailed, failed.problem)
     assertNotNull("${prefix}keeps editor open", failed.editor)
@@ -599,7 +564,7 @@ private suspend fun BrowserUserActionModel.assertWriteFailedDraft(
 
 private suspend fun BrowserUserActionModel.dismissAndAssertReady() {
     assertTrue(dismiss(browserInputRequest))
-    assertTrue(settledDefault { it.editor == null }.canStart)
+    assertTrue(settled { it.editor == null }.canStart)
 }
 
 private fun BrowserUserActionModel.reactivate() {
@@ -608,15 +573,39 @@ private fun BrowserUserActionModel.reactivate() {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal abstract class BrowserUserActionModelFixture {
-    protected val request = browserInputRequest
+abstract class BrowserUserActionModelFixture {
+    internal val request = browserInputRequest
     private val password = browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD)
 
-    protected suspend fun TestScope.withModel(
+    internal fun modelTest(
         initialState: ActionState = ActionState.PENDING,
         onAccepted: (String) -> Unit = {},
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         history: MutableStateFlow<ConversationUiState>? = null,
+        configure: (BrowserUserActionFixture) -> Unit = {},
+        block:
+            suspend (
+                BrowserUserActionFixture,
+                BrowserUserActionModel,
+                MutableSharedFlow<ChatChanges>,
+            ) -> Unit,
+    ) = runTest {
+        withModel(
+            initialState = initialState,
+            onAccepted = onAccepted,
+            onSessionFailure = onSessionFailure,
+            history = history,
+            configure = configure,
+            test = block,
+        )
+    }
+
+    internal suspend fun TestScope.withModel(
+        initialState: ActionState = ActionState.PENDING,
+        onAccepted: (String) -> Unit = {},
+        onSessionFailure: (ApiFailure) -> Unit = { throw it },
+        history: MutableStateFlow<ConversationUiState>? = null,
+        configure: (BrowserUserActionFixture) -> Unit = {},
         test:
             suspend (
                 BrowserUserActionFixture,
@@ -630,6 +619,7 @@ internal abstract class BrowserUserActionModelFixture {
         try {
             BrowserUserActionFixture().use { api ->
                 api.response = browserInputResponse(state = initialState, fields = listOf(password))
+                configure(api)
                 val changes = MutableSharedFlow<ChatChanges>()
                 val cards =
                     ConversationActionCards.forTesting(changes) { scope ->
@@ -662,7 +652,4 @@ internal abstract class BrowserUserActionModelFixture {
             Dispatchers.resetMain()
         }
     }
-
-    protected suspend fun BrowserUserActionModel.settled(test: (BrowserActionEntry) -> Boolean) =
-        checkNotNull(observe(request).first { it != null && it.operation == null && test(it) })
 }

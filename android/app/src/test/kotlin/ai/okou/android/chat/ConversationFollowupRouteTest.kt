@@ -7,9 +7,10 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -52,15 +53,75 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
-class ConversationFollowupRouteTest {
+internal abstract class ConversationRouteTestFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
-    private val owners = ViewModelStore()
-    private val fixture = ChatListApiFixture()
+    protected val owners = ViewModelStore()
+    protected val fixture = ChatListApiFixture()
     private var cache: ChatCacheStore? = null
     private var ownerJob: Job? = null
+
+    protected fun scrollEventId(sequence: Long) =
+        "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
+
+    protected fun openRoute(
+        waitForIdle: Boolean = false,
+        content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
+    ): ChatListModel {
+        val model = compose.runOnUiThread {
+            val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
+            cache = storage
+            ViewModelProvider(
+                    owners,
+                    viewModelFactory {
+                        initializer {
+                            ChatListModel(fixture.service, storage, fixture.identity, { true }, {})
+                        }
+                    },
+                )[ChatListModel::class.java]
+                .also {
+                    ownerJob = it.viewModelScope.coroutineContext[Job]
+                    it.refresh()
+                }
+        }
+        compose.setContent {
+            val list = model.uiState.collectAsStateWithLifecycle()
+            content(model, list)
+        }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
+        }
+        compose.runOnIdle {
+            model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
+        }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
+        }
+        if (waitForIdle) compose.waitForIdle()
+        return model
+    }
+
+    protected open fun beforeClose() = Unit
+
+    @After
+    fun close() {
+        beforeClose()
+        try {
+            compose.runOnIdle { owners.clear() }
+            compose.waitUntil(10_000) { compose.runOnIdle { ownerJob?.isCompleted != false } }
+        } finally {
+            try {
+                runBlocking { cache?.close() }
+            } finally {
+                fixture.close()
+            }
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h500dp")
@@ -119,14 +180,12 @@ class ConversationFollowupRouteTest {
             )
         }
         val conversation = compose.onNodeWithTag("conversation")
-        try {
-            openConversation {}
+        releaseLatches(response) {
+            val _ = openConversation {}
             val finishGroup = compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
             val viewport = conversation.getUnclippedBoundsInRoot()
             assertEquals(20f, (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value, 1f)
             compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
-        } finally {
-            response.countDown()
         }
 
         val action = hasText(prompt) and hasClickAction()
@@ -230,7 +289,7 @@ class ConversationFollowupRouteTest {
         val reply = compose.onNodeWithText("The announcement is drafted.")
         val conversation = compose.onNodeWithTag("conversation")
         val beforeSuggestion =
-            try {
+            releaseLatches(secondResponse) {
                 val model = openConversation { inserted = it }
                 val first = hasText("Draft the announcement") and hasClickAction()
                 compose.waitUntilExactlyOneExists(first, 5_000)
@@ -257,8 +316,6 @@ class ConversationFollowupRouteTest {
                 reply.getUnclippedBoundsInRoot().also {
                     assertEquals(8f, (it.bottom - atEnd.bottom).value, 1f)
                 }
-            } finally {
-                secondResponse.countDown()
             }
         val second = hasText("Schedule the launch") and hasClickAction()
         compose.waitUntilExactlyOneExists(second, 5_000)
@@ -269,8 +326,7 @@ class ConversationFollowupRouteTest {
         assertEquals(listOf(eventId(1), eventId(4)), requested.toList())
     }
 
-    private fun eventId(sequence: Int) =
-        "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
+    private fun eventId(sequence: Int) = scrollEventId(sequence.toLong())
 
     private fun completedTurn(first: Int, input: String, reply: String, run: String = HISTORY_RUN) =
         listOf(
@@ -301,59 +357,16 @@ class ConversationFollowupRouteTest {
         readVisit: State<ConversationReadSession?>? = null,
         showing: State<Boolean>? = null,
         onFollowup: ((String) -> Unit)? = null,
-    ): ChatListModel {
-        val model = compose.runOnUiThread {
-            val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
-            cache = storage
-            ViewModelProvider(
-                    owners,
-                    viewModelFactory {
-                        initializer {
-                            ChatListModel(fixture.service, storage, fixture.identity, { true }, {})
-                        }
-                    },
-                )[ChatListModel::class.java]
-                .also {
-                    ownerJob = it.viewModelScope.coroutineContext[Job]
-                    it.refresh()
-                }
-        }
-        compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
-            OkouTheme {
-                if (showing?.value != false) {
-                    ConversationRoute(
-                        model.history,
-                        CHAT_PERSONAL,
-                        list,
-                        readVisit = readVisit,
-                        onFollowup = onFollowup,
-                    )
-                }
-            }
-        }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
-        }
-        compose.runOnIdle {
-            model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
-        }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
-        }
-        return model
-    }
-
-    @After
-    fun close() {
-        try {
-            compose.runOnIdle { owners.clear() }
-            compose.waitUntil(10_000) { compose.runOnIdle { ownerJob?.isCompleted != false } }
-        } finally {
-            try {
-                runBlocking { cache?.close() }
-            } finally {
-                fixture.close()
+    ): ChatListModel = openRoute { model, list ->
+        OkouTheme {
+            if (showing?.value != false) {
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    list,
+                    readVisit = readVisit,
+                    onFollowup = onFollowup,
+                )
             }
         }
     }

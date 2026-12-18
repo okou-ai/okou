@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ProjectListUiState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,7 +20,6 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,8 +39,7 @@ import org.robolectric.annotation.Config
 internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     @Test
     fun sideEffectFreeArchiveAndRestoreKeepExpansionAndReturnFocusToTheList() = withKeyboard {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
+        val fixture = chatApp.fixture
         val writes = CopyOnWriteArrayList<JsonObject>()
         val events = projectTail(fixture)
         fixture.commandResponse = { request ->
@@ -90,7 +88,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 } else ""
             jsonResponse("""{"events":[$events],"hasMore":false}""")
         }
-        app.responseGate.countDown()
+        chatApp.responseGate.countDown()
         compose.waitUntil(10_000) {
             val state = currentList() ?: return@waitUntil false
             state.projectList.canOrganize(CHAT_PROJECT) &&
@@ -107,27 +105,18 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
         openProjectMenu("Research")
         compose.onNodeWithText("Archive Project").performClick()
-        compose.waitUntil(10_000) {
-            currentList()?.projectList?.let {
-                !it.organizing && it.rows.single().archived == true
-            } == true
-        }
+        awaitOrganizingSettled { it.rows.single().archived == true }
         compose.onNodeWithText("Research").assertDoesNotExist()
         compose.onNodeWithTag("chat_list").assertIsFocused()
         assertEquals(before, currentList()?.threads)
 
-        compose.onNodeWithContentDescription("Filter").performClick()
-        compose.onNodeWithText("Archived").performClick()
+        openFilter("Archived")
         compose.onNodeWithText("Pinned chat").assertIsDisplayed()
         compose.onNodeWithText("Archived chat").assertIsDisplayed()
         openProjectMenu("Research")
         compose.onNodeWithText("Move Project up").assertDoesNotExist()
         compose.onNodeWithText("Restore Project").performClick()
-        compose.waitUntil(10_000) {
-            currentList()?.projectList?.let {
-                !it.organizing && it.rows.single().archived == false
-            } == true
-        }
+        awaitOrganizingSettled { it.rows.single().archived == false }
         compose.onNodeWithText("Pinned chat").assertDoesNotExist()
         compose.onNodeWithText("Archived chat").assertIsDisplayed()
         compose.onNodeWithText("Back to Inbox").performClick()
@@ -146,8 +135,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
     @Test
     fun inboxMovesPastArchivedProjectsAndRejectionRollsBackWithListFeedback() = withKeyboard {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
+        val fixture = chatApp.fixture
         val hidden = "22222222-2222-4222-8222-222222222222"
         val second = "33333333-3333-4333-8333-333333333333"
         fixture.projects = {
@@ -179,14 +167,14 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                             "sort_updated",
                             ""","sortOrder":"a3"""",
                         )
-                    MockResponse().setResponseCode(204)
+                    httpStatusResponse(204)
                 } else {
                     check(releaseRejection.await(10, TimeUnit.SECONDS))
-                    MockResponse().setResponseCode(409)
+                    httpStatusResponse(409)
                 }
             } else null
         }
-        app.responseGate.countDown()
+        chatApp.responseGate.countDown()
         compose.waitUntil(10_000) { currentList()?.projectsPhase == ChatReadPhase.Ready }
         val research = compose.onNodeWithText("Research")
         val operations = compose.onNodeWithText("Operations")
@@ -194,11 +182,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         openProjectMenu("Research")
         compose.onNodeWithText("Move Project up").assertIsNotEnabled()
         compose.onNodeWithText("Move Project down").performClick()
-        compose.waitUntil(10_000) {
-            currentList()?.projectList?.let {
-                !it.organizing &&
-                    it.rows.map { project -> project.id } == listOf(hidden, second, CHAT_PROJECT)
-            } == true
+        awaitOrganizingSettled {
+            it.rows.map { project -> project.id } == listOf(hidden, second, CHAT_PROJECT)
         }
         research.assertIsFocused()
         assertTrue(
@@ -206,15 +191,13 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         )
         openProjectMenu("Research")
         compose.onNodeWithText("Move Project down").assertIsNotEnabled()
-        try {
+        releaseLatches(releaseRejection) {
             compose.onNodeWithText("Move Project up").performClick()
             compose.waitUntil(10_000) { writes.size == 2 }
             research.assertIsFocused()
             assertTrue(
                 research.getUnclippedBoundsInRoot().top < operations.getUnclippedBoundsInRoot().top,
             )
-        } finally {
-            releaseRejection.countDown()
         }
         compose.waitUntilExactlyOneExists(hasText("Couldn’t update the Project."), 10_000)
         research.assertIsFocused()
@@ -240,8 +223,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         assertProjectRevealedAfterMove(startAtProject = true)
 
     private fun assertProjectRevealedAfterMove(startAtProject: Boolean) = withKeyboard {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
+        val fixture = chatApp.fixture
         val operations = "33333333-3333-4333-8333-333333333333"
         fixture.projects = {
             val projects =
@@ -293,11 +275,10 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                         "sort_updated",
                         ""","sortOrder":"$sortOrder"""",
                     )
-                MockResponse().setResponseCode(204)
+                httpStatusResponse(204)
             } else null
         }
-        app.responseGate.countDown()
-        awaitListAndNames()
+        val _ = startList()
         compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true }
         compose.onNodeWithText("Operations").performSemanticsAction(SemanticsActions.Expand)
         compose.onNodeWithText("Operations chat 16").assertIsDisplayed()
@@ -309,11 +290,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         }
         openProjectMenu("Research")
         compose.onNodeWithText("Move Project down").performClick()
-        compose.waitUntil(10_000) {
-            currentList()?.projectList?.let {
-                !it.organizing && it.rows.first().id == operations
-            } == true
-        }
+        awaitOrganizingSettled { it.rows.first().id == operations }
 
         val research = compose.onNodeWithText("Research").assertIsDisplayed().assertIsFocused()
         val row = research.getUnclippedBoundsInRoot()
@@ -326,11 +303,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
         openProjectMenu("Research")
         compose.onNodeWithText("Move Project up").performClick()
-        compose.waitUntil(10_000) {
-            currentList()?.projectList?.let {
-                !it.organizing && it.rows.first().id == CHAT_PROJECT
-            } == true
-        }
+        awaitOrganizingSettled { it.rows.first().id == CHAT_PROJECT }
         val movedBack = research.assertIsDisplayed().assertIsFocused().getUnclippedBoundsInRoot()
         assertTrue(movedBack.top < (list.top + list.bottom) / 2)
         assertTrue(movedBack.top >= list.top)
@@ -338,8 +311,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
     @Test
     fun pendingArchiveKeepsThePreviousUnreadOutOfTheProjectSummary() {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
+        val fixture = chatApp.fixture
         val requested = CountDownLatch(1)
         val commit = CountDownLatch(1)
         val events = projectTail(fixture)
@@ -360,9 +332,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 jsonResponse(project(CHAT_PROJECT, "Research", "a0", archived = true))
             } else null
         }
-        try {
-            app.responseGate.countDown()
-            awaitListAndNames()
+        releaseLatches(commit) {
+            val _ = startList()
             compose.waitUntil(10_000) {
                 currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true
             }
@@ -374,8 +345,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Archive Project").performClick()
             compose.waitUntil(10_000) { requested.count == 0L }
 
-            compose.onNodeWithContentDescription("Filter").performClick()
-            compose.onNodeWithText("Archived").performClick()
+            openFilter("Archived")
             research
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -385,20 +355,22 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 .assert(
                     SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread"),
                 )
-        } finally {
-            commit.countDown()
         }
     }
 
     private fun withKeyboard(test: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            test()
-        } finally {
-            instrumentation.resetInTouchMode()
+        compose.withKeyboardInput(block = test)
+    }
+
+    private fun awaitOrganizingSettled(predicate: (ProjectListUiState) -> Boolean) {
+        compose.waitUntil(10_000) {
+            currentList()?.projectList?.let { !it.organizing && predicate(it) } == true
         }
+    }
+
+    private fun openFilter(label: String) {
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText(label).performClick()
     }
 
     private fun openProjectMenu(name: String) {

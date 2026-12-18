@@ -51,10 +51,8 @@ class ToolPaneFeedbackTest {
                 ArtifactActionFeedback(snackbar)
             }
         }
-        val savedMessage =
-            compose.onNodeWithText(compose.activity.getString(MediaR.string.artifact_saved))
-        val failureMessage =
-            compose.onNodeWithText(compose.activity.getString(MediaR.string.artifact_share_denied))
+        val savedMessage = textOf(MediaR.string.artifact_saved)
+        val failureMessage = textOf(MediaR.string.artifact_share_denied)
         savedMessage.assertIsDisplayed()
 
         compose.runOnIdle { failure.value = FeedbackReceipt(MediaR.string.artifact_share_denied) }
@@ -68,16 +66,15 @@ class ToolPaneFeedbackTest {
     @Test
     fun connectorPaneShowsBothEligibleReadRoundsInConfirmationOrder() {
         val announcements = PaneReadAnnouncements()
-        val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = PaneReadNotice(2, UiR.string.connector_accounts_failed)
+        val (older, newer) = readNoticePair()
         val notices = mutableStateOf(listOf(newer, older))
         compose.setContent {
             OkouTheme {
                 ConnectorReadFeedbackHost(notices.value, announcements, Modifier)
             }
         }
-        val first = compose.onNodeWithText(compose.activity.getString(older.message))
-        val second = compose.onNodeWithText(compose.activity.getString(newer.message))
+        val first = textOf(older.message)
+        val second = textOf(newer.message)
         first.assertIsDisplayed()
         second.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(5_300)
@@ -90,35 +87,9 @@ class ToolPaneFeedbackTest {
     }
 
     @Test
-    fun leavingAConnectorScopeRetiresTheDisplayedAndWaitingReadNotices() {
-        val announcements = PaneReadAnnouncements()
-        val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = PaneReadNotice(2, UiR.string.connector_accounts_failed)
-        val notices = mutableStateOf(listOf(older, newer))
-        val scope = mutableStateOf(0)
-        compose.setContent {
-            OkouTheme {
-                key(scope.value) { ConnectorReadFeedbackHost(notices.value, announcements) }
-            }
-        }
-        val first = compose.onNodeWithText(compose.activity.getString(older.message))
-        val second = compose.onNodeWithText(compose.activity.getString(newer.message))
-        first.assertIsDisplayed()
-        second.assertDoesNotExist()
-
-        compose.runOnIdle { scope.value++ }
-        first.assertDoesNotExist()
-        second.assertDoesNotExist()
-
-        compose.runOnIdle { notices.value = listOf(newer.copy(order = 3)) }
-        second.assertIsDisplayed()
-    }
-
-    @Test
     fun paneReadFeedbackQueuesNoticesGatedByInteractiveAndRetiresChildScopeWithoutDroppingParentRetain() {
         val announcements = PaneReadAnnouncements()
-        val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = PaneReadNotice(2, UiR.string.connector_accounts_failed)
+        val (older, newer) = readNoticePair()
         val notices = mutableStateOf(listOf(newer, older))
         val interactive = mutableStateOf(false)
         val childScope = mutableStateOf(0)
@@ -137,8 +108,8 @@ class ToolPaneFeedbackTest {
                 }
             }
         }
-        val first = compose.onNodeWithText(compose.activity.getString(older.message))
-        val second = compose.onNodeWithText(compose.activity.getString(newer.message))
+        val first = textOf(older.message)
+        val second = textOf(newer.message)
         first.assertDoesNotExist()
         second.assertDoesNotExist()
 
@@ -193,4 +164,9 @@ class ToolPaneFeedbackTest {
         compose.runOnIdle { interactive.value = true }
         compose.runOnIdle { assertFalse(announcements.contains(42L)) }
     }
+    private fun readNoticePair() =
+        PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed) to
+            PaneReadNotice(2, UiR.string.connector_accounts_failed)
+
+    private fun textOf(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
 }

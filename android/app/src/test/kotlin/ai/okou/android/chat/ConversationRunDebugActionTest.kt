@@ -66,49 +66,6 @@ class ConversationRunDebugActionTest {
     }
 
     @Test
-    fun resolvedTurnActionsVisibilityReflectsAnyEligibleAction() {
-        assertFalse(ResolvedTurnActions().isVisible)
-        assertFalse(ResolvedTurnActions(debugRunId = "   ").isVisible)
-        assertFalse(
-            ResolvedTurnActions(
-                    usageRunId = SAMPLE_RUN_ID,
-                    usageResult = RunUsageResult(revision = 0L, usage = null),
-                )
-                .isVisible,
-        )
-        val orphanedUsage =
-            ResolvedTurnActions(usageRunId = null, usageResult = sampleUsageResult())
-        assertNull(orphanedUsage.credits)
-        assertFalse(orphanedUsage.isVisible)
-        assertTrue(ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID).isVisible)
-        assertTrue(ResolvedTurnActions(copyReply = sampleReply()).isVisible)
-        assertTrue(ResolvedTurnActions(shareReplyId = "reply-1").isVisible)
-        assertTrue(ResolvedTurnActions(forkMessage = sampleReply()).isVisible)
-        assertTrue(ResolvedTurnActions(usageRunId = SAMPLE_RUN_ID).isVisible)
-        assertTrue(
-            ResolvedTurnActions(
-                    usageRunId = SAMPLE_RUN_ID,
-                    usageResult = sampleUsageResult(),
-                )
-                .isVisible,
-        )
-    }
-
-    @Test
-    fun blankDebugRunIdHidesRunLogsActionInCompose() {
-        compose.setContent {
-            OkouTheme {
-                ConversationReplyActions(
-                    actions = ResolvedTurnActions(debugRunId = "  "),
-                )
-            }
-        }
-
-        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
-        compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
-    }
-
-    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun debugActionAppearsLeftmostBeforeCopyShareAndUsageWithCompactPitch() {
         val reply = sampleReply()

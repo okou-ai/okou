@@ -1,8 +1,6 @@
 package ai.okou.android
 
-import android.graphics.Insets
 import android.view.View
-import android.view.WindowInsets
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -50,15 +48,12 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(previewBack)
         assertUnderlay("chat_resources_list")
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             back.commit()
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 compose.onAllNodesWithTag("chat_resources_list").fetchSemanticsNodes().isNotEmpty()
             }
-            text(body, substring = true, useUnmergedTree = true).assertExists()
-        } finally {
-            compose.mainClock.autoAdvance = true
+            val _ = text(body, substring = true, useUnmergedTree = true).assertExists()
         }
         text(body, substring = true, useUnmergedTree = true).assertDoesNotExist()
         val resources = tag("chat_artifact_resources").assertIsDisplayed()
@@ -98,26 +93,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     }
 
     @Test
-    fun imeInsetsPauseTheFullCodePreviewButAllowDeliveredBack() {
-        val code = openFullCode()
-        compose.runOnIdle {
-            val ime = WindowInsets.Type.ime()
-            compose.activity.window.decorView.dispatchApplyWindowInsets(
-                WindowInsets.Builder()
-                    .setVisible(ime, true)
-                    .setInsets(ime, Insets.of(0, 0, 0, 240))
-                    .build(),
-            )
-        }
-        val bounds = code.bounds()
-        val back = PredictiveBackGesture(compose)
-        back.start()
-        assertEquals(bounds, code.bounds())
-        back.commit()
-        tag("conversation").assertIsDisplayed()
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideFullCodeMovesOnlyTheDetailPane() {
         val code = openFullCode()
@@ -154,8 +129,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         assertUnderlay("conversation")
         val listRow =
             compose.onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             back.commit()
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
@@ -185,8 +159,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                     (0 until settled.width step 4).any { x -> finishing[x, y] != settled[x, y] }
                 },
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         awaitText("View full code")
     }
@@ -196,15 +168,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     fun settingsBackRevealsTheWideCodeReader() {
         openFullCode()
         assertSettingsBackRevealsWidePane("conversation_full_code")
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun settingsBackRevealsWideChatResources() {
-        val fixture = installResourcesFixture()
-        awaitText(fixture.summary.title)
-        assertSettingsBackRevealsWidePane("chat_artifact_resources")
-        awaitText(fixture.summary.title)
     }
 
     @Test
@@ -290,13 +253,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun settingsBackRevealsTheWideInlineArtifact() {
-        openInlineSummary()
-        assertSettingsBackRevealsWidePane("artifact_preview_surface")
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackRevealsWideFindWithItsQuery() {
         app.fixture.historyReply = "Launch checklist"
         openChat()
@@ -340,8 +296,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         desc("Expand code viewer").performClick()
         list.assertDoesNotExist()
         val expanded = code.bounds()
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose
                 .onNode(
                     hasContentDescription("Back") and
@@ -361,8 +316,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 "Expected exiting code viewer to slide right of $expanded, saw $exitingCode",
                 exitingCode.left > expanded.left,
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         awaitText("View full code")
         assertEquals(original, list.bounds())

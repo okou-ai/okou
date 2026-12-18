@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -49,7 +50,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -122,7 +122,7 @@ class SettingsChoiceListTest {
     }
 
     @Test
-    fun opensAtTheSelectionAndOnlySavesWhenTheFocusedChoiceIsActivated() = keyboard {
+    fun opensAtTheSelectionAndOnlySavesWhenTheFocusedChoiceIsActivated() = withTouchModeDisabled {
         val selected = mutableIntStateOf(17)
         val submissions = mutableListOf<Int>()
         show(selected) { submissions.add(it) }
@@ -133,7 +133,7 @@ class SettingsChoiceListTest {
 
         compose.runOnIdle { selected.intValue = 2 }
         option(17).assertIsDisplayed().assertIsNotSelected().assertIsFocused()
-        option(17).performKeyInput { pressKey(Key.DirectionDown) }
+        option(17).press(Key.DirectionDown)
         option(18).assertIsFocused().assertIsNotSelected()
         compose.onNodeWithText("Choose entry").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<Int>(), submissions) }
@@ -144,14 +144,14 @@ class SettingsChoiceListTest {
         option(2).assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<Int>(), submissions) }
 
-        option(18).performKeyInput { pressKey(Key.Enter) }
+        option(18).press(Key.Enter)
         compose.onNodeWithText("Choose entry").assertDoesNotExist()
         compose.onNodeWithText("Settings entry").assertIsFocused()
         compose.runOnIdle { assertEquals(listOf(18), submissions) }
     }
 
     @Test
-    fun focusesTheFirstAvailableChoiceWhenTheSavedValueIsMissing() = keyboard {
+    fun focusesTheFirstAvailableChoiceWhenTheSavedValueIsMissing() = withTouchModeDisabled {
         val submissions = mutableListOf<Int>()
         show(mutableIntStateOf(-1)) { submissions.add(it) }
         open()
@@ -160,18 +160,18 @@ class SettingsChoiceListTest {
     }
 
     @Test
-    fun retainsKeyboardFocusAcrossAdaptiveModalChanges() = keyboard {
+    fun retainsKeyboardFocusAcrossAdaptiveModalChanges() = withTouchModeDisabled {
         val submissions = mutableListOf<Int>()
         show(mutableIntStateOf(17)) { submissions.add(it) }
         open()
         compose.onNodeWithTag("compact-panel-top-app-bar").assertDoesNotExist()
-        option(17).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        option(17).assertIsFocused().press(Key.DirectionDown)
         option(18).assertIsFocused()
 
         compose.runOnIdle { windowWidth.intValue = 900 }
 
         option(18).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
-        option(18).performKeyInput { pressKey(Key.DirectionDown) }
+        option(18).press(Key.DirectionDown)
         option(19).assertIsFocused()
 
         compose.runOnIdle { windowHeight.intValue = 479 }
@@ -193,14 +193,14 @@ class SettingsChoiceListTest {
 
         option(19).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
         bar.assertDoesNotExist()
-        option(19).performKeyInput { pressKey(Key.Enter) }
+        option(19).press(Key.Enter)
         compose.onNodeWithText("Settings entry").assertIsFocused()
         compose.runOnIdle { assertEquals(listOf(19), submissions) }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h320dp")
-    fun shortTimeZonePanelRevealsTheSavedZoneAndRestoresFocusOnBack() = keyboard {
+    fun shortTimeZonePanelRevealsTheSavedZoneAndRestoresFocusOnBack() = withTouchModeDisabled {
         windowWidth.intValue = 320
         windowHeight.intValue = 320
         val zone = "Asia/Shanghai"
@@ -212,9 +212,7 @@ class SettingsChoiceListTest {
             }
         }
         val trigger = compose.onNode(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
-        trigger.performSemanticsAction(SemanticsActions.RequestFocus).performKeyInput {
-            pressKey(Key.Enter)
-        }
+        trigger.focus().press(Key.Enter)
         val bar = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
         val saved = compose.onNode(hasText("Shanghai (UTC+8)") and isSelectable())
         saved.assertIsDisplayed().assertIsSelected().assertIsFocused()
@@ -234,7 +232,7 @@ class SettingsChoiceListTest {
     }
 
     @Test
-    fun modelPickerRetainsTheFocusedOptionAcrossWindowShapes() = keyboard {
+    fun modelPickerRetainsTheFocusedOptionAcrossWindowShapes() = withTouchModeDisabled {
         val first = model("first")
         val second = model("second")
         val choices = mutableStateOf(listOf(first, second))
@@ -259,7 +257,7 @@ class SettingsChoiceListTest {
         val firstRow = compose.onNode(hasText(first.label) and isSelectable())
         val secondRow = compose.onNode(hasText(second.label) and isSelectable())
         firstRow.assertIsSelected().assertIsFocused()
-        firstRow.performKeyInput { pressKey(Key.DirectionDown) }
+        firstRow.press(Key.DirectionDown)
         secondRow.assertIsFocused().assertIsNotSelected()
 
         compose.runOnIdle { windowWidth.intValue = 900 }
@@ -277,106 +275,74 @@ class SettingsChoiceListTest {
         firstRow.assertIsFocused().assertIsSelected()
         compose.runOnIdle { assertEquals(emptyList<String?>(), submissions) }
 
-        firstRow.performKeyInput { pressKey(Key.DirectionUp) }
+        firstRow.press(Key.DirectionUp)
         val auto = compose.onNode(hasText("Okou") and isSelectable()).assertIsFocused()
-        auto.assertIsNotSelected().performKeyInput { pressKey(Key.Enter) }
+        auto.assertIsNotSelected().press(Key.Enter)
         compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
     }
 
     @Test
-    fun pickerRowDefersFallbackFocusUntilTargetArrivesInSameInputMode() = keyboard {
-        val visible = mutableStateOf(true)
-        val fallbackReady = mutableStateOf(false)
-        val awaitingFallback = mutableStateOf(true)
-        val currentMode = mutableStateOf(InputMode.Keyboard)
-        setAdaptiveContent(currentMode) {
-            val fallback = remember { FocusRequester() }
-            Column {
-                if (fallbackReady.value) {
-                    SettingsRow(
-                        "Related setting",
+    fun pickerRowDefersFallbackFocusUntilTargetArrivesInSameInputMode(): Unit =
+        withTouchModeDisabled {
+            val visible = mutableStateOf(true)
+            val fallbackReady = mutableStateOf(false)
+            val awaitingFallback = mutableStateOf(true)
+            val currentMode = mutableStateOf(InputMode.Keyboard)
+            setAdaptiveContent(currentMode) {
+                val fallback = remember { FocusRequester() }
+                Column {
+                    if (fallbackReady.value) {
+                        SettingsRow(
+                            "Related setting",
+                            leading = {},
+                            modifier = Modifier.focusRequester(fallback),
+                            onClick = {},
+                        )
+                    }
+                    SettingsPickerRow(
+                        "Settings entry",
+                        value = null,
                         leading = {},
-                        modifier = Modifier.focusRequester(fallback),
-                        onClick = {},
-                    )
+                        visible = visible.value,
+                        fallbackFocus = fallback.takeIf { fallbackReady.value },
+                        awaitFallbackFocus = awaitingFallback.value,
+                    ) {}
                 }
-                SettingsPickerRow(
-                    "Settings entry",
-                    value = null,
-                    leading = {},
-                    visible = visible.value,
-                    fallbackFocus = fallback.takeIf { fallbackReady.value },
-                    awaitFallbackFocus = awaitingFallback.value,
-                ) {}
             }
-        }
 
-        compose.onNodeWithText("Settings entry").performSemanticsAction(
-            SemanticsActions.RequestFocus,
-        ) {
-            assertTrue(it())
-        }
-        compose.onNodeWithText("Settings entry").assertIsFocused()
+            compose.onNodeWithText("Settings entry").focus(assertSuccess = true).assertIsFocused()
 
-        compose.runOnIdle { visible.value = false }
-        compose.onNodeWithText("Settings entry").assertDoesNotExist()
-        compose.onNodeWithText("Related setting").assertDoesNotExist()
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithText("Settings entry").assertDoesNotExist()
+            compose.onNodeWithText("Related setting").assertDoesNotExist()
 
-        compose.runOnIdle {
-            fallbackReady.value = true
-            awaitingFallback.value = false
-        }
-        compose.onNodeWithText("Related setting").assertIsFocused()
+            compose.runOnIdle {
+                fallbackReady.value = true
+                awaitingFallback.value = false
+            }
+            compose.onNodeWithText("Related setting").assertIsFocused()
 
-        compose.runOnIdle {
-            fallbackReady.value = false
-            awaitingFallback.value = true
-            visible.value = true
-        }
-        compose.onNodeWithText("Settings entry").performSemanticsAction(
-            SemanticsActions.RequestFocus,
-        ) {
-            assertTrue(it())
-        }
-        compose.onNodeWithText("Settings entry").assertIsFocused()
+            compose.runOnIdle {
+                fallbackReady.value = false
+                awaitingFallback.value = true
+                visible.value = true
+            }
+            compose.onNodeWithText("Settings entry").focus(assertSuccess = true).assertIsFocused()
 
-        compose.runOnIdle { visible.value = false }
-        compose.runOnIdle { currentMode.value = InputMode.Touch }
-        compose.runOnIdle {
-            currentMode.value = InputMode.Keyboard
-            fallbackReady.value = true
-            awaitingFallback.value = false
+            compose.runOnIdle { visible.value = false }
+            compose.runOnIdle { currentMode.value = InputMode.Touch }
+            compose.runOnIdle {
+                currentMode.value = InputMode.Keyboard
+                fallbackReady.value = true
+                awaitingFallback.value = false
+            }
+            compose.onNodeWithText("Related setting").assertIsDisplayed().assertIsNotFocused()
         }
-        compose.onNodeWithText("Related setting").assertIsDisplayed().assertIsNotFocused()
-    }
 
     @Test
-    fun disabledSettingsTriggerClosesWithoutReopeningWhenReenabled() = keyboard {
+    fun disabledSettingsTriggerClosesWithoutReopeningWhenReenabled(): Unit = withTouchModeDisabled {
         val enabled = mutableStateOf(true)
-        setAdaptiveContent {
-            SettingsPickerRow(
-                "Settings entry",
-                value = "Option 0",
-                leading = {},
-                enabled = enabled.value,
-            ) { dismiss ->
-                SettingsChoiceSheet(
-                    "Choose entry",
-                    dismiss,
-                    listOf(0, 1),
-                    0,
-                    Int::toString,
-                ) { option, position ->
-                    SettingsChoiceRow(
-                        "Option $option",
-                        option == 0,
-                        enabled = true,
-                        onClick = dismiss,
-                        modifier = position,
-                    )
-                }
-            }
-        }
+        show(value = "Option 0", enabled = { enabled.value }, options = listOf(0, 1))
 
         open()
         compose.onNodeWithText("Choose entry").assertIsDisplayed()
@@ -392,12 +358,18 @@ class SettingsChoiceListTest {
     private fun model(id: String) =
         DefaultModelChoice(id, "Model $id", canSelect = true, emptyList(), null, null)
 
-    private fun show(selected: IntState, onSelect: (Int) -> Unit) = setAdaptiveContent {
-        SettingsPickerRow("Settings entry", null, leading = {}) { dismiss ->
+    private fun show(
+        selected: IntState = mutableIntStateOf(0),
+        value: String? = null,
+        enabled: () -> Boolean = { true },
+        options: List<Int> = (0..23).toList(),
+        onSelect: (Int) -> Unit = {},
+    ) = setAdaptiveContent {
+        SettingsPickerRow("Settings entry", value, leading = {}, enabled = enabled()) { dismiss ->
             SettingsChoiceSheet(
                 "Choose entry",
                 dismiss,
-                (0..23).toList(),
+                options,
                 selected.intValue,
                 Int::toString,
             ) { option, position ->
@@ -448,22 +420,16 @@ class SettingsChoiceListTest {
         }
     }
 
-    private fun open() {
-        compose
-            .onNodeWithText("Settings entry")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
-            .performKeyInput { pressKey(Key.Enter) }
-    }
+    private fun open() = compose.onNodeWithText("Settings entry").focus().press(Key.Enter)
 
     private fun option(index: Int) = compose.onNode(hasText("Option $index") and isSelectable())
 
-    private fun keyboard(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+    private fun SemanticsNodeInteraction.focus(assertSuccess: Boolean = false) =
+        if (assertSuccess)
+            performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        else performSemanticsAction(SemanticsActions.RequestFocus)
+
+    private fun SemanticsNodeInteraction.press(key: Key) {
+        performKeyInput { pressKey(key) }
     }
 }

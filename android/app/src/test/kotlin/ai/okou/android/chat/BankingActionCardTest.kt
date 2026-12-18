@@ -7,6 +7,8 @@ import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
 import ai.okou.android.api.generated.SaveBankingGrantRequest
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
+import ai.okou.android.withTouchModeDisabled
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +52,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -77,13 +78,12 @@ import org.robolectric.annotation.Config
 class BankingAccountRefreshTest : BankingActionCardFixture() {
 
     @Test
-    fun liveAccountReorderingKeepsKeyboardFocusWithTheAccountIdentity() = withNonTouchMode {
+    fun liveAccountReorderingKeepsKeyboardFocusWithTheAccountIdentity() = withTouchModeDisabled {
         withBankingSession { api, store ->
             api.addSecondAccount("Second checking")
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes)
-            waitForText("Select accounts")
-            compose.onNodeWithText("Select accounts").performClick()
+            openSelectAccounts()
             compose.waitForIdle()
             requestFocus("Second checking")
             api.status =
@@ -95,14 +95,10 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
                 )
             emitChange(changes)
             compose.waitUntil(5_000) {
-                compose.onNodeWithText("Second checking").fetchSemanticsNode().boundsInRoot.top <
-                    compose
-                        .onNodeWithText("Business checking")
-                        .fetchSemanticsNode()
-                        .boundsInRoot
-                        .top
+                text("Second checking").fetchSemanticsNode().boundsInRoot.top <
+                    text("Business checking").fetchSemanticsNode().boundsInRoot.top
             }
-            compose.onNodeWithText("Second checking").assertIsFocused()
+            text("Second checking").assertIsFocused()
         }
     }
 
@@ -111,10 +107,9 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         withBankingSession({ it.status = bankingStatusFixture(granted = true) }) { api, store ->
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes)
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Revoke").assertIsDisplayed().performClick()
-            compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            openManage()
+            text("Revoke").assertIsDisplayed().performClick()
+            text("Revoke banking access?").assertIsDisplayed()
             api.status =
                 api.status.copy(
                     grant =
@@ -122,18 +117,18 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
                 )
             emitChange(changes)
             waitForText("Access expired")
-            compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+            text("Revoke banking access?").assertDoesNotExist()
             api.status = api.status.copy(session = bankingStatusFixture(pending = true).session)
             emitChange(changes)
             waitForText("Waiting for bank connection…")
             api.status = api.status.copy(session = null)
             emitChange(changes)
             waitForText("Access expired")
-            compose.onNodeWithText("Allow access").assertIsNotEnabled()
-            compose.onNodeWithText("Business checking").assertIsOff().performClick()
-            compose.onNodeWithText("Allow access").performClick()
+            text("Allow access").assertIsNotEnabled()
+            text("Business checking").assertIsOff().performClick()
+            clickText("Allow access")
             waitForText("Accounts with access: 1")
-            compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+            text("Revoke banking access?").assertDoesNotExist()
         }
 
     private class GrantClock : Clock {
@@ -165,19 +160,16 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         val clock = GrantClock()
         withBankingSession({ it.status = clock.checkingGrant() }) { api, store ->
             render(api, store, clock = clock)
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Change").assertIsEnabled().performSemanticsAction(
-                SemanticsActions.OnClick,
-            ) {
+            openManage()
+            text("Change").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) {
                 clock.reachDeadline()
                 assertTrue(it())
             }
             waitForText("Access expired")
-            compose.onNodeWithText("Business checking").assertIsOff()
-            compose.onNodeWithText("Allow access").assertIsNotEnabled()
-            compose.onNodeWithText("Savings").assertIsOff().performClick()
-            compose.onNodeWithText("Allow access").performClick()
+            text("Business checking").assertIsOff()
+            text("Allow access").assertIsNotEnabled()
+            text("Savings").assertIsOff().performClick()
+            clickText("Allow access")
             waitForText("Change")
             assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
             assertTrue(api.composer.inputs.isEmpty())
@@ -194,10 +186,9 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         }) { api, store ->
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes, clock = clock)
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Revoke").performClick()
-            compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            openManage()
+            clickText("Revoke")
+            text("Revoke banking access?").assertIsDisplayed()
             // The server has replaced the grant. Confirm at the deadline.
             val newer = grant.copy(purpose = "Review tax records")
             api.status = initial.copy(grant = newer)
@@ -208,10 +199,10 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
                 assertTrue(it())
             }
             waitForText("Access expired")
-            compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
-            compose.onNodeWithText("Continue").assertDoesNotExist()
-            compose.onNodeWithText("Allow access").assertIsNotEnabled()
-            compose.onNodeWithText("Business checking").assertIsOff()
+            text("Revoke banking access?").assertDoesNotExist()
+            text("Continue").assertDoesNotExist()
+            text("Allow access").assertIsNotEnabled()
+            text("Business checking").assertIsOff()
             assertEquals(newer, api.status.grant)
             assertTrue(api.requests.none { it.method == "POST" })
         }
@@ -222,18 +213,17 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         withBankingSession({ it.status = bankingStatusFixture(granted = true) }) { api, store ->
             val showOverlay = mutableStateOf(true)
             render(api, store, showOverlay = { showOverlay.value })
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Revoke").assertIsDisplayed().performClick()
-            compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            openManage()
+            text("Revoke").assertIsDisplayed().performClick()
+            text("Revoke banking access?").assertIsDisplayed()
 
             // Recreate the overlay host against the same ViewModelStore.
             compose.runOnIdle { showOverlay.value = false }
             compose.waitForIdle()
-            compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+            text("Revoke banking access?").assertDoesNotExist()
             compose.runOnIdle { showOverlay.value = true }
             compose.waitForIdle()
-            compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            text("Revoke banking access?").assertIsDisplayed()
 
             compose.onAllNodesWithText("Revoke").onLast().performClick()
             waitForText("Allow access")
@@ -241,70 +231,78 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         }
 
     @Test
-    fun connectBankIsolatesPendingFocusAndSwapToTriggeringCard() =
-        withNonTouchMode(recreate = true) {
-            val connectEntered = CountDownLatch(1)
-            val releaseConnect = CountDownLatch(1)
-            withBankingSession({ api ->
-                api.status = bankingStatusFixture(connected = false)
-                api.beforeWrite = {
-                    connectEntered.countDown()
-                    assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
-                }
-            }) { api, store ->
-                try {
-                    renderActionCards(api, store) { cards ->
-                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                            Column {
-                                BankingActionCard(
-                                    bankingBlock,
-                                    "message-1",
-                                    Modifier.testTag("banking-card-1"),
-                                )
-                                BankingActionCard(
-                                    bankingBlock,
-                                    "message-2",
-                                    Modifier.testTag("banking-card-2"),
-                                )
-                            }
-                        }
+    fun connectBankIsolatesPendingFocusAndSwapToTriggeringCard() = compose.withKeyboardInput {
+        withHeldWriteSession({ it.status = bankingStatusFixture(connected = false) }) {
+            api,
+            store,
+            gate ->
+            renderActionCards(api, store) { cards ->
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    Column {
+                        BankingActionCard(
+                            bankingBlock,
+                            "message-1",
+                            Modifier.testTag("banking-card-1"),
+                        )
+                        BankingActionCard(
+                            bankingBlock,
+                            "message-2",
+                            Modifier.testTag("banking-card-2"),
+                        )
                     }
-                    val inCard1 = hasAnyAncestor(hasTestTag("banking-card-1"))
-                    val inCard2 = hasAnyAncestor(hasTestTag("banking-card-2"))
-                    val card1Connect = hasText("Connect bank") and hasClickAction() and inCard1
-                    val card2Connect = hasText("Connect bank") and hasClickAction() and inCard2
-                    compose.waitUntilAtLeastOneExists(card1Connect, 5_000)
-                    compose.waitUntilAtLeastOneExists(card2Connect, 5_000)
-
-                    compose.onNode(card1Connect).performSemanticsAction(
-                        SemanticsActions.RequestFocus,
-                    ) {
-                        assertTrue(it())
-                    }
-                    compose.onNode(card1Connect).assertIsFocused().performClick()
-                    assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
-
-                    val card1Connecting =
-                        hasText("Starting bank connection…") and hasClickAction() and inCard1
-                    compose.waitUntilAtLeastOneExists(card1Connecting, 5_000)
-                    compose.onNode(card1Connecting).assertIsNotEnabled().assertIsFocused()
-                    assertEquals(
-                        1,
-                        compose
-                            .onAllNodes(hasText("Starting bank connection…") and inCard1)
-                            .fetchSemanticsNodes()
-                            .size,
-                    )
-                    compose.onNode(card2Connect).assertIsNotEnabled().assert(isNotFocusable())
-                } finally {
-                    releaseConnect.countDown()
                 }
             }
+            val inCard1 = hasAnyAncestor(hasTestTag("banking-card-1"))
+            val inCard2 = hasAnyAncestor(hasTestTag("banking-card-2"))
+            val card1Connect = hasText("Connect bank") and hasClickAction() and inCard1
+            val card2Connect = hasText("Connect bank") and hasClickAction() and inCard2
+            compose.waitUntilAtLeastOneExists(card1Connect, 5_000)
+            compose.waitUntilAtLeastOneExists(card2Connect, 5_000)
+
+            requestFocus(card1Connect)
+            compose.onNode(card1Connect).performClick()
+            gate.awaitEntered()
+
+            val card1Connecting =
+                hasText("Starting bank connection…") and hasClickAction() and inCard1
+            compose.waitUntilAtLeastOneExists(card1Connecting, 5_000)
+            compose.onNode(card1Connecting).assertIsNotEnabled().assertIsFocused()
+            assertEquals(
+                1,
+                compose
+                    .onAllNodes(hasText("Starting bank connection…") and inCard1)
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+            compose.onNode(card2Connect).assertIsNotEnabled().assert(isNotFocusable())
         }
+    }
 }
 
 abstract class BankingActionCardFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    internal val inSheet: SemanticsMatcher = hasAnyAncestor(isDialog())
+
+    internal class LatchGate(private val timeoutSeconds: Long = 5) {
+        private val entered = CountDownLatch(1)
+        private val release = CountDownLatch(1)
+
+        fun block() {
+            entered.countDown()
+            assertTrue(release.await(timeoutSeconds, TimeUnit.SECONDS))
+        }
+
+        fun awaitEntered() {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+        }
+
+        fun isEntered(): Boolean = entered.count == 0L
+
+        fun release() {
+            release.countDown()
+        }
+    }
 
     internal fun withBankingSession(
         configure: (BankingApiFixture) -> Unit = {},
@@ -321,16 +319,34 @@ abstract class BankingActionCardFixture {
         }
     }
 
-    internal fun withNonTouchMode(recreate: Boolean = false, block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            if (recreate) compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
+    internal fun withHeldSession(
+        timeoutSeconds: Long = 5,
+        configure: (BankingApiFixture, LatchGate) -> Unit,
+        block: (BankingApiFixture, ViewModelStore, LatchGate) -> Unit,
+    ) {
+        val gate = LatchGate(timeoutSeconds)
+        withBankingSession({ api -> configure(api, gate) }) { api, store ->
+            try {
+                block(api, store, gate)
+            } finally {
+                gate.release()
+            }
         }
     }
+
+    internal fun withHeldWriteSession(
+        configure: (BankingApiFixture) -> Unit = {},
+        timeoutSeconds: Long = 5,
+        block: (BankingApiFixture, ViewModelStore, LatchGate) -> Unit,
+    ) =
+        withHeldSession(
+            timeoutSeconds,
+            { api, gate ->
+                configure(api)
+                api.beforeWrite = gate::block
+            },
+            block,
+        )
 
     internal fun renderActionCards(
         api: BankingApiFixture,
@@ -394,6 +410,33 @@ abstract class BankingActionCardFixture {
         }
     }
 
+    internal fun text(label: String) = compose.onNodeWithText(label)
+
+    internal fun clickText(label: String) {
+        text(label).performClick()
+    }
+
+    internal fun openManage() {
+        waitForText("Manage")
+        clickText("Manage")
+    }
+
+    internal fun openSelectAccounts() {
+        waitForText("Select accounts")
+        clickText("Select accounts")
+    }
+
+    internal fun confirmRevoke() {
+        clickText("Revoke")
+        compose.onAllNodesWithText("Revoke").onLast().performClick()
+    }
+
+    internal fun reopenActivity(beforeResume: () -> Unit) {
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        beforeResume()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
     internal fun waitForText(text: String) {
         compose.waitUntilAtLeastOneExists(hasText(text), 5_000)
     }
@@ -408,12 +451,14 @@ abstract class BankingActionCardFixture {
         compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
     }
 
-    internal fun requestFocus(text: String) {
-        compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.RequestFocus) {
+    internal fun requestFocus(matcher: SemanticsMatcher) {
+        compose.onNode(matcher).performSemanticsAction(SemanticsActions.RequestFocus) {
             assertTrue(it())
         }
-        compose.onNodeWithText(text).assertIsFocused()
+        compose.onNode(matcher).assertIsFocused()
     }
+
+    internal fun requestFocus(text: String) = requestFocus(hasText(text))
 
     internal fun BankingApiFixture.addSecondAccount(name: String) {
         val connection = status.connection!!
@@ -436,10 +481,10 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val unavailable = AtomicInteger()
             render(api, store) { unavailable.incrementAndGet() }
             waitForText("Connect bank")
-            compose.onNodeWithText("Connect bank").performClick()
+            clickText("Connect bank")
             waitForText("Waiting for bank connection…")
-            compose.onNodeWithText("Connect bank").assertIsEnabled()
-            compose.onNodeWithText("Select accounts").assertDoesNotExist()
+            text("Connect bank").assertIsEnabled()
+            text("Select accounts").assertDoesNotExist()
             assertEquals(
                 "https://connect.finicity.com/fixture",
                 shadowOf(compose.activity).nextStartedActivity.dataString,
@@ -453,114 +498,82 @@ class BankingActionCardTest : BankingActionCardFixture() {
             assertTrue(connectBody.contains("\"connect\""))
             assertFalse(connectBody.contains("institutionLoginId"))
             assertNull(shadowOf(compose.activity).nextStartedActivity)
-            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            api.readStatus = 400
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            reopenActivity { api.readStatus = 400 }
             waitForText("Couldn’t load banking access.")
-            compose.onNodeWithText("Connect bank").assertIsEnabled()
+            text("Connect bank").assertIsEnabled()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
             api.readStatus = 200
             api.connectUrl = "https://credential@connect.finicity.com/fixture"
-            compose.onNodeWithText("Connect bank").performClick()
+            clickText("Connect bank")
             waitForText("Couldn’t start bank connection. Try again.")
             assertEquals(1, unavailable.get())
             assertNull(shadowOf(compose.activity).nextStartedActivity)
         }
 
     @Test
-    fun pendingBankReadLeavesTheNativeCardVisible() {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.beforeRead = {
-                entered.countDown()
-                assertTrue(release.await(10, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            try {
-                render(api, store)
-                compose.waitUntil(5_000) { entered.count == 0L }
-                compose.onNodeWithTag("banking-action-card").assertIsDisplayed()
-                compose.onNodeWithText("Personal banking access").assertIsDisplayed()
-                compose.onNodeWithText(BANK_REASON).assertIsDisplayed()
-                release.countDown()
-                waitForText("Select accounts")
-                compose.onNodeWithText("Select accounts").assertIsEnabled()
-            } finally {
-                release.countDown()
-            }
+    fun pendingBankReadLeavesTheNativeCardVisible() =
+        withHeldSession(10, { api, gate -> api.beforeRead = gate::block }) { api, store, gate ->
+            render(api, store)
+            compose.waitUntil(5_000) { gate.isEntered() }
+            compose.onNodeWithTag("banking-action-card").assertIsDisplayed()
+            text("Personal banking access").assertIsDisplayed()
+            text(BANK_REASON).assertIsDisplayed()
+            gate.release()
+            waitForText("Select accounts")
+            text("Select accounts").assertIsEnabled()
         }
-    }
 
     @Test
-    fun accountSelectionDurationAndExplicitContinueUseTheRealTransport() {
-        val enteredSave = CountDownLatch(1)
-        val releaseSave = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.beforeWrite = {
-                enteredSave.countDown()
-                assertTrue(releaseSave.await(10, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            try {
-                val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-                val visible = mutableStateOf(true)
-                render(api, store, changes, showCard = { visible.value })
-                waitForText("Select accounts")
-                compose.onNodeWithText("Select accounts").performClick()
-                compose.onNodeWithText("Business checking").assertIsOff()
-                compose.onNodeWithText("7 days").performClick()
-                compose.onNodeWithText("24 hours").performClick()
-                compose.runOnIdle { visible.value = false }
-                compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
-                api.addSecondAccount("Savings")
-                emitChange(changes)
-                waitForText("Savings")
-                compose.onNodeWithText("Savings").assertIsOff()
-                compose.onNodeWithText("Allow access").assertIsNotEnabled()
-                compose.onNodeWithText("Business checking").assertIsOff().performClick()
-                compose.onNodeWithText("Savings").performClick()
-                compose.onNodeWithText("Savings").assertIsOn()
-                clickBeforeNextFrame("Savings", "Allow access")
-                compose.waitUntil(5_000) { enteredSave.count == 0L }
-                compose.onNodeWithText("Saving…").assertIsNotEnabled()
-                compose.onNodeWithText("Cancel").assertIsNotEnabled()
-                releaseSave.countDown()
-                assertEquals(
-                    SaveBankingGrantRequest(
-                        listOf(BANK_ACCOUNT),
-                        SaveBankingGrantRequestDuration.VALUE_24H,
-                        BANK_REASON,
-                    ),
-                    api.savedGrant(),
-                )
-                waitForText("Accounts with access: 1")
-                assertTrue(api.composer.inputs.isEmpty())
-                waitForText("Continue")
-                compose
-                    .onAllNodesWithText("Continue")
-                    .onLast()
-                    .assertIsEnabled()
-                    .assertIsDisplayed()
-                    .performClick()
-                compose.waitForIdle()
-                waitForText("Follow-up sent")
-                assertTrue(compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isEmpty())
-                assertEquals(1, api.composer.inputs.size)
-            } finally {
-                releaseSave.countDown()
-            }
+    fun accountSelectionDurationAndExplicitContinueUseTheRealTransport() =
+        withHeldWriteSession(timeoutSeconds = 10) { api, store, gate ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val visible = mutableStateOf(true)
+            render(api, store, changes, showCard = { visible.value })
+            openSelectAccounts()
+            text("Business checking").assertIsOff()
+            clickText("7 days")
+            clickText("24 hours")
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
+            api.addSecondAccount("Savings")
+            emitChange(changes)
+            waitForText("Savings")
+            text("Savings").assertIsOff()
+            text("Allow access").assertIsNotEnabled()
+            text("Business checking").assertIsOff().performClick()
+            clickText("Savings")
+            text("Savings").assertIsOn()
+            clickBeforeNextFrame("Savings", "Allow access")
+            compose.waitUntil(5_000) { gate.isEntered() }
+            text("Saving…").assertIsNotEnabled()
+            text("Cancel").assertIsNotEnabled()
+            gate.release()
+            assertEquals(
+                SaveBankingGrantRequest(
+                    listOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_24H,
+                    BANK_REASON,
+                ),
+                api.savedGrant(),
+            )
+            waitForText("Accounts with access: 1")
+            assertTrue(api.composer.inputs.isEmpty())
+            waitForText("Continue")
+            compose
+                .onAllNodesWithText("Continue")
+                .onLast()
+                .assertIsEnabled()
+                .assertIsDisplayed()
+                .performClick()
+            compose.waitForIdle()
+            waitForText("Follow-up sent")
+            assertTrue(compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isEmpty())
+            assertEquals(1, api.composer.inputs.size)
         }
-    }
 
     private fun clickBeforeNextFrame(vararg labels: String) {
         val clicks = labels.map { label ->
-            val node =
-                compose
-                    .onNodeWithText(label)
-                    .assertIsDisplayed()
-                    .assertIsEnabled()
-                    .fetchSemanticsNode()
+            val node = text(label).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
             checkNotNull(node.config[SemanticsActions.OnClick].action)
         }
         compose.runOnIdle { clicks.forEach { assertTrue(it()) } }
@@ -577,19 +590,18 @@ class BankingActionCardTest : BankingActionCardFixture() {
             api.status = initial.copy(grant = grant)
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes)
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Change").performClick()
-            compose.onNodeWithText("Business checking").assertIsOn()
-            compose.onNodeWithText("7 days").performClick()
-            compose.onNodeWithText("1 hour").performClick()
+            openManage()
+            clickText("Change")
+            text("Business checking").assertIsOn()
+            clickText("7 days")
+            clickText("1 hour")
 
             val repaired =
                 bankingStatusFixture().connection!!.copy(accounts = listOf(checking, savings))
             api.status = initial.copy(connection = repaired, grant = grant)
             emitChange(changes)
             waitForText("Savings")
-            compose.onNodeWithText("Savings").assertIsOff().performClick()
+            text("Savings").assertIsOff().performClick()
             api.status =
                 initial.copy(
                     connection = repaired.copy(accounts = listOf(savings)),
@@ -597,14 +609,14 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 )
             emitChange(changes)
             compose.waitUntilDoesNotExist(hasText("Business checking"), 5_000)
-            compose.onNodeWithText("Savings").assertIsOn()
+            text("Savings").assertIsOn()
 
             api.status = initial.copy(connection = repaired, grant = grant)
             emitChange(changes)
             waitForText("Business checking")
-            compose.onNodeWithText("Business checking").assertIsOff()
-            compose.onNodeWithText("Savings").assertIsOn()
-            compose.onNodeWithText("Allow access").performClick()
+            text("Business checking").assertIsOff()
+            text("Savings").assertIsOn()
+            clickText("Allow access")
             waitForText("Change")
             assertEquals(
                 SaveBankingGrantRequest(
@@ -628,23 +640,23 @@ class BankingActionCardTest : BankingActionCardFixture() {
             compose
                 .onNodeWithText("Bank connection needs repair.", useUnmergedTree = true)
                 .assertTextColor(colors.error)
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Other Bank").assertIsDisplayed()
-            compose.onNodeWithText("Change").performClick()
-            compose.onNodeWithText("Business checking").assertIsOn()
-            compose.onNodeWithText("Revoke").performClick()
+            clickText("Manage")
+            text("Other Bank").assertIsDisplayed()
+            clickText("Change")
+            text("Business checking").assertIsOn()
+            clickText("Revoke")
             compose.waitForIdle()
-            compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+            text("Revoke banking access?").assertIsDisplayed()
             assertTrue(api.requests.none { it.path?.endsWith("/revoke") == true })
             compose.onAllNodesWithText("Revoke").onLast().performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Revoke").fetchSemanticsNodes().isEmpty() &&
-                    compose.onNodeWithText("Allow access").isDisplayed()
+                    text("Allow access").isDisplayed()
             }
             assertEquals(BankingWorkspaceStatusGrantStatus.REVOKED, api.status.grant?.status)
-            compose.onNodeWithText("Business checking").assertIsDisplayed().assertIsOff()
-            compose.onNodeWithText("Allow access").assertIsNotEnabled()
-            compose.onNodeWithText("Savings").assertDoesNotExist()
+            text("Business checking").assertIsDisplayed().assertIsOff()
+            text("Allow access").assertIsNotEnabled()
+            text("Savings").assertDoesNotExist()
 
             val repaired = api.status.connection!!.accounts.map { it.copy(repairRequired = false) }
             api.status =
@@ -653,8 +665,8 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 )
             emitChange(changes)
             waitForText("Savings")
-            compose.onNodeWithText("Savings").assertIsOff().performClick()
-            compose.onNodeWithText("Allow access").performClick()
+            text("Savings").assertIsOff().performClick()
+            clickText("Allow access")
             waitForText("Change")
             assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
             assertTrue(api.composer.inputs.isEmpty())
@@ -669,26 +681,24 @@ class BankingActionCardTest : BankingActionCardFixture() {
             compose
                 .onNodeWithText("Couldn’t load banking access.", useUnmergedTree = true)
                 .assertTextColor(colors.onSurfaceVariant)
-            compose.onNodeWithText("Try again").assertDoesNotExist()
-            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            api.readStatus = 403
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            text("Try again").assertDoesNotExist()
+            reopenActivity { api.readStatus = 403 }
             waitForText("Action unavailable")
             compose.onNodeWithTag("conversation_unavailable_action_card").assertIsDisplayed()
         }
 
     @Test
     fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() =
-        withNonTouchMode(recreate = true) {
+        compose.withKeyboardInput {
             withBankingSession { api, store ->
                 render(api, store)
                 waitForText("Select accounts")
                 requestFocus("Select accounts")
-                compose.onNodeWithText("Select accounts").performKeyInput { pressKey(Key.Enter) }
+                text("Select accounts").performKeyInput { pressKey(Key.Enter) }
                 waitForText("Allow access")
-                compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+                text("Cancel").performSemanticsAction(SemanticsActions.OnClick)
                 waitForTextCount("Allow access", 0)
-                compose.onNodeWithText("Select accounts").assertIsFocused()
+                text("Select accounts").assertIsFocused()
             }
         }
 
@@ -700,24 +710,23 @@ class BankingActionCardTest : BankingActionCardFixture() {
         }) { api, store ->
             val activeCount = hasText("Accounts with access: 1")
             val expires = hasText("Expires ", substring = true)
-            val inSheet = hasAnyAncestor(isDialog())
             render(api, store)
             waitForText("Select accounts")
             compose.onNode(activeCount).assertDoesNotExist()
             compose.onNode(expires).assertDoesNotExist()
-            compose.onNodeWithText("Select accounts").performClick()
-            compose.onNodeWithText("Allow access").assertIsNotEnabled()
-            compose.onNodeWithText("Business checking").assertIsOff().performClick()
+            clickText("Select accounts")
+            text("Allow access").assertIsNotEnabled()
+            text("Business checking").assertIsOff().performClick()
             compose.onNode(activeCount and inSheet).assertDoesNotExist()
             compose.onNode(expires and inSheet).assertDoesNotExist()
 
-            compose.onNodeWithText("Allow access").performClick()
+            clickText("Allow access")
             compose.waitUntilAtLeastOneExists(hasText("Continue") and inSheet, 5_000)
             val polite =
                 SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
             compose.onNode(activeCount and inSheet).assertIsDisplayed().assert(polite)
             compose.onNode(expires and inSheet).assertIsDisplayed().assert(polite)
-            compose.onNodeWithText("Cancel").performClick()
+            clickText("Cancel")
             compose.onNode(activeCount).assertIsDisplayed().assert(polite)
             compose.onNode(expires).assertIsDisplayed().assert(polite)
         }
@@ -737,11 +746,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
         }) { api, store ->
             render(api, store)
             waitForText("Continue")
-            compose.onNodeWithText("Accounts with access: 1").assertIsDisplayed()
-            compose.onNodeWithText("Continue").performClick()
+            text("Accounts with access: 1").assertIsDisplayed()
+            clickText("Continue")
             waitForText("Follow-up sent")
-            compose.onNodeWithText("Manage").assertIsDisplayed()
-            compose.onNodeWithText("Select accounts").assertDoesNotExist()
+            text("Manage").assertIsDisplayed()
+            text("Select accounts").assertDoesNotExist()
         }
 
     @Test
@@ -754,11 +763,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             render(api, store, history = history)
             waitForText("Continue")
-            compose.onNodeWithText("Continue").performClick()
+            clickText("Continue")
             waitForText("Couldn’t send the follow-up.")
-            compose.onNodeWithText("Continue").assertIsEnabled()
-            compose.onNodeWithText("Check status").assertDoesNotExist()
-            compose.onNodeWithText("Manage").performClick()
+            text("Continue").assertIsEnabled()
+            text("Check status").assertDoesNotExist()
+            clickText("Manage")
             waitForText("Revoke")
             compose.runOnIdle {
                 history.value =
@@ -769,9 +778,9 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     )
             }
             waitForTextCount("Follow-up rejected", 2)
-            compose.onNodeWithText("Check status").assertDoesNotExist()
-            compose.onNodeWithText("Continue").assertDoesNotExist()
-            compose.onNodeWithText("Revoke").assertIsEnabled()
+            text("Check status").assertDoesNotExist()
+            text("Continue").assertDoesNotExist()
+            text("Revoke").assertIsEnabled()
             assertEquals(1, api.composer.requests.count { it.method == "POST" })
             assertTrue(api.requests.all { it.method == "GET" })
         }
@@ -782,25 +791,23 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val originalHandler = api.composer.chats.commandResponse
             api.failFollowupWithUnavailable()
             render(api, store)
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
+            openManage()
             waitForText("Revoke")
             api.mutationStatus = 400
-            compose.onNodeWithText("Revoke").performClick()
-            compose.onAllNodesWithText("Revoke").onLast().performClick()
+            confirmRevoke()
             waitForText("Couldn’t revoke banking access. Try again.")
             waitForTextCount("Continue", 2)
-            compose.onNodeWithText("Allow access").assertDoesNotExist()
-            compose.onNodeWithText("Change").assertIsDisplayed()
+            text("Allow access").assertDoesNotExist()
+            text("Change").assertIsDisplayed()
 
             compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
             waitForText("Couldn’t send the follow-up.")
-            compose.onNodeWithText("Check status").assertDoesNotExist()
+            text("Check status").assertDoesNotExist()
             waitForTextCount("Continue", 2)
             api.composer.chats.commandResponse = originalHandler
             compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
             waitForTextCount("Follow-up sent", 2)
-            compose.onNodeWithText("Continue").assertDoesNotExist()
+            text("Continue").assertDoesNotExist()
         }
 
     @Test
@@ -812,16 +819,15 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes)
             waitForText("Continue")
-            compose.onNodeWithText("Continue").performClick()
+            clickText("Continue")
             waitForText("Couldn’t send the follow-up.")
-            compose.onNodeWithText("Manage").performClick()
+            clickText("Manage")
             waitForText("Revoke")
 
             api.mutationStatus = 400
-            compose.onNodeWithText("Revoke").performClick()
-            compose.onAllNodesWithText("Revoke").onLast().performClick()
+            confirmRevoke()
             waitForTextCount("Couldn’t revoke banking access. Try again.", 2)
-            compose.onNodeWithText("Couldn’t send the follow-up.").assertDoesNotExist()
+            text("Couldn’t send the follow-up.").assertDoesNotExist()
 
             compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
             waitForTextCount("Couldn’t send the follow-up.", 2)
@@ -833,33 +839,30 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 )
             emitChange(changes)
             waitForTextCount("Access expired", 2)
-            compose.onNodeWithText("Couldn’t send the follow-up.").assertDoesNotExist()
+            text("Couldn’t send the follow-up.").assertDoesNotExist()
 
             api.mutationStatus = 200
-            compose.onNodeWithText("Business checking").assertIsOff().performClick()
-            compose.onNodeWithText("Allow access").performClick()
+            text("Business checking").assertIsOff().performClick()
+            clickText("Allow access")
             waitForTextCount("Continue", 2)
-            compose.onNodeWithText("Couldn’t send the follow-up.").assertDoesNotExist()
-            compose.onNodeWithText("Access expired").assertDoesNotExist()
+            text("Couldn’t send the follow-up.").assertDoesNotExist()
+            text("Access expired").assertDoesNotExist()
         }
 
     @Test
     fun disablingBankingClosesOpenReviewSheetWithoutReopeningOnRecovery() =
         withBankingSession { api, store ->
             render(api, store)
-            waitForText("Select accounts")
-            compose.onNodeWithText("Select accounts").performClick()
+            openSelectAccounts()
             waitForText("Allow access")
             api.mutationStatus = 403
-            compose.onNodeWithText("Business checking").performClick()
-            compose.onNodeWithText("Allow access").performClick()
+            clickText("Business checking")
+            clickText("Allow access")
             waitForText("Action unavailable")
-            compose.onNodeWithText("Allow access").assertDoesNotExist()
-            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            api.readStatus = 200
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            text("Allow access").assertDoesNotExist()
+            reopenActivity { api.readStatus = 200 }
             waitForText("Select accounts")
-            compose.onNodeWithText("Allow access").assertDoesNotExist()
+            text("Allow access").assertDoesNotExist()
         }
 
     @Test
@@ -926,17 +929,16 @@ class BankingActionCardTest : BankingActionCardFixture() {
         withBankingSession({ it.addSecondAccount("Second checking") }) { api, store ->
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes)
-            waitForText("Select accounts")
-            compose.onNodeWithText("Select accounts").performClick()
-            compose.onNodeWithText("Second checking").assertIsOff().performClick()
-            compose.onNodeWithText("Second checking").assertIsOn()
+            openSelectAccounts()
+            text("Second checking").assertIsOff().performClick()
+            text("Second checking").assertIsOn()
             clickBeforeNextFrame("Second checking", "Business checking")
-            compose.onNodeWithText("Business checking").assertIsOn()
-            compose.onNodeWithText("Second checking").assertIsOff()
+            text("Business checking").assertIsOn()
+            text("Second checking").assertIsOff()
             clickBeforeNextFrame("Business checking", "Allow access")
-            compose.onNodeWithText("Allow access").assertIsNotEnabled()
-            compose.onNodeWithText("Business checking").assertIsOff().performClick()
-            compose.onNodeWithText("Allow access").performClick()
+            text("Allow access").assertIsNotEnabled()
+            text("Business checking").assertIsOff().performClick()
+            clickText("Allow access")
             waitForText("Accounts with access: 1")
             assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
             api.status =
@@ -948,16 +950,15 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 )
             emitChange(changes)
             waitForText("Accounts with access: 2")
-            compose.onNodeWithText("Change").performClick()
-            compose.onNodeWithText("Second checking").assertIsOn()
-            compose.onNodeWithText("Second checking").performClick()
-            compose.onNodeWithText("Second checking").assertIsOff()
-            compose.onNodeWithText("Allow access").performClick()
+            clickText("Change")
+            text("Second checking").assertIsOn().performClick()
+            text("Second checking").assertIsOff()
+            clickText("Allow access")
             waitForTextCount("Continue", 2)
             compose.onAllNodesWithText("Accounts with access: 1").onLast().assertIsDisplayed()
-            compose.onNodeWithText("Allow access").assertDoesNotExist()
-            compose.onNodeWithText("Change").assertIsDisplayed()
-            compose.onNodeWithText("Check status").assertDoesNotExist()
+            text("Allow access").assertDoesNotExist()
+            text("Change").assertIsDisplayed()
+            text("Check status").assertDoesNotExist()
         }
 
     @Test
@@ -967,30 +968,28 @@ class BankingActionCardTest : BankingActionCardFixture() {
             it.addSecondAccount("Second checking")
         }) { api, store ->
             render(api, store)
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
-            compose.onNodeWithText("Change").performClick()
-            compose.onNodeWithText("Second checking").assertIsOff().performClick()
-            compose.onNodeWithText("Second checking").assertIsOn()
+            openManage()
+            clickText("Change")
+            text("Second checking").assertIsOff().performClick()
+            text("Second checking").assertIsOn()
             api.mutationStatus = 400
-            val allowAccess = compose.onNodeWithText("Allow access")
+            val allowAccess = text("Allow access")
             allowAccess.performClick()
             val failureInSheet =
                 compose.onNode(
-                    hasText("Couldn’t update access. Your selection is kept.") and
-                        hasAnyAncestor(isDialog()),
+                    hasText("Couldn’t update access. Your selection is kept.") and inSheet,
                 )
             // The error can appear while the status read still keeps the save action busy.
             compose.waitUntil("the error and retry action are visible in the sheet", 5_000) {
                 failureInSheet.isDisplayed() && allowAccess.isDisplayed()
             }
             allowAccess.assertIsEnabled()
-            compose.onNodeWithText("Second checking").assertIsOn()
+            text("Second checking").assertIsOn()
             api.mutationStatus = 200
             allowAccess.performClick()
             waitForTextCount("Accounts with access: 2", 2)
             allowAccess.assertDoesNotExist()
-            compose.onNodeWithText("Change").assertIsDisplayed()
+            text("Change").assertIsDisplayed()
         }
 
     @Test
@@ -1010,12 +1009,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     if (visible.value) BankingActionCard(bankingBlock, "message")
                 }
             }
-            waitForText("Manage")
-            compose.onNodeWithText("Manage").performClick()
+            openManage()
             waitForText("Repair")
             compose.runOnIdle { visible.value = false }
             compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
-            compose.onNodeWithText("Repair").performClick()
+            clickText("Repair")
             waitForText("Couldn’t start bank connection. Try again.")
             compose.waitUntil(5_000) { reported == listOf(bankingRequest.threadId) }
             assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -1024,12 +1022,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
     @Test
     fun settledSummarySheetUsesCloseUntilEditingRestoresCancel() =
         withBankingSession({ it.status = bankingStatusFixture(granted = true) }) { api, store ->
-            val inSheet = hasAnyAncestor(isDialog())
             render(api, store)
             waitForText("Continue")
-            compose.onNodeWithText("Continue").performClick()
+            clickText("Continue")
             waitForText("Follow-up sent")
-            compose.onNodeWithText("Manage").performClick()
+            clickText("Manage")
             compose.waitUntilAtLeastOneExists(hasText("Change") and inSheet, 5_000)
             compose.onNode(hasText("Close") and inSheet).assertIsDisplayed()
             compose.onNode(hasText("Cancel") and inSheet).assertDoesNotExist()
@@ -1043,95 +1040,48 @@ class BankingActionCardTest : BankingActionCardFixture() {
         }
 
     @Test
-    fun connectAndRevokeShowProgressAndInlineContinueRetainsKeyboardFocus() = withNonTouchMode {
+    fun revokeShowsProgressAndInlineContinueRetainsKeyboardFocus() = withTouchModeDisabled {
         compose.activityRule.scenario.recreate()
-        val connectEntered = CountDownLatch(1)
-        val releaseConnect = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.status = bankingStatusFixture(connected = false)
-            api.beforeWrite = {
-                connectEntered.countDown()
-                assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            try {
-                render(api, store)
-                waitForText("Connect bank")
-                requestFocus("Connect bank")
-                val connect = compose.onNodeWithText("Connect bank")
-                connect.performClick()
-                assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
-                waitForText("Starting bank connection…")
-                compose
-                    .onNode(hasText("Starting bank connection…") and hasClickAction())
-                    .assertIsNotEnabled()
-                    .assertIsFocused()
-            } finally {
-                releaseConnect.countDown()
-            }
+        withHeldWriteSession({ it.status = bankingStatusFixture(granted = true) }) {
+            api,
+            store,
+            gate ->
+            render(api, store)
+            openManage()
+            val sheetRevoke = hasText("Revoke") and inSheet
+            requestFocus(sheetRevoke)
+            compose.onNode(sheetRevoke).performClick()
+            compose.onAllNodesWithText("Revoke").onLast().performClick()
+            gate.awaitEntered()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Revoking banking access…") and inSheet,
+                5_000,
+            )
+            compose
+                .onNode(hasText("Revoking banking access…") and hasClickAction() and inSheet)
+                .assertIsNotEnabled()
+                .assertIsFocused()
         }
 
         compose.activityRule.scenario.recreate()
-        val revokeEntered = CountDownLatch(1)
-        val releaseRevoke = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.status = bankingStatusFixture(granted = true)
-            api.beforeWrite = {
-                revokeEntered.countDown()
-                assertTrue(releaseRevoke.await(5, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            val inSheet = hasAnyAncestor(isDialog())
-            try {
-                render(api, store)
-                waitForText("Manage")
-                compose.onNodeWithText("Manage").performClick()
-                val sheetRevoke = hasText("Revoke") and inSheet
-                compose.onNode(sheetRevoke).performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
-                }
-                compose.onNode(sheetRevoke).assertIsFocused().performClick()
-                compose.onAllNodesWithText("Revoke").onLast().performClick()
-                assertTrue(revokeEntered.await(5, TimeUnit.SECONDS))
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Revoking banking access…") and inSheet,
-                    5_000,
-                )
-                compose
-                    .onNode(hasText("Revoking banking access…") and hasClickAction() and inSheet)
-                    .assertIsNotEnabled()
-                    .assertIsFocused()
-            } finally {
-                releaseRevoke.countDown()
-            }
-        }
-
-        compose.activityRule.scenario.recreate()
-        val sendEntered = CountDownLatch(1)
-        val releaseSend = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.status = bankingStatusFixture(granted = true)
-            api.composer.beforeSendReturn = {
-                sendEntered.countDown()
-                assertTrue(releaseSend.await(5, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            try {
-                render(api, store)
-                waitForText("Continue")
-                requestFocus("Continue")
-                compose.onNodeWithText("Continue").performClick()
-                assertTrue(sendEntered.await(5, TimeUnit.SECONDS))
-                waitForText("Sending…")
-                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
-            } finally {
-                releaseSend.countDown()
-            }
+        withHeldSession(
+            configure = { api, gate ->
+                api.status = bankingStatusFixture(granted = true)
+                api.composer.beforeSendReturn = gate::block
+            },
+        ) { api, store, gate ->
+            render(api, store)
+            waitForText("Continue")
+            requestFocus("Continue")
+            clickText("Continue")
+            gate.awaitEntered()
+            waitForText("Sending…")
+            text("Sending…").assertIsNotEnabled().assertIsFocused()
         }
     }
 
     @Test
-    fun sheetRepairAndConnectIsolatePendingFocusAndProgress() = withNonTouchMode {
+    fun sheetRepairAndConnectIsolatePendingFocusAndProgress() = withTouchModeDisabled {
         val repairOnlyStatus =
             bankingStatusFixture(repair = true).let { base ->
                 val connection = checkNotNull(base.connection)
@@ -1142,83 +1092,52 @@ class BankingActionCardTest : BankingActionCardFixture() {
                         ),
                 )
             }
+        val repairButton = hasText("Repair") and hasClickAction() and inSheet
+        val connectButton = hasText("Connect bank") and hasClickAction() and inSheet
+        val connectingButton = hasText("Starting bank connection…") and hasClickAction() and inSheet
 
-        compose.activityRule.scenario.recreate()
-        val repairEntered = CountDownLatch(1)
-        val releaseRepair = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.status = repairOnlyStatus
-            api.beforeWrite = {
-                repairEntered.countDown()
-                assertTrue(releaseRepair.await(5, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            val inSheet = hasAnyAncestor(isDialog())
-            try {
+        fun verifyPendingSheetAction(
+            trigger: SemanticsMatcher,
+            other: SemanticsMatcher,
+            pendingWait: SemanticsMatcher,
+            pendingFocused: SemanticsMatcher,
+            assertSinglePendingStatus: Boolean = false,
+        ) {
+            compose.activityRule.scenario.recreate()
+            withHeldWriteSession({ it.status = repairOnlyStatus }) { api, store, gate ->
                 render(api, store)
-                waitForText("Select accounts")
-                compose.onNodeWithText("Select accounts").performClick()
-                val repairButton = hasText("Repair") and hasClickAction() and inSheet
-                val connectButton = hasText("Connect bank") and hasClickAction() and inSheet
-                compose.waitUntilAtLeastOneExists(repairButton, 5_000)
-                compose.onNode(repairButton).performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
+                openSelectAccounts()
+                compose.waitUntilAtLeastOneExists(trigger, 5_000)
+                requestFocus(trigger)
+                compose.onNode(trigger).performClick()
+                gate.awaitEntered()
+                compose.waitUntilAtLeastOneExists(pendingWait, 5_000)
+                compose.onNode(pendingFocused).assertIsNotEnabled().assertIsFocused()
+                if (assertSinglePendingStatus) {
+                    assertEquals(
+                        1,
+                        compose
+                            .onAllNodes(hasText("Starting bank connection…") and inSheet)
+                            .fetchSemanticsNodes()
+                            .size,
+                    )
                 }
-                compose.onNode(repairButton).assertIsFocused().performClick()
-                assertTrue(repairEntered.await(5, TimeUnit.SECONDS))
-
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Starting bank connection…") and inSheet,
-                    5_000,
-                )
-                compose.onNode(repairButton).assertIsNotEnabled().assertIsFocused()
-                compose.onNode(connectButton).assertIsNotEnabled().assert(isNotFocusable())
-            } finally {
-                releaseRepair.countDown()
+                compose.onNode(other).assertIsNotEnabled().assert(isNotFocusable())
             }
         }
 
-        compose.activityRule.scenario.recreate()
-        val connectEntered = CountDownLatch(1)
-        val releaseConnect = CountDownLatch(1)
-        withBankingSession({ api ->
-            api.status = repairOnlyStatus
-            api.beforeWrite = {
-                connectEntered.countDown()
-                assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
-            }
-        }) { api, store ->
-            val inSheet = hasAnyAncestor(isDialog())
-            try {
-                render(api, store)
-                waitForText("Select accounts")
-                compose.onNodeWithText("Select accounts").performClick()
-                val repairButton = hasText("Repair") and hasClickAction() and inSheet
-                val connectButton = hasText("Connect bank") and hasClickAction() and inSheet
-                compose.waitUntilAtLeastOneExists(connectButton, 5_000)
-                compose.onNode(connectButton).performSemanticsAction(
-                    SemanticsActions.RequestFocus,
-                ) {
-                    assertTrue(it())
-                }
-                compose.onNode(connectButton).assertIsFocused().performClick()
-                assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
-
-                val connectingButton =
-                    hasText("Starting bank connection…") and hasClickAction() and inSheet
-                compose.waitUntilAtLeastOneExists(connectingButton, 5_000)
-                compose.onNode(connectingButton).assertIsNotEnabled().assertIsFocused()
-                assertEquals(
-                    1,
-                    compose
-                        .onAllNodes(hasText("Starting bank connection…") and inSheet)
-                        .fetchSemanticsNodes()
-                        .size,
-                )
-                compose.onNode(repairButton).assertIsNotEnabled().assert(isNotFocusable())
-            } finally {
-                releaseConnect.countDown()
-            }
-        }
+        verifyPendingSheetAction(
+            trigger = repairButton,
+            other = connectButton,
+            pendingWait = hasText("Starting bank connection…") and inSheet,
+            pendingFocused = repairButton,
+        )
+        verifyPendingSheetAction(
+            trigger = connectButton,
+            other = repairButton,
+            pendingWait = connectingButton,
+            pendingFocused = connectingButton,
+            assertSinglePendingStatus = true,
+        )
     }
 }

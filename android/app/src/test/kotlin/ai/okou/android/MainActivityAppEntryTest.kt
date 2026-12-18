@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
+import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
@@ -208,15 +209,83 @@ class MainActivityAppEntryTest {
         }
     }
 
-    @Test
-    fun coldStartNewChatOpensComposerStripsIntentAndRecreateDoesNotReplay() {
+    private fun installWidgetStore(
+        widgets: RecordingWidgetSnapshotStore = RecordingWidgetSnapshotStore(),
+    ): RecordingWidgetSnapshotStore {
+        app.widgetSnapshotStoreOverride = widgets
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgets,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
+        return widgets
+    }
+
+    private fun installHomeScreenStores(
+        shortcuts: RecordingShortcutStore = RecordingShortcutStore(),
+        widgets: RecordingWidgetSnapshotStore = RecordingWidgetSnapshotStore(),
+    ): Pair<RecordingShortcutStore, RecordingWidgetSnapshotStore> {
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(shortcuts) { "New chat" }
+        val _ = installWidgetStore(widgets)
+        return shortcuts to widgets
+    }
+
+    private fun defaultThreadA(title: String = "Thread A", reply: String = "Answer A") =
+        Triple(THREAD_A, title, RUN_A to reply)
+
+    private fun defaultThreadB(title: String = "Thread B", reply: String = "Answer B") =
+        Triple(THREAD_B, title, RUN_B to reply)
+
+    private fun seedSingleWorkspace(
+        threads: List<Triple<String, String, Pair<String, String>>> = listOf(defaultThreadA()),
+        indicatorsResponse: Indicators = Indicators(emptyMap(), emptyMap()),
+        wrap: (ChatListService) -> ChatListService = { it },
+    ) {
+        app.chatServicesByWorkspace =
+            mapOf("org-a" to wrap(workspaceChatService(threads, indicatorsResponse)))
+    }
+
+    private fun seedTwoWorkspaces(replyA: String = "Answer A", replyB: String = "Answer B") {
         app.chatServicesByWorkspace =
             mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
+                "org-a" to workspaceChatService(listOf(defaultThreadA(reply = replyA))),
+                "org-b" to workspaceChatService(listOf(defaultThreadB(reply = replyB))),
             )
+    }
+
+    private fun configureTwoWorkspaces(
+        membershipAccess: List<MembershipAccess> =
+            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+        cachedBySession: Boolean = false,
+        selectAction: (suspend TestAuthentication.(NativeSession, String) -> Unit)? = null,
+    ): TestAuthentication {
+        val auth = app.authentication as TestAuthentication
+        if (selectAction != null) {
+            auth.selectAction = { expected, workspaceId ->
+                selectAction.invoke(auth, expected, workspaceId)
+            }
+        }
+        auth.state.value =
+            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
+                .copy(membershipAccess = membershipAccess)
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        auth.cachedMembership =
+            if (cachedBySession) {
+                { session -> auth.available.firstOrNull { it.id == session.workspaceId } }
+            } else {
+                { WorkspaceMembership("org-a", "Workspace A", "org:member") }
+            }
+        return auth
+    }
+
+    @Test
+    fun coldStartNewChatOpensComposerStripsIntentAndRecreateDoesNotReplay() {
+        seedSingleWorkspace()
         val launch = buildAppEntryIntent(app, AppEntryAction.NewChat)
         ActivityScenario.launch<MainActivity>(launch).use { scenario ->
             waitForNode(hasTestTag("message_input"))
@@ -236,13 +305,7 @@ class MainActivityAppEntryTest {
 
     @Test
     fun warmNewChatEntryPreservesExistingUnsentDraft() {
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-            )
+        seedSingleWorkspace()
         withMainController { _, sendNewIntent ->
             waitForText("New chat")
             compose.onNodeWithText("New chat").performClick()
@@ -262,13 +325,7 @@ class MainActivityAppEntryTest {
 
     @Test
     fun warmSearchEntryDismissesSettingsAndOpensWorkspaceSearch() {
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-            )
+        seedSingleWorkspace()
         withMainController { _, sendNewIntent ->
             waitForNode(hasContentDescription("Settings"))
             compose.onNodeWithContentDescription("Settings").performClick()
@@ -283,42 +340,13 @@ class MainActivityAppEntryTest {
 
     @Test
     fun warmOpenChatEntrySwitchesWorkspaceDismissesSettingsAndOpensThread() {
-        val auth = app.authentication as TestAuthentication
         val sdkWorkspace = MutableStateFlow<String?>("org-a")
-        auth.selectAction = { expected, workspaceId ->
+        val auth = configureTwoWorkspaces { expected, workspaceId ->
             sdkWorkspace.value = workspaceId
-            awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, auth.state)
+            awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, state)
         }
-        auth.state.value =
-            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
-                .copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                )
-        auth.cachedMembership = { WorkspaceMembership("org-a", "Workspace A", "org:member") }
-        auth.available =
-            listOf(
-                WorkspaceMembership("org-a", "Workspace A", "org:member"),
-                WorkspaceMembership("org-b", "Workspace B", "org:member"),
-            )
-        val widgetStore = RecordingWidgetSnapshotStore()
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer in A")),
-                    ),
-                "org-b" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_B, "Thread B", RUN_B to "Answer in B")),
-                    ),
-            )
+        val widgetStore = installWidgetStore()
+        seedTwoWorkspaces(replyA = "Answer in A", replyB = "Answer in B")
 
         withMainController { activity, sendNewIntent ->
             waitForNode(hasContentDescription("Settings"))
@@ -355,13 +383,7 @@ class MainActivityAppEntryTest {
 
     @Test
     fun missingThreadOpenChatShowsUnavailableFeedbackOnList() {
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Existing Thread", RUN_A to "Existing reply")),
-                    ),
-            )
+        seedSingleWorkspace(listOf(defaultThreadA("Existing Thread", "Existing reply")))
         val missingMessage = app.getString(UiR.string.history_missing)
         val intent =
             buildAppEntryIntent(
@@ -377,13 +399,7 @@ class MainActivityAppEntryTest {
 
     @Test
     fun mismatchedUserOpenChatIsDroppedWithoutSwitchingWorkspace() {
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-            )
+        seedSingleWorkspace()
         withMainController { activity, sendNewIntent ->
             waitUntilIdle { readyWorkspaceId(activity) == "org-a" }
             sendNewIntent(
@@ -399,32 +415,19 @@ class MainActivityAppEntryTest {
 
     @Test
     fun confirmedChatsPublishDynamicShortcutsAndSignOutClearsThem() {
-        val store = RecordingShortcutStore()
-        val widgetStore = RecordingWidgetSnapshotStore()
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        threads =
-                            listOf(
-                                Triple(THREAD_A, "Regular Chat", RUN_A to "Reply A"),
-                                Triple(THREAD_B, "Unread Chat", RUN_B to "Reply B"),
-                            ),
-                        indicatorsResponse =
-                            Indicators(
-                                threads = mapOf(THREAD_B to IndicatorsThreadsValue.UNREAD),
-                                unreadAt = mapOf(THREAD_B to "2026-12-17T02:00:00Z"),
-                            ),
-                    ),
-            )
+        val (store, widgetStore) = installHomeScreenStores()
+        seedSingleWorkspace(
+            threads =
+                listOf(
+                    defaultThreadA("Regular Chat", "Reply A"),
+                    defaultThreadB("Unread Chat", "Reply B"),
+                ),
+            indicatorsResponse =
+                Indicators(
+                    threads = mapOf(THREAD_B to IndicatorsThreadsValue.UNREAD),
+                    unreadAt = mapOf(THREAD_B to "2026-12-17T02:00:00Z"),
+                ),
+        )
         withMainController { activity, _ ->
             waitUntilIdle {
                 store.latest.map { it.threadId } == listOf(THREAD_B, THREAD_A) &&
@@ -448,51 +451,51 @@ class MainActivityAppEntryTest {
 
     @Test
     fun coldStartWithStaleWidgetSnapshotForAnotherWorkspaceClearsBeforeNewWorkspaceConfirms() {
-        val shortcutStore = RecordingShortcutStore()
-        shortcutStore.latest =
-            listOf(DynamicChatShortcut("user-a", "org-stale", THREAD_B, "Stale org secret"))
-        val widgetStore = RecordingWidgetSnapshotStore()
-        widgetStore.latest =
-            StatusChatsWidgetSnapshot(
-                userId = "user-a",
-                workspaceId = "org-stale",
-                unreadCount = 1,
-                workingCount = 0,
-                updatedAtMillis = 1_000L,
-                chats =
-                    listOf(
-                        WidgetChatRow(
-                            threadId = THREAD_B,
-                            title = "Stale org secret",
-                            state = WidgetChatState.Unread,
-                            hasDraft = false,
-                            sortAtMillis = 900L,
-                        ),
-                    ),
-            )
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(shortcutStore) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
-        val allowChatEvents = CompletableDeferred<Unit>()
-        val delegate =
-            workspaceChatService(
-                listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    object : ChatListService by delegate {
-                        override suspend fun chatEvents(since: Long?): ChatEvents {
-                            allowChatEvents.await()
-                            return delegate.chatEvents(since)
-                        }
+        val (shortcutStore, widgetStore) =
+            installHomeScreenStores(
+                shortcuts =
+                    RecordingShortcutStore().apply {
+                        latest =
+                            listOf(
+                                DynamicChatShortcut(
+                                    "user-a",
+                                    "org-stale",
+                                    THREAD_B,
+                                    "Stale org secret",
+                                ),
+                            )
+                    },
+                widgets =
+                    RecordingWidgetSnapshotStore().apply {
+                        latest =
+                            StatusChatsWidgetSnapshot(
+                                userId = "user-a",
+                                workspaceId = "org-stale",
+                                unreadCount = 1,
+                                workingCount = 0,
+                                updatedAtMillis = 1_000L,
+                                chats =
+                                    listOf(
+                                        WidgetChatRow(
+                                            threadId = THREAD_B,
+                                            title = "Stale org secret",
+                                            state = WidgetChatState.Unread,
+                                            hasDraft = false,
+                                            sortAtMillis = 900L,
+                                        ),
+                                    ),
+                            )
                     },
             )
+        val allowChatEvents = CompletableDeferred<Unit>()
+        seedSingleWorkspace { delegate ->
+            object : ChatListService by delegate {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    allowChatEvents.await()
+                    return delegate.chatEvents(since)
+                }
+            }
+        }
         try {
             withMainController { _, _ ->
                 waitUntilIdle {
@@ -518,16 +521,7 @@ class MainActivityAppEntryTest {
 
     @Test
     fun restoringSessionDoesNotClearDynamicShortcutsUntilSignedOut() {
-        val store = RecordingShortcutStore()
-        val widgetStore = RecordingWidgetSnapshotStore()
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
+        val (store, widgetStore) = installHomeScreenStores()
         val auth = app.authentication as TestAuthentication
         auth.state.value = AuthenticationState(initialized = false)
 
@@ -546,23 +540,8 @@ class MainActivityAppEntryTest {
 
     @Test
     fun composerKeystrokesDoNotRepublishDynamicShortcutsOrWidgetSnapshots() {
-        val store = RecordingShortcutStore()
-        val widgetStore = RecordingWidgetSnapshotStore()
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-            )
+        val (store, widgetStore) = installHomeScreenStores()
+        seedSingleWorkspace()
         withMainController { activity, _ ->
             waitUntilIdle {
                 store.setCount == 1 &&
@@ -614,30 +593,18 @@ class MainActivityAppEntryTest {
         val clearStarted = CompletableDeferred<Unit>()
         val allowClearFinish = CompletableDeferred<Unit>()
         val clearCompleted = CountDownLatch(1)
-        val store = RecordingShortcutStore()
-        val widgetStore =
-            RecordingWidgetSnapshotStore().apply {
-                onClear = {
-                    clearStarted.complete(Unit)
-                    allowClearFinish.await()
-                }
-                afterClear = { clearCompleted.countDown() }
-            }
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
+        val (store, widgetStore) =
+            installHomeScreenStores(
+                widgets =
+                    RecordingWidgetSnapshotStore().apply {
+                        onClear = {
+                            clearStarted.complete(Unit)
+                            allowClearFinish.await()
+                        }
+                        afterClear = { clearCompleted.countDown() }
+                    },
             )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-            )
+        seedSingleWorkspace()
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         var destroyed = false
         try {
@@ -669,52 +636,29 @@ class MainActivityAppEntryTest {
         val blockFirstClear = AtomicBoolean(true)
         val clearEntered = CountDownLatch(1)
         val allowClearFinish = CountDownLatch(1)
-        val store =
-            RecordingShortcutStore().apply {
-                onClear = {
-                    if (blockFirstClear.compareAndSet(true, false)) {
-                        clearEntered.countDown()
-                        allowClearFinish.await(5, TimeUnit.SECONDS)
-                    }
-                }
-            }
-        val widgetStore = RecordingWidgetSnapshotStore()
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
+        val (store, widgetStore) =
+            installHomeScreenStores(
+                shortcuts =
+                    RecordingShortcutStore().apply {
+                        onClear = {
+                            if (blockFirstClear.compareAndSet(true, false)) {
+                                clearEntered.countDown()
+                                allowClearFinish.await(5, TimeUnit.SECONDS)
+                            }
+                        }
+                    },
             )
-        val auth = app.authentication as TestAuthentication
         val membershipAccess =
             listOf(
                 MembershipAccess("org-a", "org:member", emptyList()),
                 MembershipAccess("org-b", "org:member", emptyList()),
             )
-        auth.state.value =
-            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
-                .copy(membershipAccess = membershipAccess)
-        auth.available =
-            listOf(
-                WorkspaceMembership("org-a", "Workspace A", "org:member"),
-                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+        val auth =
+            configureTwoWorkspaces(
+                membershipAccess = membershipAccess,
+                cachedBySession = true,
             )
-        auth.cachedMembership = { session ->
-            auth.available.firstOrNull { it.id == session.workspaceId }
-        }
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-                "org-b" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_B, "Thread B", RUN_B to "Answer B")),
-                    ),
-            )
+        seedTwoWorkspaces()
         val controller1 = Robolectric.buildActivity(MainActivity::class.java)
         var destroyed1 = false
         var controller2: ActivityController<MainActivity>? = null
@@ -768,23 +712,8 @@ class MainActivityAppEntryTest {
 
     @Test
     fun reboundSameWorkspaceRestartsShortcutAndWidgetSyncOnNewChatModel() {
-        val store = RecordingShortcutStore()
-        val widgetStore = RecordingWidgetSnapshotStore()
-        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
-        app.widgetSnapshotStoreOverride = widgetStore
-        app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgetStore,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-            )
+        val (store, widgetStore) = installHomeScreenStores()
+        seedSingleWorkspace()
         withMainController { activity, _ ->
             waitUntilIdle {
                 store.latest.map { it.threadId } == listOf(THREAD_A) &&
@@ -794,16 +723,7 @@ class MainActivityAppEntryTest {
             val initialReady = requireNotNull(model.uiState.value.ready)
 
             // Rebind the exact same WorkspaceIdentity with a new ChatListModel via retry().
-            app.chatServicesByWorkspace =
-                mapOf(
-                    "org-a" to
-                        workspaceChatService(
-                            listOf(
-                                Triple(THREAD_A, "Thread A", RUN_A to "Answer A"),
-                                Triple(THREAD_B, "Thread B", RUN_B to "Answer B"),
-                            ),
-                        ),
-                )
+            seedSingleWorkspace(listOf(defaultThreadA(), defaultThreadB()))
             model.retry(model.uiState.value.generation)
 
             waitUntilIdle {
@@ -847,35 +767,13 @@ class MainActivityAppEntryTest {
         assertEquals("From share sheet", app.incomingShares.pending.value?.text)
         app.incomingShares.clear()
 
-        val auth = app.authentication as TestAuthentication
         val switchStarted = CompletableDeferred<Unit>()
         val allowSwitchFinish = CompletableDeferred<Unit>()
-        auth.selectAction = { _, _ ->
+        val _ = configureTwoWorkspaces { _, _ ->
             switchStarted.complete(Unit)
             allowSwitchFinish.await()
         }
-        auth.state.value =
-            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
-                .copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                )
-        auth.cachedMembership = { WorkspaceMembership("org-a", "Workspace A", "org:member") }
-        auth.available =
-            listOf(
-                WorkspaceMembership("org-a", "Workspace A", "org:member"),
-                WorkspaceMembership("org-b", "Workspace B", "org:member"),
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
-                    ),
-                "org-b" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_B, "Thread B", RUN_B to "Answer B")),
-                    ),
-            )
+        seedTwoWorkspaces()
         try {
             withMainController { activity, sendNewIntent ->
                 waitUntilIdle { readyWorkspaceId(activity) == "org-a" }
@@ -925,32 +823,23 @@ class MainActivityAppEntryTest {
         val resolveStarted = CompletableDeferred<Unit>()
         val allowResolveFinish = CompletableDeferred<Unit>()
         val openChatSent = AtomicBoolean(false)
-        val delegate =
-            workspaceChatService(
-                listOf(
-                    Triple(THREAD_A, "Thread A", RUN_A to "Answer A"),
-                    Triple(THREAD_B, "Thread B", RUN_B to "Answer B"),
-                ),
-            )
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    object : ChatListService by delegate {
-                        override suspend fun chatEvents(since: Long?): ChatEvents {
-                            if (since == null) {
-                                val firstOnly = delegate.chatEvents(null)
-                                return ChatEvents(
-                                    events = firstOnly.events.take(1),
-                                    hasMore = false,
-                                )
-                            }
-                            if (!openChatSent.get()) return ChatEvents(emptyList(), hasMore = false)
-                            resolveStarted.complete(Unit)
-                            allowResolveFinish.await()
-                            return delegate.chatEvents(since)
-                        }
-                    },
-            )
+        seedSingleWorkspace(listOf(defaultThreadA(), defaultThreadB())) { delegate ->
+            object : ChatListService by delegate {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    if (since == null) {
+                        val firstOnly = delegate.chatEvents(null)
+                        return ChatEvents(
+                            events = firstOnly.events.take(1),
+                            hasMore = false,
+                        )
+                    }
+                    if (!openChatSent.get()) return ChatEvents(emptyList(), hasMore = false)
+                    resolveStarted.complete(Unit)
+                    allowResolveFinish.await()
+                    return delegate.chatEvents(since)
+                }
+            }
+        }
         try {
             withMainController { activity, sendNewIntent ->
                 waitForText("Thread A")

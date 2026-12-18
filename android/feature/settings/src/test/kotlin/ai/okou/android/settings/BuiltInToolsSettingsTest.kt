@@ -23,469 +23,382 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class BuiltInToolsSettingsTest {
     @Test
-    fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() = runTest {
-        var catalog = CompletableDeferred<List<DataToolFamily>>()
+    fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() {
         val clock = TestTimeSource()
-        val fixture = ToolFixture().apply { catalogOverride = { catalog.await() } }
-        val settings = openedModel(fixture, catalogClock = clock)
-        assertFalse(settings.state.value.catalog.refreshing)
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        val firstRead = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
-        settings.hidePage()
-        assertNull(settings.state.value.catalog.initialReadStartedAt)
-        settings.show()
-        runCurrent()
-        assertTrue(checkNotNull(settings.state.value.catalog.initialReadStartedAt) !== firstRead)
+        toolsTest(open = false, catalogClock = clock) {
+            var catalog = CompletableDeferred<List<DataToolFamily>>()
+            fixture.catalogOverride = { catalog.await() }
+            showAndRun()
+            assertFalse(ui.catalog.refreshing)
+            assertEquals(true, ui.enabled(webSearchTool))
+            val firstRead = checkNotNull(ui.catalog.initialReadStartedAt)
+            settings.hidePage()
+            assertNull(ui.catalog.initialReadStartedAt)
+            showAndRun()
+            assertTrue(checkNotNull(ui.catalog.initialReadStartedAt) !== firstRead)
 
-        catalog.completeExceptionally(httpError(400))
-        runCurrent()
-        assertTrue(settings.state.value.catalog.initialFailure)
-        assertNull(settings.state.value.catalog.initialReadStartedAt)
-        assertNull(settings.state.value.catalog.refreshFailure)
+            val _ = catalog.completeExceptionally(httpError(400))
+            runCurrent()
+            assertTrue(ui.catalog.initialFailure)
+            assertNull(ui.catalog.initialReadStartedAt)
+            assertNull(ui.catalog.refreshFailure)
 
-        catalog = CompletableDeferred(fixture.families)
-        reopen(settings)
-        assertEquals(fixture.families, settings.state.value.catalog.value)
+            catalog = CompletableDeferred(fixture.families)
+            reopen()
+            assertEquals(fixture.families, ui.catalog.value)
 
-        // Fresh re-entry revalidates silently while keeping confirmed rows visible.
-        catalog = CompletableDeferred()
-        reopen(settings)
-        assertEquals(fixture.families, settings.state.value.catalog.value)
-        assertFalse(settings.state.value.catalog.refreshing)
-        assertNull(settings.state.value.catalog.initialReadStartedAt)
-        catalog.complete(fixture.families)
-        runCurrent()
+            // Fresh re-entry revalidates silently while keeping confirmed rows visible.
+            catalog = CompletableDeferred()
+            reopen()
+            assertEquals(fixture.families, ui.catalog.value)
+            assertFalse(ui.catalog.refreshing)
+            assertNull(ui.catalog.initialReadStartedAt)
+            release(catalog, fixture.families)
 
-        // Expiring while open keeps rows visible and shows refresh progress/failure.
-        clock += 600_001.milliseconds
-        catalog = CompletableDeferred()
-        settings.refresh()
-        runCurrent()
-        assertTrue(settings.state.value.catalog.refreshing)
-        assertEquals(fixture.families, settings.state.value.catalog.value)
-        catalog.completeExceptionally(httpError(400))
-        runCurrent()
-        assertEquals(fixture.families, settings.state.value.catalog.value)
-        assertFalse(settings.state.value.catalog.refreshing)
-        assertFalse(settings.state.value.catalog.initialFailure)
-        assertNotNull(settings.state.value.catalog.refreshFailure)
-        settings.hidePage()
-        assertNull(settings.state.value.catalog.refreshFailure)
+            // Expiring while open keeps rows visible and shows refresh progress/failure.
+            clock += 600_001.milliseconds
+            catalog = CompletableDeferred()
+            refreshAndRun()
+            assertTrue(ui.catalog.refreshing)
+            assertEquals(fixture.families, ui.catalog.value)
+            val _ = catalog.completeExceptionally(httpError(400))
+            runCurrent()
+            assertEquals(fixture.families, ui.catalog.value)
+            assertFalse(ui.catalog.refreshing)
+            assertFalse(ui.catalog.initialFailure)
+            assertNotNull(ui.catalog.refreshFailure)
+            settings.hidePage()
+            assertNull(ui.catalog.refreshFailure)
 
-        // Re-entering after expiry discards the expired snapshot for cold first-read feedback.
-        catalog = CompletableDeferred()
-        settings.show()
-        runCurrent()
-        assertNull(settings.state.value.catalog.value)
-        assertFalse(settings.state.value.catalog.refreshing)
-        assertNotNull(settings.state.value.catalog.initialReadStartedAt)
-        catalog.completeExceptionally(httpError(400))
-        runCurrent()
-        assertNull(settings.state.value.catalog.value)
-        assertTrue(settings.state.value.catalog.initialFailure)
-        assertNull(settings.state.value.catalog.refreshFailure)
+            // Re-entering after expiry discards the expired snapshot for cold first-read feedback.
+            catalog = CompletableDeferred()
+            showAndRun()
+            assertNull(ui.catalog.value)
+            assertFalse(ui.catalog.refreshing)
+            assertNotNull(ui.catalog.initialReadStartedAt)
+            val _ = catalog.completeExceptionally(httpError(400))
+            runCurrent()
+            assertNull(ui.catalog.value)
+            assertTrue(ui.catalog.initialFailure)
+            assertNull(ui.catalog.refreshFailure)
 
-        catalog = CompletableDeferred(fixture.families.reversed())
-        reopen(settings)
-        assertEquals(fixture.families.reversed(), settings.state.value.catalog.value)
-        assertNull(settings.state.value.catalog.refreshFailure)
-    }
-
-    @Test
-    fun catalogRetriesNetworkIoWithoutReportingSessionFailure() = runTest {
-        val attempts = mutableListOf<Long>()
-        val sessionFailures = mutableListOf<Exception>()
-        val fixture = ToolFixture()
-        fixture.catalogOverride = {
-            attempts += testScheduler.currentTime
-            if (attempts.size == 1) throw IOException("Catalog read timed out")
-            fixture.families
+            catalog = CompletableDeferred(fixture.families.reversed())
+            reopen()
+            assertEquals(fixture.families.reversed(), ui.catalog.value)
+            assertNull(ui.catalog.refreshFailure)
         }
-        val settings = openedModel(fixture, onSessionFailure = { sessionFailures += it })
-        val startedAt = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
-        assertEquals(listOf(0L), attempts)
-        advanceTimeBy(2_999L)
-        runCurrent()
-        assertEquals(listOf(0L), attempts)
-        assertTrue(settings.state.value.catalog.initialReadStartedAt === startedAt)
-        advanceTimeBy(1L)
-        runCurrent()
-        assertEquals(listOf(0L, 3_000L), attempts)
-        assertEquals(fixture.families, settings.state.value.catalog.value)
-        assertNull(settings.state.value.catalog.initialReadStartedAt)
-        assertTrue(sessionFailures.isEmpty())
     }
 
     @Test
-    fun catalogUsesServerOrderAndDisablingImageGenerationPreservesTheModel() = runTest {
-        val service = ToolFixture()
-        val settings = model(service)
-        assertNull(settings.state.value.catalog.value)
-        settings.show()
-        runCurrent()
-        assertEquals(service.families, settings.state.value.catalog.value)
-        assertEquals(initialImage, settings.state.value.displayedImage)
-
-        settings.toggle(imageGenerationTool, false)
-        runCurrent()
-        assertEquals(false, settings.state.value.enabled(imageGenerationTool))
-        settings.chooseImage(otherImage)
-        runCurrent()
-        assertEquals(initialImage, settings.state.value.displayedImage)
-        assertTrue(service.imageWrites.isEmpty())
-
-        settings.toggle(imageGenerationTool, true)
-        runCurrent()
-        assertEquals(true, settings.state.value.enabled(imageGenerationTool))
-        assertEquals(initialImage, settings.state.value.displayedImage)
-    }
+    fun catalogRetriesNetworkIoWithoutReportingSessionFailure() =
+        toolsTest(open = false) {
+            val attempts = mutableListOf<Long>()
+            fixture.catalogOverride = {
+                attempts += testScheduler.currentTime
+                if (attempts.size == 1) throw IOException("Catalog read timed out")
+                fixture.families
+            }
+            showAndRun()
+            val startedAt = checkNotNull(ui.catalog.initialReadStartedAt)
+            assertEquals(listOf(0L), attempts)
+            advance(2_999L)
+            assertEquals(listOf(0L), attempts)
+            assertTrue(ui.catalog.initialReadStartedAt === startedAt)
+            advance(1L)
+            assertEquals(listOf(0L, 3_000L), attempts)
+            assertEquals(fixture.families, ui.catalog.value)
+            assertNull(ui.catalog.initialReadStartedAt)
+            assertTrue(sessionFailures.isEmpty())
+        }
 
     @Test
-    fun freeWorkspaceUsesTheEffectiveDefaultAndPreservesTheSavedPaidModel() = runTest {
-        val service = ToolFixture().apply { paidModels = false }
-        val settings = openedModel(service)
-        assertEquals(initialImage, settings.state.value.confirmedImage)
-        assertEquals("gpt-image-2", settings.state.value.displayedImage)
+    fun catalogUsesServerOrderAndDisablingImageGenerationPreservesTheModel() =
+        toolsTest(open = false) {
+            assertNull(ui.catalog.value)
+            showAndRun()
+            assertEquals(fixture.families, ui.catalog.value)
+            assertEquals(initialImage, ui.displayedImage)
 
-        settings.chooseImage(otherImage)
-        runCurrent()
-        assertTrue(service.imageWrites.isEmpty())
+            toggleAndRun(imageGenerationTool, false)
+            assertEquals(false, ui.enabled(imageGenerationTool))
+            chooseAndRun(otherImage)
+            assertEquals(initialImage, ui.displayedImage)
+            assertTrue(fixture.imageWrites.isEmpty())
 
-        service.paidModels = true
-        settings.refresh()
-        runCurrent()
-        assertEquals(initialImage, settings.state.value.displayedImage)
-        assertTrue(service.imageWrites.isEmpty())
-    }
-
-    @Test
-    fun billingFailureStillAllowsUnrestrictedImageChoices() = runTest {
-        val fixture = ToolFixture().apply { paidModelsOverride = { throw httpError(403) } }
-        val settings = openedModel(fixture)
-        assertNull(settings.state.value.paidImageModelsAvailable)
-        assertTrue(settings.state.value.imagePlanUnavailable)
-        settings.chooseImage(otherImage)
-        runCurrent()
-        assertTrue(fixture.imageWrites.isEmpty())
-
-        val unrestricted = "bytedance-seed/seedream-5-5"
-        settings.chooseImage(unrestricted)
-        runCurrent()
-        assertEquals(listOf(unrestricted), fixture.imageWrites)
-        assertEquals(unrestricted, settings.state.value.confirmedImage)
-    }
+            toggleAndRun(imageGenerationTool, true)
+            assertEquals(true, ui.enabled(imageGenerationTool))
+            assertEquals(initialImage, ui.displayedImage)
+        }
 
     @Test
-    fun rejectedImageChoiceRollsBackAndCanBeRetried() = runTest {
-        val service = ToolFixture().apply { failImage = true }
-        val notices = mutableListOf<SettingsNotice>()
-        val settings = openedModel(service, notice = { notices += it })
+    fun freeWorkspaceUsesTheEffectiveDefaultAndPreservesTheSavedPaidModel() =
+        toolsTest(open = false) {
+            fixture.paidModels = false
+            showAndRun()
+            assertEquals(initialImage, ui.confirmedImage)
+            assertEquals("gpt-image-2", ui.displayedImage)
 
+            chooseAndRun(otherImage)
+            assertTrue(fixture.imageWrites.isEmpty())
+
+            fixture.paidModels = true
+            refreshAndRun()
+            assertEquals(initialImage, ui.displayedImage)
+            assertTrue(fixture.imageWrites.isEmpty())
+        }
+
+    @Test
+    fun billingFailureStillAllowsUnrestrictedImageChoices() =
+        toolsTest(open = false) {
+            fixture.paidModelsOverride = { throw httpError(403) }
+            showAndRun()
+            assertNull(ui.paidImageModelsAvailable)
+            assertTrue(ui.imagePlanUnavailable)
+            chooseAndRun(otherImage)
+            assertTrue(fixture.imageWrites.isEmpty())
+
+            val unrestricted = "bytedance-seed/seedream-5-5"
+            chooseAndRun(unrestricted)
+            assertEquals(listOf(unrestricted), fixture.imageWrites)
+            assertEquals(unrestricted, ui.confirmedImage)
+        }
+
+    @Test
+    fun rejectedImageChoiceRollsBackAndCanBeRetried() = toolsTest {
+        fixture.failImage = true
         settings.chooseImage(otherImage)
-        assertEquals(otherImage, settings.state.value.displayedImage)
-        assertEquals(initialImage, settings.state.value.confirmedImage)
+        assertEquals(otherImage, ui.displayedImage)
+        assertEquals(initialImage, ui.confirmedImage)
         runCurrent()
-        assertEquals(initialImage, settings.state.value.displayedImage)
-        assertNull(settings.state.value.pendingImage)
+        assertEquals(initialImage, ui.displayedImage)
+        assertNull(ui.pendingImage)
         assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
 
-        service.failImage = false
-        settings.chooseImage(otherImage)
-        runCurrent()
-        assertEquals(listOf(otherImage, otherImage), service.imageWrites)
-        assertEquals(otherImage, settings.state.value.confirmedImage)
-        assertNull(settings.state.value.pendingImage)
+        fixture.failImage = false
+        chooseAndRun(otherImage)
+        assertEquals(listOf(otherImage, otherImage), fixture.imageWrites)
+        assertEquals(otherImage, ui.confirmedImage)
+        assertNull(ui.pendingImage)
         assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
 
-        service.failImage = true
+        fixture.failImage = true
         settings.chooseImage(initialImage)
         settings.leaveSettings()
-        settings.show()
-        runCurrent()
-        assertEquals(otherImage, settings.state.value.displayedImage)
-        assertNull(settings.state.value.pendingImage)
+        showAndRun()
+        assertEquals(otherImage, ui.displayedImage)
+        assertNull(ui.pendingImage)
         assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
     }
 
     @Test
-    fun lostImageWriteResponseRollsBackUntilNormalRefresh() = runTest {
-        val service = ToolFixture().apply { loseImageResponse = true }
-        val settings = openedModel(service)
-
-        settings.chooseImage(otherImage)
-        runCurrent()
-        assertEquals(listOf(otherImage), service.imageWrites)
-        assertEquals(initialImage, settings.state.value.confirmedImage)
-        assertNull(settings.state.value.pendingImage)
-        settings.refresh()
-        runCurrent()
-        assertEquals(otherImage, settings.state.value.confirmedImage)
-        assertEquals(listOf(otherImage), service.imageWrites)
+    fun lostImageWriteResponseRollsBackUntilNormalRefresh() = toolsTest {
+        fixture.loseImageResponse = true
+        chooseAndRun(otherImage)
+        assertEquals(listOf(otherImage), fixture.imageWrites)
+        assertEquals(initialImage, ui.confirmedImage)
+        assertNull(ui.pendingImage)
+        refreshAndRun()
+        assertEquals(otherImage, ui.confirmedImage)
+        assertEquals(listOf(otherImage), fixture.imageWrites)
     }
 
     @Test
-    fun reconnectRefreshesMemberSettingsWhileTheCatalogIsStillLoading() = runTest {
-        val catalog = CompletableDeferred<List<DataToolFamily>>()
-        var online = false
-        val fixture = ToolFixture()
-        fixture.catalogOverride = { catalog.await() }
-        fixture.disabledToolsOverride = {
-            if (!online) throw ApiFailure.Network(UnknownHostException())
-            fixture.defaultDisabledTools()
-        }
-        fixture.imageModelOverride = {
-            if (!online) throw ApiFailure.Network(UnknownHostException())
-            fixture.defaultImageModel()
-        }
-        val settings = openedModel(fixture)
-        advanceTimeBy(6_000)
-        runCurrent()
-        assertNull(settings.state.value.enabled(webSearchTool))
-        assertNull(settings.state.value.displayedImage)
+    fun reconnectRefreshesMemberSettingsWhileTheCatalogIsStillLoading() =
+        toolsTest(open = false) {
+            val catalog = CompletableDeferred<List<DataToolFamily>>()
+            var online = false
+            fixture.catalogOverride = { catalog.await() }
+            fixture.disabledToolsOverride = {
+                if (!online) throw ApiFailure.Network(UnknownHostException())
+                fixture.defaultDisabledTools()
+            }
+            fixture.imageModelOverride = {
+                if (!online) throw ApiFailure.Network(UnknownHostException())
+                fixture.defaultImageModel()
+            }
+            showAndRun()
+            advance(6_000)
+            assertNull(ui.enabled(webSearchTool))
+            assertNull(ui.displayedImage)
 
-        online = true
-        settings.refresh()
-        runCurrent()
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        assertEquals(initialImage, settings.state.value.displayedImage)
-        assertNull(settings.state.value.catalog.value)
-    }
+            online = true
+            refreshAndRun()
+            assertEquals(true, ui.enabled(webSearchTool))
+            assertEquals(initialImage, ui.displayedImage)
+            assertNull(ui.catalog.value)
+        }
 
     @Test
-    fun reopeningDuringAToolSaveRefreshesTheOtherTogglesAfterTheSave() = runTest {
+    fun reopeningDuringAToolSaveRefreshesTheOtherTogglesAfterTheSave() = toolsTest {
         val pending = CompletableDeferred<Unit>()
-        val fixture = ToolFixture()
         fixture.setEnabledOverride = { id, enabled ->
             pending.await()
             fixture.applyEnabled(id, enabled)
         }
-        val settings = openedModel(fixture)
-        settings.toggle(webSearchTool, false)
-        runCurrent()
+        toggleAndRun(webSearchTool, false)
         settings.hidePage()
-        fixture.applyEnabled(imageGenerationTool, false)
-        settings.show()
-        runCurrent()
+        val _ = fixture.applyEnabled(imageGenerationTool, false)
+        showAndRun()
 
-        pending.complete(Unit)
-        runCurrent()
-        assertEquals(false, settings.state.value.enabled(webSearchTool))
-        assertEquals(false, settings.state.value.enabled(imageGenerationTool))
+        release(pending)
+        assertEquals(false, ui.enabled(webSearchTool))
+        assertEquals(false, ui.enabled(imageGenerationTool))
     }
 
     @Test
-    fun overlappingRejectedImageChoiceAndDisableRestoreIndependentValues() = runTest {
+    fun overlappingRejectedImageChoiceAndDisableRestoreIndependentValues() = toolsTest {
         val modelSave = CompletableDeferred<Unit>()
         val toolSave = CompletableDeferred<Unit>()
-        val fixture =
-            ToolFixture().apply {
-                selectImageOverride = {
-                    modelSave.await()
-                    throw httpError(400)
-                }
-                setEnabledOverride = { _, _ ->
-                    toolSave.await()
-                    throw httpError(400)
-                }
-            }
-        val settings = openedModel(fixture)
+        fixture.selectImageOverride = {
+            modelSave.await()
+            throw httpError(400)
+        }
+        fixture.setEnabledOverride = { _, _ ->
+            toolSave.await()
+            throw httpError(400)
+        }
         settings.chooseImage(otherImage)
-        settings.toggle(imageGenerationTool, false)
-        runCurrent()
+        toggleAndRun(imageGenerationTool, false)
 
-        modelSave.complete(Unit)
-        runCurrent()
-        toolSave.complete(Unit)
-        runCurrent()
-        assertEquals(true, settings.state.value.enabled(imageGenerationTool))
-        assertEquals(initialImage, settings.state.value.confirmedImage)
-        assertEquals(initialImage, settings.state.value.displayedImage)
-        assertNull(settings.state.value.pendingImage)
+        release(modelSave)
+        release(toolSave)
+        assertEquals(true, ui.enabled(imageGenerationTool))
+        assertEquals(initialImage, ui.confirmedImage)
+        assertEquals(initialImage, ui.displayedImage)
+        assertNull(ui.pendingImage)
     }
 
     @Test
-    fun pendingImageWriteSendsOnlyTheLatestChoiceAfterConfirmation() = runTest {
+    fun pendingImageWriteSendsOnlyTheLatestChoiceAfterConfirmation() = toolsTest {
         val pending = CompletableDeferred<Unit>()
-        val writes = mutableListOf<String>()
-        val fixture = ToolFixture()
         fixture.selectImageOverride = { id ->
-            writes += id
             if (id == otherImage) pending.await()
             fixture.applyImageModel(id)
         }
-        val settings = openedModel(fixture)
-        settings.chooseImage(otherImage)
-        runCurrent()
+        chooseAndRun(otherImage)
         settings.chooseImage("gpt-image-2")
         settings.chooseImage(initialImage)
-        assertEquals(listOf(otherImage), writes)
-        assertEquals(initialImage, settings.state.value.displayedImage)
+        assertEquals(listOf(otherImage), fixture.imageWrites)
+        assertEquals(initialImage, ui.displayedImage)
 
-        pending.complete(Unit)
-        runCurrent()
-        assertEquals(listOf(otherImage, initialImage), writes)
-        assertEquals(initialImage, settings.state.value.confirmedImage)
-        assertNull(settings.state.value.pendingImage)
+        release(pending)
+        assertEquals(listOf(otherImage, initialImage), fixture.imageWrites)
+        assertEquals(initialImage, ui.confirmedImage)
+        assertNull(ui.pendingImage)
     }
 
     @Test
-    fun aNewerImageChoiceFollowsAnAmbiguousWriteWithoutReadingBack() = runTest {
-        val release = CompletableDeferred<Unit>()
-        var reads = 0
-        val writes = mutableListOf<String>()
-        val notices = mutableListOf<SettingsNotice>()
-        val fixture = ToolFixture()
-        fixture.imageModelOverride = {
-            reads++
-            fixture.defaultImageModel()
-        }
+    fun aNewerImageChoiceFollowsAnAmbiguousWriteWithoutReadingBack() = toolsTest {
+        val gate = CompletableDeferred<Unit>()
         fixture.selectImageOverride = { id ->
-            writes += id
             if (id == otherImage) {
-                fixture.applyImageModel(id)
-                release.await()
+                val _ = fixture.applyImageModel(id)
+                gate.await()
                 throw httpError(503)
             }
             fixture.applyImageModel(id)
         }
-        val settings = openedModel(fixture, notice = { notices += it })
-        settings.chooseImage(otherImage)
-        runCurrent()
+        chooseAndRun(otherImage)
         settings.chooseImage("gpt-image-2")
-        release.complete(Unit)
-        runCurrent()
+        release(gate)
 
-        assertEquals(listOf(otherImage, "gpt-image-2"), writes)
-        assertEquals("gpt-image-2", settings.state.value.confirmedImage)
-        assertEquals(1, reads)
-        assertNull(settings.state.value.pendingImage)
+        assertEquals(listOf(otherImage, "gpt-image-2"), fixture.imageWrites)
+        assertEquals("gpt-image-2", ui.confirmedImage)
+        assertEquals(1, fixture.imageReads)
+        assertNull(ui.pendingImage)
         assertTrue(notices.isEmpty())
     }
 
     @Test
-    fun pendingToolChangeOnlySendsTheLatestChoiceAfterConfirmation() = runTest {
+    fun pendingToolChangeOnlySendsTheLatestChoiceAfterConfirmation() = toolsTest {
         val pending = CompletableDeferred<Unit>()
-        val writes = mutableListOf<Boolean>()
-        val fixture = ToolFixture()
         fixture.setEnabledOverride = { id, enabled ->
-            writes += enabled
             pending.await()
             fixture.applyEnabled(id, enabled)
         }
-        val settings = openedModel(fixture)
-        settings.toggle(webSearchTool, false)
-        runCurrent()
+        toggleAndRun(webSearchTool, false)
         settings.toggle(webSearchTool, true)
         settings.toggle(webSearchTool, false)
         settings.toggle(webSearchTool, true)
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        assertEquals(listOf(false), writes)
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertEquals(listOf(false), fixture.toolWrites)
 
-        pending.complete(Unit)
-        runCurrent()
-        assertEquals(listOf(false, true), writes)
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        assertTrue(settings.state.value.savingTools.isEmpty())
+        release(pending)
+        assertEquals(listOf(false, true), fixture.toolWrites)
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertTrue(ui.savingTools.isEmpty())
         assertTrue(webSearchTool !in fixture.defaultDisabledTools())
     }
 
     @Test
-    fun aNewerToolChoiceFollowsAnUndocumentedConflictWithoutReadingBack() = runTest {
+    fun aNewerToolChoiceFollowsAnUndocumentedConflictWithoutReadingBack() = toolsTest {
         val loseResponse = CompletableDeferred<Unit>()
-        val writes = mutableListOf<Boolean>()
-        val notices = mutableListOf<SettingsNotice>()
-        val fixture = ToolFixture()
         fixture.setEnabledOverride = { id, enabled ->
-            writes += enabled
             if (!enabled) {
-                fixture.applyEnabled(id, enabled)
+                val _ = fixture.applyEnabled(id, enabled)
                 loseResponse.await()
                 throw httpError(409)
             }
             fixture.applyEnabled(id, enabled)
         }
-        val settings = openedModel(fixture, notice = { notices += it })
-        settings.toggle(webSearchTool, false)
-        runCurrent()
+        toggleAndRun(webSearchTool, false)
         settings.toggle(webSearchTool, true)
-        loseResponse.complete(Unit)
-        runCurrent()
+        release(loseResponse)
 
-        assertEquals(listOf(false, true), writes)
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        assertTrue(settings.state.value.savingTools.isEmpty())
+        assertEquals(listOf(false, true), fixture.toolWrites)
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertTrue(ui.savingTools.isEmpty())
         assertTrue(webSearchTool !in fixture.defaultDisabledTools())
         assertTrue(notices.isEmpty())
     }
 
     @Test
-    fun latestChoiceInAReopenedSettingsVisitReceivesItsSaveFailure() = runTest {
-        val release = CompletableDeferred<Unit>()
-        val notices = mutableListOf<SettingsNotice>()
-        val fixture =
-            ToolFixture().apply {
-                setEnabledOverride = { _, enabled ->
-                    if (enabled) throw httpError(403)
-                    release.await()
-                    throw httpError(503)
-                }
-            }
-        val settings = openedModel(fixture, notice = { notices += it })
-        settings.toggle(webSearchTool, false)
-        runCurrent()
+    fun latestChoiceInAReopenedSettingsVisitReceivesItsSaveFailure() = toolsTest {
+        val gate = CompletableDeferred<Unit>()
+        fixture.setEnabledOverride = { _, enabled ->
+            if (enabled) throw httpError(403)
+            gate.await()
+            throw httpError(503)
+        }
+        toggleAndRun(webSearchTool, false)
 
         settings.leaveSettings()
         settings.show()
         settings.toggle(webSearchTool, true)
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        assertTrue(webSearchTool in settings.state.value.savingTools)
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertTrue(webSearchTool in ui.savingTools)
         assertTrue(notices.isEmpty())
 
-        release.complete(Unit)
-        runCurrent()
+        release(gate)
 
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        assertTrue(settings.state.value.savingTools.isEmpty())
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertTrue(ui.savingTools.isEmpty())
         assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
     }
 
     @Test
-    fun ambiguousToolSaveRollsBackAndReportsUncertainty() = runTest {
-        val writes = mutableListOf<Boolean>()
-        var reads = 0
-        val notices = mutableListOf<SettingsNotice>()
-        val fixture = ToolFixture()
-        fixture.disabledToolsOverride = {
-            reads++
-            fixture.defaultDisabledTools()
-        }
+    fun ambiguousToolSaveRollsBackAndReportsUncertainty() = toolsTest {
         fixture.setEnabledOverride = { id, enabled ->
-            writes += enabled
-            fixture.applyEnabled(id, enabled)
+            val _ = fixture.applyEnabled(id, enabled)
             throw httpError(503)
         }
-        val settings = openedModel(fixture, notice = { notices += it })
-        settings.toggle(webSearchTool, false)
-        runCurrent()
-        assertEquals(1, reads)
-        assertEquals(listOf(false), writes)
-        assertTrue(settings.state.value.savingTools.isEmpty())
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
+        toggleAndRun(webSearchTool, false)
+        assertEquals(1, fixture.disabledReads)
+        assertEquals(listOf(false), fixture.toolWrites)
+        assertTrue(ui.savingTools.isEmpty())
+        assertEquals(true, ui.enabled(webSearchTool))
         assertEquals(listOf(SettingsNotice.ToolSaveUnconfirmed), notices)
 
-        settings.refresh()
-        runCurrent()
-        assertEquals(2, reads)
-        assertEquals(listOf(false), writes)
-        assertEquals(false, settings.state.value.enabled(webSearchTool))
+        refreshAndRun()
+        assertEquals(2, fixture.disabledReads)
+        assertEquals(listOf(false), fixture.toolWrites)
+        assertEquals(false, ui.enabled(webSearchTool))
         assertEquals(listOf(SettingsNotice.ToolSaveUnconfirmed), notices)
     }
 
     @Test
-    fun rejectedToolWriteRestoresTheConfirmedValueAndReportsFailure() = runTest {
+    fun rejectedToolWriteRestoresTheConfirmedValueAndReportsFailure() = toolsTest {
         var settingsWriteRejected = false
-        val notices = mutableListOf<SettingsNotice>()
-        val fixture = ToolFixture()
         fixture.disabledToolsOverride = {
             if (settingsWriteRejected) throw httpError(403)
             fixture.defaultDisabledTools()
@@ -494,57 +407,106 @@ class BuiltInToolsSettingsTest {
             settingsWriteRejected = true
             throw httpError(403)
         }
-        val settings = openedModel(fixture, notice = { notices += it })
         settings.toggle(webSearchTool, false)
-        assertEquals(false, settings.state.value.enabled(webSearchTool))
+        assertEquals(false, ui.enabled(webSearchTool))
         runCurrent()
 
-        assertTrue(settings.state.value.savingTools.isEmpty())
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
+        assertTrue(ui.savingTools.isEmpty())
+        assertEquals(true, ui.enabled(webSearchTool))
         assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
     }
 
     private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
 
-    private fun TestScope.reopen(settings: BuiltInToolsSettings) {
-        settings.hidePage()
-        settings.show()
-        runCurrent()
+    private fun toolsTest(
+        open: Boolean = true,
+        catalogClock: TimeSource = TimeSource.Monotonic,
+        block: ToolsEnv.() -> Unit,
+    ) = runTest {
+        val fixture = ToolFixture()
+        val notices = mutableListOf<SettingsNotice>()
+        val sessionFailures = mutableListOf<Exception>()
+        val settings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                fixture,
+                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
+                cache = null,
+                authorized = { true },
+                onSessionFailure = { sessionFailures += it },
+                nowMillis = System::currentTimeMillis,
+                catalogClock = catalogClock,
+                notice = { notices += it },
+            )
+        val env = ToolsEnv(this, fixture, settings, notices, sessionFailures)
+        if (open) env.showAndRun()
+        env.block()
     }
 
-    private fun TestScope.openedModel(
-        service: BuiltInToolsService,
-        notice: (SettingsNotice) -> Unit = {},
-        onSessionFailure: (Exception) -> Unit = {},
-        catalogClock: TimeSource = TimeSource.Monotonic,
-    ): BuiltInToolsSettings =
-        model(service, notice, onSessionFailure, catalogClock).also {
-            it.show()
-            runCurrent()
+    private inner class ToolsEnv(
+        val scope: TestScope,
+        val fixture: ToolFixture,
+        val settings: BuiltInToolsSettings,
+        val notices: List<SettingsNotice>,
+        val sessionFailures: List<Exception>,
+    ) {
+        val ui
+            get() = settings.state.value
+
+        val testScheduler
+            get() = scope.testScheduler
+
+        fun runCurrent() = scope.runCurrent()
+
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
         }
 
-    private fun TestScope.model(
-        service: BuiltInToolsService,
-        notice: (SettingsNotice) -> Unit = {},
-        onSessionFailure: (Exception) -> Unit = {},
-        catalogClock: TimeSource = TimeSource.Monotonic,
-    ) =
-        BuiltInToolsSettings(
-            backgroundScope,
-            service,
-            WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
-            cache = null,
-            authorized = { true },
-            onSessionFailure = onSessionFailure,
-            nowMillis = System::currentTimeMillis,
-            catalogClock = catalogClock,
-            notice = notice,
-        )
+        fun showAndRun() {
+            settings.show()
+            scope.runCurrent()
+        }
+
+        fun reopen() {
+            settings.hidePage()
+            showAndRun()
+        }
+
+        fun toggleAndRun(id: String, enabled: Boolean) {
+            settings.toggle(id, enabled)
+            scope.runCurrent()
+        }
+
+        fun chooseAndRun(id: String) {
+            settings.chooseImage(id)
+            scope.runCurrent()
+        }
+
+        fun refreshAndRun() {
+            settings.refresh()
+            scope.runCurrent()
+        }
+
+        fun <T> release(deferred: CompletableDeferred<T>, value: T) {
+            val _ = deferred.complete(value)
+            scope.runCurrent()
+        }
+
+        fun release(deferred: CompletableDeferred<Unit>) = release(deferred, Unit)
+    }
 
     private class ToolFixture : BuiltInToolsService {
         val families =
             listOf(DataToolFamily("finance", emptyMap()), DataToolFamily("social", emptyMap()))
         val imageWrites = mutableListOf<String>()
+        val toolWrites = mutableListOf<Boolean>()
+        var disabledReads = 0
+            private set
+
+        var imageReads = 0
+            private set
+
         var failImage = false
         var loseImageResponse = false
         var paidModels = true
@@ -567,7 +529,6 @@ class BuiltInToolsSettingsTest {
         }
 
         fun applyImageModel(id: String): String {
-            imageWrites += id
             if (failImage) throw ApiFailure.Http(400, null, null, null)
             image = id
             if (loseImageResponse) throw ApiFailure.Http(503, null, null, null)
@@ -576,20 +537,28 @@ class BuiltInToolsSettingsTest {
 
         override suspend fun catalog() = catalogOverride?.invoke() ?: families
 
-        override suspend fun disabledTools() = disabledToolsOverride?.invoke() ?: disabled
+        override suspend fun disabledTools(): Set<String> {
+            disabledReads++
+            return disabledToolsOverride?.invoke() ?: disabled
+        }
 
-        override suspend fun setEnabled(id: String, enabled: Boolean) =
-            setEnabledOverride?.invoke(id, enabled) ?: applyEnabled(id, enabled)
+        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
+            toolWrites += enabled
+            return setEnabledOverride?.invoke(id, enabled) ?: applyEnabled(id, enabled)
+        }
 
         override suspend fun imageModel(): String? {
+            imageReads++
             val override = imageModelOverride
             return if (override != null) override() else image
         }
 
         override suspend fun paidImageModelsAvailable() = paidModelsOverride?.invoke() ?: paidModels
 
-        override suspend fun selectImageModel(id: String) =
-            selectImageOverride?.invoke(id) ?: applyImageModel(id)
+        override suspend fun selectImageModel(id: String): String {
+            imageWrites += id
+            return selectImageOverride?.invoke(id) ?: applyImageModel(id)
+        }
     }
 
     private companion object {

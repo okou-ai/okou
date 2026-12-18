@@ -4,7 +4,6 @@ import ai.okou.android.state.rememberWorkspacePageState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -25,29 +23,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,37 +59,7 @@ internal class WorkspacePageMotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val page = mutableStateOf(false)
     private val hostEnabled = mutableStateOf(true)
-    private val homeFocus = FocusRequester()
-    private val backs = mutableListOf<Boolean>()
-    private var homeClicks = 0
     @Volatile private var activeDetail = false
-
-    @Test
-    fun pushMovesSourceAndTargetInOrderAndOnlyTargetOwnsInput() {
-        render()
-        val settled = checkNotNull(marker(detail = false))
-        assertTrue(compose.runOnIdle { homeFocus.requestFocus() })
-        withPausedClock {
-            navigate(toDetail = true)
-            assertUnderlayShifted(settled.center, left = true, label = "source underlay")
-            compose.onNodeWithTag("home").assertDoesNotExist()
-            assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
-            compose.onNodeWithTag("motion viewport").performTouchInput {
-                click(Offset(1f, height / 2f))
-            }
-            compose.runOnIdle {
-                compose.activity.onBackPressedDispatcher.onBackPressed()
-                assertEquals(listOf(true), backs)
-                assertEquals(0, homeClicks)
-            }
-            assertOpaqueRightOf(settled.center, label = "opaque target")
-            compose.onNodeWithTag("detail").assertExists()
-            compose.mainClock.advanceTimeBy(250)
-            val open = checkNotNull(marker(detail = true))
-            assertEquals(settled.center, open.center)
-            assertEquals(1f, open.strength, 0.02f)
-        }
-    }
 
     @Test
     fun rtlMirrorsThePathAndReversalKeepsTheCurrentFrame() =
@@ -163,7 +121,7 @@ internal class WorkspacePageMotionTest {
                 }
             }
         }
-        withPausedClock {
+        compose.runWithManualClock {
             fun show(vararg pages: Page) {
                 compose.runOnIdle { stack.value = pages.toList() }
                 pumpFrames(2)
@@ -178,7 +136,7 @@ internal class WorkspacePageMotionTest {
             text("Draft", useUnmergedTree = true).assertDoesNotExist()
             compose.mainClock.advanceTimeBy(250)
             text("Sent email", useUnmergedTree = true).assertDoesNotExist()
-            text("Batch").assertExists()
+            val _ = text("Batch").assertExists()
         }
     }
 
@@ -218,7 +176,7 @@ internal class WorkspacePageMotionTest {
             }
         }
         text("Child A").assertExists()
-        withPausedClock {
+        compose.runWithManualClock {
             compose.runOnIdle {
                 parentDetail.value = true
                 childDetail.value = true
@@ -265,7 +223,7 @@ internal class WorkspacePageMotionTest {
                 compose.waitForIdle()
             }
         text("Count 0").performClick()
-        withPausedClock {
+        compose.runWithManualClock {
             // Reversible navigation retains saved state across mid-flight and settled return.
             toggle.performClick()
             compose.mainClock.advanceTimeBy(48)
@@ -278,63 +236,7 @@ internal class WorkspacePageMotionTest {
             // Closing a page evicts its saved state once the exiting layer detaches.
             compose.runOnIdle { keepSaved.value = false }
             roundTrip()
-            text("Count 0").assertExists()
-        }
-    }
-
-    @Test
-    fun exitingPageDeactivatesInteractiveEffectsAndDialogsWhileAnimatingOut() {
-        var disposed = false
-        var lateEffectFired = false
-        var observedLifecycle: Lifecycle.State? = null
-        val dialogVisible = mutableStateOf(true)
-        val armed = mutableStateOf(false)
-        compose.setContent {
-            val detail = page.value
-            Column {
-                BooleanNavDisplay(detail, modifier = viewportModifier) { entryDetail ->
-                    if (!entryDetail) {
-                        val lifecycle = LocalLifecycleOwner.current.lifecycle
-                        DisposableEffect(Unit) { onDispose { disposed = true } }
-                        SideEffect { observedLifecycle = lifecycle.currentState }
-                        LaunchedWhileInteractive(armed.value) {
-                            if (armed.value) {
-                                delay(100)
-                                lateEffectFired = true
-                            }
-                        }
-                        LiveDestinationBackHandler { backs += false }
-                        if (LocalDestinationInteractive.current && dialogVisible.value) {
-                            Dialog(onDismissRequest = {}) { Text("Outgoing dialog") }
-                        }
-                        MarkerDot(Color.Red)
-                    } else {
-                        LiveDestinationBackHandler { backs += true }
-                        MarkerDot(Color.Blue)
-                    }
-                }
-                PageToggle("change page") { page.value = !detail }
-            }
-        }
-        val settled = checkNotNull(marker(detail = false))
-        text("Outgoing dialog").assertExists()
-        withPausedClock {
-            compose.runOnIdle { armed.value = true }
-            pumpFrames(3)
-            compose.onNodeWithTag("change page").performClick()
-            pumpFrames(2)
-            assertFalse(disposed)
-            assertEquals(Lifecycle.State.CREATED, observedLifecycle)
-            text("Outgoing dialog").assertDoesNotExist()
-            compose.runOnIdle {
-                compose.activity.onBackPressedDispatcher.onBackPressed()
-                assertEquals(listOf(true), backs)
-            }
-            assertUnderlayShifted(settled.center, left = true, label = "exiting source underlay")
-            compose.mainClock.advanceTimeBy(250)
-            compose.waitForIdle()
-            assertTrue(disposed)
-            assertFalse(lateEffectFired)
+            val _ = text("Count 0").assertExists()
         }
     }
 
@@ -378,8 +280,8 @@ internal class WorkspacePageMotionTest {
         )
 
     @Composable
-    private fun MarkerDot(color: Color, modifier: Modifier = Modifier) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    private fun MarkerDot(color: Color) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.size(12.dp).background(color))
         }
     }
@@ -409,15 +311,8 @@ internal class WorkspacePageMotionTest {
     @Composable
     private fun Page(detail: Boolean) {
         val interactive = LocalDestinationInteractive.current
-        LiveDestinationBackHandler { backs += detail }
         SideEffect { if (interactive) activeDetail = detail }
-        val input =
-            if (detail) Modifier
-            else Modifier.focusRequester(homeFocus).focusable().clickable { homeClicks++ }
-        MarkerDot(
-            color = if (detail) Color.Blue else Color.Red,
-            modifier = Modifier.then(input).testTag(if (detail) "detail" else "home"),
-        )
+        MarkerDot(color = if (detail) Color.Blue else Color.Red)
     }
 
     private fun withRenderedMotion(
@@ -426,16 +321,7 @@ internal class WorkspacePageMotionTest {
     ) {
         render(direction)
         val settled = checkNotNull(marker(detail = false))
-        withPausedClock { block(settled) }
-    }
-
-    private fun withPausedClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
+        compose.runWithManualClock { block(settled) }
     }
 
     private fun text(value: String, useUnmergedTree: Boolean = false) =

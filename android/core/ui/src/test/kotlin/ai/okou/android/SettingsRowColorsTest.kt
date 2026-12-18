@@ -110,27 +110,40 @@ class SettingsRowColorsTest {
 
     @Test
     fun disabledRadioRetainsSelectionAndUsesOneColorOnBothSurfaces() {
-        val selected = mutableStateOf(true)
+        val selected = mutableStateOf(false)
+        val enabled = mutableStateOf(true)
         var clicks = 0
         render {
             SettingsRadioRow(
                 "Model option",
                 selected = selected.value,
-                enabled = false,
+                enabled = enabled.value,
                 supportingText = "Restricted for this plan",
                 modifier = Modifier.testTag("radio"),
+                leading = { ColorSlot("radio icon") },
                 onClick = { clicks++ },
             )
         }
-        val row = compose.onNodeWithTag("radio").assertIsNotEnabled().assertIsSelected()
+        val row = compose.onNodeWithTag("radio").assertIsEnabled().assertIsNotSelected()
+        assertSlotColor("radio icon", colors.onSurfaceVariant)
+
+        compose.runOnIdle { selected.value = true }
+        row.assertIsEnabled().assertIsSelected()
+        assertSlotColor("radio icon", colors.onSecondaryContainer)
+
+        compose.runOnIdle { enabled.value = false }
+        row.assertIsNotEnabled().assertIsSelected()
         row.performTouchInput { click() }
         assertEquals(0, clicks)
         assertTextColor(disabled, "Model option", "Restricted for this plan")
+        assertSlotColor("radio icon", disabled.compositeOver(colors.secondaryContainer))
         assertTrailingColor(row, disabled.compositeOver(colors.secondaryContainer))
         assertRowSurface(row, colors.secondaryContainer)
+
         compose.runOnIdle { selected.value = false }
         row.assertIsNotEnabled().assertIsNotSelected()
         assertTextColor(disabled, "Model option", "Restricted for this plan")
+        assertSlotColor("radio icon", disabled.compositeOver(surface))
         assertTrailingColor(row, disabled.compositeOver(surface))
         assertRowSurface(row, surface)
     }
@@ -170,33 +183,6 @@ class SettingsRowColorsTest {
         assertSlotColor("check icon", expected)
         assertSlotColor("custom mark", expected)
         assertRowSurface(row, colors.secondaryContainer)
-    }
-
-    @Test
-    fun radioLeadingSlotTracksSelectionAndDimsWhenDisabled() {
-        val selected = mutableStateOf(false)
-        val enabled = mutableStateOf(true)
-        render {
-            SettingsRadioRow(
-                "Model option",
-                selected = selected.value,
-                enabled = enabled.value,
-                supportingText = "Supporting detail",
-                modifier = Modifier.testTag("radio-leading"),
-                leading = { ColorSlot("radio icon") },
-                onClick = {},
-            )
-        }
-        assertSlotColor("radio icon", colors.onSurfaceVariant)
-
-        compose.runOnIdle { selected.value = true }
-        assertSlotColor("radio icon", colors.onSecondaryContainer)
-
-        compose.runOnIdle { enabled.value = false }
-        assertSlotColor("radio icon", disabled.compositeOver(colors.secondaryContainer))
-
-        compose.runOnIdle { selected.value = false }
-        assertSlotColor("radio icon", disabled.compositeOver(surface))
     }
 
     @Test

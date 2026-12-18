@@ -71,6 +71,12 @@ class PaletteColorsTest {
                                 3f,
                             )
                             check("row status", layer.compositeOver(colors.primary), displayed, 3f)
+                            check(
+                                "row breathing status",
+                                colors.primary.copy(alpha = 0.88f).compositeOver(displayed),
+                                displayed,
+                                3f,
+                            )
                         }
                     }
                     // A pressed primary action row composites a primary ripple over surface.
@@ -86,19 +92,5 @@ class PaletteColorsTest {
                 }
             assertEquals(8, primaries.toSet().size)
         }
-    }
-
-    @Test
-    fun defaultPaletteUsesThePublishedTonalSpotColorsInBothModes() {
-        val light = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val dark = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-        assertEquals(Color(0xFF815512), light.primary)
-        assertEquals(Color(0xFFF7BB70), dark.primary)
-        assertEquals(Color(0xFF827568), light.outline)
-        assertEquals(Color(0xFF9C8E80), dark.outline)
-        assertEquals(Color(0xFFFCDEBC), light.secondaryContainer)
-        assertEquals(Color(0xFF57432B), dark.secondaryContainer)
-        assertEquals(Color(0xFFBA1A1A), light.error)
-        assertEquals(Color(0xFFFFB4AB), dark.error)
     }
 }

@@ -81,28 +81,10 @@ class ArtifactLinkPanelTest {
             ArtifactsTestApi().use { api ->
                 val id = "10000000-1000-4000-8000-000000000006"
                 val address = "https://app.okou.ai/artifacts/launch.md"
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.path == "/api/artifacts/$id/visibility")
-                        artifactJsonResponse(
-                            """{"artifactId":"$id","kind":"file","visibility":"organization","audienceRole":"viewer","ownerUrl":"$address","shareUrl":"$address","shortUrl":"$address","organization":{"id":"${api.workspaceId}","name":"Launch team"}}""",
-                        )
-                    else previous(request)
+                api.onVisibility(id) {
+                    filePolicy(id, "organization", "viewer", address, address, api.workspaceId)
                 }
-                val model = model(api)
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        ArtifactLinkControls(
-                            id,
-                            ArtifactLinkSource.File(id),
-                            "Release checklist",
-                            model,
-                            {},
-                        ) {
-                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                        }
-                    }
-                }
+                setLinkControls(id, ArtifactLinkSource.File(id), "Release checklist", model(api))
                 compose.onNodeWithContentDescription("More actions").performClick()
                 compose.waitUntil(5_000) {
                     compose.onAllNodes(hasText("Manage access")).fetchSemanticsNodes().isNotEmpty()
@@ -130,50 +112,22 @@ class ArtifactLinkPanelTest {
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000003"
-            val workspaceId = api.workspaceId
             val siteAddress = "https://fixture.okou.app/"
             val confirmedAddress = "https://launch.example.com/"
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" ->
-                        artifactJsonResponse(
-                            """{"siteId":"$id","publicSlug":"fixture","url":"$siteAddress","isActive":true,"effectiveUrl":"$confirmedAddress"}""",
-                        )
-                    "/api/artifacts/$id/visibility" ->
-                        artifactJsonResponse(
-                            """{"artifactId":"$id","kind":"hosted-site","visibility":"private","ownerUrl":"$confirmedAddress","shareUrl":null,"shortUrl":null,"organization":{"id":"$workspaceId","name":"Launch team"}}""",
-                        )
-                    else -> previous(request)
-                }
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
+            api.onVisibility(id) {
+                sitePolicy(id, "private", role = null, confirmedAddress, api.workspaceId)
             }
-            val model = model(api)
             val clipboard = ArtifactsTestClipboard()
             val source = ArtifactLinkSource.Website(siteAddress.toHttpUrl(), id, artifactId = id)
-            compose.setContent {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    OkouTheme(dark = false) {
-                        val page = rememberArtifactPageState()
-                        val save = rememberArtifactSaveLauncher(model, page)
-                        val export = rememberArtifactExportControls(model, page, id, save, null)
-                        Box(Modifier.fillMaxSize()) {
-                            ArtifactLinkControls(
-                                id,
-                                source,
-                                "Launch site",
-                                model,
-                                export.onLinkCopyFeedback,
-                            ) {
-                                ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                            }
-                            ArtifactActionFeedback(
-                                export.snackbar,
-                                Modifier.align(Alignment.BottomCenter),
-                            )
-                        }
-                    }
-                }
-            }
+            setLinkControls(
+                id,
+                source,
+                "Launch site",
+                model(api),
+                clipboard = clipboard,
+                withFeedback = true,
+            )
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.onNodeWithText("Share link").performClick()
             compose.waitUntil(5_000) {
@@ -267,24 +221,12 @@ class ArtifactLinkPanelTest {
     fun openingSharePanelCancelsAPendingOverflowCopy() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000005"
-            val workspaceId = api.workspaceId
             val siteAddress = "https://fixture.okou.app/"
             val confirmedAddress = "https://launch.example.com/"
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" ->
-                        artifactJsonResponse(
-                            """{"siteId":"$id","publicSlug":"fixture","url":"$siteAddress","isActive":true,"effectiveUrl":"$confirmedAddress"}""",
-                        )
-                    "/api/artifacts/$id/visibility" ->
-                        artifactJsonResponse(
-                            """{"artifactId":"$id","kind":"hosted-site","visibility":"private","ownerUrl":"$confirmedAddress","shareUrl":null,"shortUrl":null,"organization":{"id":"$workspaceId","name":"Launch team"}}""",
-                        )
-                    else -> previous(request)
-                }
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
+            api.onVisibility(id) {
+                sitePolicy(id, "private", role = null, confirmedAddress, api.workspaceId)
             }
-            val model = model(api)
             val started = CompletableDeferred<Unit>()
             val cancelled = CompletableDeferred<Unit>()
             val clipboard =
@@ -301,30 +243,14 @@ class ArtifactLinkPanelTest {
                     }
                 }
             val source = ArtifactLinkSource.Website(siteAddress.toHttpUrl(), id, artifactId = id)
-            compose.setContent {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    OkouTheme(dark = false) {
-                        val page = rememberArtifactPageState()
-                        val save = rememberArtifactSaveLauncher(model, page)
-                        val export = rememberArtifactExportControls(model, page, id, save, null)
-                        Box(Modifier.fillMaxSize()) {
-                            ArtifactLinkControls(
-                                id,
-                                source,
-                                "Launch site",
-                                model,
-                                export.onLinkCopyFeedback,
-                            ) {
-                                ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                            }
-                            ArtifactActionFeedback(
-                                export.snackbar,
-                                Modifier.align(Alignment.BottomCenter),
-                            )
-                        }
-                    }
-                }
-            }
+            setLinkControls(
+                id,
+                source,
+                "Launch site",
+                model(api),
+                clipboard = clipboard,
+                withFeedback = true,
+            )
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasText("Copy link")).fetchSemanticsNodes().isNotEmpty()
@@ -347,39 +273,25 @@ class ArtifactLinkPanelTest {
             val id = "10000000-1000-4000-8000-000000000007"
             val address = "https://app.okou.ai/artifacts/launch.md"
             val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    reads.incrementAndGet()
-                    artifactJsonResponse(
-                        """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"$address","shareUrl":null,"shortUrl":null,"organization":{"id":"${api.workspaceId}","name":"Launch team"}}""",
-                    )
-                } else previous(request)
+            api.onVisibility(id) {
+                reads.incrementAndGet()
+                filePolicy(id, "private", ownerUrl = address, organizationId = api.workspaceId)
             }
             val model = model(api)
             var interactive by mutableStateOf(false)
-            compose.setContent {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                    OkouTheme(dark = false) {
-                        ArtifactLinkControls(
-                            id,
-                            ArtifactLinkSource.File(id),
-                            "Release checklist",
-                            model,
-                            {},
-                        ) {
-                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                        }
-                    }
-                }
-            }
+            setLinkControls(
+                id,
+                ArtifactLinkSource.File(id),
+                "Release checklist",
+                model,
+                interactive = { interactive },
+            )
             compose.waitForIdle()
             assertEquals(0, reads.get())
 
             compose.runOnIdle { interactive = true }
             compose.waitForIdle()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            awaitMainIdle {
                 reads.get() == 1 &&
                     model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
             }
@@ -399,36 +311,27 @@ class ArtifactLinkPanelTest {
             val ownerAddress = "https://app.okou.ai/artifacts/launch.md"
             val sharedAddress = "https://app.okou.ai/artifacts/shared.md"
             val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    if (reads.incrementAndGet() == 1) {
-                        artifactJsonResponse(
-                            """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"$ownerAddress","shareUrl":null,"shortUrl":null,"organization":{"id":"${api.workspaceId}","name":"Launch team"}}""",
-                        )
-                    } else {
-                        artifactJsonResponse(
-                            """{"artifactId":"$id","kind":"file","visibility":"public","ownerUrl":"$ownerAddress","shareUrl":"$sharedAddress","shortUrl":"$sharedAddress","organization":{"id":"${api.workspaceId}","name":"Launch team"}}""",
-                        )
-                    }
-                } else previous(request)
-            }
-            val model = model(api)
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ArtifactLinkControls(
+            api.onVisibility(id) {
+                if (reads.incrementAndGet() == 1) {
+                    filePolicy(
                         id,
-                        ArtifactLinkSource.File(id),
-                        "Release checklist",
-                        model,
-                        {},
-                    ) {
-                        ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                    }
+                        "private",
+                        ownerUrl = ownerAddress,
+                        organizationId = api.workspaceId,
+                    )
+                } else {
+                    filePolicy(
+                        id,
+                        "public",
+                        ownerUrl = ownerAddress,
+                        shareAddress = sharedAddress,
+                        organizationId = api.workspaceId,
+                    )
                 }
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            val model = model(api)
+            setLinkControls(id, ArtifactLinkSource.File(id), "Release checklist", model)
+            awaitMainIdle {
                 reads.get() == 1 &&
                     model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
             }
@@ -440,12 +343,63 @@ class ArtifactLinkPanelTest {
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.onNodeWithText("Copy link").assertIsDisplayed()
             compose.onNodeWithText("Checking access…").assertDoesNotExist()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            awaitMainIdle {
                 reads.get() == 2 &&
                     compose.onAllNodes(hasText("Share link")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Share link").assertIsDisplayed()
+        }
+    }
+
+    private fun setLinkControls(
+        id: String,
+        source: ArtifactLinkSource,
+        title: String,
+        model: ArtifactCatalogModel,
+        clipboard: Clipboard? = null,
+        interactive: (() -> Boolean)? = null,
+        withFeedback: Boolean = false,
+    ) {
+        compose.setContent {
+            val provided = buildList {
+                if (clipboard != null) add(LocalClipboard provides clipboard)
+                if (interactive != null) add(LocalDestinationInteractive provides interactive())
+            }
+            CompositionLocalProvider(*provided.toTypedArray()) {
+                OkouTheme(dark = false) {
+                    if (withFeedback) {
+                        val page = rememberArtifactPageState()
+                        val save = rememberArtifactSaveLauncher(model, page)
+                        val export = rememberArtifactExportControls(model, page, id, save, null)
+                        Box(Modifier.fillMaxSize()) {
+                            ArtifactLinkControls(
+                                id,
+                                source,
+                                title,
+                                model,
+                                export.onLinkCopyFeedback,
+                            ) {
+                                ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
+                            }
+                            ArtifactActionFeedback(
+                                export.snackbar,
+                                Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
+                    } else {
+                        ArtifactLinkControls(id, source, title, model, {}) {
+                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun awaitMainIdle(condition: () -> Boolean) {
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
         }
     }
 }
