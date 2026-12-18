@@ -145,8 +145,8 @@ reduced-motion rules.
 ## Stable layout and gestures
 
 - **Anchor stability:** Keep the same scroll container and visible anchor on
-  refreshes (using a stable message ID and viewport offset for prepended
-  history). Skeletons, empty/error states, and resolved content share the same
+  refreshes (using a stable message ID and viewport offset across history
+  updates). Skeletons, empty/error states, and resolved content share the same
   content bounds; progress bars and Snackbars overlay without shifting scroll
   ranges.
 - **Variable panels:** Measure panels like Queue and reference search from

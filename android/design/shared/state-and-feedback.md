@@ -116,11 +116,10 @@ other app skeletons stay static.
 - **Chat list:** Uses the ten-minute rule plus immediate progress bar on the
   third consecutive failure. Inbox, Archived, and Muted refresh row indicators
   silently when rows exist; Unread depends on its own confirmed unread snapshot.
-- **Conversation history:** History paging shows the top bar immediately
-  (`Loading earlier messages…`, taking priority over `Syncing messages…`). A
-  third consecutive sync failure shows the bar immediately. Active send, queue,
-  processing, reply, or recovery UI can supersede a freshness-only bar before
-  it appears.
+- **Conversation history:** Uses the ten-minute rule on the shared top progress
+  bar (`Syncing messages…`), plus immediate display on a third consecutive sync
+  failure. Active send, queue, processing, reply, or recovery UI can supersede
+  a freshness-only bar before it appears.
 - **Workspace search:** With partial results, show the bar after `250ms`
   (`Searching…`), resetting timers per query or category.
 - **Paged list tails:** A paged resource or artifact list that already has

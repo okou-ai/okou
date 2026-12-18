@@ -137,11 +137,11 @@ creates no transcript notice.
 - **Cache-first & access revocation:** Show local history immediately
   (including background-saved replies while foreground refresh is pending),
   using the two-turn skeleton on cold uncached opens and
-  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Prepend
-  earlier history pages above the first loaded message while holding the
-  visible anchor. Confirmed deletion or access denial immediately clears
-  history and saved position (never overridden by stale saves or list omissions
-  of hidden chats) and replaces the view with the access-lost message.
+  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Sync
+  validated snapshots and forward incremental updates while holding the visible
+  anchor. Confirmed deletion or access denial immediately clears history and
+  saved position (never overridden by stale saves or list omissions of hidden
+  chats) and replaces the view with the access-lost message.
 - **Following vs. reading:** Follow arriving messages when already at the end;
   hold the viewport steady while scrolled up, selecting text, or using a menu.
 
@@ -288,7 +288,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | Selected model unavailable or restricted                | Offer `Change model`; expose `Retry` once an eligible replacement saves.                                                    |
 | Usage limit on model account                            | Show affected account, known renewal times, and eligible reset count; offer `Change model` or (Codex-eligible) `Reset usage and continue` (Google AI offers `Continue` without paid reset). |
 | Provider out of quota / Credential expired              | Explain condition; show `Open Model accounts` (returns directly to the chat and preserved draft on Back).                   |
-| Okou credits insufficient                               | Show known balance and offer `Open Credits`.                                                                                |
+| Okou credits insufficient                               | Show known balance and offer `Open Credit balance`.                                                                         |
 | Claude terms required                                   | Offer `Open Claude` via [External links](../shared/layout-and-navigation.md#external-links).                                |
 | Conversation/context length limit                       | Explain limit and offer `New chat`.                                                                                         |
 | Oversized input or image / Safety refusal               | Explain constraint; keep composer available for revision.                                                                   |

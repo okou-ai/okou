@@ -36,8 +36,8 @@ dismissal; verified packages are reused when eligible.
 Uses the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 titled `App updates` (`bodyMedium` version, size, state, and error copy):
 installed version first, then a reserved two-line result block `8dp` below
-(target version and size—`Unknown` if absent, condensed in short windows while
-preserving full accessible size—above status/error), and a pinned bottom row
+(target version and package size, condensed in short windows while preserving
+full accessible size—above status/error), and a pinned bottom row
 (`16dp` gap, `12dp` short) with `Close` (`>= 72dp`) and the primary action
 filling remaining width (`>= 48dp` tall, scrollable body + `PageUp`/`PageDown`
 keyboard scrolling in short windows).
