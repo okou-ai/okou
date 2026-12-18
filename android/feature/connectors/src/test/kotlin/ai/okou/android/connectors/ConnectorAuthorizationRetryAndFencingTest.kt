@@ -3,6 +3,8 @@ package ai.okou.android.connectors
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_DEVICE_ACCOUNT
 import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
+import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
+import ai.okou.android.CONNECTOR_EXTERNAL_EXAMPLE
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
@@ -603,6 +605,97 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                     null,
                 )
                 assertNull(model.customAuthorization.state.value)
+            }
+        }
+
+    @Test
+    fun devicePollIncompatibleResponseTransitionsToDeviceVerificationInsteadOfFailing() =
+        runTest(timeout = 15.seconds) {
+            withVirtualModel(
+                CONNECTOR_DEVICE_EXAMPLE,
+                includeGrantExamples = true,
+                configure = {
+                    it.devicePollInterval = 2
+                    it.deviceExpiresIn = 60
+                    it.devicePollStatus = "complete"
+                },
+            ) { fixture, model ->
+                fixture.devicePollHandler = { attempt ->
+                    when (attempt) {
+                        1 ->
+                            MockResponse()
+                                .setResponseCode(200)
+                                .setHeader("Content-Type", "application/json")
+                                .setBody("not-json")
+                        2 -> jsonResponse("""{"status":"pending","interval":2}""")
+                        else -> null
+                    }
+                }
+                model.startAuthorization(null, "device-auth", emptyMap())
+                model.uiState.first {
+                    it.action?.busy == false &&
+                        it.action.authorization is ConnectorAuthorization.Device
+                }
+                model.openBrowser { true }
+                runCurrent()
+
+                advanceTimeBy(2_000)
+                runCurrent()
+                val verifying =
+                    model.uiState.first {
+                        fixture.devicePollRequests.get() == 2 &&
+                            it.action?.busy == false &&
+                            it.action.authorization is ConnectorAuthorization.DeviceVerification
+                    }
+                assertEquals(ConnectorProblem.VerificationPending, verifying.action?.problem)
+
+                advanceTimeBy(30_000)
+                runCurrent()
+                assertEquals(2, fixture.devicePollRequests.get())
+
+                model.checkAuthorization()
+                val authorized =
+                    model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                assertEquals(CONNECTOR_DEVICE_ACCOUNT, authorized.action?.target?.connectionId)
+                assertEquals(3, fixture.devicePollRequests.get())
+            }
+        }
+
+    @Test
+    fun externalCodeIncompatibleResponseSetsAuthorizationUnconfirmedAndClearsStep() =
+        runTest(timeout = 15.seconds) {
+            withVirtualModel(CONNECTOR_EXTERNAL_EXAMPLE, includeGrantExamples = true) {
+                fixture,
+                model ->
+                model.startAuthorization(null, "external-code", emptyMap())
+                model.uiState.first {
+                    it.action?.busy == false &&
+                        it.action.authorization is ConnectorAuthorization.External
+                }
+                fixture.failAccountReads = true
+                fixture.externalCodeHandler = {
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("not-json")
+                }
+
+                model.completeExternal(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
+                val settled =
+                    model.uiState.first {
+                        fixture.externalCodeRequests.get() == 1 &&
+                            it.action?.busy == false &&
+                            it.action.problem != null
+                    }
+                assertNull(settled.action?.authorization)
+                assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled.action?.problem)
+                assertNull(settled.accounts.data)
+                assertFalse(settled.canChangeAccounts)
+
+                model.completeExternal(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
+                model.checkExternalAuthorization()
+                runCurrent()
+                assertEquals(1, fixture.externalCodeRequests.get())
             }
         }
 

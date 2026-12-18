@@ -300,6 +300,7 @@ class ConnectorApiFixture(
     @Volatile var externalAccountReplyGate: CountDownLatch? = null
     @Volatile var loseFirstExternalCodeReply = false
     @Volatile var externalCodeStillCompleting = false
+    @Volatile var externalCodeHandler: (() -> MockResponse?)? = null
     @Volatile var loseRenameReply = false
     @Volatile var loseDisconnectReply = false
     @Volatile var deferRenameCommit = false
@@ -1517,6 +1518,9 @@ class ConnectorApiFixture(
             }
             path == EXTERNAL_COMPLETE_PATH && request.method == "POST" -> {
                 externalCodeRequests.incrementAndGet()
+                externalCodeHandler?.invoke()?.let {
+                    return it
+                }
                 val input = body(request)
                 if (
                     input["sessionToken"]?.jsonPrimitive?.content != "fixture-only" ||
