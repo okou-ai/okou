@@ -31,6 +31,7 @@ import {
 } from "zod";
 
 import { mockStripeClient } from "../signals/external/stripe-client";
+import { settleIncludingAbort } from "../signals/utils";
 import { apiTestStripeProduct } from "../test-fixtures/reward-catalog";
 import {
   TEST_EXTENSION_TARGETS,
@@ -831,6 +832,19 @@ export function browserUseCdpHandler(
 }
 
 vi.mock("@aws-sdk/client-s3", (importOriginal) => {
+  type ActualS3Module = typeof import("@aws-sdk/client-s3");
+  let actualS3Promise: Promise<ActualS3Module> | undefined;
+  async function loadActualS3(): Promise<ActualS3Module> {
+    const pending = (actualS3Promise ??= importOriginal<ActualS3Module>());
+    const settled = await settleIncludingAbort(pending);
+    if (!settled.ok) {
+      if (actualS3Promise === pending) {
+        actualS3Promise = undefined;
+      }
+      throw settled.error;
+    }
+    return settled.value;
+  }
   type RequestOptions = { readonly abortSignal?: AbortSignal };
   class AbortMultipartUploadCommand {
     readonly input: unknown;
@@ -989,8 +1003,7 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         | CompleteMultipartUploadCommand,
       options?: RequestOptions,
     ) {
-      const actual =
-        await importOriginal<typeof import("@aws-sdk/client-s3")>();
+      const actual = await loadActualS3();
       this.#httpClient ??= new actual.S3Client(this.#sdkConfig);
       if (command instanceof GetObjectCommand) {
         return await this.#httpClient.send(
