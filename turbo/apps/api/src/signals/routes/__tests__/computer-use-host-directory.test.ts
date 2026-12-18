@@ -83,7 +83,7 @@ async function setDeviceAccess(
 }
 
 describe("standalone Computer Use host directory", () => {
-  it("keeps the eligible Desktop release available when the Node manifest is invalid", async () => {
+  it("returns the published Node release from static.okou.io and keeps Desktop available when the Node manifest is invalid", async () => {
     const desktop = createDesktopUpdatePublicApi(context);
     desktop.mockDesktopUpdateManifest(
       desktop.stableManifest("1.27.0", {
@@ -93,20 +93,34 @@ describe("standalone Computer Use host directory", () => {
         ),
       }),
     );
-    server.use(
-      http.get(
-        "https://raw.githubusercontent.com/okou-ai/okou/main/.release-please-manifest.json",
-        () => {
-          return HttpResponse.json({ "crates/okou-node": "1.28.0-beta.1" });
-        },
-      ),
-    );
     const client = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
     const headers = sessionHeaders(context, createBddApi(context).user());
-    const { body } = await accept(client.releases({ headers }), [200]);
-    expect(body).toStrictEqual({ desktop: "1.27.0", node: null });
+
+    server.use(
+      http.get("https://static.okou.io/node-updates/okou/manifest.json", () => {
+        return HttpResponse.json({
+          schemaVersion: 1,
+          version: "1.28.0",
+          pubDate: "2026-12-18T00:00:00.000Z",
+        });
+      }),
+    );
+    const valid = await accept(client.releases({ headers }), [200]);
+    expect(valid.body).toStrictEqual({ desktop: "1.27.0", node: "1.28.0" });
+
+    server.use(
+      http.get("https://static.okou.io/node-updates/okou/manifest.json", () => {
+        return HttpResponse.json({
+          schemaVersion: 1,
+          version: "1.28.0-beta.1",
+          pubDate: "2026-12-18T00:00:00.000Z",
+        });
+      }),
+    );
+    const invalid = await accept(client.releases({ headers }), [200]);
+    expect(invalid.body).toStrictEqual({ desktop: "1.27.0", node: null });
   });
 
   it("sends an update only to the owner's current, online, update-capable installation", async () => {

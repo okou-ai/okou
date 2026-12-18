@@ -23,9 +23,8 @@ use std::{
 };
 use tokio::time::sleep;
 
-const MANIFEST: &str =
-    "https://raw.githubusercontent.com/okou-ai/okou/main/.release-please-manifest.json";
-const RELEASES: &str = "https://github.com/okou-ai/okou/releases/download";
+const MANIFEST: &str = "https://static.okou.io/node-updates/okou/manifest.json";
+const RELEASES: &str = "https://static.okou.io/node-updates/okou/releases";
 const WORKFLOW: &str =
     "https://github.com/okou-ai/okou/.github/workflows/release-please.yml@refs/heads/main";
 // Keep the installer marker used by existing official, unpinned installations.
@@ -72,15 +71,27 @@ async fn fetch(url: &str, limit: usize) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleaseManifest {
+    schema_version: u32,
+    version: String,
+}
+
+fn parse_manifest(bytes: &[u8]) -> io::Result<Version> {
+    let manifest: ReleaseManifest = serde_json::from_slice(bytes)?;
+    if manifest.schema_version != 1 {
+        return Err(io::Error::other("Unsupported Okou Node release manifest"));
+    }
+    stable(&manifest.version)
+}
+
+fn release_base_url(version: &Version) -> String {
+    format!("{RELEASES}/v{version}")
+}
+
 async fn latest() -> io::Result<Version> {
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fetch(MANIFEST, METADATA_LIMIT).await?)?;
-    stable(
-        manifest
-            .get("crates/okou-node")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default(),
-    )
+    parse_manifest(&fetch(MANIFEST, METADATA_LIMIT).await?)
 }
 
 fn verify(sums: &[u8], bundle: &[u8], binary: &[u8]) -> io::Result<()> {
@@ -108,7 +119,7 @@ fn verify(sums: &[u8], bundle: &[u8], binary: &[u8]) -> io::Result<()> {
 }
 
 async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> {
-    let base = format!("{RELEASES}/okou-node-v{version}");
+    let base = release_base_url(version);
     let sums = fetch(&format!("{base}/SHA256SUMS"), METADATA_LIMIT).await?;
     let bundle = fetch(&format!("{base}/provenance.sigstore.json"), METADATA_LIMIT).await?;
     let bytes = fetch(&format!("{base}/{}", asset()), 128 * 1024 * 1024).await?;
@@ -532,6 +543,23 @@ mod tests {
         assert!(lifecycle_lock(&config).is_err());
         drop(guard);
         assert!(lifecycle_lock(&config).is_ok());
+    }
+
+    #[test]
+    fn parses_static_r2_release_manifest_and_release_url() {
+        let version = parse_manifest(
+            br#"{"schemaVersion":1,"version":"1.28.0","pubDate":"2026-12-18T00:00:00.000Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(version, Version::new(1, 28, 0));
+        assert_eq!(
+            release_base_url(&version),
+            "https://static.okou.io/node-updates/okou/releases/v1.28.0"
+        );
+
+        assert!(parse_manifest(br#"{"schemaVersion":2,"version":"1.28.0"}"#).is_err());
+        assert!(parse_manifest(br#"{"schemaVersion":1,"version":"1.28.0-beta.1"}"#).is_err());
+        assert!(parse_manifest(br#"{"schemaVersion":1}"#).is_err());
     }
 
     #[test]
