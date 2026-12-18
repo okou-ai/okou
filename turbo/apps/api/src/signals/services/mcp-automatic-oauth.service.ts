@@ -801,7 +801,7 @@ function assertAutomaticOAuthAuthorityMatchesBinding(
   // URL-equivalent metadata cannot replace the resource sent for this grant.
   if (
     new URL(authority.resource).href !== new URL(binding.resource).href ||
-    !issuersEquivalent(authority.issuer, binding.issuer) ||
+    authority.issuer !== binding.issuer ||
     authority.tokenEndpoint !== binding.tokenEndpoint
   ) {
     throw automaticOAuthAuthorityChanged(
@@ -1316,7 +1316,7 @@ export async function prepareMcpAutomaticOAuthReauthorization(
   // Fresh consent cannot transfer a DCR client's credentials to another issuer.
   if (
     args.binding.registrationMethod === "dcr" &&
-    !issuersEquivalent(args.binding.issuer, authority.issuer)
+    args.binding.issuer !== authority.issuer
   ) {
     throw automaticOAuthAuthorityChanged(
       authority,
@@ -1608,7 +1608,7 @@ async function boundClientInformation(args: {
   );
   if (
     !registration ||
-    !issuersEquivalent(registration.issuer, args.context.issuer) ||
+    registration.issuer !== args.context.issuer ||
     (registration.expiresAt !== null && registration.expiresAt <= nowDate())
   ) {
     throw new McpAutomaticOAuthError(
