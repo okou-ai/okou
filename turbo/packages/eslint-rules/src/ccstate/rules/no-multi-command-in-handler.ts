@@ -745,24 +745,6 @@ function buildComponentInfo(
           if (target?.type === AST_NODE_TYPES.Identifier) {
             directSetters.add(target.name);
           }
-        } else if (
-          decl.id.type === AST_NODE_TYPES.ObjectPattern &&
-          stmt.kind !== "const"
-        ) {
-          const init = unwrapExpression(decl.init);
-          const excluded =
-            init.type === AST_NODE_TYPES.Identifier
-              ? propsObjects.get(init.name)
-              : undefined;
-          if (excluded) {
-            const parsed = parseObjectPatternProps(decl.id, excluded);
-            for (const { propName, localName } of parsed.propBindings) {
-              addPropLocal(propToLocals, propName, localName);
-            }
-            if (parsed.restName) {
-              propsObjects.set(parsed.restName, parsed.destructuredNames);
-            }
-          }
         }
       }
     }
@@ -828,16 +810,28 @@ function buildComponentInfo(
       /^[A-Z]/u.test(current.name.name)
     ) {
       const targetName = current.name.name;
-      for (const attr of current.attributes) {
+      // Walk right-to-left so explicit JSX attributes override earlier spreads
+      // and duplicate attributes (e.g. `<Leaf {...props} onSave={local} />`).
+      const overridden = new Set<string>();
+      for (let i = current.attributes.length - 1; i >= 0; i -= 1) {
+        const attr = current.attributes[i]!;
         if (
           attr.type === AST_NODE_TYPES.JSXAttribute &&
-          attr.name.type === AST_NODE_TYPES.JSXIdentifier &&
-          attr.value?.type === AST_NODE_TYPES.JSXExpressionContainer &&
-          attr.value.expression.type !== AST_NODE_TYPES.JSXEmptyExpression
+          attr.name.type === AST_NODE_TYPES.JSXIdentifier
         ) {
-          const source = resolvePropSource(attr.value.expression, nextScope);
-          if (source) {
-            propEdges.push({ targetName, targetProp: attr.name.name, source });
+          const targetProp = attr.name.name;
+          if (overridden.has(targetProp)) {
+            continue;
+          }
+          overridden.add(targetProp);
+          if (
+            attr.value?.type === AST_NODE_TYPES.JSXExpressionContainer &&
+            attr.value.expression.type !== AST_NODE_TYPES.JSXEmptyExpression
+          ) {
+            const source = resolvePropSource(attr.value.expression, nextScope);
+            if (source) {
+              propEdges.push({ targetName, targetProp, source });
+            }
           }
         } else if (attr.type === AST_NODE_TYPES.JSXSpreadAttribute) {
           const arg = unwrapExpression(attr.argument);
@@ -846,7 +840,11 @@ function buildComponentInfo(
               ? nextScope.propsObjects.get(arg.name)
               : undefined;
           if (excludedProps) {
-            spreadEdges.push({ targetName, excludedProps });
+            const effectiveExcluded =
+              overridden.size > 0
+                ? new Set([...excludedProps, ...overridden])
+                : excludedProps;
+            spreadEdges.push({ targetName, excludedProps: effectiveExcluded });
           }
         }
       }
@@ -1232,8 +1230,11 @@ function analyzeHandlerBody(
   function analyzeStmtList(
     stmts: readonly TSESTree.Statement[],
     scope: TrackedScope,
+    extendScope = true,
   ): StmtResult {
-    const blockScope = extendTrackedScopeWithBlock(scope, stmts, trackedProps);
+    const blockScope = extendScope
+      ? extendTrackedScopeWithBlock(scope, stmts, trackedProps)
+      : scope;
     let curCall: CallHit | null = null;
     let reachable = true;
     const abrupt = new Map<string, CallHit | null>();
@@ -1550,7 +1551,7 @@ function analyzeHandlerBody(
             : freshEntry;
           const caseRes = prependCall(
             entryCall,
-            analyzeStmtList(switchCase.consequent, switchScope),
+            analyzeStmtList(switchCase.consequent, switchScope, false),
           );
           if (caseRes.violation) {
             return caseRes;

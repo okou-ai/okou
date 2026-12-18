@@ -454,6 +454,30 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         }
       `,
     },
+    // Explicit JSX attribute after {...props} overrides the spread prop
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Leaf({ onSave }: { onSave: () => void }) {
+          return (
+            <button onClick={() => {
+              onSave();
+              onSave();
+            }}>
+              Save
+            </button>
+          );
+        }
+        function Wrapper(props: { onSave: () => void }) {
+          const localNoop = () => {};
+          return <Leaf {...props} onSave={localNoop} />;
+        }
+        function Root() {
+          const save = useSet(save$);
+          return <Wrapper onSave={save} />;
+        }
+      `,
+    },
   ],
   invalid: [
     // Two sequential useSet commands in an inline handler
@@ -1234,6 +1258,38 @@ ruleTester.run("no-multi-command-in-handler", rule, {
         {
           messageId: "commandInLoop",
           data: { name: "select" },
+        },
+      ],
+    },
+    // Non-overridden prop in {...props} still propagates even when another prop is overridden
+    {
+      code: `
+        import { useSet } from "ccstate-react";
+        function Leaf({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
+          return (
+            <button onClick={() => {
+              onCancel();
+              onSave();
+              onSave();
+            }}>
+              Save
+            </button>
+          );
+        }
+        function Wrapper(props: { onSave: () => void; onCancel: () => void }) {
+          const localCancel = () => {};
+          return <Leaf {...props} onCancel={localCancel} />;
+        }
+        function Root() {
+          const save = useSet(save$);
+          const cancel = useSet(cancel$);
+          return <Wrapper onSave={save} onCancel={cancel} />;
+        }
+      `,
+      errors: [
+        {
+          messageId: "multipleCommandsInHandler",
+          data: { first: "onSave", second: "onSave" },
         },
       ],
     },
