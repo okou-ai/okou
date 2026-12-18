@@ -1,7 +1,5 @@
-import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { useCatalogAttachmentLink } from "./attachment-link.ts";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import { useGet, useLoadable, useSet, useLastLoadable } from "ccstate-react";
+import { useLoadable, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Circle,
@@ -10,13 +8,10 @@ import {
   CircleAlert,
   Blocks,
   Monitor,
-  Files,
   History,
   ListChecks,
 } from "lucide-react";
 import {
-  Button,
-  buttonVariants,
   cn,
   Tooltip,
   TooltipContent,
@@ -24,9 +19,6 @@ import {
   TooltipProvider,
 } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
@@ -37,9 +29,7 @@ type Props = { readonly thread: ChatPanelSignals };
 export function RunActivity({ thread }: Props) {
   const current = useLastLoadable(thread.runActivity.current$);
   const run = current.state === "hasData" ? current.data : null;
-  return run ? (
-    <ActivityPanel key={run.runId} thread={thread} run={run} />
-  ) : null;
+  return run ? <ActivityPanel key={run.runId} run={run} /> : null;
 }
 
 type Activity = NonNullable<
@@ -75,17 +65,10 @@ function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
   );
 }
 
-function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
+function ActivityPanel({ run }: { readonly run: Activity }) {
   const { t } = useTranslation();
-  const { tasks, agents, devices, files, connectors, truncated } =
-    useActivity(run);
-  if (!(
-    tasks.length ||
-    agents.length ||
-    devices.length ||
-    connectors.length ||
-    files.length
-  )) {
+  const { tasks, agents, devices, connectors, truncated } = useActivity(run);
+  if (!(tasks.length || agents.length || devices.length || connectors.length)) {
     return null;
   }
   return (
@@ -151,62 +134,9 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
               </ul>
             </section>
           )}
-          {files.length > 0 && (
-            <section>
-              <h3 className={heading}>
-                <Files className="size-4" />
-                {t(($) => {
-                  return $.agentContext.activity.artifacts;
-                })}
-              </h3>
-              {files.map((artifact) => {
-                return (
-                  <ActivityFile
-                    key={artifact.id}
-                    thread={thread}
-                    artifact={artifact}
-                  />
-                );
-              })}
-            </section>
-          )}
         </div>
       </aside>
     </div>
-  );
-}
-
-function ActivityFile({
-  artifact,
-  thread,
-}: Props & { readonly artifact: ArtifactSummary }) {
-  const open = useSet(openThreadCatalogArtifact$);
-  const signal = useGet(pageSignal$);
-  const link = useCatalogAttachmentLink(artifact);
-  const label = <span className="truncate">{artifact.title}</span>;
-  const className = "w-full justify-start px-0 text-left";
-  return link ? (
-    <a
-      href={link.href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={link.onClick}
-      className={buttonVariants({ variant: "link", size: "sm", className })}
-    >
-      {label}
-    </a>
-  ) : (
-    <Button
-      type="button"
-      variant="link"
-      size="sm"
-      className={className}
-      onClick={() => {
-        detach(open(thread, artifact.id, signal), Reason.DomCallback);
-      }}
-    >
-      {label}
-    </Button>
   );
 }
 
@@ -296,8 +226,6 @@ function useActivity(run: Activity) {
   const panel = summary.state === "hasData" ? summary.data : undefined;
   const directory = useLastLoadable(run.devices$);
   const devices = directory.state === "hasData" ? directory.data : [];
-  const artifacts = useLastLoadable(run.files$);
-  const files = artifacts.state === "hasData" ? artifacts.data : [];
   const tasks = snapshot?.plan?.steps.length
     ? snapshot.plan.steps.map(({ step, status }, i) => {
         return {
@@ -314,7 +242,6 @@ function useActivity(run: Activity) {
     tasks,
     agents,
     devices,
-    files,
     connectors,
     truncated: snapshot?.plan?.truncated ?? false,
   };

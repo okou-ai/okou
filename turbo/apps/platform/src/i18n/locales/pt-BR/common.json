@@ -33,7 +33,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Atualizados nesta execução",
       "computers": "Computadores ativos",
       "connectors": "Conectores usados",
       "tasks": "Tarefas",
