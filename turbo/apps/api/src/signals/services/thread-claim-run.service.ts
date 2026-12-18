@@ -2015,13 +2015,19 @@ export function createThreadClaimRunObjects(
   const prepareRunnerInput$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const [tokenInput, packagePlan, disabledPaidTools, presentationPlan] =
-        await Promise.all([
-          get(okouTokenInput$),
-          get(runnerPackages$),
-          get(bootstrap.disabledPaidTools$),
-          get(bootstrap.plan$),
-        ]);
+      const [
+        tokenInput,
+        packagePlan,
+        disabledPaidTools,
+        presentationPlan,
+        { preferences },
+      ] = await Promise.all([
+        get(okouTokenInput$),
+        get(runnerPackages$),
+        get(bootstrap.disabledPaidTools$),
+        get(bootstrap.plan$),
+        get(bootstrap.memberMetadata$),
+      ]);
       signal.throwIfAborted();
       if (isRouteError(packagePlan)) {
         return packagePlan;
@@ -2029,6 +2035,7 @@ export function createThreadClaimRunObjects(
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
       return prepareRunnerLaunch({
         args,
+        debugRun: (preferences?.debugRunUntil?.getTime() ?? 0) > now(),
         nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
         disabledPaidTools,
@@ -3248,6 +3255,7 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
+  readonly debugRun: boolean;
   readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
@@ -3262,10 +3270,7 @@ function prepareRunnerLaunch(input: {
     )
       ? { workspaceMcpOnly: true }
       : {}),
-    debugRun: isFeatureEnabled(
-      FeatureSwitchKey.OkouDebug,
-      args.featureSwitchContext,
-    ),
+    debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
     piDelegation: isFeatureEnabled(

@@ -5761,6 +5761,11 @@
           "title": "OpenRouter プリセット",
           "unavailable": "利用できません"
         },
+        "runLogs": {
+          "deadline": "終了日時は {{time}} です",
+          "description": "選択した期間内に開始したタスクのデバッグログをアップロードします。クリックするたびに期間がリセットされます。",
+          "title": "実行時のデバッグログ"
+        },
         "welcomeThread": {
           "create": "ウェルカムチャットを作成",
           "creating": "作成中…",

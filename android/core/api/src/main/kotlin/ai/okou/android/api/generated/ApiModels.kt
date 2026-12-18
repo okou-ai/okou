@@ -15675,6 +15675,7 @@ data class UserPreferences(
     val `colorTheme`: UserPreferencesColorTheme?,
     val `presentationFormat`: UserPreferencesPresentationFormat? = null,
     val `forYouCoverId`: String?,
+    val `debugRunUntil`: String? = null,
     val `captureNetworkBodiesRemaining`: Long,
     val `memoryInitialized`: Boolean,
 )
@@ -15749,6 +15750,15 @@ enum class UpdatePreferencesRequestPresentationFormat {
 }
 
 @Serializable
+enum class UpdatePreferencesRequestDebugRunDuration {
+    @SerialName("1min") VALUE_1MIN,
+    @SerialName("5min") VALUE_5MIN,
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+}
+
+@Serializable
 data class UpdatePreferencesRequest(
     val `timezone`: String? = null,
     val `locale`: UpdatePreferencesRequestLocale? = null,
@@ -15758,6 +15768,7 @@ data class UpdatePreferencesRequest(
     val `colorTheme`: UpdatePreferencesRequestColorTheme? = null,
     val `presentationFormat`: UpdatePreferencesRequestPresentationFormat? = null,
     val `forYouCoverId`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `debugRunDuration`: UpdatePreferencesRequestDebugRunDuration? = null,
     val `captureNetworkBodiesRemaining`: Long? = null,
 )
 

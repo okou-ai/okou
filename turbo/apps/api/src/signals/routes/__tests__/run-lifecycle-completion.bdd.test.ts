@@ -17,6 +17,7 @@ import {
   webhookStoragesPrepareContract,
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import type { infer as zInfer } from "zod";
@@ -27,11 +28,12 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
-import { now, nowDate } from "../../../lib/time";
+import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
+import { userPreferencesRoutes } from "../user-preferences";
 import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
@@ -41,6 +43,7 @@ import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { memoryArchive } from "./helpers/public-runner-memory";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 
 const context = testContext();
@@ -60,6 +63,22 @@ const {
   provisionOrg,
   setupNativeRunMember,
 } = createRunCompletionFixture(context);
+const userPreferencesApi = setupApp({
+  context,
+  routes: userPreferencesRoutes,
+})(userPreferencesContract);
+
+async function setDebugSwitch(actor: ApiTestUser, enabled: boolean) {
+  if (!actor.orgId) {
+    throw new Error("Expected a workspace actor");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.OkouDebug]: enabled },
+  );
+}
+
 const chatThreadEventsApi = setupApp({
   context,
   routes: chatThreadRoutes,
@@ -875,29 +894,63 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
+  it("leaves diagnostics off when Debug is visible without a logging window", async () => {
+    const setup = await setupNativeRunMember();
+    await accept(
+      userPreferencesApi.update({
+        headers: SESSION_HEADERS,
+        body: { debugRunDuration: "1min" },
+      }),
+      [400],
+    );
+    await setDebugSwitch(setup.actor, true);
+    const launched = await setup.launchChatRun({ prompt: "Check diagnostics" });
+    expect(launched.execution.debugRun).toBeFalsy();
+  });
+
+  it("stops logging at the exact deadline even when Debug stays visible", async () => {
+    const setup = await setupNativeRunMember();
+    await setDebugSwitch(setup.actor, true);
+    const start = now();
+    const saved = await withMockNowForTest(start, () => {
+      return accept(
+        userPreferencesApi.update({
+          headers: SESSION_HEADERS,
+          body: { debugRunDuration: "1min" },
+        }),
+        [200],
+      );
+    });
+    expect(saved.body.debugRunUntil).toBe(
+      new Date(start + 60_000).toISOString(),
+    );
+    const launched = await withMockNowForTest(start + 60_000, () => {
+      return setup.launchChatRun({ prompt: "Check expiry" });
+    });
+    expect(launched.execution.debugRun).toBeFalsy();
+  });
+
   it(
     "run-lifecycle-completion.bdd-008 (2/2) reports debug dispatch, accepts telemetry and rejects invalid storage outputs on a live run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      if (!setup.actor.orgId) {
-        throw new Error("Expected a workspace actor");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: setup.actor.userId,
-          orgId: setup.actor.orgId,
-          orgRole: setup.actor.orgRole,
-        },
-        { [FeatureSwitchKey.OkouDebug]: true },
+      await setDebugSwitch(setup.actor, true);
+      await accept(
+        userPreferencesApi.update({
+          headers: SESSION_HEADERS,
+          body: { debugRunDuration: "5min" },
+        }),
+        [200],
       );
+      await setDebugSwitch(setup.actor, false);
       const ingest = captureRunContextIngest();
       const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const launched = await setup.launchChatRun({
         prompt: `${promptPreviewExpected}-truncated-tail`,
         model: CLAUDE_MODEL,
       });
+      expect(launched.execution.debugRun).toBeTruthy();
       expect(ingest.context(launched.runId)).toContainEqual(
         expect.objectContaining({
           recordType: "run-dispatch",

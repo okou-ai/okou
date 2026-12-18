@@ -5857,6 +5857,11 @@
           "title": "Preset de OpenRouter",
           "unavailable": "No disponible"
         },
+        "runLogs": {
+          "deadline": "Fin del periodo: {{time}}",
+          "description": "Sube los registros de las ejecuciones iniciadas durante el periodo seleccionado. Cada clic reinicia el temporizador.",
+          "title": "Registros de depuración"
+        },
         "welcomeThread": {
           "create": "Crear chat de bienvenida",
           "creating": "Creando…",

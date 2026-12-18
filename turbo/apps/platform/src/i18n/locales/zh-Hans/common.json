@@ -5761,6 +5761,11 @@
           "title": "OpenRouter 预设",
           "unavailable": "不可用"
         },
+        "runLogs": {
+          "deadline": "截止时间为 {{time}}",
+          "description": "在所选时段内启动的任务会上传调试日志。每次点击都会重新计时。",
+          "title": "运行调试日志"
+        },
         "welcomeThread": {
           "create": "创建欢迎对话",
           "creating": "创建中…",

@@ -5857,6 +5857,11 @@
           "title": "Preset OpenRouter",
           "unavailable": "Non disponibile"
         },
+        "runLogs": {
+          "deadline": "Fine del periodo: {{time}}",
+          "description": "Carica i log di debug delle esecuzioni avviate nel periodo scelto. Ogni clic fa ripartire il timer.",
+          "title": "Log di debug delle esecuzioni"
+        },
         "welcomeThread": {
           "create": "Crea chat di benvenuto",
           "creating": "Creazione…",

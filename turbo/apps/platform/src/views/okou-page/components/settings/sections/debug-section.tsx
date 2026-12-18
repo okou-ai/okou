@@ -1,6 +1,8 @@
 import { Field } from "@base-ui/react/field";
+import { DEBUG_RUN_DURATIONS } from "@okouai/api-contracts/validators/user-preferences";
+import { Button } from "@okouai/ui/components/ui/button";
 import { Switch } from "@okouai/ui/components/ui/switch";
-import { useGet, useLoadable } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Bug } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +10,12 @@ import {
   captureNetworkBodiesRemaining$,
   updateCaptureNetworkBodies$,
 } from "../../../../../signals/okou-page/settings/debug-network-capture.ts";
+import { displayExactDateTimeFormat$ } from "../../../../../signals/locale-formatters.ts";
+import {
+  updateUserPreference$,
+  userPreferences$,
+} from "../../../../../signals/okou-page/settings/user-preferences.ts";
+import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { BuildInfoBlock } from "../build-info-block.tsx";
@@ -17,6 +25,64 @@ import { IndexedDbDiagnosticsBlock } from "../indexeddb-diagnostics-block.tsx";
 import { WelcomeThreadCard } from "../welcome-thread-card.tsx";
 
 const CAPTURE_RUN_COUNT = 3;
+
+function DebugRunBlock() {
+  const { t } = useTranslation();
+  const preferences = useLastResolved(userPreferences$);
+  const format = useLastResolved(displayExactDateTimeFormat$);
+  const [save, update] = useLoadableSet(updateUserPreference$);
+  const signal = useGet(pageSignal$);
+  const until = preferences?.debugRunUntil;
+  const title = t(($) => {
+    return $.settings.preferences.debug.runLogs.title;
+  });
+
+  return (
+    <PreferenceCardRow
+      icon={Bug}
+      title={title}
+      description={t(($) => {
+        return $.settings.preferences.debug.runLogs.description;
+      })}
+      status={
+        <div role="status" className="text-sm text-muted-foreground">
+          {until && format ? (
+            <time dateTime={until}>
+              {t(
+                ($) => {
+                  return $.settings.preferences.debug.runLogs.deadline;
+                },
+                { time: format.format(new Date(until)) },
+              )}
+            </time>
+          ) : null}
+        </div>
+      }
+    >
+      <div role="group" aria-label={title} className="flex flex-wrap gap-1">
+        {DEBUG_RUN_DURATIONS.map((duration) => {
+          return (
+            <Button
+              key={duration}
+              type="button"
+              size="xs"
+              variant="neutral"
+              disabled={!preferences || save.state === "loading"}
+              onClick={() => {
+                detach(
+                  update({ debugRunDuration: duration }, signal),
+                  Reason.DomCallback,
+                );
+              }}
+            >
+              {duration}
+            </Button>
+          );
+        })}
+      </div>
+    </PreferenceCardRow>
+  );
+}
 
 function CaptureNetworkBodiesBlock() {
   const { t } = useTranslation();
@@ -84,6 +150,7 @@ export function DebugSection() {
       <OpenrouterPresetSettings />
       <WelcomeThreadCard />
       <IndexedDbDiagnosticsBlock />
+      <DebugRunBlock />
       <CaptureNetworkBodiesBlock />
     </div>
   );

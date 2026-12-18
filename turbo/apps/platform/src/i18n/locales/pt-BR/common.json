@@ -5857,6 +5857,11 @@
           "title": "Preset do OpenRouter",
           "unavailable": "Indisponível"
         },
+        "runLogs": {
+          "deadline": "Fim do período: {{time}}",
+          "description": "Envie os logs das execuções iniciadas no período escolhido. Cada clique reinicia o cronômetro.",
+          "title": "Logs de depuração"
+        },
         "welcomeThread": {
           "create": "Criar conversa de boas-vindas",
           "creating": "Criando…",

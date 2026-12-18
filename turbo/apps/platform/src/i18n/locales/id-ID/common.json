@@ -5761,6 +5761,11 @@
           "title": "Preset OpenRouter",
           "unavailable": "Tidak tersedia"
         },
+        "runLogs": {
+          "deadline": "Batas waktu: {{time}}",
+          "description": "Unggah log debug untuk eksekusi yang dimulai selama periode yang dipilih. Setiap klik memulai ulang penghitung waktu.",
+          "title": "Log debug eksekusi"
+        },
         "welcomeThread": {
           "create": "Buat obrolan sambutan",
           "creating": "Membuat…",

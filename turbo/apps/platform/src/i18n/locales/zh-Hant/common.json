@@ -5761,6 +5761,11 @@
           "title": "OpenRouter 預設",
           "unavailable": "無法使用"
         },
+        "runLogs": {
+          "deadline": "截止時間為 {{time}}",
+          "description": "在所選時段內啟動的任務會上傳偵錯記錄。每次點選都會重新計時。",
+          "title": "執行偵錯記錄"
+        },
         "welcomeThread": {
           "create": "建立歡迎對話",
           "creating": "建立中…",

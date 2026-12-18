@@ -5857,6 +5857,11 @@
           "title": "Preset OpenRouter",
           "unavailable": "Indisponible"
         },
+        "runLogs": {
+          "deadline": "Fin de la période à {{time}}",
+          "description": "Envoie les journaux des exécutions lancées pendant la période choisie. Chaque clic relance le décompte.",
+          "title": "Journaux de débogage"
+        },
         "welcomeThread": {
           "create": "Créer une discussion de bienvenue",
           "creating": "Création…",

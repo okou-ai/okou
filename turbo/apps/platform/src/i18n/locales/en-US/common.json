@@ -5791,6 +5791,11 @@
           "title": "OpenRouter preset",
           "unavailable": "Unavailable"
         },
+        "runLogs": {
+          "deadline": "Cutoff time: {{time}}",
+          "description": "Upload debug logs for runs started during the selected period. Each click resets the timer.",
+          "title": "Run debug logs"
+        },
         "welcomeThread": {
           "create": "Create welcome thread",
           "creating": "Creating…",
