@@ -113,7 +113,6 @@ export function GoogleApprovalButtons({
             type="button"
             size="sm"
             className={cn(
-              approvalButtonClass,
               "h-auto min-h-8 min-w-0 whitespace-normal break-words",
               split ? "min-w-20 rounded-r-none" : "min-w-28",
             )}
@@ -133,10 +132,7 @@ export function GoogleApprovalButtons({
                   <Button
                     type="button"
                     size="sm"
-                    className={cn(
-                      approvalButtonClass,
-                      "h-auto min-h-8 w-8 shrink-0 rounded-l-none border-l border-background/30 px-0",
-                    )}
+                    className="h-auto min-h-8 w-8 shrink-0 rounded-l-none border-l border-primary-foreground/30 px-0"
                   />
                 }
               >
