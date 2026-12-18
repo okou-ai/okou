@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
@@ -68,20 +69,31 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
-    fun deleteDeviceRemovesItemClearsPresenceAndNotifiesCaller() = runHarness { h ->
+    fun deleteDeviceRemovesItemClearsPresenceAndCancelsStaleInFlightRefresh() = runHarness { h ->
         val device = ownedDevice(id = "dev-1", hostIds = listOf("host-1"))
         h.service.listDevicesHandler = { listOf(device) }
         h.model.setOpen(open = true, catalogOpen = true)
         runCurrent()
         assertTrue(h.model.uiState.value.presenceByHostId.containsKey("host-1"))
 
+        val staleRead = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { staleRead.await() }
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+        runCurrent()
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+
         var deleted = false
         h.model.deleteDevice(device.id) { deleted = it }
+        runCurrent()
+
+        // Complete the stale pre-delete read after deletion finishes; it must not resurrect dev-1.
+        staleRead.complete(listOf(device))
         runCurrent()
 
         assertTrue(deleted)
         assertEquals(listOf("dev-1"), h.service.deleteCalls)
         assertNull(h.model.uiState.value.deviceById("dev-1"))
+        assertFalse(h.model.uiState.value.directoryRefreshing)
         assertFalse(h.model.uiState.value.presenceByHostId.containsKey("host-1"))
         assertEquals(1, h.mutations)
     }

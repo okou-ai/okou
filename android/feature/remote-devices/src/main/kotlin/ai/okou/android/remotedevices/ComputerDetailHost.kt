@@ -152,6 +152,26 @@ fun ComputerDetailHost(
         var deleteDialogOpen by remember { mutableStateOf(false) }
         var updateDialogOpen by remember { mutableStateOf(false) }
 
+        val latestRelease = device?.let(displayedState::latestReleaseFor)
+        val hasUpdate = device != null && displayedState.hasAvailableUpdate(device)
+        val updating = device != null && displayedState.isUpdating(device)
+        val updateVisible =
+            updateDialogOpen &&
+                device != null &&
+                device.canManage &&
+                device.software != null &&
+                latestRelease != null &&
+                hasUpdate &&
+                !updating
+        val sharingVisible =
+            sharingOpen && device != null && device.canShare && device.sharing != null
+        val renameVisible = renameOpen && device != null && device.canManage
+        val deleteVisible = deleteDialogOpen && device != null && device.canManage
+        val modalVisible = updateVisible || sharingVisible || renameVisible || deleteVisible
+        LaunchedEffect(updateDialogOpen, updateVisible) {
+            if (updateDialogOpen && !updateVisible) updateDialogOpen = false
+        }
+
         val refreshNotices =
             listOfNotNull(
                 displayedState.directoryFailureRound
@@ -231,9 +251,6 @@ fun ComputerDetailHost(
                 } else {
                     val presence = displayedState.presenceFor(device)
                     val isOnline = displayedState.isOnline(device)
-                    val latestRelease = displayedState.latestReleaseFor(device)
-                    val hasUpdate = displayedState.hasAvailableUpdate(device)
-                    val updating = displayedState.isUpdating(device)
                     val policyPending = device.id in displayedState.pendingPolicyDeviceIds
                     val sharingPending = device.id in displayedState.pendingSharingDeviceIds
                     val renamePending = device.id in displayedState.pendingRenameDeviceIds
@@ -312,12 +329,7 @@ fun ComputerDetailHost(
                         }
                     }
 
-                    if (
-                        updateDialogOpen &&
-                            device.canManage &&
-                            device.software != null &&
-                            latestRelease != null
-                    ) {
+                    if (updateVisible) {
                         ComputerUpdateModal(
                             deviceName = device.displayName,
                             software = device.software,
@@ -331,7 +343,7 @@ fun ComputerDetailHost(
                         )
                     }
 
-                    if (sharingOpen && device.canShare && device.sharing != null) {
+                    if (sharingVisible) {
                         ComputerSharingSheet(
                             deviceId = device.id,
                             currentAudience = device.sharing,
@@ -352,7 +364,7 @@ fun ComputerDetailHost(
                         )
                     }
 
-                    if (renameOpen && device.canManage) {
+                    if (renameVisible) {
                         ComputerRenameSheet(
                             deviceId = device.id,
                             confirmedName = device.displayName,
@@ -368,7 +380,7 @@ fun ComputerDetailHost(
                         )
                     }
 
-                    if (deleteDialogOpen && device.canManage) {
+                    if (deleteVisible) {
                         OkouConfirmationDialog(
                             title = stringResource(R.string.computers_delete_title),
                             confirm = stringResource(R.string.computers_delete_confirm),
@@ -395,7 +407,7 @@ fun ComputerDetailHost(
                     }
                 }
 
-                if (!sharingOpen && !renameOpen && !deleteDialogOpen && !updateDialogOpen) {
+                if (!modalVisible) {
                     PaneReadSnackbarHost(
                         snackbar = detailSnackbar,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),

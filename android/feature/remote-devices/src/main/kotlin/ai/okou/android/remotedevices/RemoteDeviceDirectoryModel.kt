@@ -12,6 +12,7 @@ import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.coroutines.coroutineContext
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -455,10 +456,13 @@ class RemoteDeviceDirectoryModel(
             var deleted = false
             try {
                 service.deleteDevice(deviceId)
+                cancelStaleDirectoryRead()
                 removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
                 mutableState.update { current ->
                     current.copy(
                         devices = current.devices?.filterNot { it.id == deviceId },
+                        directoryRefreshing = false,
+                        directoryStartedAt = null,
                         presenceByHostId = current.presenceByHostId - removedHostIds,
                         updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
                     )
@@ -577,20 +581,27 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    private fun cancelStaleDirectoryRead() {
+        directoryPendingRefresh = false
+        val active = directoryJob
+        directoryJob = null
+        active?.cancel()
+    }
+
     private fun cancelCloudRead() {
         cloudPendingRefresh = false
-        cloudJob?.cancel()
+        val active = cloudJob
         cloudJob = null
+        active?.cancel()
         mutableState.update { it.copy(cloudRefreshing = false, cloudStartedAt = null) }
     }
 
     private fun cancelActiveReads() {
-        directoryPendingRefresh = false
-        directoryJob?.cancel()
-        directoryJob = null
+        cancelStaleDirectoryRead()
         cloudPendingRefresh = false
-        cloudJob?.cancel()
+        val activeCloud = cloudJob
         cloudJob = null
+        activeCloud?.cancel()
         releasesJob?.cancel()
         releasesJob = null
         presenceJobs.values.forEach { it.cancel() }
@@ -607,6 +618,7 @@ class RemoteDeviceDirectoryModel(
 
     private fun refreshDirectoryAfterMutation() {
         if (canLoad()) {
+            cancelStaleDirectoryRead()
             refreshDirectory()
         } else if (authorized()) {
             // Keep mutations reflected even if invoked right as pane is transitioning.
@@ -669,11 +681,13 @@ class RemoteDeviceDirectoryModel(
                         )
                     }
                 } finally {
-                    val rerun = directoryPendingRefresh && canLoad()
-                    directoryPendingRefresh = false
-                    if (rerun) {
+                    if (directoryJob === coroutineContext[Job]) {
                         directoryJob = null
-                        refreshDirectory()
+                        val rerun = directoryPendingRefresh && canLoad()
+                        directoryPendingRefresh = false
+                        if (rerun) {
+                            refreshDirectory()
+                        }
                     }
                 }
             }
@@ -853,11 +867,13 @@ class RemoteDeviceDirectoryModel(
                         )
                     }
                 } finally {
-                    val rerun = cloudPendingRefresh && canLoad() && catalogOpen
-                    cloudPendingRefresh = false
-                    if (rerun) {
+                    if (cloudJob === coroutineContext[Job]) {
                         cloudJob = null
-                        refreshCloudUsage()
+                        val rerun = cloudPendingRefresh && canLoad() && catalogOpen
+                        cloudPendingRefresh = false
+                        if (rerun) {
+                            refreshCloudUsage()
+                        }
                     }
                 }
             }
