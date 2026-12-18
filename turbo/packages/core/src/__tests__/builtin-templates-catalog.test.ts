@@ -120,8 +120,7 @@ describe("builtin templates catalog", () => {
 });
 
 it("resolves every social placement to an official reference and a unique selection", () => {
-  const { socialImages } = buildBuiltinTemplatesResponse();
-  expect(socialImages).toHaveLength(16);
+  expect(SOCIAL_DESIGNS).toHaveLength(16);
   expect(
     new Set(
       SOCIAL_FORMATS.map((format) => {

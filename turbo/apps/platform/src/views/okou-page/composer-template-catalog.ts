@@ -114,7 +114,7 @@ export function toPresentationGenerationTemplate(
 }
 
 function toIllustrationGenerationTemplate(
-  item: BuiltinIllustrationTemplateItem,
+  item: Pick<BuiltinIllustrationTemplateItem, "illustrationStyleId">,
 ): GenerationTemplateRequest {
   return {
     type: "illustration",
@@ -154,7 +154,10 @@ export interface ComposerTemplatePreview {
 }
 
 export function illustrationPreview(
-  item: BuiltinIllustrationTemplateItem,
+  item: Pick<
+    BuiltinIllustrationTemplateItem,
+    "slug" | "title" | "illustrationStyleId" | "cardPreviewImage"
+  >,
 ): ComposerTemplatePreview {
   // Width-only preserves portrait artwork before the recommendation tile crops it.
   const cover = r2ImageTransformUrl(item.cardPreviewImage, { width: 416 });

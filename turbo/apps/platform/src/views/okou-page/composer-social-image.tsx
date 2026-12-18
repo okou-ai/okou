@@ -243,7 +243,6 @@ function SocialImagePicker({
             side="top"
             align="start"
             className="flex max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] gap-2 overflow-y-auto p-2 sm:w-[34rem]"
-            finalFocus={false}
           >
             <FormatOptions chip={chip} commit={commit} />
           </PopoverContent>

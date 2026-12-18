@@ -7,10 +7,12 @@ import {
   CATEGORY_FILTER_BODY,
   TemplateCategoryFilter,
 } from "./template-category-filter.tsx";
-import type {
-  BuiltinDocumentTemplateItem,
-  BuiltinIllustrationTemplateItem,
-} from "@okouai/api-contracts/contracts/builtin-templates";
+import {
+  SOCIAL_DESIGNS,
+  SOCIAL_FORMATS,
+  socialImageSelection,
+} from "@okouai/core/social-image-templates";
+import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -291,22 +293,17 @@ function ComposerTemplateRail({
   );
 }
 
-function useSocialImagePreviews(
-  signals: ComposerSignals,
-  items: readonly BuiltinIllustrationTemplateItem[] = [],
-) {
+function useSocialImagePreviews(signals: ComposerSignals) {
   const choices = useGet(signals.taskChips.socialChoices$);
-  return items.map((item) => {
-    const choice = choices.get(item.slug);
-    return illustrationPreview(
-      choice
-        ? {
-            ...item,
-            illustrationStyleId: choice.id,
-            cardPreviewImage: choice.url,
-          }
-        : item,
-    );
+  return SOCIAL_DESIGNS.map((design) => {
+    const selection =
+      choices.get(design.slug) ??
+      socialImageSelection(design, SOCIAL_FORMATS[0]);
+    return illustrationPreview({
+      ...design,
+      illustrationStyleId: selection.id,
+      cardPreviewImage: selection.url,
+    });
   });
 }
 
@@ -321,7 +318,7 @@ export function ComposerImageTemplateCategories({
   const owned = templates.filter((template) => {
     return template.canManage;
   });
-  const social = useSocialImagePreviews(signals, catalog?.socialImages);
+  const social = useSocialImagePreviews(signals);
   const posters = catalog?.posters.map(illustrationPreview) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
@@ -343,9 +340,7 @@ export function ComposerImageTemplateCategories({
     ...(owned.length > 0
       ? [{ category: "custom" as const, templates: owned, previews: [] }]
       : []),
-    ...(social.length > 0
-      ? [{ category: "social" as const, templates: [], previews: social }]
-      : []),
+    { category: "social" as const, templates: [], previews: social },
     ...(posters.length > 0
       ? [{ category: "poster" as const, templates: [], previews: posters }]
       : []),

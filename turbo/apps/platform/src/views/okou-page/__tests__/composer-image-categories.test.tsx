@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
@@ -312,4 +313,30 @@ test("Social media changes the layout on the inline template and sends the chose
       },
     ]);
   });
+});
+
+test("Escape returns focus to the social template without changing the selected size", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  click(await findAction("tab", "Social media", panel));
+  click(await within(panel).findByLabelText("Use template Solar Veil"));
+  const trigger = await findAction(
+    "button",
+    "Solar Veil · Instagram · Portrait post 1080 × 1350",
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(trigger);
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByLabelText("LinkedIn"));
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+  await user.keyboard("{Enter}");
+  const reopened = within(await screen.findByRole("dialog"));
+  expect(reopened.getByLabelText("Portrait post 1080 × 1350")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
