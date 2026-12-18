@@ -7,6 +7,7 @@ import {
   connectorSetupAction,
   printConnectorSetup,
 } from "../connector/action-url";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import {
   resolveRunConnectorAccountView,
   runConnectorAccountUnavailableMessage,
@@ -94,6 +95,7 @@ async function printRunConnect(
   }
   if (setup) {
     printConnectorSetup(`Reconnect ${connector.connectorLabel}`, setup);
+    if (setup.url) printLinkInstruction();
     return;
   }
   console.log(chalk.green(`✓ ${connector.connectorLabel} is ready`));

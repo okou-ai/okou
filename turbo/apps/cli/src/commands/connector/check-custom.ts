@@ -21,6 +21,7 @@ import {
   connectorSetupAction,
   printConnectorSetup,
 } from "./action-url";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import { runConnectorSearchAction } from "./search-guidance";
 import { customConnectorSettingsGuidance } from "./custom-connector-guidance";
 
@@ -186,14 +187,13 @@ export function printCustomConnectorCheckStatus(
         )
       : null;
   if (action?.supportsCallback) {
-    printConnectorSetup(
-      action.label,
-      connectorSetupAction(
-        platformOrigin,
-        action.selector,
-        action.connectionId,
-      ),
+    const setup = connectorSetupAction(
+      platformOrigin,
+      action.selector,
+      action.connectionId,
     );
+    printConnectorSetup(action.label, setup);
+    if (setup.url) printLinkInstruction();
   }
   if (
     !context.definitionAvailable ||

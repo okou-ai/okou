@@ -17,10 +17,11 @@ import {
   finalizePermissionActionUrl,
   permissionActionUrl,
 } from "./permission-action-url";
+import { CALLBACK_PROMPT_MAX_LENGTH } from "./action-url";
 import {
-  CALLBACK_PROMPT_MAX_LENGTH,
   printCallbackTurnInstruction,
-} from "./action-url";
+  printLinkInstruction,
+} from "../shared/action-link-instruction";
 import {
   addAwsDiagnosticOptions,
   validateDiagnosticUrl,
@@ -158,7 +159,11 @@ async function printBrowserPermissionRequestMessage(
         callbackPrompt,
       ),
     });
-    if (callbackPrompt !== undefined) printCallbackTurnInstruction();
+    if (callbackPrompt !== undefined) {
+      printCallbackTurnInstruction();
+    } else {
+      printLinkInstruction({ endTurn: true });
+    }
   } catch (error) {
     if (error instanceof ApiRequestError) {
       console.log(
@@ -191,6 +196,8 @@ async function outputPermissionRequestMessage(
   );
   if (callbackPrompt !== undefined) {
     printCallbackTurnInstruction();
+  } else {
+    printLinkInstruction({ endTurn: true });
   }
 }
 
@@ -330,7 +337,11 @@ accounts never resets permissions. Browser/Computer Use consent remains separate
             `Request approval for ${batch.items.length} permission(s). The user chooses the duration on the confirmation page:`,
           );
           console.log(batch.url);
-          if (opts.callbackPrompt !== undefined) printCallbackTurnInstruction();
+          if (opts.callbackPrompt !== undefined) {
+            printCallbackTurnInstruction();
+          } else {
+            printLinkInstruction({ endTurn: true });
+          }
           return;
         }
         if (selector === undefined || opts.permission === undefined) {

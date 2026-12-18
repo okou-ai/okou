@@ -315,12 +315,14 @@ describe("okou mail", () => {
 
     await mailCommand.parseAsync(["node", "cli", "link", "r-test-draft"]);
 
-    expect(mockConsoleLog).toHaveBeenCalledOnce();
-    expect(mockConsoleLog).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `Example reply:\n\nYour email draft is ready to review and send.\n\nhttps://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`,
-      ),
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain(
+      `Example reply:\n\nYour email draft is ready to review and send.\n\nhttps://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`,
     );
+    expect(output).toContain(
+      "without rewriting, shortening, reconstructing, or omitting any query parameters",
+    );
+    expect(output).toContain("Then end the current turn.");
   });
 
   it("links an Outlook message with its provider and keeps the exact review URL", async () => {

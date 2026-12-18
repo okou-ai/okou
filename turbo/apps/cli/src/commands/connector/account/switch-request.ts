@@ -21,8 +21,8 @@ import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
   finalizeActionUrl,
-  printCallbackTurnInstruction,
 } from "../action-url";
+import { printCallbackTurnInstruction } from "../../shared/action-link-instruction";
 import {
   connectorDiscoveryItems,
   connectorDiscoveryTarget,

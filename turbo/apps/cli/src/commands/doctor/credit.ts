@@ -7,6 +7,7 @@ import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { currentPlanCanBuyCredits } from "../shared/billing-capabilities";
 import { planUpgradeUrl } from "../shared/billing-links";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 
 export const creditCommand = new Command()
   .name("credit")
@@ -50,6 +51,7 @@ export const creditCommand = new Command()
           "\nThis workspace plan cannot buy credits. A workspace admin has to upgrade the plan instead:",
         );
         console.log(planUpgradeUrl(platformOrigin));
+        printLinkInstruction();
         return;
       }
 

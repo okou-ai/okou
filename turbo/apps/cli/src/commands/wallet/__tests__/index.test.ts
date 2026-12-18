@@ -283,7 +283,9 @@ describe("okou wallet", () => {
       } else {
         expect(output).toHaveBeenCalledWith(url.toString());
         expect(output).toHaveBeenCalledWith(
-          expect.stringContaining("end the turn"),
+          expect.stringContaining(
+            "without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn.",
+          ),
         );
       }
     },

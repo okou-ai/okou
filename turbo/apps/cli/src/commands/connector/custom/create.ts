@@ -13,8 +13,11 @@ import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
   finalizeActionUrl,
-  printCallbackTurnInstruction,
 } from "../action-url";
+import {
+  printCallbackTurnInstruction,
+  printLinkInstruction,
+} from "../../shared/action-link-instruction";
 import { getPlatformOrigin } from "../../../lib/platform-url";
 import { createCustomConnectorDefinitionFileSchema } from "./definition";
 
@@ -61,6 +64,8 @@ function printCreateResult(
   );
   if (options.callbackPrompt !== undefined) {
     printCallbackTurnInstruction();
+  } else {
+    printLinkInstruction({ endTurn: true });
   }
 }
 

@@ -24,6 +24,9 @@ describe("okou upgrade command", () => {
     expect(output).toContain(
       "http://localhost:3000/?settings=billing&billingView=plans",
     );
+    expect(output).toContain(
+      "Return the exact URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters.",
+    );
   });
 
   it("ties a blocked presentation plans link to the current run", async () => {

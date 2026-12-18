@@ -17,6 +17,7 @@ import {
   walletSpendCredentials,
 } from "../../lib/api/domains/wallet";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 
 import {
   walletSpendListCommand,
@@ -70,9 +71,10 @@ function renderSpend(value: WalletSpend, options: JsonOptions): void {
     console.log(`Payment history: ${JSON.stringify(value.paymentHistory)}`);
   if (value.approvalUrl) {
     console.log(value.approvalUrl);
-    console.log(
-      "Share this exact URL and end the turn. The user must approve personally on Link.",
-    );
+    printLinkInstruction({
+      endTurn: true,
+      note: "The user must approve personally on Link.",
+    });
     if (value.autoContinue) {
       console.log(
         `Okou will continue this chat after approval until ${value.expiresAt}. You can also continue manually. Approved is not paid.`,
@@ -81,6 +83,7 @@ function renderSpend(value: WalletSpend, options: JsonOptions): void {
   }
   if (value.action?.url) {
     console.log(value.action.url);
+    printLinkInstruction();
   }
   if (value.status === "approved") {
     console.log(
@@ -258,9 +261,10 @@ export const walletCommand = new Command("wallet")
           }
           console.log("Connect your Link wallet:");
           console.log(value.url);
-          console.log(
-            "Share this exact URL and end the turn. OAuth consent does not approve any purchase.",
-          );
+          printLinkInstruction({
+            endTurn: true,
+            note: "OAuth consent does not approve any purchase.",
+          });
         }),
       ),
   )

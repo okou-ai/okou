@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 export const connectCommand = new Command()
   .name("connect")
   .description("Connect WeChat by scanning a QR code in Works")
@@ -17,8 +18,8 @@ export const connectCommand = new Command()
         return;
       }
       console.log(url);
-      console.log(
-        "Open Works in the intended workspace, click WeChat Connect, then scan and confirm. This CLI has not connected your account.",
-      );
+      printLinkInstruction({
+        note: "Open Works in the intended workspace, click WeChat Connect, then scan and confirm. This CLI has not connected your account.",
+      });
     }),
   );

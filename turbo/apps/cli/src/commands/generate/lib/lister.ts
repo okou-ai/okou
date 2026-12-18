@@ -11,6 +11,7 @@ import {
   printConnectorSetup,
   connectorActionCallbackAvailable,
 } from "../../connector/action-url";
+import { printLinkInstruction } from "../../shared/action-link-instruction";
 import {
   isRunBoundConnectorContext,
   resolveRunConnectorAccountLookups,
@@ -288,7 +289,18 @@ function renderActions(
   for (const action of actions) {
     printConnectorSetup(action.label, action.setup);
   }
-  if (runBound && !connectorActionCallbackAvailable()) {
+  if (
+    actions.some((action) => {
+      return Boolean(action.setup.url);
+    })
+  ) {
+    printLinkInstruction({
+      note:
+        runBound && !connectorActionCallbackAvailable()
+          ? "After completing connector or authorization changes, start a new run."
+          : undefined,
+    });
+  } else if (runBound && !connectorActionCallbackAvailable()) {
     console.log("");
     console.log(
       "After completing connector or authorization changes, start a new run.",

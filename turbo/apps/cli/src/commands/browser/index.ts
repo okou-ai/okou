@@ -39,13 +39,17 @@ import {
   useBrowserViaRpc,
   type AttachedBrowser,
 } from "./rpc";
+import { formatLinkInstruction } from "../shared/action-link-instruction";
 import {
   browserTabCommand,
   DEFAULT_AGENT_BROWSER_SESSION,
 } from "./browser-tab";
 const BROWSER_INPUT_TARGET_MAX_LENGTH = 2048;
-const BROWSER_ACTION_NEXT_STEP =
-  "Return this exact action URL in your final response, then stop using the Browser in this turn.";
+const BROWSER_ACTION_NEXT_STEP = formatLinkInstruction({
+  target: "the exact action URL",
+  callback: true,
+  note: "You must stop using the Browser in this turn.",
+});
 
 const browserInputFieldOptionSchema = object({
   key: string().trim().min(1).max(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
