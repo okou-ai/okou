@@ -58,7 +58,6 @@ val Options.allowAnimatedImage: Boolean
  */
 class GatedAnimatedImageDecoderFactory(
     private val enabled: () -> Boolean = { true },
-    private val delegate: Decoder.Factory? = null,
     private val isAnimated: (SourceFetchResult) -> Boolean = ::isAnimatedSource,
 ) : Decoder.Factory {
     override fun create(
@@ -67,7 +66,6 @@ class GatedAnimatedImageDecoderFactory(
         imageLoader: ImageLoader,
     ): Decoder? {
         if (!enabled() || !options.allowAnimatedImage) return null
-        if (delegate != null) return delegate.create(result, options, imageLoader)
         if (!isAnimated(result)) return null
         return AnimatedImageDecoder(result.source, options)
     }

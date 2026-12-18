@@ -164,14 +164,11 @@ fun isSvgDocument(file: File): Boolean {
                     return false
                 }
                 val nameStart = skipAsciiWhitespace(text, afterKeyword)
-                if (!text.startsWith("svg", nameStart, ignoreCase = true)) return false
+                if (!text.startsWith("svg", nameStart)) return false
                 val afterName = nameStart + 3
-                if (
-                    afterName >= text.length ||
-                        (!isAsciiWhitespace(text[afterName]) && text[afterName] != '>')
-                ) {
-                    return false
-                }
+                if (afterName >= text.length) return false
+                val delim = text[afterName]
+                if (!isAsciiWhitespace(delim) && delim != '>' && delim != '[') return false
                 val close = findDoctypeClose(text, afterName)
                 if (close < 0) return false
                 index = close + 1
@@ -179,7 +176,7 @@ fun isSvgDocument(file: File): Boolean {
             else -> break
         }
     }
-    if (!text.startsWith("<svg", index, ignoreCase = true)) return false
+    if (!text.startsWith("<svg", index)) return false
     val afterTag = index + 4
     if (afterTag >= text.length) return false
     val delimiter = text[afterTag]

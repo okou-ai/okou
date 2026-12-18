@@ -330,8 +330,11 @@ class AnimatedImageSupportTest {
                 "<!-- icon -->\n" +
                 "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" " +
                 "\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n" +
-                "<SVG viewBox=\"0 0 10 10\"/>"
+                "<svg viewBox=\"0 0 10 10\"/>"
         assertTrue(isSvgDocument(tempWith("prolog.svg", prologSvg)))
+        val subsetSvg = "<!DOCTYPE svg[<!ENTITY a \"b\">]><svg viewBox=\"0 0 4 4\"/>"
+        assertTrue(isSvgDocument(tempWith("subset.svg", subsetSvg)))
+        assertFalse(isSvgDocument(tempWith("upper.svg", "<SVG viewBox=\"0 0 10 10\"/>")))
 
         assertFalse(
             isSvgDocument(
