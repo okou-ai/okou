@@ -51,5 +51,5 @@ export enum FeatureSwitchKey {
   ChatForms = "chatForms",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
-  NodeTunnelV3 = "_nodeTunnelV3",
+  NodeTunnelV3 = "nodeTunnelV3",
 }

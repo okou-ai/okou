@@ -127,9 +127,8 @@ export function normalizeAllowedIrohRelayUrl(raw: string): string | null {
 }
 
 /**
- * Evaluates the explicit Tunnel v3 capability switch (default OFF).
- * Enabled only when `OKOU_TUNNEL_V3_ENABLED=true` or the user/org has
- * `FeatureSwitchKey.NodeTunnelV3` enabled.
+ * An explicit deployment-wide opt-in takes precedence over the user's
+ * Tunnel v3 rollout default and Lab override.
  */
 export function isTunnelV3Enabled(flags?: FeatureSwitchContext): boolean {
   if (env("OKOU_TUNNEL_V3_ENABLED") === "true") {
