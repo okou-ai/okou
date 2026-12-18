@@ -10,6 +10,29 @@ import XCTest
 
 @MainActor
 final class AttachmentDraftTests: XCTestCase {
+  func testAddingSharedFileConsumesOnlyItsSourceWithoutSending() async throws {
+    let fixture = AttachmentFlowFixture()
+    let editor = fixture.conversation()
+    defer { editor.close() }
+    await editor.composer.synchronize()
+    let inbox = ShareInbox(root: CacheTestDirectory(owner: self).url)
+    let folder = try inbox.stage()
+    let original = try makeFile()
+    for index in 0...1 {
+      try ShareInbox.copy(original, to: folder, index: index)
+    }
+    try inbox.publish(folder)
+    let files = try inbox.files()
+    editor.attachmentDraft.importFiles([try XCTUnwrap(files.first)], fromInbox: inbox)
+    try await waitForBusinessResult(watching: editor.composer) {
+      editor.attachmentDraft.hasAttachments && editor.attachmentDraft.isReady
+    }
+    let item = try XCTUnwrap(editor.attachmentDraft.items.first)
+    XCTAssertEqual(try Data(contentsOf: item.file.url), Data("notes".utf8))
+    XCTAssertEqual(try inbox.files(), Array(files.dropFirst()))
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
+  }
+
   func testFileRetrySurvivesAColdStartWithoutDuplicatingAnAcceptedSend() async throws {
     for committed in [false, true] {
       let fixture = AttachmentFlowFixture(
