@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.276.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.1...runner-rs-v0.276.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **connectors:** fix custom connector manual oauth follow-up issues ([#57573](https://github.com/okou-ai/okou/issues/57573)) ([4b782c3](https://github.com/okou-ai/okou/commit/4b782c311e8b1d6f822c06b84e47706c48a2c95b))
+* **runner:** validate mcp endpoints against the trusted request authority ([#57571](https://github.com/okou-ai/okou/issues/57571)) ([a2b92f0](https://github.com/okou-ai/okou/commit/a2b92f0a8de36b096cc0b983f27cf61f22d43866))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.0...runner-rs-v0.276.1) (2026-12-18)
 
 ### Release Dependencies
