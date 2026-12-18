@@ -10,8 +10,8 @@ Connect
    --service network. On devices without services check accessAllowed and
    accessExpiresAt. Stop on deny. Never substitute one permission for another.
    If approval is needed, run
-   okou remote request-access "$CONN_ID" --reason "<purpose>" --callback-prompt "<next step>", share the exact
-   approval URL and wait for owner approval. Recheck access before operating.
+   okou remote request-access "$CONN_ID" --reason "<purpose>" --callback-prompt "<next step>", return the exact
+   approval URL verbatim without rewriting, shortening, reconstructing, or omitting any query parameters, and end the turn. Recheck access before operating.
 2. Start an isolated session for this task:
    okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'
    Set SID to data.session_id. Pass it on each subsequent call:

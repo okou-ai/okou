@@ -44,6 +44,10 @@ import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
+  formatLinkInstruction,
+  printLinkInstruction,
+} from "../shared/action-link-instruction";
+import {
   callMcpTool,
   createMcpDeadline,
   listMcpTools,
@@ -337,8 +341,11 @@ async function emitPendingElicitation(
   const resumeCommand = args.toolName.startsWith("-")
     ? `okou mcp call${options} -- ${target}`
     : `okou mcp call ${target}${options}`;
-  const nextStep =
-    "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn. When the user responds, run resumeCommand with their chosen action and content.";
+  const nextStep = formatLinkInstruction({
+    target: "actionUrl",
+    endTurn: true,
+    note: "When the user responds, run resumeCommand with their chosen action and content.",
+  });
 
   if (args.jsonOutput) {
     const payload: McpJsonElicitationRequired = {
@@ -363,11 +370,10 @@ async function emitPendingElicitation(
   );
   console.log("");
   console.log(actionUrl);
-  console.log("");
-  console.log(
-    "Return the exact action URL above verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
-  );
-  console.log(`When the user responds, resume with: ${resumeCommand}`);
+  printLinkInstruction({
+    endTurn: true,
+    note: `When the user responds, resume with: ${resumeCommand}`,
+  });
 }
 
 function printToolResult(result: CallToolResult, jsonOutput: boolean) {
@@ -432,16 +438,22 @@ function showApproval(result: ToolResult, options: CallOptions) {
   }
   if (result.kind !== "approval")
     throw new Error("Unexpected tool confirmation response");
-  console.log(
-    options.json
-      ? JSON.stringify({
-          ...result,
-          status: "elicitation_required",
-          elicitationId: result.requestId,
-        })
-      : "Share this confirmation with the user and wait for their response. " +
-          result.actionUrl,
-  );
+  if (options.json) {
+    console.log(
+      JSON.stringify({
+        ...result,
+        status: "elicitation_required",
+        elicitationId: result.requestId,
+      }),
+    );
+    return;
+  }
+  console.log("Share this confirmation with the user:");
+  console.log(result.actionUrl);
+  printLinkInstruction({
+    endTurn: true,
+    note: "Wait for the user's response.",
+  });
 }
 
 async function prepareAccountTool(

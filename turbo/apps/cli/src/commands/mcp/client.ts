@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { formatLinkInstruction } from "../shared/action-link-instruction";
 
 import {
   Client,
@@ -427,7 +428,10 @@ async function insufficientScopeError(
         ...(authorization.kind === "oauth"
           ? [`This link expires at ${authorization.expiresAt}.`]
           : []),
-        "The failed MCP request was not retried. Start a new run after authorization.",
+        formatLinkInstruction({
+          endTurn: true,
+          note: "The failed MCP request was not retried. Start a new run after authorization.",
+        }),
       ].join("\n"),
       false,
     );

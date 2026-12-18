@@ -18,6 +18,10 @@ import {
   getOkouCurrentIntegration,
 } from "../../lib/okou-env";
 import { getPlatformOrigin } from "../../lib/platform-url";
+import {
+  formatLinkInstruction,
+  printLinkInstruction,
+} from "./action-link-instruction";
 import { parseJsonObjectArg, readMcpInputFile } from "../mcp/input";
 
 const MAX_SCHEMA_FILE_BYTES = 64 * 1024;
@@ -131,8 +135,11 @@ elicitationId, action (accept, decline or cancel) and accepted content.`,
           threadId: thread.data,
           payload: parsed.data,
         });
-        const nextStep =
-          "Return actionUrl verbatim on its own line and end the current turn.";
+        const nextStep = formatLinkInstruction({
+          target: "actionUrl",
+          ownLine: true,
+          endTurn: true,
+        });
         if (options.json) {
           console.log(
             JSON.stringify({
@@ -145,8 +152,7 @@ elicitationId, action (accept, decline or cancel) and accepted content.`,
           return;
         }
         console.log(actionUrl);
-        console.log("");
-        console.log(nextStep);
+        printLinkInstruction({ ownLine: true, endTurn: true });
       }),
     );
 }

@@ -15,6 +15,7 @@ import {
   currentTokenCanReadBilling,
 } from "./shared/billing-capabilities";
 import { planUpgradeUrl } from "./shared/billing-links";
+import { printLinkInstruction } from "./shared/action-link-instruction";
 
 function parseCredits(value: string): number {
   const credits = Number(value.replaceAll(",", ""));
@@ -140,6 +141,7 @@ async function buyCredits(
     );
     console.log(chalk.bold("Plan upgrade link:"));
     console.log(planUpgradeUrl(origin));
+    printLinkInstruction();
     return;
   }
 
@@ -151,6 +153,7 @@ async function buyCredits(
   });
   console.log(chalk.bold("Credit checkout link:"));
   console.log(result.url);
+  printLinkInstruction();
 }
 
 export const creditCommand = new Command()

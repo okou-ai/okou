@@ -8,8 +8,8 @@ import {
   CALLBACK_PROMPT_MAX_LENGTH,
   connectorActionCallbackAvailable,
   finalizeActionUrl,
-  printCallbackTurnInstruction,
 } from "../connector/action-url";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import { currentChatThreadId, parseMailProvider } from "./shared";
 
 const callbackPromptOption = new Option(
@@ -70,11 +70,17 @@ ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its 
                 opts.callbackPrompt,
               );
         console.log(
-          `Return the exact review URL on its own line, separated from other text by blank lines. Example reply:\n\nYour email draft is ready to review and send.\n\n${reviewUrl}`,
+          `Example reply:\n\nYour email draft is ready to review and send.\n\n${reviewUrl}`,
         );
-        if (opts.callbackPrompt !== undefined) {
-          printCallbackTurnInstruction();
-        }
+        printLinkInstruction(
+          opts.callbackPrompt !== undefined
+            ? { callback: true, ownLine: true }
+            : {
+                ownLine: true,
+                endTurn: true,
+                note: "The draft remains editable; no email has been sent.",
+              },
+        );
       },
     ),
   );

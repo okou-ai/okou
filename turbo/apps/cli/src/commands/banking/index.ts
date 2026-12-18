@@ -11,8 +11,8 @@ import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
   finalizeActionUrl,
-  printCallbackTurnInstruction,
 } from "../connector/action-url";
+import { printCallbackTurnInstruction } from "../shared/action-link-instruction";
 import { getPlatformOrigin } from "../../lib/platform-url";
 
 interface JsonOption {

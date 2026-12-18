@@ -4,6 +4,7 @@ import {
   startCustomConnectorAuthorization,
 } from "../../lib/api/domains/connector-management";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import {
   accountMutation,
   addAccountMutationOptions,
@@ -101,6 +102,7 @@ Chat allowance. Firewall permissions are shared across your Chats and accounts.
       else if (result.result === "authorization") {
         console.log(result.authorizationUrl);
         console.log(`OAuth attempt ID: ${result.oauthAttemptId}`);
+        printLinkInstruction({ endTurn: true });
       } else console.log(`Connected account ID: ${result.connectionId}`);
     }),
   );

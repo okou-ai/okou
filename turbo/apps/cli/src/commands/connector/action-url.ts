@@ -94,10 +94,3 @@ export function printConnectorSetup(
       : `[${label}](${action.url})`,
   );
 }
-
-export function printCallbackTurnInstruction(): void {
-  console.log("");
-  console.log(
-    "Return the exact callback URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn. When the user completes the action, Okou will automatically start the next round with the callback prompt.",
-  );
-}

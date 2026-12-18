@@ -152,13 +152,15 @@ describe("okou mail batch-send", () => {
         title: "Batch email",
       },
     ]);
-    expect(stdout).toHaveBeenCalledOnce();
-    const output = String(stdout.mock.calls[0]?.[0]);
+    const output = stdout.mock.calls.flat().join("\n");
     expect(output.match(/https?:\/\/\S+/gu)).toEqual([BATCH_URL]);
-    expect(output.split("\n").at(-1)).toBe(BATCH_URL);
+    expect(output.split("\n")[0]).toBe(BATCH_URL);
     expect(output).toContain("no emails have been sent");
     expect(output).toContain("drafts remain editable");
-    expect(output).toContain("End the turn");
+    expect(output).toContain(
+      "without rewriting, shortening, reconstructing, or omitting any query parameters",
+    );
+    expect(output).toContain("Then end the current turn.");
     expect(stderr).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
     expect(requests).toEqual([
@@ -263,10 +265,12 @@ describe("okou mail batch-send", () => {
         title: "Batch email",
       },
     ]);
-    expect(stdout).toHaveBeenCalledOnce();
-    const output = String(stdout.mock.calls[0]?.[0]);
+    const output = stdout.mock.calls.flat().join("\n");
     expect(output.match(/https?:\/\/\S+/gu)).toEqual([BATCH_URL]);
-    expect(output.split("\n").at(-1)).toBe(BATCH_URL);
+    expect(output.split("\n")[0]).toBe(BATCH_URL);
+    expect(output).toContain(
+      "without rewriting, shortening, reconstructing, or omitting any query parameters",
+    );
     expect(stderr).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
     expect(requests).toEqual([

@@ -6,6 +6,10 @@ import {
   connectorActionCallbackAvailable,
 } from "./action-url";
 import {
+  printCallbackTurnInstruction,
+  printLinkInstruction,
+} from "../shared/action-link-instruction";
+import {
   connectorHasSavedAccounts,
   type ConnectorDiscoveryDefinition,
   type ConnectorDiscoveryItem,
@@ -148,8 +152,8 @@ export function printConnectorSearchGuidance(args: {
   }
 
   if (args.callbackPrompt !== undefined) {
-    console.log(
-      "This link starts the next round in the current chat with the supplied prompt after the user completes the action. The current turn can end after sharing the exact link, including all query parameters; the connection is pending until the user completes it.",
+    printCallbackTurnInstruction(
+      "The connection is pending until the user completes it.",
     );
   } else if (
     connectorActionCallbackAvailable() &&
@@ -160,5 +164,11 @@ export function printConnectorSearchGuidance(args: {
     console.log(
       `Replace the callback placeholder with the task and next step in the user's voice. Request one action per turn. ${CALLBACK_PROMPT_GUIDANCE}`,
     );
+  } else if (
+    links.some((link) => {
+      return Boolean(link.url);
+    })
+  ) {
+    printLinkInstruction();
   }
 }

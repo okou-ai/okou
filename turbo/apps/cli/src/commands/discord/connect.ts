@@ -3,6 +3,7 @@ import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { discordSnowflakeSchema } from "@okouai/api-contracts/contracts/integrations-discord-read";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 
 export const connectCommand = new Command()
   .name("connect")
@@ -50,9 +51,8 @@ Notes:
       }
       console.log("Open the link, sign in, and select the intended workspace:");
       console.log(result.url);
-      console.log(
-        "Choose Connect and complete official Discord browser consent.",
-      );
-      console.log("Authorization has not started or completed in this CLI.");
+      printLinkInstruction({
+        note: "Choose Connect and complete official Discord browser consent. Authorization has not started or completed in this CLI.",
+      });
     }),
   );

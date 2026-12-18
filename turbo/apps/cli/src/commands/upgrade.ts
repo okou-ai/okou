@@ -7,6 +7,7 @@ import {
   planUpgradeUrl,
   presentationPlanUpgradeUrl,
 } from "./shared/billing-links";
+import { printLinkInstruction } from "./shared/action-link-instruction";
 
 type UpgradePlan = "pro";
 
@@ -44,6 +45,7 @@ Output:
             ? presentationPlanUpgradeUrl(platformOrigin)
             : planUpgradeUrl(platformOrigin),
         );
+        printLinkInstruction();
       },
     ),
   );

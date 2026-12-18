@@ -50,6 +50,7 @@ import {
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
 import { finalizeActionUrl } from "./connector/action-url";
+import { printCallbackTurnInstruction } from "./shared/action-link-instruction";
 
 async function readDirectory(inspect?: string) {
   const client = initClient(remoteDevicesContract, await getClientConfig());
@@ -761,9 +762,7 @@ export function createRemoteCommand(): Command {
             `Review one hour of ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
           );
           console.log(authorizationUrl);
-          console.log(
-            "Share this exact URL in the current Chat and end the turn. Approval starts the next round.",
-          );
+          printCallbackTurnInstruction();
         },
       ),
     );

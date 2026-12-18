@@ -1,4 +1,5 @@
 import { connectorSetupAction, printConnectorSetup } from "./action-url";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import { Command } from "commander";
 import chalk from "chalk";
 import {
@@ -76,15 +77,16 @@ async function printMemberAction(
       `The ${connectorSlug} connector is connected but needs to be reconnected.`,
     );
     console.log(`Reconnect it at: [Reconnect ${connectorSlug}](${url})`);
+    printLinkInstruction();
   } else if (facts.memberStatus !== "not-connected") {
     console.log(
       `Review the ${connectorSlug} accounts: [Manage ${connectorSlug} accounts](${origin}/connectors)`,
     );
+    printLinkInstruction();
   } else {
-    printConnectorSetup(
-      `Connect ${connectorSlug}`,
-      connectorSetupAction(origin, connectorSlug),
-    );
+    const setup = connectorSetupAction(origin, connectorSlug);
+    printConnectorSetup(`Connect ${connectorSlug}`, setup);
+    if (setup.url) printLinkInstruction();
   }
 }
 

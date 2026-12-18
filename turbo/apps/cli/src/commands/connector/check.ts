@@ -51,6 +51,7 @@ import {
   connectorSetupAction,
   printConnectorSetup,
 } from "./action-url";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import {
   isRunBoundConnectorContext,
   resolveRunConnectorAccountLookups,
@@ -90,23 +91,26 @@ function printMemberConnectionStatus(
     console.log(
       `The ${ctx.label} connector has a saved account that needs to be reconnected.`,
     );
-    printConnectorSetup(
-      `Reconnect ${ctx.label}`,
-      connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug, account.id),
+    const setup = connectorSetupAction(
+      ctx.platformOrigin,
+      ctx.connectorSlug,
+      account.id,
     );
+    printConnectorSetup(`Reconnect ${ctx.label}`, setup);
+    if (setup.url) printLinkInstruction();
   } else if (facts.memberStatus === "connected") {
     console.log(`The ${ctx.label} connector is connected and active.`);
   } else if (facts.memberStatus === "not-connected") {
     console.log(`The ${ctx.label} connector is not connected.`);
-    printConnectorSetup(
-      `Connect ${ctx.label}`,
-      connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug),
-    );
+    const setup = connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug);
+    printConnectorSetup(`Connect ${ctx.label}`, setup);
+    if (setup.url) printLinkInstruction();
   } else {
     const url = new URL("/connectors", ctx.platformOrigin).toString();
     console.log(
       `Review the ${ctx.label} accounts: [Manage ${ctx.label} accounts](${url})`,
     );
+    printLinkInstruction();
   }
 }
 
@@ -143,16 +147,21 @@ function printRunConnectionStatus(
   }
   if (runAccount.metadata.connectionStatus === "reconnect-required") {
     console.log(`The ${ctx.label} connector needs to be reconnected.`);
-    printConnectorSetup(
-      `Reconnect ${ctx.label}`,
-      connectorSetupAction(
-        ctx.platformOrigin,
-        ctx.connectorSlug,
-        runAccount.connectionId,
-      ),
+    const setup = connectorSetupAction(
+      ctx.platformOrigin,
+      ctx.connectorSlug,
+      runAccount.connectionId,
     );
-    if (!connectorActionCallbackAvailable())
+    printConnectorSetup(`Reconnect ${ctx.label}`, setup);
+    if (setup.url) {
+      printLinkInstruction({
+        note: !connectorActionCallbackAvailable()
+          ? "After reconnecting, start a new run."
+          : undefined,
+      });
+    } else if (!connectorActionCallbackAvailable()) {
       console.log("After reconnecting, start a new run.");
+    }
   } else {
     console.log(`The ${ctx.label} connector is connected and active.`);
   }

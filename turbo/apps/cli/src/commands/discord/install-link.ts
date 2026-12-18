@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { createDiscordInstallLink } from "../../lib/api/domains/integrations-discord";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 
 export const installLinkCommand = new Command()
   .name("install-link")
@@ -28,9 +29,8 @@ Notes:
       }
       console.log(`Add Okou to ${result.guildName}:`);
       console.log(result.url);
-      console.log(
-        "Open the link, sign in, and select the intended Okou workspace. A user with Manage Server permission must authorize in Discord.",
-      );
-      console.log("Generating this link does not add Okou to the server.");
+      printLinkInstruction({
+        note: "Open the link, sign in, and select the intended Okou workspace. A user with Manage Server permission must authorize in Discord. Generating this link does not add Okou to the server.",
+      });
     }),
   );

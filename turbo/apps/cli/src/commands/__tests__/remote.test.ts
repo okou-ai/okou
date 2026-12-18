@@ -94,6 +94,23 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
+
+  log.mockClear();
+  await createRemoteCommand().parseAsync(
+    [
+      "request-access",
+      buildConnectionId,
+      "--reason",
+      "Check build + test logs",
+      "--callback-prompt",
+      "Continue checking logs",
+    ],
+    { from: "user" },
+  );
+  const textOutput = log.mock.calls.flat().join("\n");
+  expect(textOutput).toContain(
+    "Return the exact callback URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn. When the user completes the action, Okou will automatically start the next round with the callback prompt.",
+  );
 });
 
 it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(

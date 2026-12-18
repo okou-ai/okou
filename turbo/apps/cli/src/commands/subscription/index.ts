@@ -13,6 +13,7 @@ import {
 } from "../../lib/api/domains/subscriptions";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 
 const SWITCH_EFFECT =
   "This changes the default subscription for this provider in the current organization. It applies to subsequent runs that do not explicitly pin an account; running runs keep their captured subscription. The model and other providers are unchanged.";
@@ -197,10 +198,11 @@ const resetLinkCommand = new Command("reset-link")
           ),
         );
       } else {
-        console.log(
-          "Share this link with the user. Opening it does not reset usage; the user must click Reset.",
-        );
         console.log(url.toString());
+        printLinkInstruction({
+          endTurn: true,
+          note: "Opening it does not reset usage; the user must click Reset.",
+        });
       }
     }),
   );

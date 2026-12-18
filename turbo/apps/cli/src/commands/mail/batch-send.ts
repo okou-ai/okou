@@ -18,6 +18,7 @@ import {
   linkMailDraft,
 } from "../../lib/api/domains/mail";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { printLinkInstruction } from "../shared/action-link-instruction";
 import { currentChatThreadId, parseMailProvider } from "./shared";
 
 interface BatchSendOptions {
@@ -134,8 +135,11 @@ Notes:
         console.log(JSON.stringify({ batchUrl, batchId, ...batch }, null, 2));
         return;
       }
-      console.log(
-        `Return the exact batch review URL on its own line, separated from other text by blank lines. The drafts remain editable; no emails have been sent. End the turn so the user can review and send the selected emails.\n\n${batchUrl}`,
-      );
+      console.log(batchUrl);
+      printLinkInstruction({
+        ownLine: true,
+        endTurn: true,
+        note: "The drafts remain editable; no emails have been sent. Let the user review and send the selected emails.",
+      });
     }),
   );
