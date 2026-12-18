@@ -186,10 +186,15 @@ test(
   "non-staff cannot generate, inject or accept Instant replies in their own Web chat",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const { actor } = await fixture.entitledNativeChatActor();
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.InstantMode]: true,
-    });
+    const orgId = `org_${randomUUID()}`;
+    const { actor } = await fixture.entitledNativeChatActor({ orgId });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      {
+        [FeatureSwitchKey.InstantMode]: true,
+      },
+    );
     const first = await fixture.sendChatRun(actor, {
       prompt: "Prepare an outline",
     });
