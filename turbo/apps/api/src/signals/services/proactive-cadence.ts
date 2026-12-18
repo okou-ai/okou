@@ -27,8 +27,3 @@ export function morningBriefCronExpression(owner: ProactiveScheduleOwner) {
 export function hourlySuggestionsCron(owner: ProactiveScheduleOwner) {
   return `${proactiveScheduleOwnerHash(owner) % 60} * * * *`;
 }
-
-// Offset the personal note from this member's Suggestions run.
-export function hourlyReflectionCron(owner: ProactiveScheduleOwner) {
-  return `${(proactiveScheduleOwnerHash(owner) + 30) % 60} * * * *`;
-}

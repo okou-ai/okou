@@ -116,6 +116,129 @@ class CheckModuleLayersTest(unittest.TestCase):
                     self.assertEqual(1, len(errors), errors)
                     self.assertIn(f"{source} ({src_layer}) must not depend on {target} ({dst_layer})", errors[0])
 
+    def test_enforces_core_api_sublayer_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_project(
+                root,
+                {
+                    ":app": (
+                        "dependencies {\n"
+                        '    implementation(project(":core:api"))\n'
+                        '    implementation(project(":feature:artifacts"))\n'
+                        "}\n"
+                    ),
+                    ":core:api-common": "",
+                    ":core:api-artifacts": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:api-connectors": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:api-push": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:network": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:push": 'dependencies { implementation(project(":core:api-push")) }\n',
+                    ":core:api": (
+                        "dependencies {\n"
+                        '    api(project(":core:api-common"))\n'
+                        '    api(project(":core:network"))\n'
+                        "}\n"
+                    ),
+                    ":feature:artifacts": (
+                        "dependencies {\n"
+                        '    api(project(":core:network"))\n'
+                        '    implementation(project(":core:api-artifacts"))\n'
+                        "}\n"
+                    ),
+                },
+            )
+            errors, module_count, edge_count = MODULE.audit(root)
+            self.assertEqual([], errors)
+            self.assertEqual(9, module_count)
+            self.assertEqual(11, edge_count)
+
+        forbidden_cases = [
+            (":core:api-common", ":core:network", ":core:api-common must not declare project dependencies"),
+            (":core:api-common", ":core:api", ":core:api-common must not declare project dependencies"),
+            (":core:api-common", ":core:api-artifacts", ":core:api-common must not declare project dependencies"),
+            (":core:api-common", ":feature:artifacts", ":core:api-common must not declare project dependencies"),
+            (":core:api-artifacts", ":core:network", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api-artifacts", ":core:api", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api-artifacts", ":core:api-connectors", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api-artifacts", ":feature:artifacts", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api", ":core:api-artifacts", ":core:api must not depend on :core:api-<domain> modules"),
+            (":core:api", ":core:api-connectors", ":core:api must not depend on :core:api-<domain> modules"),
+        ]
+        for source, target, expected in forbidden_cases:
+            with self.subTest(source=source, target=target):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    modules = {
+                        ":core:api-common": "",
+                        ":core:api-artifacts": "",
+                        ":core:api-connectors": "",
+                        ":core:network": "",
+                        ":core:api": "",
+                        ":feature:artifacts": "",
+                    }
+                    modules[source] = f'dependencies {{\n    implementation(project("{target}"))\n}}\n'
+                    self.write_project(root, modules)
+                    errors = MODULE.violations(root)
+                    self.assertEqual(1, len(errors), errors)
+                    self.assertIn(expected, errors[0])
+
+        transitive_cases = [
+            (
+                "via-network",
+                {
+                    ":core:api-common": "",
+                    ":core:api-artifacts": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:network": (
+                        "dependencies {\n"
+                        '    api(project(":core:api-common"))\n'
+                        '    implementation(project(":core:api-artifacts"))\n'
+                        "}\n"
+                    ),
+                    ":core:api": 'dependencies {\n    api(project(":core:network"))\n}\n',
+                },
+                ":core:api -> :core:network -> :core:api-artifacts",
+                ("core/api/build.gradle.kts:2", "core/network/build.gradle.kts:3"),
+            ),
+            (
+                "via-push",
+                {
+                    ":core:api-common": "",
+                    ":core:api-push": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:push": 'dependencies {\n    implementation(project(":core:api-push"))\n}\n',
+                    ":core:api": 'dependencies {\n    implementation(project(":core:push"))\n}\n',
+                },
+                ":core:api -> :core:push -> :core:api-push",
+                ("core/api/build.gradle.kts:2", "core/push/build.gradle.kts:2"),
+            ),
+            (
+                "three-hop",
+                {
+                    ":core:api-common": "",
+                    ":core:api-push": 'dependencies { api(project(":core:api-common")) }\n',
+                    ":core:push": 'dependencies {\n    implementation(project(":core:api-push"))\n}\n',
+                    ":core:network": 'dependencies {\n    testImplementation(project(":core:push"))\n}\n',
+                    ":core:api": 'dependencies {\n    api(project(":core:network"))\n}\n',
+                },
+                ":core:api -> :core:network -> :core:push -> :core:api-push",
+                (
+                    "core/api/build.gradle.kts:2",
+                    "core/network/build.gradle.kts:2",
+                    "core/push/build.gradle.kts:2",
+                ),
+            ),
+        ]
+        for label, modules, expected_chain, expected_hops in transitive_cases:
+            with self.subTest(transitive=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    self.write_project(root, modules)
+                    errors = MODULE.violations(root)
+                    self.assertEqual(1, len(errors), errors)
+                    self.assertIn(expected_chain, errors[0])
+                    for hop in expected_hops:
+                        self.assertIn(hop, errors[0])
+
     def test_detects_direct_transitive_and_cross_configuration_cycles(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -5,6 +5,7 @@ import {
   MCP_ELICITATION_PATH_PREFIX,
   formatElicitationIntentMessage,
   initialElicitationContent,
+  isSingleSelectEnumField,
   parseElicitationActionUrlParts,
   validateElicitationContent,
   type ElicitationContentValidationResult,
@@ -52,6 +53,9 @@ export type ElicitationCardReceiptState =
   "pending" | "submitted" | "unavailable";
 export type ElicitationResponseAction = McpElicitationAction | "notify";
 export type ElicitationInFlightAction = ElicitationResponseAction | null;
+type ElicitationResponse =
+  | { readonly action: "accept"; readonly approvalChoice?: string }
+  | { readonly action: Exclude<ElicitationResponseAction, "accept"> };
 
 export interface ElicitationFormSignals {
   readonly threadId: string;
@@ -71,19 +75,20 @@ export interface ElicitationFormSignals {
   readonly validation$: Computed<ElicitationContentValidationResult>;
   readonly showValidation$: Computed<boolean>;
   readonly inFlightAction$: Computed<ElicitationInFlightAction>;
-  readonly setFieldValue$: Command<
+  readonly updateFieldValue$: Command<
     void,
-    [key: string, value: McpElicitationContentValue | undefined]
+    [
+      key: string,
+      value: McpElicitationContentValue | undefined,
+      autoAdvance: boolean,
+    ]
   >;
   readonly setNumericText$: Command<void, [key: string, text: string]>;
   readonly toggleMultiOption$: Command<
     void,
     [key: string, optionValue: string, checked: boolean]
   >;
-  readonly respond$: Command<
-    Promise<void>,
-    [ElicitationResponseAction, AbortSignal]
-  >;
+  readonly respond$: Command<Promise<void>, [ElicitationResponse, AbortSignal]>;
 }
 
 type ElicitationActionCardSignalsRegistry = CardSignalsRegistry<
@@ -348,11 +353,13 @@ export function createElicitationActionSignals(
   };
 }
 
-function createQuestionSteps(
+function createQuestionSignals(
   payload: McpElicitationPayload,
-  validation$: Computed<ElicitationContentValidationResult>,
+  draft: ReturnType<typeof createElicitationDraftSignals>,
   locked$: Computed<boolean>,
+  savedDecision$: ElicitationFormSignals["savedDecision$"],
 ) {
+  const { validation$ } = draft;
   const showValidationState$ = state(false);
   const keys = Object.keys(payload.requestedSchema.properties);
   const step$ = state(0);
@@ -386,6 +393,26 @@ function createQuestionSteps(
       return true;
     },
   );
+  const updateFieldValue$ = command(
+    (
+      { get, set },
+      key: string,
+      value: McpElicitationContentValue | undefined,
+      autoAdvance: boolean,
+    ) => {
+      if (get(locked$) || get(savedDecision$) !== null) {
+        return;
+      }
+      set(draft.setFieldValue$, key, value);
+      if (
+        autoAdvance &&
+        typeof value === "string" &&
+        isSingleSelectEnumField(payload.requestedSchema.properties[key]!)
+      ) {
+        set(moveStep$, "auto");
+      }
+    },
+  );
   const validateSubmission$ = command(({ get, set }) => {
     const validation = get(validation$);
     set(showValidationState$, true);
@@ -400,6 +427,7 @@ function createQuestionSteps(
     return validation;
   });
   return {
+    updateFieldValue$,
     validateSubmission$,
     showValidationState$,
     currentStep$: computed((get) => {
@@ -417,7 +445,8 @@ function createElicitationFormSignals(
   answeredInTranscript$: Computed<boolean>,
 ): ElicitationFormSignals {
   const { threadId, requestId, payload } = descriptor;
-  const draftSignals = createElicitationDraftSignals(payload);
+  const draft = createElicitationDraftSignals(payload);
+  const { setFieldValue$, ...draftSignals } = draft;
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
   const { savedDecision$, prepareCallback$ } =
     createElicitationCallbackSignals(descriptor);
@@ -430,7 +459,7 @@ function createElicitationFormSignals(
     );
   });
   const { validateSubmission$, showValidationState$, ...steps } =
-    createQuestionSteps(payload, draftSignals.validation$, locked$);
+    createQuestionSignals(payload, draft, locked$, savedDecision$);
   const receipt$ = computed(
     async (get): Promise<ElicitationCardReceiptState> => {
       const answered = get(submitted$) || get(answeredInTranscript$);
@@ -484,10 +513,15 @@ function createElicitationFormSignals(
   const respond$ = command(
     async (
       { get, set },
-      action: ElicitationResponseAction,
+      response: ElicitationResponse,
       signal: AbortSignal,
     ): Promise<void> => {
-      if (get(locked$)) {
+      signal.throwIfAborted();
+      const { action } = response;
+      if (
+        get(locked$) ||
+        (action !== "notify" && get(savedDecision$) !== null)
+      ) {
         return;
       }
 
@@ -495,6 +529,9 @@ function createElicitationFormSignals(
       if (action === "notify") {
         result = action;
       } else if (action === "accept") {
+        if (response.approvalChoice !== undefined) {
+          set(setFieldValue$, "approval_choice", response.approvalChoice);
+        }
         const validation = set(validateSubmission$);
         if (!validation.valid) {
           return;

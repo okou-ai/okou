@@ -28,6 +28,8 @@ include(":core:database")
 
 include(":core:api")
 
+include(":core:api-artifacts")
+
 include(":core:api-common")
 
 include(":core:api-connectors")

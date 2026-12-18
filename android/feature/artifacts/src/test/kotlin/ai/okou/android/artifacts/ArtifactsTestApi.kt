@@ -1,7 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FixtureHttpsServer
-import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.ConversationCodeSource
@@ -11,12 +11,19 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextStyle
 import java.io.Closeable
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import retrofit2.Response
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.Path
+import retrofit2.http.Query
 
 internal const val TEST_CHAT_PERSONAL = "11111111-1111-4111-8111-111111111111"
 internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
@@ -55,19 +62,75 @@ internal class ArtifactsTestApi : Closeable {
         server.start()
     }
 
-    private val apiClient =
-        ApiClient(
+    private val transport =
+        ApiTransport(
             server.url("/"),
             WorkspaceTokenProvider { "fixture-token" },
             version = "1.2.3",
             onUpdateRequired = {},
             allowLoopbackCleartext = true,
         )
+    private val crossDomain = transport.createService<ArtifactsTestCrossDomainApi>()
+    private val workspaceResources =
+        object : ArtifactWorkspaceResources {
+            override suspend fun relatedChats(
+                threadId: String,
+                communicating: Boolean,
+            ): List<RelatedChatResource> =
+                if (communicating) {
+                    transport
+                        .read(crossDomain) { relatedCommunicatingChats(it, threadId) }
+                        .items
+                        .map {
+                            RelatedChatResource(
+                                it.threadId,
+                                it.title,
+                                it.lastMessageAt,
+                                it.status != "unavailable",
+                            )
+                        }
+                } else {
+                    transport
+                        .read(crossDomain) { relatedCreatedChats(it, threadId) }
+                        .items
+                        .map {
+                            RelatedChatResource(
+                                it.threadId,
+                                it.title,
+                                it.createdAt,
+                                it.status != "unavailable",
+                            )
+                        }
+                }
+
+            override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
+                transport
+                    .read(crossDomain) { workflows(it) }
+                    .mapNotNull {
+                        if (it.id in ids && it.official == null) {
+                            WorkflowResource(
+                                it.id,
+                                it.displayName?.takeIf(String::isNotBlank) ?: it.name,
+                            )
+                        } else null
+                    }
+
+            override suspend fun resolveChatUpload(fileId: String): ChatUploadGrant {
+                val grant = transport.read(crossDomain) { chatUploadedFile(it, fileId) }
+                return ChatUploadGrant(
+                    url = grant.url,
+                    downloadUrl = grant.downloadUrl,
+                    publicUrl = grant.publicUrl,
+                    previewImageUrl = grant.previewImageUrl,
+                )
+            }
+        }
     private val transfers = SignedTransferClient(allowLoopbackCleartext = true)
 
     val artifacts =
         ArtifactService(
-            api = apiClient,
+            transport = transport,
+            workspaceResources = workspaceResources,
             transfers = transfers,
             apiOrigin = server.url("/").toString().removeSuffix("/"),
             context = ::artifactsTestContext,
@@ -80,11 +143,75 @@ internal class ArtifactsTestApi : Closeable {
         artifacts.pdfs.close()
         artifacts.zips.close()
         try {
-            apiClient.close()
+            transfers.close()
         } finally {
-            https.close()
+            try {
+                transport.close()
+            } finally {
+                https.close()
+            }
         }
     }
+}
+
+@Serializable private data class TestRelatedCreatedChats(val items: List<TestRelatedCreatedChat>)
+
+@Serializable
+private data class TestRelatedCreatedChat(
+    val threadId: String,
+    val title: String? = null,
+    val createdAt: String,
+    val status: String,
+)
+
+@Serializable
+private data class TestRelatedCommunicatingChats(val items: List<TestRelatedCommunicatingChat>)
+
+@Serializable
+private data class TestRelatedCommunicatingChat(
+    val threadId: String,
+    val title: String? = null,
+    val lastMessageAt: String,
+    val status: String,
+)
+
+@Serializable
+private data class TestWorkflowItem(
+    val id: String,
+    val name: String,
+    val displayName: String? = null,
+    val official: JsonObject? = null,
+)
+
+@Serializable
+private data class TestChatUploadedFile(
+    val url: String,
+    val downloadUrl: String,
+    val publicUrl: String? = null,
+    val previewImageUrl: String? = null,
+)
+
+private interface ArtifactsTestCrossDomainApi {
+    @GET("/api/chat-threads/{id}/relations/children")
+    suspend fun relatedCreatedChats(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+    ): Response<TestRelatedCreatedChats>
+
+    @GET("/api/chat-threads/{id}/relations/communications")
+    suspend fun relatedCommunicatingChats(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+    ): Response<TestRelatedCommunicatingChats>
+
+    @GET("/api/workflows")
+    suspend fun workflows(@Header("Authorization") token: String): Response<List<TestWorkflowItem>>
+
+    @GET("/api/web/file-url")
+    suspend fun chatUploadedFile(
+        @Header("Authorization") token: String,
+        @Query("file_id") fileId: String,
+    ): Response<TestChatUploadedFile>
 }
 
 private class TestArtifactMarkdownContent(text: String) : ArtifactMarkdownContent {

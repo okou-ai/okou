@@ -36,13 +36,14 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    api(project(":core:api"))
     api(project(":core:markdown"))
     api(project(":core:media"))
+    api(project(":core:network"))
     api(project(":core:ui"))
     api(libs.androidx.pdf.compose)
     api(libs.androidx.pdf.document.service)
     api(libs.lifecycle.viewmodel.ktx)
+    implementation(project(":core:api-artifacts"))
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)

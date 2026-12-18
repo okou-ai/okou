@@ -27,11 +27,13 @@ import {
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
+import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import {
@@ -55,6 +57,7 @@ import {
   AUTO_RUN_PROVIDER,
   PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
@@ -114,10 +117,12 @@ import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billin
 import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-generations";
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
+import { feedRoutes } from "../feed";
 import { imageIoGenerateRoutes } from "../image-io-generate";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { orgReadRoutes } from "../org-read";
+import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
@@ -150,6 +155,7 @@ import {
   executionEnvironment,
 } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
 import {
@@ -5202,112 +5208,8 @@ describe("Morning Brief dispatch", () => {
     },
   );
 
-  it("persists hidden Morning Brief output without broadcasting chat updates", async () => {
-    await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true });
-    const { actor, chats, runs, group, visibleThreadId } =
-      await startMorningBriefWorkspace();
-    const visible = await runs.nextReceivedExecution(group);
-    await dispatchMorningBrief();
-    await accept(
-      setupApp({ context, routes: cronCleanupSandboxesRoutes })(
-        cronCleanupSandboxesContract,
-      ).cleanup({ headers: { authorization: `Bearer ${env("CRON_SECRET")}` } }),
-      [200],
-    );
-    await flushWaitUntilForTest();
-    const brief = await runs.nextReceivedExecution(group);
-    const threads = await accept(
-      setupApp({ context, routes: chatThreadRoutes })(
-        chatThreadsContract,
-      ).events({ headers, query: {} }),
-      [200],
-    );
-    const hidden = threads.body.events.find((event) => {
-      return event.kind === "created" && event.hidden;
-    });
-    if (!hidden) {
-      throw new Error("Expected hidden Morning Brief");
-    }
-    const session = setupApp({
-      context,
-      routes: webhooksAgentSessionOutputRoutes,
-    })(webhookSessionOutputContract);
-    const events = setupApp({ context, routes: webhooksAgentEventsRoutes })(
-      webhookEventsContract,
-    );
-    const complete = setupApp({ context, routes: webhooksAgentCompleteRoutes })(
-      webhookCompleteContract,
-    );
-    const text = "Daily briefing ready";
-    for (const [run, threadId] of [
-      [visible, visibleThreadId],
-      [brief, hidden.chatThreadId],
-    ] as const) {
-      const { runId, sandboxToken } = run;
-      const auth = { authorization: `Bearer ${sandboxToken}` };
-      await accept(
-        session.send({
-          headers: auth,
-          body: {
-            runId,
-            threadId,
-            runEventId: randomUUID(),
-            chunkIndex: 0,
-            delta: text,
-          },
-        }),
-        [204],
-      );
-      await accept(
-        events.send({
-          headers: auth,
-          body: {
-            runId,
-            events: [
-              {
-                type: "assistant",
-                sequenceNumber: 1,
-                message: { content: [{ type: "text", text }] },
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      await accept(
-        complete.complete({
-          headers: auth,
-          body: {
-            runId,
-            exitCode: 0,
-            completion: {},
-          },
-        }),
-        [200],
-      );
-      await flushWaitUntilForTest();
-    }
-    const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
-    expect(history.events).toContainEqual(
-      expect.objectContaining({ runId: brief.runId, content: text }),
-    );
-    const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
-      return topic;
-    });
-    expect(topics).toContain(visible.runId);
-    expect(topics).toContain(`chatThreadMessageCreated:${visibleThreadId}`);
-    expect(topics).toContain(`chatThreadUsageChanged:${visibleThreadId}`);
-    expect(topics).not.toContain(brief.runId);
-    expect(topics).not.toContain(
-      `chatThreadMessageCreated:${hidden.chatThreadId}`,
-    );
-    expect(topics).not.toContain(
-      `chatThreadUsageChanged:${hidden.chatThreadId}`,
-    );
-  });
-
   it(
-    "launches Morning Brief past a queued user task when the workspace is full",
+    "runs Morning Brief past a full queue and persists its output without broadcasting chat updates",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const cleanupApi = (
@@ -5318,7 +5220,7 @@ describe("Morning Brief dispatch", () => {
         })
       )(cronCleanupSandboxesContract);
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
-      const { actor, chats, runs, group, sendPrompt } =
+      const { actor, chats, runs, group, visibleThreadId, sendPrompt } =
         await startMorningBriefWorkspace();
       const visible = await runs.nextReceivedExecution(group);
       // The blocked user input is ahead of Morning Brief in the org queue.
@@ -5347,6 +5249,262 @@ describe("Morning Brief dispatch", () => {
         active: 1,
         available: 0,
       });
+
+      const threads = await accept(
+        setupApp({ context, routes: chatThreadRoutes })(
+          chatThreadsContract,
+        ).events({ headers, query: {} }),
+        [200],
+      );
+      const hidden = threads.body.events.find((event) => {
+        return event.kind === "created" && event.hidden;
+      });
+      if (!hidden) {
+        throw new Error("Expected hidden Morning Brief");
+      }
+      const session = setupApp({
+        context,
+        routes: webhooksAgentSessionOutputRoutes,
+      })(webhookSessionOutputContract);
+      const events = setupApp({ context, routes: webhooksAgentEventsRoutes })(
+        webhookEventsContract,
+      );
+      const complete = setupApp({
+        context,
+        routes: webhooksAgentCompleteRoutes,
+      })(webhookCompleteContract);
+      const text = "Daily briefing ready";
+      for (const [run, threadId] of [
+        [visible, visibleThreadId],
+        [brief, hidden.chatThreadId],
+      ] as const) {
+        const { runId, sandboxToken } = run;
+        const auth = { authorization: `Bearer ${sandboxToken}` };
+        await accept(
+          session.send({
+            headers: auth,
+            body: {
+              runId,
+              threadId,
+              runEventId: randomUUID(),
+              chunkIndex: 0,
+              delta: text,
+            },
+          }),
+          [204],
+        );
+        await accept(
+          events.send({
+            headers: auth,
+            body: {
+              runId,
+              events: [
+                {
+                  type: "assistant",
+                  sequenceNumber: 1,
+                  message: { content: [{ type: "text", text }] },
+                },
+              ],
+            },
+          }),
+          [200],
+        );
+        await accept(
+          complete.complete({
+            headers: auth,
+            body: {
+              runId,
+              exitCode: 0,
+              completion: {},
+            },
+          }),
+          [200],
+        );
+        await flushWaitUntilForTest();
+      }
+      const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
+      expect(history.events).toContainEqual(
+        expect.objectContaining({ runId: brief.runId, content: text }),
+      );
+      const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
+        return topic;
+      });
+      expect(topics).toContain(visible.runId);
+      expect(topics).toContain(`chatThreadMessageCreated:${visibleThreadId}`);
+      expect(topics).toContain(`chatThreadUsageChanged:${visibleThreadId}`);
+      expect(topics).not.toContain(brief.runId);
+      expect(topics).not.toContain(
+        `chatThreadMessageCreated:${hidden.chatThreadId}`,
+      );
+      expect(topics).not.toContain(
+        `chatThreadUsageChanged:${hidden.chatThreadId}`,
+      );
+    },
+  );
+});
+
+describe("Nightly Learning", () => {
+  const context = testContext();
+  it(
+    "shows only the marked Learning note to the opted-in member",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const app = await setupApp({
+        context,
+        routes: [
+          ...chatThreadRoutes,
+          ...cronProactiveRoutes,
+          ...feedRoutes,
+          ...proactiveSuggestionsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const headers = { authorization: "Bearer clerk-session" };
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const bdd = createBddApi(context);
+      const chats = createChatFilesBddApi(context);
+      const runs = createRunsApi(context);
+      const callbacks = createWebhookCallbackApi(context);
+      bdd.acceptStorageWrites();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-proactive-key");
+      const owner = {
+        orgId: `org_${randomUUID()}`,
+        userId: `user_${randomUUID()}`,
+      };
+      const actor = bdd.user(owner);
+
+      async function enable(member: Member) {
+        await updateFeatureSwitchesForUser(context, member, {
+          [FeatureSwitchKey.ForYouReflection]: true,
+        });
+        await accept(
+          app(proactiveSuggestionsContract).update({
+            headers,
+            body: { enabled: true },
+          }),
+          [200],
+        );
+      }
+      async function dispatch() {
+        await accept(
+          app(cronProactiveContract).dispatch({ headers: cronHeaders }),
+          [200],
+        );
+      }
+      async function readNote() {
+        return (await accept(app(feedContract).reflection({ headers }), [200]))
+          .body;
+      }
+
+      mockNow(Date.UTC(2025, 0, 1, 1, 59, 55));
+      await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
+      await enable(owner);
+
+      // Learning runs in the first half hour after 02:00 local time.
+      mockNow(Date.UTC(2025, 0, 1, 2, 30));
+      const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
+
+      async function takeRun(threadId: string) {
+        await flushWaitUntilForTest();
+        const matches = runs
+          .unobservedDispatches(group)
+          .filter(({ executionContext: run }) => {
+            const id = run.subscriptionUsageIdentity;
+            return (
+              id.orgId === owner.orgId &&
+              id.userId === owner.userId &&
+              run.platformEnvironment.OKOU_CHAT_THREAD_ID === threadId
+            );
+          });
+        if (matches.length !== 1 || !matches[0]) {
+          throw new Error(
+            `Expected one dispatch for ${threadId}, got ${matches.length}`,
+          );
+        }
+        return runs.executionInput(matches[0].executionContext.runId);
+      }
+
+      const clientThreadId = randomUUID();
+      await chats.requestSendEvent(
+        actor,
+        {
+          clientThreadId,
+          clientEventId: randomUUID(),
+          model: null,
+          prompt: "Review my priorities",
+        },
+        [201],
+      );
+      const activity = await takeRun(clientThreadId);
+      await dispatch();
+      // Release this member's slot to pick up their queued work.
+      await callbacks.requestAgentComplete(
+        { runId: activity.runId, exitCode: 0, completion: {} },
+        { authorization: `Bearer ${activity.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      const threads = await accept(
+        app(chatThreadsContract).events({ headers, query: {} }),
+        [200],
+      );
+      const learning = threads.body.events.find((event) => {
+        return (
+          event.kind === "created" &&
+          event.hidden &&
+          event.title === "Proactive Learning"
+        );
+      });
+      if (!learning) {
+        throw new Error("Expected the member's hidden Learning thread");
+      }
+      const run = await takeRun(learning.chatThreadId);
+      const content =
+        "You often ask who will read a report before choosing the format. I'll start there next time.";
+      const auth = { authorization: `Bearer ${run.sandboxToken}` };
+      const text = `Reviewed the profile. One source unavailable.\n\n<reflection>${content}</reflection>`;
+      await callbacks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: { content: [{ type: "text", text }] },
+            },
+            { type: "result", sequenceNumber: 2, result: text },
+          ],
+        },
+        auth,
+        [200],
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: run.runId,
+          exitCode: 0,
+          lastEventSequence: 2,
+          completion: {},
+        },
+        auth,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      await dispatch();
+      await expect(readNote()).resolves.toMatchObject({ content });
+
+      for (const other of [
+        { ...owner, orgId: `org_${randomUUID()}` },
+        { ...owner, userId: `user_${randomUUID()}` },
+      ]) {
+        await enable(other);
+        await expect(readNote()).resolves.toBeNull();
+      }
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.ForYouReflection]: false,
+      });
+      await expect(readNote()).resolves.toBeNull();
     },
   );
 });

@@ -11,6 +11,7 @@ import {
   Blocks,
   Monitor,
   Files,
+  History,
   ListChecks,
 } from "lucide-react";
 import {
@@ -34,14 +35,15 @@ import { ComputerIdentity } from "./computer-identity.tsx";
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
-  const run = useGet(thread.runActivity.current$);
+  const current = useLastLoadable(thread.runActivity.current$);
+  const run = current.state === "hasData" ? current.data : null;
   return run ? (
     <ActivityPanel key={run.runId} thread={thread} run={run} />
   ) : null;
 }
 
 type Activity = NonNullable<
-  ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>
+  Awaited<ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>>
 >;
 type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>
@@ -95,8 +97,20 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
         className="pointer-events-auto absolute top-4 right-4 hidden max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-surface-border bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm run-activity-wide:block"
       >
         <div className="divide-y divide-divider [&>section]:py-4">
+          {run.historical && (
+            <p className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
+              <History aria-hidden="true" className="size-4" />
+              {t(($) => {
+                return $.chat.automations.lastRun;
+              })}
+            </p>
+          )}
           {tasks.length > 0 && (
-            <ActivityTasks tasks={tasks} truncated={truncated} />
+            <ActivityTasks
+              tasks={tasks}
+              truncated={truncated}
+              historical={run.historical}
+            />
           )}
           {agents.length > 0 && <Subagents agents={agents} />}
           {connectors.length > 0 && (
@@ -200,7 +214,9 @@ const heading = "mb-2 flex items-center gap-2 font-medium text-foreground";
 function ActivityTasks({
   tasks,
   truncated,
+  historical,
 }: {
+  readonly historical: boolean;
   readonly tasks: NonNullable<LiveRunDiagnostics["panel"]>["tasks"];
   readonly truncated: boolean;
 }) {
@@ -229,25 +245,33 @@ function ActivityTasks({
       </h3>
       <ol className="space-y-2">
         {tasks.map(({ id, label, status }) => {
-          const Icon = {
-            completed: CircleCheck,
-            pending: Circle,
-            inProgress: CircleDot,
-            failed: CircleAlert,
-          }[status];
+          // A checkpoint is evidence of work observed, not a final task verdict.
+          const unfinished =
+            historical && (status === "inProgress" || status === "pending");
+          const Icon = unfinished
+            ? Circle
+            : {
+                completed: CircleCheck,
+                pending: Circle,
+                inProgress: CircleDot,
+                failed: CircleAlert,
+              }[status];
           return (
             <li
               key={id}
               className={cn(
                 "flex items-start gap-2 text-muted-foreground",
-                status === "inProgress" &&
+                !historical &&
+                  status === "inProgress" &&
                   "font-medium text-foreground [&>svg]:text-primary",
                 status === "failed" && "text-destructive",
               )}
             >
               <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0 wrap-anywhere">
-                <span className="sr-only">{labels[status]} </span>
+                {!unfinished && (
+                  <span className="sr-only">{labels[status]} </span>
+                )}
                 {label}
               </span>
             </li>

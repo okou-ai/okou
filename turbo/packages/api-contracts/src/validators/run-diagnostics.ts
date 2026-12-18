@@ -106,7 +106,13 @@ export const activityCursorSchema = object({
 }).strict();
 export type ActivityCursor = Infer<typeof activityCursorSchema>;
 
-// Live data is never accepted by the completion webhook or persisted.
+// The thread retains only bounded panel content, never diagnostic counters or rates.
+export const runActivitySchema = liveProgressSchema.partial().extend({
+  panel: activityPanelSchema,
+});
+export type RunActivity = Infer<typeof runActivitySchema>;
+
+// Live data is never accepted by the completion webhook.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
   ...liveProgressSchema.partial().shape,
   panel: activityPanelSchema.optional(),

@@ -46,6 +46,7 @@ interface NodeOptions {
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
+    disconnect: () => void,
   ) => void;
   readonly resources?: readonly unknown[];
   readonly bundleResourceGrant?: boolean;
@@ -205,7 +206,9 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
               stream.send(encoder.encode(JSON.stringify(frame) + "\n"));
             };
             send(options.diagnostics);
-            options.onDiagnosticsOpen?.(send);
+            options.onDiagnosticsOpen?.(send, () => {
+              stream.end();
+            });
             return;
           }
           if (target === "svc:resources" && options.resources) {

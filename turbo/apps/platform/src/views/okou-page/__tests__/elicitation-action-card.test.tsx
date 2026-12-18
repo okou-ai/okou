@@ -1,7 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type ToolConfirmation,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -71,6 +74,33 @@ function googleApprovalPayload(): McpElicitationPayload {
         },
       },
       required: ["decision"],
+    },
+  };
+}
+
+function workspaceApprovalPayload(
+  persistent = false,
+): ToolConfirmation["payload"] {
+  return {
+    v: 1,
+    source: "google-drive",
+    toolContext: "google-drive · share · drive · user@example.com",
+    message: "Share launch plan with team@example.com?",
+    requestedSchema: {
+      type: "object",
+      properties: {
+        approval_choice: {
+          type: "string",
+          title: "Share file?",
+          enum: persistent
+            ? ["ALLOW_RESOURCE_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"]
+            : ["DENY_ONCE", "ALLOW_ONCE"],
+          enumNames: persistent
+            ? ["Always allow this file", "Don't allow", "Allow once"]
+            : ["Don't allow", "Allow once"],
+        },
+      },
+      required: ["approval_choice"],
     },
   };
 }
@@ -1528,28 +1558,7 @@ test.each([
       return respond(200, {
         token,
         source: "provider",
-        payload: {
-          v: 1,
-          source: "google-drive",
-          toolContext: "google-drive · share · drive · user@example.com",
-          message: "Share launch plan with team@example.com?",
-          requestedSchema: {
-            type: "object",
-            properties: {
-              approval_choice: {
-                type: "string",
-                title: "Share file?",
-                enum: persistent
-                  ? ["ALLOW_RESOURCE_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"]
-                  : ["DENY_ONCE", "ALLOW_ONCE"],
-                enumNames: persistent
-                  ? ["Always allow this file", "Don't allow", "Allow once"]
-                  : ["Don't allow", "Allow once"],
-              },
-            },
-            required: ["approval_choice"],
-          },
-        },
+        payload: workspaceApprovalPayload(persistent),
       });
     });
     context.mocks.api(
@@ -1596,5 +1605,94 @@ test.each([
       },
     ]);
     await expectSubmitted(within(card));
+  },
+);
+
+test.each([
+  ["ALLOW_ONCE", "Allow once", "Send saved approval to chat", false],
+  ["DENY_ONCE", "Don't allow", "Send saved refusal to chat", true],
+] as const)(
+  "Workspace choice %s stays locked through save and notification, then retries only the notification",
+  async (choice, label, retryLabel, refused) => {
+    const requestId = crypto.randomUUID();
+    const threadId = RUN_THREAD_ID;
+    const token = crypto.randomUUID();
+    const message = "Resume " + requestId;
+    mockAuthorizationCallbackThread(context, threadId);
+    mockElicitationReceipt(requestId);
+    const answerGate = context.mocks.deferred<void>();
+    const notificationGate = context.mocks.deferred<void>();
+    const answerStarted = context.mocks.deferred<void>();
+    const notificationStarted = context.mocks.deferred<void>();
+    const answers: unknown[] = [];
+    const notifications: CallbackReceipt[] = [];
+    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+      return respond(200, {
+        token,
+        source: "provider",
+        payload: workspaceApprovalPayload(),
+      });
+    });
+    context.mocks.api(
+      mcpConnectorsContract.answerToolForm,
+      async ({ body, respond }) => {
+        answers.push(body);
+        answerStarted.resolve();
+        await answerGate.promise;
+        return respond(200, { message, refused });
+      },
+    );
+    context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+      notifications.push(body);
+      if (notifications.length === 1) {
+        notificationStarted.resolve();
+        await notificationGate.promise;
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Chat unavailable" },
+        });
+      }
+      return respond(201, { threadId });
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: memberConfirmationPath(requestId, threadId),
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    const card = await screen.findByTestId("elicitation-action-card");
+    const selected = await findEnabledButton(label, card);
+    const other = await findEnabledButton(
+      refused ? "Allow once" : "Don't allow",
+      card,
+    );
+    click(selected);
+    click(other);
+    await answerStarted.promise;
+    expect(selected).toHaveAttribute("aria-disabled", "true");
+    expect(selected).toHaveAttribute("aria-busy", "true");
+    expect(other).toBeDisabled();
+
+    answerGate.resolve();
+    await notificationStarted.promise;
+    expect(selected).toHaveAttribute("aria-disabled", "true");
+    expect(selected).toHaveAttribute("aria-busy", "true");
+    expect(other).toBeDisabled();
+
+    notificationGate.resolve();
+    await within(card).findByRole("alert");
+    click(await findEnabledButton(retryLabel, card));
+    await expectSubmitted(within(card));
+    expect(answers).toStrictEqual([
+      {
+        requestId,
+        threadId,
+        token,
+        answer: { action: "accept", content: { approval_choice: choice } },
+      },
+    ]);
+    expect(notifications).toMatchObject([
+      { prompt: message, clientEventId: requestId },
+      { prompt: message, clientEventId: requestId },
+    ]);
   },
 );

@@ -21,10 +21,11 @@ import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { object, uuid } from "zod";
 
 export interface ContextSource {
-  hasPlan(): boolean;
+  progress(): LiveProgress | undefined;
   start(
     signal: AbortSignal,
     observe?: (connectors: string[]) => Promise<void>,
+    onProgress?: () => void,
   ): void;
   stream(
     signal: AbortSignal,
@@ -209,8 +210,7 @@ type ProgressSource =
       update: (value: LiveProgress) => void,
     ) => Promise<void>);
 
-// A single producer per sandbox, independent of viewers. Only changed aggregate
-// context is sent to the Runner while nobody is reading the live panel.
+// A single producer per sandbox, independent of viewers.
 function publisher(
   pump: (
     signal: AbortSignal,
@@ -233,8 +233,8 @@ function publisher(
   }
   let viewers = 0;
   return {
-    hasPlan() {
-      return Boolean(progress?.plan?.steps.length);
+    progress() {
+      return progress;
     },
     async stream(signal, write, wantsProgress) {
       viewers++;
@@ -263,12 +263,13 @@ function publisher(
         if (!viewers) liveRates = undefined;
       }
     },
-    start(signal, observe) {
+    start(signal, observe, onProgress) {
       if (typeof progressSource === "function") {
         void progressSource(signal, (value) => {
           try {
             progress = liveProgressSchema.parse(value);
             observedAt = performance.now();
+            onProgress?.();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
             progress = undefined;
@@ -282,6 +283,7 @@ function publisher(
           try {
             progress = liveProgressSchema.parse(JSON.parse(line));
             observedAt = performance.now();
+            onProgress?.();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
             progress = undefined;
@@ -297,17 +299,18 @@ function publisher(
         let sent = "";
         while (!signal.aborted) {
           const key = context ? JSON.stringify(context) : "";
-          if (key !== sent || viewers > 0) {
+          const live = viewers > 0 || !!onProgress;
+          if (key !== sent || live) {
             const result = await invokeRunnerRpc(
               "run.diagnostics",
               {
                 context: key !== sent ? context : undefined,
-                live: viewers > 0,
+                live,
               },
               new DiagnosticsReader(),
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
-            if (viewers && !signal.aborted)
+            if (live && !signal.aborted)
               await observe?.(result?.connectors ?? []);
             liveRates = viewers ? result?.liveRates : undefined;
             if (result) {

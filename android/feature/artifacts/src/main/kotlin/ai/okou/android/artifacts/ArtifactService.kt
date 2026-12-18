@@ -1,32 +1,36 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
-import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant1
-import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2
-import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2Kind
-import ai.okou.android.api.generated.ArtifactCatalogQuery
-import ai.okou.android.api.generated.ArtifactCatalogQueryKind
-import ai.okou.android.api.generated.ArtifactDetail
-import ai.okou.android.api.generated.ArtifactDetailVariant1
-import ai.okou.android.api.generated.ArtifactDetailVariant2
-import ai.okou.android.api.generated.ArtifactDetailVariant3
-import ai.okou.android.api.generated.ArtifactDetailVariant4
-import ai.okou.android.api.generated.ArtifactDetailVariant5
-import ai.okou.android.api.generated.ArtifactDetailVariant6
-import ai.okou.android.api.generated.ArtifactDownloadVariant1
-import ai.okou.android.api.generated.ArtifactReferenceTargetKind
-import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
-import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogQuery
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogQueryKind
+import ai.okou.android.api.generated.artifacts.ArtifactDetail
+import ai.okou.android.api.generated.artifacts.ArtifactDetailQuery
+import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant1
+import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant2
+import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant3
+import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant4
+import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant5
+import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant6
+import ai.okou.android.api.generated.artifacts.ArtifactDownloadVariant1
+import ai.okou.android.api.generated.artifacts.ArtifactReference
+import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
+import ai.okou.android.api.generated.artifacts.ArtifactsApi
+import ai.okou.android.api.generated.artifacts.ResolveArtifactReferenceQuery
+import ai.okou.android.api.generated.artifacts.artifactCatalog
+import ai.okou.android.api.generated.artifacts.artifactDetail
+import ai.okou.android.api.generated.artifacts.resolveArtifactReference
 import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.api.withoutImageSignature
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
-import ai.okou.android.workflows.workflowDisplayTitle
 import android.content.Context
 import android.graphics.Bitmap
 import android.webkit.MimeTypeMap
@@ -39,13 +43,22 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-enum class ArtifactFilter(val kind: ArtifactCatalogQueryKind?) {
-    All(null),
-    Files(kind = ArtifactCatalogQueryKind.FILE),
-    Websites(kind = ArtifactCatalogQueryKind.HOSTED_SITE),
-    Images(kind = ArtifactCatalogQueryKind.IMAGE),
-    Presentations(kind = ArtifactCatalogQueryKind.PRESENTATION),
+enum class ArtifactFilter {
+    All,
+    Files,
+    Websites,
+    Images,
+    Presentations,
 }
+
+internal fun ArtifactFilter.toWireKind(): ArtifactCatalogQueryKind? =
+    when (this) {
+        ArtifactFilter.All -> null
+        ArtifactFilter.Files -> ArtifactCatalogQueryKind.FILE
+        ArtifactFilter.Websites -> ArtifactCatalogQueryKind.HOSTED_SITE
+        ArtifactFilter.Images -> ArtifactCatalogQueryKind.IMAGE
+        ArtifactFilter.Presentations -> ArtifactCatalogQueryKind.PRESENTATION
+    }
 
 data class ArtifactQuery(
     val filter: ArtifactFilter = ArtifactFilter.All,
@@ -248,15 +261,32 @@ data class ArtifactAccess(
         get() = url != null && isZipFile(type, name)
 }
 
+data class ChatUploadGrant(
+    val url: String,
+    val downloadUrl: String,
+    val publicUrl: String?,
+    val previewImageUrl: String? = null,
+)
+
+interface ArtifactWorkspaceResources {
+    suspend fun relatedChats(threadId: String, communicating: Boolean): List<RelatedChatResource>
+
+    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource>
+
+    suspend fun resolveChatUpload(fileId: String): ChatUploadGrant
+}
+
 class ArtifactService(
-    private val api: ApiClient,
+    private val transport: ApiTransport,
+    private val workspaceResources: ArtifactWorkspaceResources,
     private val transfers: SignedTransferClient,
     private val apiOrigin: String,
     private val context: () -> Context,
     private val webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
     private val parseMarkdown: (String) -> ArtifactMarkdownContent? = { null },
 ) {
-    val links = ArtifactLinkAccess(api)
+    private val service = transport.createService<ArtifactsApi>()
+    val links = ArtifactLinkAccess(transport, service)
     val images = ArtifactImageFiles(context, transfers)
     val pdfs = ArtifactPdfFiles(context, transfers)
     val zips = ArtifactZipFiles(context, transfers)
@@ -273,33 +303,10 @@ class ArtifactService(
     suspend fun relatedChats(
         threadId: String,
         communicating: Boolean,
-    ): List<RelatedChatResource> =
-        if (communicating) {
-            api.relatedCommunicatingChats(threadId).items.map {
-                RelatedChatResource(
-                    it.threadId,
-                    it.title,
-                    it.lastMessageAt,
-                    it.status != RelatedCommunicatingChatsItemsItemStatus.UNAVAILABLE,
-                )
-            }
-        } else {
-            api.relatedCreatedChats(threadId).items.map {
-                RelatedChatResource(
-                    it.threadId,
-                    it.title,
-                    it.createdAt,
-                    it.status != RelatedCreatedChatsItemsItemStatus.UNAVAILABLE,
-                )
-            }
-        }
+    ): List<RelatedChatResource> = workspaceResources.relatedChats(threadId, communicating)
 
     suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-        api.workflows().mapNotNull {
-            if (it.id in ids && it.official == null)
-                WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
-            else null
-        }
+        workspaceResources.relatedWorkflows(ids)
 
     suspend fun page(
         query: ArtifactQuery,
@@ -307,15 +314,18 @@ class ArtifactService(
         limit: Int = 40,
     ): ArtifactPage {
         val page =
-            api.artifactCatalog(
-                ArtifactCatalogQuery(
-                    limit = limit.toLong(),
-                    chatThreadId = query.chatThreadId,
-                    kind = query.filter.kind,
-                    keyword = query.keyword.ifBlank { null },
-                    cursor = cursor,
-                ),
-            )
+            transport.read(service) {
+                artifactCatalog(
+                    it,
+                    ArtifactCatalogQuery(
+                        limit = limit.toLong(),
+                        chatThreadId = query.chatThreadId,
+                        kind = query.filter.toWireKind(),
+                        keyword = query.keyword.ifBlank { null },
+                        cursor = cursor,
+                    ),
+                )
+            }
         if (page.nextCursor != null && (page.nextCursor == cursor || page.artifacts.isEmpty())) {
             throw ApiFailure.IncompatibleResponse()
         }
@@ -395,7 +405,7 @@ class ArtifactService(
             is PreviewTarget.MessageLink ->
                 when (val artifact = target.artifact) {
                     is MessageArtifact.Reference -> {
-                        val resolved = api.resolveArtifactReference(artifact.reference)
+                        val resolved = resolveReference(artifact.reference)
                         if (resolved.target.kind == ArtifactReferenceTargetKind.HTML) {
                             val baseUrl =
                                 artifactHttpsUrl(resolved.url)
@@ -496,9 +506,10 @@ class ArtifactService(
                     is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
                 }
             is PreviewTarget.Artifact ->
-                api.artifactDetail(id).toInfo(webOrigin).also {
-                    if (it.item.id != id) throw ApiFailure.IncompatibleResponse()
-                }
+                transport
+                    .read(service) { artifactDetail(it, id, ArtifactDetailQuery()) }
+                    .toInfo(webOrigin)
+                    .also { if (it.item.id != id) throw ApiFailure.IncompatibleResponse() }
         }
 
     suspend fun fileAccess(
@@ -520,14 +531,14 @@ class ArtifactService(
                 sizeBytes = file.sizeBytes,
             )
         }
-        val resolved = api.resolveArtifactReference(reference)
+        val resolved = resolveReference(reference)
         return resolvedFileAccess(reference, file, resolved)
     }
 
     private fun resolvedFileAccess(
         reference: String,
         file: ArtifactResource.File,
-        resolved: ai.okou.android.api.generated.ArtifactReference,
+        resolved: ArtifactReference,
     ): ArtifactAccess {
         if (resolved.target.kind != ArtifactReferenceTargetKind.FILE) {
             return ArtifactAccess(null, file.type, file.name)
@@ -690,7 +701,10 @@ class ArtifactService(
 
     suspend fun sitePreview(site: ArtifactResource.Site): HostedArtifactPreviewDetails {
         val url = site.url
-        val preview = api.artifactSitePreview(url.host.substringBefore('.'), url.host)
+        val preview =
+            transport.read(service) {
+                artifactSitePreview(it, url.host.substringBefore('.'), url.host)
+            }
         val previewUrl = artifactHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
         return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl, preview.expiresAt)
     }
@@ -702,7 +716,7 @@ class ArtifactService(
         onOriginalVersion: (String?) -> Unit = {},
     ): ArtifactThumbnailRead? {
         if (value == null) return null
-        val reference = artifactReference(value)?.let { api.resolveArtifactReference(it) }
+        val reference = artifactReference(value)?.let { resolveReference(it) }
         val url = artifactHttpsUrl(reference?.url ?: value) ?: return null
         val version =
             (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
@@ -787,7 +801,7 @@ class ArtifactService(
         original: HttpUrl,
         owner: String?,
     ): ImageDelivery? {
-        val grant = artifactReference(value)?.let { api.resolveArtifactReference(it) }
+        val grant = artifactReference(value)?.let { resolveReference(it) }
         if (grant != null && grant.target.kind != ArtifactReferenceTargetKind.FILE) return null
         val url = artifactHttpsUrl(grant?.url ?: value) ?: return null
         if (url.withoutImageSignature() == original.withoutImageSignature()) return null
@@ -1045,7 +1059,8 @@ class ArtifactService(
                         is MessageArtifact.PublishedFile -> artifact.url.toString()
                         else -> {
                             val grant =
-                                api.artifactDownload(file.reference) as? ArtifactDownloadVariant1
+                                transport.read(service) { artifactDownload(it, file.reference) }
+                                    as? ArtifactDownloadVariant1
                                     ?: throw ApiFailure.IncompatibleResponse()
                             grant.url
                         }
@@ -1053,8 +1068,8 @@ class ArtifactService(
                 is PreviewTarget.ExternalMedia,
                 is PreviewTarget.Artifact -> {
                     val grant =
-                        api.artifactDownload(file.reference) as? ArtifactDownloadVariant1
-                            ?: throw ApiFailure.IncompatibleResponse()
+                        transport.read(service) { artifactDownload(it, file.reference) }
+                            as? ArtifactDownloadVariant1 ?: throw ApiFailure.IncompatibleResponse()
                     grant.url
                 }
             }
@@ -1062,9 +1077,14 @@ class ArtifactService(
         transfers.download(url) { source -> destination().use { output -> source.copyTo(output) } }
     }
 
-    private suspend fun resolveChatUpload(file: ChatAttachmentReference) =
+    private suspend fun resolveReference(reference: String): ArtifactReference =
+        transport.read(service) {
+            resolveArtifactReference(it, reference, ResolveArtifactReferenceQuery())
+        }
+
+    private suspend fun resolveChatUpload(file: ChatAttachmentReference): ChatUploadGrant =
         try {
-            api.resolveChatUpload(file.id)
+            workspaceResources.resolveChatUpload(file.id)
         } catch (error: ApiFailure.Http) {
             val fullViewportMedia =
                 fileArtifactKind(file.contentType, file.filename).let {

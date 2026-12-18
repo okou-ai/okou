@@ -1230,6 +1230,12 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(secondRun.execution.featureFlags?.agentLiveProgress).toBeTruthy();
+      expect(
+        firstRun.execution.platformEnvironment.OKOU_RUN_ACTIVITY,
+      ).toBeUndefined();
+      expect(secondRun.execution.platformEnvironment.OKOU_RUN_ACTIVITY).toBe(
+        "1",
+      );
     },
   );
 

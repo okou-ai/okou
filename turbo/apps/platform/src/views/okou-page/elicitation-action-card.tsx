@@ -578,10 +578,9 @@ function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
 function useWorkspaceApproval(
   signals: ElicitationFormSignals,
   disabled: boolean,
-  onAccept: () => void,
+  onAccept: (approvalChoice: string) => void,
 ) {
   const { payload, toolContext } = signals;
-  const setFieldValue = useSet(signals.setFieldValue$);
   const inFlightAction = useGet(signals.inFlightAction$);
   // toolContext only comes from an authenticated tool form, never from chat text.
   const choices =
@@ -603,8 +602,7 @@ function useWorkspaceApproval(
           if (disabled) {
             return;
           }
-          setFieldValue("approval_choice", value);
-          onAccept();
+          onAccept(value);
         },
       }
     : undefined;
@@ -640,10 +638,9 @@ function ElicitationFields({
   const numericText = useGet(signals.numericText$);
   const validation = useGet(signals.validation$);
   const showValidation = useGet(signals.showValidation$);
-  const setFieldValue = useSet(signals.setFieldValue$);
+  const updateFieldValue = useSet(signals.updateFieldValue$);
   const setNumericText = useSet(signals.setNumericText$);
   const toggleMultiOption = useSet(signals.toggleMultiOption$);
-  const moveStep = useSet(signals.moveStep$);
   const requiredSet = new Set(payload.requestedSchema.required ?? []);
   // A reply from another client can arrive while local errors occupy space.
   const fieldIssues =
@@ -680,14 +677,7 @@ function ElicitationFields({
                 }
                 disabled={disabled}
                 onValueChange={(nextValue) => {
-                  setFieldValue(key, nextValue);
-                  if (
-                    autoAdvance &&
-                    isSingleSelectEnumField(field) &&
-                    typeof nextValue === "string"
-                  ) {
-                    moveStep("auto");
-                  }
+                  updateFieldValue(key, nextValue, autoAdvance);
                 }}
                 onNumericTextChange={(nextText) => {
                   setNumericText(key, nextText);
@@ -896,13 +886,16 @@ function ElicitationCardContent({
   const { google, workspaceContext, message } = useWorkspaceApproval(
     signals,
     controlsDisabled || savedDecision !== null,
-    () => {
-      detach(respond("accept", pageSignal), Reason.DomCallback);
+    (approvalChoice) => {
+      detach(
+        respond({ action: "accept", approvalChoice }, pageSignal),
+        Reason.DomCallback,
+      );
     },
   );
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
-      detach(respond(action, pageSignal), Reason.DomCallback);
+      detach(respond({ action }, pageSignal), Reason.DomCallback);
     }
   };
 

@@ -1,3 +1,7 @@
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/client/chat-thread-activity-summary";
+import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -74,8 +78,40 @@ function createActivityConnectors(
   });
 }
 
+function createSavedActivity(
+  events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
+) {
+  // Ably catch-up updates the transcript. Reload once per terminal event,
+  // including after reconnect, without fetching on every streaming message.
+  const terminalId$ = computed((get) => {
+    const rows = get(events.chatEvents$);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const event = rows[i]!;
+      if (
+        event.seqId !== undefined &&
+        isChatRunTerminalEventType(event.eventType)
+      ) {
+        return event.id;
+      }
+    }
+    return undefined;
+  });
+  return computed(async (get) => {
+    get(terminalId$);
+    const response = await accept(
+      get(apiClient$)(chatThreadActivitySummaryContract).readActivity({
+        params: { id: events.threadId },
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return response.body;
+  });
+}
+
 export function createRunActivity(
-  events: Pick<ChatEventSignals, "chatEvents$">,
+  events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
   {
     diagnostics,
     resourceCatalog,
@@ -117,13 +153,37 @@ export function createRunActivity(
     );
     set(syncVisibility$);
   });
-  const current$ = computed((get) => {
-    const runId = get(diagnostics.activityRunId$);
+  const saved$ = createSavedActivity(events);
+  const hasLiveActivity$ = computed((get) => {
+    const frame = get(diagnostics.frame$);
+    if (!frame || frame instanceof Promise) {
+      return false;
+    }
+    return Boolean(
+      frame.plan?.steps.length ||
+      frame.subagents?.length ||
+      frame.panel?.tasks.length ||
+      frame.panel?.connectors.length ||
+      frame.panel?.connections.length,
+    );
+  });
+  const current$ = computed(async (get) => {
+    if (!get(visible$)) {
+      return null;
+    }
+    const activeId = get(diagnostics.activityRunId$);
+    const saved = activeId && get(hasLiveActivity$) ? null : await get(saved$);
+    const runId = saved?.runId ?? activeId;
     if (!runId) {
       return null;
     }
+    const frame$ = saved
+      ? computed(() => {
+          return saved.activity;
+        })
+      : diagnostics.frame$;
     const panel$ = computed(async (get) => {
-      return (await get(diagnostics.frame$))?.panel;
+      return (await get(frame$))?.panel;
     });
     const connectors$ = createActivityConnectors(panel$);
     const devices$ = computed(async (get) => {
@@ -157,17 +217,20 @@ export function createRunActivity(
       return artifacts.filter((artifact) => {
         return (
           artifact.kind !== "shared-thread" &&
-          Date.parse(artifact.updatedAt) >= start
+          Date.parse(artifact.updatedAt) >= start &&
+          (!saved ||
+            Date.parse(artifact.updatedAt) <= Date.parse(saved.completedAt))
         );
       });
     });
     return {
       runId,
+      historical: saved !== null,
       panel$,
       connectors$,
       devices$,
       files$,
-      frame$: diagnostics.frame$,
+      frame$,
     };
   });
   return { setup$, current$ };

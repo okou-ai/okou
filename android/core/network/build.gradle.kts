@@ -2,6 +2,7 @@ plugins {
     id("java-library")
     id("java-test-fixtures")
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 java {
@@ -16,6 +17,7 @@ val versionFixtures = rootProject.file("../turbo/packages/api-contracts/src/vali
 sourceSets["test"].resources.srcDir(versionFixtures)
 
 dependencies {
+    api(project(":core:api-common"))
     api(libs.retrofit)
     api(libs.okhttp)
     api(libs.serialization.json)
