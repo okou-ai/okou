@@ -8,7 +8,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
-import java.nio.charset.Charset
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
 
@@ -41,10 +40,6 @@ private const val GZIP_MAGIC_0 = 0x1F
 private const val GZIP_MAGIC_1 = 0x8B
 
 internal object TarArchiveReader {
-    private val gb18030Charset: Charset by lazy {
-        runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
-    }
-
     private val ustarMagic =
         byteArrayOf(
             'u'.code.toByte(),
@@ -259,6 +254,8 @@ internal object TarArchiveReader {
         var globalPaxSize: Long? = null
         var pendingPaxPath: String? = null
         var pendingPaxSize: Long? = null
+        var clearGlobalPaxPath = false
+        var clearGlobalPaxSize = false
         var pendingLongName: ByteArray? = null
         var sawAnyBlock = false
 
@@ -290,10 +287,25 @@ internal object TarArchiveReader {
                         readMetadataPayload(source, headerSize.toInt())
                             ?: return ZipInspectResult.Corrupt
                     val parsed = parsePaxRecords(payload) ?: return ZipInspectResult.Corrupt
-                    parsed["path"]?.let { pendingPaxPath = it }
+                    parsed["path"]?.let { pathValue ->
+                        if (pathValue.isEmpty()) {
+                            pendingPaxPath = null
+                            clearGlobalPaxPath = true
+                        } else {
+                            pendingPaxPath = pathValue
+                            clearGlobalPaxPath = false
+                        }
+                    }
                     parsed["size"]?.let { sizeValue ->
-                        pendingPaxSize =
-                            parseNonNegativeDecimal(sizeValue) ?: return ZipInspectResult.Corrupt
+                        if (sizeValue.isEmpty()) {
+                            pendingPaxSize = null
+                            clearGlobalPaxSize = true
+                        } else {
+                            pendingPaxSize =
+                                parseNonNegativeDecimal(sizeValue)
+                                    ?: return ZipInspectResult.Corrupt
+                            clearGlobalPaxSize = false
+                        }
                     }
                     continue
                 }
@@ -303,10 +315,17 @@ internal object TarArchiveReader {
                         readMetadataPayload(source, headerSize.toInt())
                             ?: return ZipInspectResult.Corrupt
                     val parsed = parsePaxRecords(payload) ?: return ZipInspectResult.Corrupt
-                    parsed["path"]?.let { globalPaxPath = it }
+                    parsed["path"]?.let { pathValue ->
+                        globalPaxPath = pathValue.takeIf { it.isNotEmpty() }
+                    }
                     parsed["size"]?.let { sizeValue ->
                         globalPaxSize =
-                            parseNonNegativeDecimal(sizeValue) ?: return ZipInspectResult.Corrupt
+                            if (sizeValue.isEmpty()) {
+                                null
+                            } else {
+                                parseNonNegativeDecimal(sizeValue)
+                                    ?: return ZipInspectResult.Corrupt
+                            }
                     }
                     continue
                 }
@@ -326,7 +345,8 @@ internal object TarArchiveReader {
                 }
             }
 
-            val effectiveSize = pendingPaxSize ?: globalPaxSize ?: headerSize
+            val effectiveGlobalSize = if (clearGlobalPaxSize) null else globalPaxSize
+            val effectiveSize = pendingPaxSize ?: effectiveGlobalSize ?: headerSize
             val paddedSize = paddedBlockSize(effectiveSize) ?: return ZipInspectResult.Corrupt
             val dataOffset = source.currentOffset
 
@@ -355,7 +375,8 @@ internal object TarArchiveReader {
             // and sparse records while still advancing past their payloads below.
             val isRegular = typeflag == TYPE_REGULAR || typeflag == TYPE_REGULAR_OLD
             if (isRegular) {
-                val utf8Name = pendingPaxPath ?: globalPaxPath
+                val effectiveGlobalPath = if (clearGlobalPaxPath) null else globalPaxPath
+                val utf8Name = pendingPaxPath ?: effectiveGlobalPath
                 val rawName =
                     if (utf8Name == null) {
                         pendingLongName ?: extractHeaderNameBytes(header)
@@ -385,6 +406,8 @@ internal object TarArchiveReader {
             // metadata for skipped symlinks/directories cannot leak onto the next file.
             pendingPaxPath = null
             pendingPaxSize = null
+            clearGlobalPaxPath = false
+            clearGlobalPaxSize = false
             pendingLongName = null
 
             if (paddedSize > 0L) {
@@ -400,13 +423,12 @@ internal object TarArchiveReader {
 
         if (records.isEmpty()) return ZipInspectResult.Empty
 
-        val needsFallback =
-            records.any { record ->
-                record.utf8Name == null &&
-                    record.rawName != null &&
-                    !ZipArchiveReader.isValidStrictUtf8(record.rawName)
-            }
-        val archiveCharset = if (needsFallback) gb18030Charset else Charsets.UTF_8
+        val needsFallback = records.any { record ->
+            record.utf8Name == null &&
+                record.rawName != null &&
+                !ZipArchiveReader.isValidStrictUtf8(record.rawName)
+        }
+        val archiveCharset = if (needsFallback) ZipArchiveReader.gb18030Charset else Charsets.UTF_8
         val charsetName = archiveCharset.name()
 
         val byNormalizedPath = LinkedHashMap<String, ZipArchiveEntry>()
@@ -422,8 +444,7 @@ internal object TarArchiveReader {
             if (ZipArchiveReader.isMacOsMetadata(normalized)) continue
             val lastSlash = normalized.lastIndexOf('/')
             val directoryPath = if (lastSlash >= 0) normalized.substring(0, lastSlash) else ""
-            val filename =
-                if (lastSlash >= 0) normalized.substring(lastSlash + 1) else normalized
+            val filename = if (lastSlash >= 0) normalized.substring(lastSlash + 1) else normalized
             if (filename.isEmpty()) continue
             val entry =
                 ZipArchiveEntry(
@@ -497,15 +518,11 @@ internal object TarArchiveReader {
     ): ZipStreamResult {
         val start = entry.localHeaderOffset
         val expected = entry.uncompressedSize
-        if (
-            Long.MAX_VALUE - start < expected ||
-                start + expected > maxUncompressedStreamBytes
-        ) {
+        if (Long.MAX_VALUE - start < expected || start + expected > maxUncompressedStreamBytes) {
             return when (
                 classifyOversizedOrBomb(
                     declaredUncompressedBytes =
-                        if (Long.MAX_VALUE - start < expected) Long.MAX_VALUE
-                        else start + expected,
+                        if (Long.MAX_VALUE - start < expected) Long.MAX_VALUE else start + expected,
                     compressedBytes = archiveFile.length(),
                 )
             ) {
@@ -687,7 +704,7 @@ internal object TarArchiveReader {
             while (eqPos < recordEnd - 1 && bytes[eqPos] != '='.code.toByte()) {
                 eqPos++
             }
-            if (eqPos >= recordEnd - 1) return null
+            if (eqPos == keyStart || eqPos >= recordEnd - 1) return null
             val key = String(bytes, keyStart, eqPos - keyStart, Charsets.UTF_8)
             if (key == "path" || key == "size") {
                 val value = String(bytes, eqPos + 1, (recordEnd - 1) - (eqPos + 1), Charsets.UTF_8)

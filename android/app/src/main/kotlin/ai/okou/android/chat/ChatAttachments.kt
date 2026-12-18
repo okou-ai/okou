@@ -193,10 +193,7 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         return base
     }
     val resolvedArchiveFormat = detectArchiveFormat(resolvedMime, base)
-    if (
-        resolvedArchiveFormat != null &&
-            resolvedArchiveFormat == archiveFormatForFilename(base)
-    ) {
+    if (resolvedArchiveFormat != null && resolvedArchiveFormat == archiveFormatForFilename(base)) {
         return base
     }
     val dot = base.lastIndexOf('.')

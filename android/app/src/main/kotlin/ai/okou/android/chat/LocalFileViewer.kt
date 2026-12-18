@@ -8,7 +8,6 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.artifacts.ArchiveFormat
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.ArtifactMediaHost
@@ -1161,34 +1160,39 @@ private fun LocalZipPreviewPage(
             LocalFileState.Loading -> loadState = LocalZipLoadState.Loading
             LocalFileState.Unavailable -> loadState = LocalZipLoadState.Unavailable
             is LocalFileState.Ready -> {
-                loadState = LocalZipLoadState.Loading
-                val format = detectArchiveFormat(mediaType, filename) ?: ArchiveFormat.Zip
-                loadState =
-                    withContext(Dispatchers.IO) {
-                        val coroutineContext = currentCoroutineContext()
-                        if (!file.file.isFile || !file.file.canRead()) {
-                            LocalZipLoadState.Unavailable
-                        } else if (file.file.length() > MAX_ZIP_BYTES) {
-                            LocalZipLoadState.Oversized
-                        } else {
-                            when (
-                                val inspected =
-                                    ZipArchiveReader.inspect(
-                                        file = file.file,
-                                        format = format,
-                                        checkActive = { coroutineContext.ensureActive() },
-                                    )
-                            ) {
-                                is ZipInspectResult.Ready ->
-                                    LocalZipLoadState.Ready(file.file, inspected.index)
-                                ZipInspectResult.Empty -> LocalZipLoadState.Empty
-                                ZipInspectResult.Oversized -> LocalZipLoadState.Oversized
-                                ZipInspectResult.TooManyEntries -> LocalZipLoadState.TooManyEntries
-                                ZipInspectResult.Unsafe -> LocalZipLoadState.Unsafe
-                                ZipInspectResult.Corrupt -> LocalZipLoadState.Invalid
+                val format = detectArchiveFormat(mediaType, filename)
+                if (format == null) {
+                    loadState = LocalZipLoadState.Invalid
+                } else {
+                    loadState = LocalZipLoadState.Loading
+                    loadState =
+                        withContext(Dispatchers.IO) {
+                            val coroutineContext = currentCoroutineContext()
+                            if (!file.file.isFile || !file.file.canRead()) {
+                                LocalZipLoadState.Unavailable
+                            } else if (file.file.length() > MAX_ZIP_BYTES) {
+                                LocalZipLoadState.Oversized
+                            } else {
+                                when (
+                                    val inspected =
+                                        ZipArchiveReader.inspect(
+                                            file = file.file,
+                                            format = format,
+                                            checkActive = { coroutineContext.ensureActive() },
+                                        )
+                                ) {
+                                    is ZipInspectResult.Ready ->
+                                        LocalZipLoadState.Ready(file.file, inspected.index)
+                                    ZipInspectResult.Empty -> LocalZipLoadState.Empty
+                                    ZipInspectResult.Oversized -> LocalZipLoadState.Oversized
+                                    ZipInspectResult.TooManyEntries ->
+                                        LocalZipLoadState.TooManyEntries
+                                    ZipInspectResult.Unsafe -> LocalZipLoadState.Unsafe
+                                    ZipInspectResult.Corrupt -> LocalZipLoadState.Invalid
+                                }
                             }
                         }
-                    }
+                }
             }
         }
     }

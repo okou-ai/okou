@@ -1391,15 +1391,6 @@ private val mediaExtensionTypes =
         "tgz" to "application/gzip",
     )
 
-private val zipMimeTypes =
-    setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
-
-fun isZipMimeType(type: String): Boolean =
-    type.substringBefore(';').trim().lowercase(Locale.ROOT) in zipMimeTypes
-
-fun isZipFile(contentType: String, filename: String): Boolean =
-    detectArchiveFormat(artifactFileTypeForFilename(contentType, filename), filename) != null
-
 fun externalVideoMimeType(url: HttpUrl): String? {
     val ext = url.pathSegments.lastOrNull()?.fileExtension().orEmpty()
     return mediaExtensionTypes[ext]?.takeIf { it.startsWith("video/") }

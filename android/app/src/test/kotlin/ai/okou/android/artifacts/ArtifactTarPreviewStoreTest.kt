@@ -214,4 +214,59 @@ class ArtifactTarPreviewStoreTest {
         )
         assertNull(localFilePreviewKind("application/gzip", "app.log.gz"))
     }
+
+    @Test
+    fun marksDeclaredGzipBombTarArchiveAsUnsafeAndEvictsCachedFile() {
+        val bombId = "20000000-1000-4000-8000-000000000004"
+        // Single TAR header declaring a 200 MiB entry inside a tiny gzip stream triggers the
+        // pre-skip bomb classification (>128 MiB ceiling and >100x ratio) without large test RAM.
+        val header = ByteArray(512)
+        "bomb.bin".toByteArray(Charsets.UTF_8).copyInto(header, 0)
+        "0000644\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 100)
+        "0000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 108)
+        "0000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 116)
+        ((200L * 1024 * 1024).toString(8).padStart(11, '0') + "\u0000")
+            .toByteArray(Charsets.US_ASCII)
+            .copyInto(header, 124)
+        "00000000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 136)
+        for (i in 148 until 156) header[i] = ' '.code.toByte()
+        header[156] = '0'.code.toByte()
+        "ustar\u000000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
+        var sum = 0L
+        for (b in header) sum += (b.toInt() and 0xFF).toLong()
+        (sum.toString(8).padStart(6, '0') + "\u0000 ")
+            .toByteArray(Charsets.US_ASCII)
+            .copyInto(header, 148)
+        val bombTarGz =
+            ByteArrayOutputStream()
+                .apply { GZIPOutputStream(this).use { it.write(header) } }
+                .toByteArray()
+        val downloads = AtomicInteger()
+
+        withCatalog(
+            routes = { path ->
+                when (path) {
+                    "/api/artifacts/catalog/$bombId" ->
+                        jsonResponse(
+                            """{"id":"$bombId","title":"bomb.tar.gz","kind":"file","createdAt":"2026-12-18T10:00:00.000Z","updatedAt":"2026-12-18T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-bomb-1","filename":"bomb.tar.gz","contentType":"application/gzip","size":${bombTarGz.size},"url":"/artifacts/bomb000001.gz","previewImageUrl":null}}""",
+                        )
+                    "/api/artifact-references/bomb000001.gz" ->
+                        jsonResponse(
+                            """{"artifactId":"$bombId","url":"${server.url("/bytes/bomb.tar.gz")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/bytes/bomb.tar.gz")}","downloadAllowed":true,"filename":"bomb.tar.gz","contentType":"application/gzip","target":{"kind":"file","id":"file-bomb-1"}}""",
+                        )
+                    "/bytes/bomb.tar.gz" -> {
+                        downloads.incrementAndGet()
+                        MockResponse().setBody(Buffer().write(bombTarGz))
+                    }
+                    else -> null
+                }
+            },
+        ) { _, model ->
+            model.select(bombId, ArtifactItem(bombId, "bomb.tar.gz", ArtifactKind.File, null))
+            val preview =
+                model.observePreview(bombId).first { it?.content == ArtifactContent.ZipUnsafe }
+            assertEquals(ArtifactKind.Zip, checkNotNull(preview).item?.kind)
+            assertEquals(1, downloads.get())
+        }
+    }
 }

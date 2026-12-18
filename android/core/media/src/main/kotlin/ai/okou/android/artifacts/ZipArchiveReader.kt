@@ -55,12 +55,12 @@ enum class ArchiveFormat {
 private val zipArchiveMimeTypes =
     setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
 
-private val tarArchiveMimeTypes = setOf("application/x-tar", "application/tar")
+private val tarArchiveMimeTypes =
+    setOf("application/x-tar", "application/tar", "application/x-gtar")
 
 private val tarGzArchiveMimeTypes =
     setOf(
         "application/x-compressed-tar",
-        "application/x-gtar",
         "application/x-gtar-compressed",
         "application/tar+gzip",
         "application/x-tgz",
@@ -70,11 +70,7 @@ private val gzipMimeTypes = setOf("application/gzip", "application/x-gzip")
 
 fun archiveFormatForFilename(filename: String): ArchiveFormat? {
     val name =
-        filename
-            .substringAfterLast('/')
-            .substringAfterLast('\\')
-            .trim()
-            .lowercase(Locale.ROOT)
+        filename.substringAfterLast('/').substringAfterLast('\\').trim().lowercase(Locale.ROOT)
     return when {
         name.endsWith(".tar.gz") && name.length > ".tar.gz".length -> ArchiveFormat.TarGz
         name.endsWith(".tgz") && name.length > ".tgz".length -> ArchiveFormat.TarGz
@@ -208,7 +204,7 @@ sealed interface ZipTextExtractResult {
 }
 
 object ZipArchiveReader {
-    private val gb18030Charset: Charset by lazy {
+    internal val gb18030Charset: Charset by lazy {
         runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
     }
 
