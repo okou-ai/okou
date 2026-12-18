@@ -1,10 +1,18 @@
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { act, screen, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { createChatEvent } from "../../../mocks/mock-helpers.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  chatEventRowsResponse,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import {
+  mockChatEventRows,
+  normalizeMockChatEvents,
+} from "./chat-event-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import {
   findEnabledButton,
@@ -108,6 +116,30 @@ async function conversation() {
         }),
       );
       createChatEvent(RUN_THREAD_ID);
+    },
+    queuePrompt(text: string, promptRunId: string | undefined = run) {
+      events.push(
+        promptEvent({
+          id: crypto.randomUUID(),
+          seqId: nextSeqId++,
+          text,
+          runId: promptRunId,
+        }),
+      );
+    },
+    rowsResponse(query: {
+      readonly sinceSeqId: number;
+      readonly limit?: number;
+    }) {
+      const remaining = mockChatEventRows(
+        normalizeMockChatEvents(events, RUN_THREAD_ID),
+      ).filter((row) => {
+        return row.seqId > query.sinceSeqId;
+      });
+      const rows = remaining.slice(0, query.limit ?? 50);
+      return chatEventRowsResponse(rows, query, {
+        hasMore: rows.length < remaining.length,
+      });
     },
     finish() {
       events.push(
@@ -295,6 +327,55 @@ test("A cancelled run clears an abandoned live preview", async () => {
   expect(
     screen.queryByText("Interrupted partial reply"),
   ).not.toBeInTheDocument();
+});
+
+test("An overlapping sync re-delivering an already-merged output does not clear a newer live preview", async () => {
+  const api = await conversation();
+  const firstSyncStarted = context.mocks.deferred<void>();
+  const releaseFirstSync = context.mocks.deferred<void>();
+  const trailingSyncStarted = context.mocks.deferred<void>();
+  const releaseTrailingSync = context.mocks.deferred<void>();
+
+  let syncRequestCount = 0;
+  context.mocks.api(
+    chatThreadEventsContract.rows,
+    async ({ query, respond }) => {
+      syncRequestCount += 1;
+      if (syncRequestCount === 1) {
+        firstSyncStarted.resolve();
+        await releaseFirstSync.promise;
+      } else if (syncRequestCount === 2) {
+        trailingSyncStarted.resolve();
+        await releaseTrailingSync.promise;
+      }
+      return respond(200, api.rowsResponse(query));
+    },
+  );
+
+  api.persist("Persisted step one", crypto.randomUUID());
+  await firstSyncStarted.promise;
+
+  // Trigger an overlapping sync while the first round is still in flight so
+  // the second sync captures the same pre-merge afterSeqId cursor.
+  createChatEvent(RUN_THREAD_ID);
+
+  releaseFirstSync.resolve();
+  await expect(
+    screen.findByText("Persisted step one"),
+  ).resolves.toBeInTheDocument();
+  await trailingSyncStarted.promise;
+
+  const nextPreviewId = api.nextBlock("Step two");
+  await expect(screen.findByText("Step two")).resolves.toBeInTheDocument();
+
+  api.queuePrompt("Keep going");
+  releaseTrailingSync.resolve();
+  await expect(screen.findByText("Keep going")).resolves.toBeInTheDocument();
+
+  api.nextBlock(" keeps streaming.", nextPreviewId, 1);
+  await expect(
+    screen.findByText("Step two keeps streaming."),
+  ).resolves.toBeInTheDocument();
 });
 
 test("chat-session-output-stream-010 closing the streamed PDF embed reveals its preview through completion", async () => {

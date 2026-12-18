@@ -58,12 +58,13 @@ function mergeEvents(
     byId.set(event.id, event);
   }
   for (const event of incoming) {
+    const isNew = !byId.has(event.id);
     byId.set(event.id, event);
     serverIds.add(event.id);
     if (event.eventType === "run.completed") {
       completedRunIds.add(event.runId);
     }
-    if (clearsSessionOutputPreview(event)) {
+    if (isNew && clearsSessionOutputPreview(event)) {
       clearSessionOutputPreview = true;
     }
   }
