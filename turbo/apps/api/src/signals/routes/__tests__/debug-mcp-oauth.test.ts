@@ -123,6 +123,10 @@ describe("Debug MCP Staff identity", () => {
   it("debug-mcp-005 distinguishes exhausted Clerk retries from member removal", async () => {
     const { headers } = await member();
     useClerkMembershipHttp();
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
     let reads = 0;
     server.use(
       http.get(membershipsUrl, () => {
