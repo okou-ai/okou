@@ -360,9 +360,7 @@ test("workflow-recap-005 saves the edit and clears a stale recap when the OpenRo
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.WorkflowRecap]: true,
-  });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   const created = await accept(
     collection.create({
       headers,
