@@ -166,6 +166,7 @@ class ConnectorModel(
             scope = viewModelScope,
             onSessionFailure = { error -> reportSessionFailure(error) },
             clock = clock,
+            authorized = authorized,
         )
 
     val memberPolicies: ConnectorMemberPolicyStore =
@@ -197,6 +198,7 @@ class ConnectorModel(
             onError = { error ->
                 notifySessionFailure(error)
                 authorization.clearIfUnauthorized()
+                if (!authorized()) customAuthorization.clear()
             },
         )
 
@@ -2097,6 +2099,7 @@ class ConnectorModel(
         }
         notifySessionFailure(error)
         authorization.clearIfUnauthorized()
+        if (!authorized()) customAuthorization.clear()
     }
 
     private fun notifySessionFailure(error: Exception) {

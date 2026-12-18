@@ -92,6 +92,7 @@ internal class ConnectorAuthorizationController(
     }
 
     fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        if (!authorized()) return false
         val action = mutableState.value.action ?: return false
         val step = action.authorization as? ConnectorAuthorization.Browser ?: return false
         if (!action.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
@@ -388,6 +389,7 @@ internal class ConnectorAuthorizationController(
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
                             reportSessionFailure(error, currentCoroutineContext()[Job])
+                            if (!authorized()) return@runAction
                             updateAction {
                                 it.copy(
                                     problem =
@@ -619,34 +621,36 @@ internal class ConnectorAuthorizationController(
                     refreshDetail()
                 }
             } finally {
-                if (
-                    action.authorization is ConnectorAuthorization.External &&
-                        (!authorized() ||
-                            mutableState.value.action?.awaitingExternalReceipt != true)
-                )
-                    pendingExternalCode = null
-                mutableState.update { state ->
-                    val current = state.action
-                    if (current?.busy == true) state.copy(action = current.copy(busy = false))
-                    else state
-                }
-                val pendingNativeReturn = pendingNativeReturnAttemptId
-                pendingNativeReturnAttemptId = null
                 val currentJob = coroutineContext.job
-                val current = mutableState.value.action
-                val browser = current?.authorization as? ConnectorAuthorization.Browser
-                if (
-                    currentJob.isActive &&
-                        isOpen() &&
-                        authorized() &&
-                        pendingNativeReturn != null &&
-                        current?.browserOpened == true &&
-                        browser?.attemptId == pendingNativeReturn
-                ) {
-                    if (actionJob === currentJob) actionJob = null
-                    checkAuthorization()
-                } else {
-                    scheduleVerification()
+                if (actionJob === currentJob) {
+                    if (
+                        action.authorization is ConnectorAuthorization.External &&
+                            (!authorized() ||
+                                mutableState.value.action?.awaitingExternalReceipt != true)
+                    )
+                        pendingExternalCode = null
+                    mutableState.update { state ->
+                        val current = state.action
+                        if (current?.busy == true) state.copy(action = current.copy(busy = false))
+                        else state
+                    }
+                    val pendingNativeReturn = pendingNativeReturnAttemptId
+                    pendingNativeReturnAttemptId = null
+                    val current = mutableState.value.action
+                    val browser = current?.authorization as? ConnectorAuthorization.Browser
+                    if (
+                        currentJob.isActive &&
+                            isOpen() &&
+                            authorized() &&
+                            pendingNativeReturn != null &&
+                            current?.browserOpened == true &&
+                            browser?.attemptId == pendingNativeReturn
+                    ) {
+                        actionJob = null
+                        checkAuthorization()
+                    } else {
+                        scheduleVerification()
+                    }
                 }
             }
         }

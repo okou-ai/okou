@@ -71,6 +71,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
         includeGrantExamples: Boolean = false,
         dispatcher: CoroutineDispatcher = Dispatchers.IO,
         wallClock: Clock = Clock.System,
+        authorized: () -> Boolean = { true },
         configure: (ConnectorApiFixture) -> Unit = {},
         block: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
@@ -90,7 +91,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                                     initializer {
                                         ConnectorModel(
                                             fixture.service,
-                                            authorized = { true },
+                                            authorized = authorized,
                                             clock = testTimeSource,
                                             snapshotClock = testTimeSource,
                                             wallClock = wallClock,
@@ -103,7 +104,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                     val modelJob = model.viewModelScope.coroutineContext.job
                     try {
                         model.setOpen(true)
-                        model.select(slug)
+                        model.select(ConnectorTarget.Builtin(slug))
                         model.uiState.first {
                             it.slug == slug && it.detail.data != null && it.accounts.data != null
                         }
@@ -395,12 +396,21 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
             try {
                 val readbackStatus = AtomicInteger(401)
                 val readbackCount = AtomicInteger()
+                val fencedCompletionCount = AtomicInteger()
                 MockWebServer().use { server ->
                     server.dispatcher =
                         object : Dispatcher() {
                             override fun dispatch(request: RecordedRequest): MockResponse {
                                 val path = checkNotNull(request.requestUrl).encodedPath
                                 return when (path) {
+                                    "/api/custom-connectors/$customId/oauth2/start" ->
+                                        jsonResponse(
+                                            """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-fenced"}""",
+                                        )
+                                    "/api/connector-accounts/oauth-completions/attempt-fenced" -> {
+                                        fencedCompletionCount.incrementAndGet()
+                                        MockResponse().setResponseCode(404)
+                                    }
                                     "/api/custom-connectors/$customId/values" ->
                                         jsonResponse(
                                             """{"id":"$customId","slug":"_crm","displayName":"CRM","iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"connectionId":"$customConnectionId"}""",
@@ -495,6 +505,38 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                             runCurrent()
                             assertEquals(1, readbackCount.get())
                         }
+
+                    // 3. Native OAuth return clears state and skips completion when unauthorized.
+                    ApiTransport(
+                            server.url("/"),
+                            { "fixture-token" },
+                            version = "1.0.0",
+                            allowLoopbackCleartext = true,
+                        )
+                        .use { transport ->
+                            var authorized = true
+                            val auth =
+                                CustomConnectorAuthorization(
+                                    ConnectorService(transport) {},
+                                    backgroundScope,
+                                    onSessionFailure = { throw AssertionError(it) },
+                                    clock = testTimeSource,
+                                    authorized = { authorized },
+                                )
+                            auth.open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
+                            auth.startOAuth()
+                            auth.state.first {
+                                it?.busy == false &&
+                                    it.step is CustomConnectorAuthorizationStep.Browser
+                            }
+                            auth.openBrowser { true }
+
+                            authorized = false
+                            assertFalse(auth.onNativeAuthorizationReturn("attempt-fenced"))
+                            assertNull(auth.state.value)
+                            runCurrent()
+                            assertEquals(0, fencedCompletionCount.get())
+                        }
                 }
             } finally {
                 Dispatchers.resetMain()
@@ -533,6 +575,34 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 assertFalse(model.hasPendingPermissionChanges())
                 model.editPermissions(listOf(permission), ConnectorFirewallChoice.Deny)
                 assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
+            }
+        }
+
+    @Test
+    fun nativeReturnAndDirectoryCustomAuthorizationHonorAuthorizedGate() =
+        runTest(timeout = 15.seconds) {
+            var authorized = true
+            withVirtualModel("gmail", authorized = { authorized }) { fixture, model ->
+                model.startAuthorization(null, "oauth", emptyMap())
+                val pending =
+                    model.uiState.first {
+                        it.action?.busy == false &&
+                            it.action.authorization is ConnectorAuthorization.Browser
+                    }
+                val browser = pending.action?.authorization as ConnectorAuthorization.Browser
+                model.openBrowser { true }
+
+                authorized = false
+                assertFalse(model.onNativeAuthorizationReturn(browser.attemptId))
+                runCurrent()
+                assertEquals(0, fixture.oauthCompletionRequests.get())
+
+                model.customAuthorization.open(
+                    customConnector(CustomConnectorAuthMode.Manual),
+                    null,
+                    null,
+                )
+                assertNull(model.customAuthorization.state.value)
             }
         }
 

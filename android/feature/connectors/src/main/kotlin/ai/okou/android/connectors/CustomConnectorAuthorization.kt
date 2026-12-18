@@ -168,6 +168,10 @@ class CustomConnectorAuthorization(
     }
 
     fun onNativeAuthorizationReturn(attemptId: String): Boolean {
+        if (!authorized()) {
+            clear()
+            return false
+        }
         val current = mutable.value ?: return false
         val step = current.step as? CustomConnectorAuthorizationStep.Browser ?: return false
         if (!current.browserOpened || !step.attemptId.equals(attemptId, ignoreCase = true)) {
@@ -520,6 +524,7 @@ class CustomConnectorAuthorization(
         verificationFailures = 0
         verificationNotBefore = null
         authorizationDeadline = null
+        pendingNativeReturnAttemptId = null
         mutable.value = null
         return true
     }
