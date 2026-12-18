@@ -4,6 +4,7 @@ import {
   chatSearchContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { cronProjectChatEventSearchContract } from "@okouai/api-contracts/contracts/cron";
 import {
   workflowsCollectionContract,
   workflowsDetailContract,
@@ -18,11 +19,12 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -1323,6 +1325,23 @@ describe("workflows execution", () => {
       const chatSearchClient = setupApp({ context, routes: chatThreadRoutes })(
         chatSearchContract,
       );
+      const cronSearchClient = setupApp({
+        context,
+        routes: cronProjectChatEventSearchRoutes,
+      })(cronProjectChatEventSearchContract);
+      const projectSearch = async () => {
+        for (let pass = 0; pass < 10; pass += 1) {
+          const projected = await accept(
+            cronSearchClient.project({
+              headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+            }),
+            [200],
+          );
+          if (projected.body.threads < 500) {
+            return;
+          }
+        }
+      };
       const blocker = await runsApi.createThreadRun(actor, {
         prompt: "Hold the thread open while testing recall",
       });
@@ -1344,6 +1363,7 @@ describe("workflows execution", () => {
         [201],
       );
       await flushWaitUntilForTest();
+      await projectSearch();
 
       const beforeRevoke = await accept(
         chatSearchClient.search({
@@ -1367,6 +1387,7 @@ describe("workflows execution", () => {
         [201],
       );
       await flushWaitUntilForTest();
+      await projectSearch();
 
       const afterRevoke = await accept(
         chatSearchClient.search({
@@ -1388,6 +1409,7 @@ describe("workflows execution", () => {
         [201],
       );
       await flushWaitUntilForTest();
+      await projectSearch();
 
       await Promise.all([
         chatApi.requestSendEvent(
@@ -1408,6 +1430,7 @@ describe("workflows execution", () => {
         ),
       ]);
       await flushWaitUntilForTest();
+      await projectSearch();
 
       const [revokedSearch, survivingSearch] = await Promise.all([
         accept(

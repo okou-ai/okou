@@ -45,12 +45,25 @@ SDK routes for each package:
 - `clerk://<applicationId>.oauth`
 - `clerk://<applicationId>.callback`
 
-Passkeys additionally require a valid Android Digital Asset Links association
-for the actual package and signing certificate. A debug certificate, a production
-certificate and successful iOS authentication are different evidence. Verify the
-instance's `/.well-known/assetlinks.json` and an actual signed-device passkey flow.
-Production signing material remains in the existing GitHub `production` environment;
-this feature introduces no signing secrets or certificate files in source control.
+Passkeys and web-to-Android credential autofill require bidirectional Digital Asset
+Links associations for the actual package and signing certificate. `okou.ai` serves
+Clerk's `/.well-known/assetlinks.json` (proxied from `clerk.okou.ai`), and
+`app.okou.ai/.well-known/assetlinks.json` declares
+`delegate_permission/common.get_login_creds` only (omitting `handle_all_urls` so
+browser OAuth callbacks and web links stay in the browser). `AndroidManifest.xml`
+declares the matching `asset_statements` metadata (`@string/asset_statements`) for
+`https://okou.ai` and `https://app.okou.ai`. A debug certificate, a production
+certificate and successful iOS authentication are different evidence. Verify both
+`/.well-known/assetlinks.json` endpoints and an actual signed-device passkey and
+autofill flow. Production signing material remains in the existing GitHub
+`production` environment; this feature introduces no signing secrets or certificate
+files in source control.
+
+Privileged workspace actions gated by `/api/org/reverification` use Clerk's prebuilt
+`Clerk.reverify(ReverificationConfig.Strict)` UI (`ReverificationActivity`,
+`exported="false"`), supporting passkeys, biometrics, and other Clerk-configured
+verification factors without custom verification dialogs. Concurrent callers in the
+same workspace share one active reverification challenge via `SessionReverification`.
 
 The app does not receive tokens or credentials from Intent extras, and Intent extras
 never authorize an account or workspace. Notification tap extras delivered to

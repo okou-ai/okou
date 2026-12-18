@@ -3835,6 +3835,11 @@ function prepareClaimedInput({
     chatThreadId: createArgs.chatThreadId,
     eventType: "input.prompt",
     runId: identity.runId,
+    modelSelection: {
+      selectedModel: createArgs.modelSelection.selectedModel,
+      codexServiceTier: createArgs.codexServiceTier ?? null,
+      reasoningEffort: createArgs.agentRunMetadata.reasoningEffort ?? null,
+    },
     userMessage: withRunModelAnnotation(
       event.userMessage,
       createArgs.modelSelection.selectedModel,

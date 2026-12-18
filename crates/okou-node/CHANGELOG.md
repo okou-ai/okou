@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.0](https://github.com/okou-ai/okou/compare/okou-node-v1.30.0...okou-node-v1.31.0) (2026-12-18)
+
+
+### Features
+
+* **node-tunnel:** roll out tunnel v3 beta with bounded quic receive windows ([#57535](https://github.com/okou-ai/okou/issues/57535)) ([cd35707](https://github.com/okou-ai/okou/commit/cd357076dacd029443e1ee174c483858b7813463))
+
 ## [1.30.0](https://github.com/okou-ai/okou/compare/okou-node-v1.29.0...okou-node-v1.30.0) (2026-12-18)
 
 

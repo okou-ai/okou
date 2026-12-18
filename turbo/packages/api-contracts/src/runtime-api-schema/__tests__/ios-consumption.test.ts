@@ -41,6 +41,7 @@ describe("iOS API consumption CLI", () => {
         "/api/host/sites/\(slug)/preview", query: query)
       try await client.data("/api/chat-threads/\(id)", method: "PATCH", body: body)
       try await client.data("/api/chat-threads/\(id)/connector-selections", method: "DELETE", body: body)
+      try await client.streamNDJSON("/api/mail/batches/\(id)/review", as: Item.self) { _ in }
     `);
     expect(await lint()).toBe(0);
     expect(output.join("\n")).toContain("inventory covers all Swift API calls");

@@ -158,11 +158,7 @@ export function MailDraftBatchPanel({
         members={members}
         failed={rows.state === "hasError"}
       />
-      <MailDraftBatchFooter
-        signals={signals}
-        standalone={!onClose}
-        confirming={confirming}
-      />
+      <MailDraftBatchFooter signals={signals} confirming={confirming} />
       <MailDraftBatchConfirmation
         signals={signals}
         confirming={confirming}
@@ -986,10 +982,8 @@ function BatchApproval({ signals }: BatchProps) {
 }
 function MailDraftBatchFooter({
   signals,
-  standalone,
   confirming,
 }: BatchProps & {
-  readonly standalone: boolean;
   readonly confirming: boolean;
 }) {
   const { t } = useTranslation();
@@ -1053,7 +1047,7 @@ function MailDraftBatchFooter({
           <Button
             type="button"
             size="sm"
-            className={mailSendClass(google, standalone)}
+            className={mailSendClass(google)}
             disabled={pending !== null || !count}
             onClick={() => {
               detach(prepare("send", signal), Reason.DomCallback);

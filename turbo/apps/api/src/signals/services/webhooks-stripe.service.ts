@@ -111,6 +111,7 @@ import {
 import {
   defaultOrgPlanEntitlementInsertSql,
   orgPlanEntitlementValues,
+  parseCn2RelayAllowedMetadata,
 } from "./org-plan-entitlements.service";
 import { isCurrentStripePreviewMetadata } from "./stripe-preview-metadata.service";
 import {
@@ -782,6 +783,7 @@ function planInvoiceEntitlementValues(
         showUsagePack:
           invoice.metadata?.planVersion === "usagePack" ||
           Boolean(invoice.metadata?.planExpiresAt),
+        cn2RelayAllowed: details.cn2RelayAllowed === true,
         sourceMetadata,
       },
       { stripeSubscriptionId: null, sourceMetadata },
@@ -2968,6 +2970,9 @@ function legacyPlanEntitlement(
         expiresAt: args.scheduledEnd,
         // The publication SQL applies live membership to this tier policy.
         showUsagePack: true,
+        cn2RelayAllowed: parseCn2RelayAllowedMetadata(
+          args.subscription.metadata,
+        ),
       },
       {
         stripeSubscriptionId: args.subscription.id,

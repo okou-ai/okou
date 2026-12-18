@@ -170,6 +170,7 @@ export { cn } from "./lib/utils";
 export {
   BrandGithub,
   BrandNotion,
+  BrandOpenAI,
   BrandSlack,
   BrandTelegram,
 } from "./components/icons/brand-icons";

@@ -48,6 +48,7 @@ import {
 } from "./org-concurrency-entitlements.service";
 import {
   orgPlanEntitlementValues,
+  parseCn2RelayAllowedMetadata,
   resolveStripeSubscriptionSnapshot,
   type UpsertOrgPlanEntitlementArgs,
 } from "./org-plan-entitlements.service";
@@ -484,6 +485,7 @@ function stripeSubscriptionPlanSnapshotArgs(args: {
     cancelAt,
     expiresAt: cancelAt,
     showUsagePack: false,
+    cn2RelayAllowed: parseCn2RelayAllowedMetadata(args.subscription.metadata),
     sourceMetadata: args.subscription.metadata ?? {},
   };
 }

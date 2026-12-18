@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_action_allow_hour">Izinkan selama 1 jam</string>
+    <string name="chat_remote_access">Akses perangkat jarak jauh</string>
+    <string name="chat_remote_approval_failed">Tidak dapat mengizinkan akses.</string>
+    <string name="chat_remote_allowed">Akses diizinkan</string>
+    <string name="chat_remote_mac_access_scope">Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.</string>
+    <string name="chat_remote_approving">Memberikan akses…</string>
+    <string name="chat_remote_service_control">Kendalikan komputer ini</string>
+    <string name="chat_remote_service_exec">Jalankan perintah</string>
+    <string name="chat_remote_service_fs">Akses file</string>
+    <string name="chat_remote_service_forward">Teruskan port TCP apa pun yang dapat dijangkau</string>
+    <string name="chat_remote_service_desktop">Desktop jarak jauh</string>
+    <string name="chat_remote_service_resources">Sumber daya</string>
+</resources>

@@ -38,6 +38,47 @@
         }
       }
     },
+    "Couldn’t load draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Entwurf konnte nicht geladen werden" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Couldn’t load draft" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo cargar el borrador" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Impossible de charger le brouillon" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ड्राफ़्ट लोड नहीं हो सका" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Draf gagal dimuat" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Impossibile caricare la bozza" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書きを読み込めませんでした" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "임시보관 메일을 불러오지 못했습니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível carregar o rascunho" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "草稿加载失败" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法載入草稿" }
+        }
+      }
+    },
     "Decline to answer": {
       "localizations": {
         "de": {
@@ -109,6 +150,47 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "取消請求" }
+        }
+      }
+    },
+    "Gmail took too long to respond.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gmail hat zu lange zum Antworten gebraucht." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Gmail took too long to respond." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Gmail tardó demasiado en responder." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Gmail a mis trop de temps à répondre." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Gmail ने जवाब देने में बहुत समय लिया।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Gmail terlalu lama merespons." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Gmail ha impiegato troppo tempo a rispondere." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Gmail の応答がタイムアウトしました。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Gmail 응답 시간이 초과되었습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "O Gmail demorou muito para responder." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Gmail 响应超时。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Gmail 回應逾時。" }
         }
       }
     },

@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.167.0](https://github.com/okou-ai/okou/compare/android-v0.166.0...android-v0.167.0) (2026-12-18)
+
+
+### Features
+
+* **android,app-worker:** enable credential asset links and clerk passkey reverification ([#57484](https://github.com/okou-ai/okou/issues/57484)) ([a866021](https://github.com/okou-ai/okou/commit/a866021f23800c1307513bcf9a6f0dd9f95b02f0))
+
+
+### Bug Fixes
+
+* **android:** stop rendering input.rejected error marker in user bubble ([#57531](https://github.com/okou-ai/okou/issues/57531)) ([17f0838](https://github.com/okou-ai/okou/commit/17f08389daecc5c7598027b60368de97de060722))
+* **connectors:** preserve manual secret spaces and expand web manual auth config ([#57488](https://github.com/okou-ai/okou/issues/57488)) ([2df8118](https://github.com/okou-ai/okou/commit/2df8118062f763ae48dfd3526f04768fc550243b))
+
+## [0.166.0](https://github.com/okou-ai/okou/compare/android-v0.165.2...android-v0.166.0) (2026-12-18)
+
+
+### Features
+
+* **android:** add home screen widgets, app shortcuts, and quick settings tiles ([#57408](https://github.com/okou-ai/okou/issues/57408)) ([5448b9b](https://github.com/okou-ai/okou/commit/5448b9b7cc5a968137caf0383af59da0516059d4))
+* **android:** add open-with external-app handoff for remote and viewer files ([#57421](https://github.com/okou-ai/okou/issues/57421)) ([fbe8190](https://github.com/okou-ai/okou/commit/fbe8190f73b8137b4e39064c8aecb27bef9ebdcb))
+
+
+### Refactoring
+
+* **android:** split kotlin-bindings domains and isolate push and remote-devices ([#57452](https://github.com/okou-ai/okou/issues/57452)) ([35e5d7e](https://github.com/okou-ai/okou/commit/35e5d7e6c41be6afde7e10555865ba95b4890031))
+
 ## [0.165.2](https://github.com/okou-ai/okou/compare/android-v0.165.1...android-v0.165.2) (2026-12-18)
 
 

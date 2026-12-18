@@ -4,10 +4,8 @@ import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { waitUntil } from "../context/wait-until";
 import { publishChatDatabaseSignal } from "../external/realtime";
-import { isAbortError, onRejection, settle } from "../utils";
-import { projectChatThreadSearch$ } from "./cron-project-chat-event-search.service";
+import { settle } from "../utils";
 
 const L = logger("chat:event-publication");
 
@@ -17,29 +15,7 @@ export interface ChatEventPublicationScope {
   readonly threadId: string;
 }
 
-/** Finite projection work. The producing entry owns its background lifetime. */
-export const projectCommittedChatThreadSearch$ = command(
-  async (
-    { set },
-    scope: ChatEventPublicationScope,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await onRejection(set(projectChatThreadSearch$, scope, signal), (error) => {
-      if (!isAbortError(error)) {
-        L.error("Committed chat search publication failed", {
-          threadId: scope.threadId,
-          errorName: error instanceof Error ? error.name : "UnknownError",
-          sqlState: safeSqlStateCode(error),
-        });
-        // Database errors can contain private message SQL parameters. Preserve
-        // the failure for the entry's lifecycle without exposing that payload.
-        throw new Error("Committed chat search publication failed");
-      }
-    });
-  },
-);
-
-/** Realtime acknowledgement remains independent of search projection. */
+/** Publish realtime notification for a committed chat thread message. */
 export const publishChatThreadMessageCreated$ = command(
   async (
     _,
@@ -104,7 +80,7 @@ export const visibleChatBroadcastTargets$ = command(
   },
 );
 
-/** Schedule background search projection and publish realtime notification. */
+/** Publish realtime notification for committed chat thread events. */
 export const publishCommittedChatThreadEvents$ = command(
   async (
     { set },
@@ -114,13 +90,6 @@ export const publishCommittedChatThreadEvents$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        { userId: args.userId, orgId: args.orgId, threadId: args.threadId },
-        signal,
-      ),
-    );
     const visible =
       args.threadHidden === undefined
         ? (await set(visibleChatBroadcastTargets$, args.orgId, [args], signal))

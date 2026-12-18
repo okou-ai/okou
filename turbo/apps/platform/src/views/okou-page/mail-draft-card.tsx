@@ -1,3 +1,4 @@
+import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { AlertCircle, ChevronRight } from "lucide-react";
 import type {
   MailDraft,
@@ -10,7 +11,10 @@ import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
 import { i18n } from "../../i18n/index.ts";
-import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
+import {
+  isGmailDraftTimeout,
+  type MailDraftSignals,
+} from "../../signals/chat-page/mail-draft.ts";
 import {
   activeSidebarMailDraftId$,
   openThreadMailDraft$,
@@ -253,6 +257,12 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
 
   if (draftLoadable.state === "loading") {
     return <MailDraftCardSkeleton />;
+  }
+  if (
+    draftLoadable.state === "hasError" &&
+    isGmailDraftTimeout(draftLoadable.error)
+  ) {
+    return <MailDraftTimeout signals={signals} inline />;
   }
   if (draftLoadable.state === "hasError" || draftLoadable.data === null) {
     return (

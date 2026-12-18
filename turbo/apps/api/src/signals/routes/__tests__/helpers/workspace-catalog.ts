@@ -318,8 +318,13 @@ export function workspaceCatalog(context: TestContext) {
           })
         : new HttpResponse(null, { status: 404 });
     }),
-    http.head(prefix + "*", () => {
-      return new HttpResponse(null, { status: 404 });
+    http.head(prefix + "*", ({ request }) => {
+      const buffer = objects.get(storageKey(request.url));
+      return buffer
+        ? new HttpResponse(null, {
+            headers: { "Content-Length": String(buffer.length) },
+          })
+        : new HttpResponse(null, { status: 404 });
     }),
     http.put(prefix + "*", async ({ request }) => {
       objects.set(

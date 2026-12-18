@@ -2,51 +2,19 @@ import CCState
 import ChatData
 import ChatDomain
 import Foundation
-import Synchronization
 
 /// One draft's original read Task and explicit, conversation-owned mail operation.
 @MainActor
 final class MailDraftCardStore {
-  static let rateLimitedCode = "MAIL_RATE_LIMITED"
+  nonisolated static let rateLimitedCode = "MAIL_RATE_LIMITED"
+  typealias Attempt = MailDraftAttempt
+  typealias Review = MailDraftReview
+  typealias Presentation = MailDraftPresentation
 
   private enum ReadSource: Equatable, Sendable {
     case remote
     // Authoritative mutation response, not a second copy of read loading/data/error.
     case confirmed(ChatMailDraft?)
-  }
-
-  /// The explicit Send or Discard: whether it is running, whether its outcome still needs a
-  /// read-only check, its failure, and how many sends the provider confirmed.
-  struct Attempt: Equatable {
-    var isWorking = false
-    var requiresReadback = false
-    var error: String?
-    var sentCount = 0
-    // A definite non-send rejection still requires a fresh read before explicit retry.
-    var sendWasRejected = false
-  }
-
-  /// A confirmed decision snapshot for batch selection, never a replacement for the read Task.
-  struct Review: Equatable {
-    let draft: ChatMailDraft?
-    let attempt: Attempt
-    let isActive: Bool
-    let isCurrent: Bool
-
-    var isReady: Bool {
-      guard isActive, isCurrent, !attempt.isWorking, !attempt.requiresReadback, let draft
-      else { return false }
-      return draft.status == .draft && draft.detailAvailable && !draft.needsReconnect
-        && !(draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty)
-    }
-  }
-
-  /// What the card shows besides the draft: whether its row is active, and the attempt.
-  struct Presentation: Equatable {
-    var isActive = false
-    /// Counts activations. Each activation asks the row to load the draft again.
-    var activation = 0
-    var attempt = Attempt()
   }
 
   let id: String
@@ -55,9 +23,7 @@ final class MailDraftCardStore {
   let requested: Computed<Bool>
   let presentation: Computed<Presentation>
   let review: Computed<Review>
-  private let reviewedDraft = CCState.State<ChatMailDraft?>(nil)
-  // A refresh preserves the reviewed row while immediately revoking send/selection admission.
-  private let reviewIsCurrent = CCState.State(false)
+  private let reviewState = CCState.State(MailDraftReviewSnapshot())
   private let attempt = CCState.State(Attempt())
   private let activation = CCState.State(0)
   private let available = CCState.State(false)
@@ -74,6 +40,7 @@ final class MailDraftCardStore {
   private let batchReadAdmission: @MainActor () -> Bool
   // Caller-lifetime bookkeeping: legacy cards remain usable independently of the batch flag.
   private var hasStandaloneDemand = false
+  private var batchOperationActive = false
   private var current: Task<ChatMailDraft?, Error>?
   private var pending: UUID?
   private var operation: Task<Void, Never>?
@@ -84,6 +51,10 @@ final class MailDraftCardStore {
   /// Activation is the read's `available` input.
   var isActive: Bool { snapshot(of: available) }
   var hasDemand: Bool { snapshot(of: requested) }
+  var hasReview: Bool {
+    let state = snapshot(of: reviewState)
+    return state.summary != nil || state.draft != nil
+  }
   var isWorking: Bool { snapshot(of: attempt).isWorking }
   var requiresReadback: Bool { snapshot(of: attempt).requiresReadback }
   var error: String? { snapshot(of: attempt).error }
@@ -108,12 +79,13 @@ final class MailDraftCardStore {
     let source = source
     let attempt = attempt
     let activation = activation
-    let reviewedDraft = reviewedDraft
-    let reviewIsCurrent = reviewIsCurrent
+    let reviewState = reviewState
     review = Computed { get in
-      try Review(
-        draft: get(reviewedDraft), attempt: get(attempt), isActive: get(available),
-        isCurrent: get(reviewIsCurrent))
+      let current = try get(reviewState)
+      return Review(
+        draft: current.draft, summary: current.summary, attempt: try get(attempt),
+        isActive: try get(available), isCurrent: current.isCurrent,
+        reviewFailed: current.loadFailed, reviewUnavailable: current.isUnavailable)
     }
     requested = Computed { get in try get(available) && get(demand) }
     presentation = Computed { get in
@@ -126,7 +98,14 @@ final class MailDraftCardStore {
       guard try context.get(available) else { throw CancellationError() }
       if try !context.get(demand) { try context.set(demand, true) }
       if refresh {
-        try context.set(reviewIsCurrent, false)
+        try context.set(
+          reviewState,
+          update: { state in
+            var next = state
+            next.isCurrent = false
+            next.loadFailed = false
+            return next
+          })
         try context.set(source, .remote)
         try context.set(revision, update: { $0 + 1 })
       }
@@ -137,14 +116,12 @@ final class MailDraftCardStore {
         try context.set(activation, update: { $0 + 1 })
       } else {
         try context.set(demand, false)
-        try context.set(reviewedDraft, nil)
-        try context.set(reviewIsCurrent, false)
+        try context.set(reviewState, MailDraftReviewSnapshot())
         try context.set(source, .remote)
       }
     }
     confirm = Command { context, draft in
-      try context.set(reviewedDraft, draft)
-      try context.set(reviewIsCurrent, true)
+      try context.set(reviewState, .confirmed(draft))
       try context.set(source, .confirmed(draft))
     }
   }
@@ -178,13 +155,15 @@ final class MailDraftCardStore {
           try Task.checkCancellation()
           try signal.checkCancellation()
           guard isActive, !closed else { throw CancellationError() }
-          try stateStore.set(reviewedDraft, draft)
-          try stateStore.set(reviewIsCurrent, true)
+          try stateStore.set(reviewState, .confirmed(draft))
           return draft
         } catch {
           if isActive, !closed, !Task.isCancelled, !signal.isCancelled {
-            try stateStore.set(reviewedDraft, nil)
-            try stateStore.set(reviewIsCurrent, false)
+            var failed = snapshot(of: reviewState)
+            failed.draft = nil
+            failed.isCurrent = false
+            failed.loadFailed = true
+            try stateStore.set(reviewState, failed)
             didFail(error)
           }
           throw error
@@ -240,7 +219,7 @@ final class MailDraftCardStore {
     do {
       let draft = try await readFresh()
       guard !isWorking, case .remote = try stateStore.get(source) else { return }
-      reconcileAttempt(with: draft)
+      reconcileAttempt(withStatus: draft?.status)
     } catch {
       // The original resource Task owns the error; invalidation is never a mutation retry.
     }
@@ -251,7 +230,7 @@ final class MailDraftCardStore {
     do {
       let draft = try await read()
       if !isWorking, case .remote = try stateStore.get(source) {
-        reconcileAttempt(with: draft)
+        reconcileAttempt(withStatus: draft?.status)
       }
     } catch {
       // The original Task retains the failure and the native card offers explicit retry.
@@ -266,26 +245,131 @@ final class MailDraftCardStore {
     do {
       let draft = try await read(refresh: true)
       guard !isWorking, case .remote = try stateStore.get(source) else { return }
-      reconcileAttempt(with: draft)
+      reconcileAttempt(withStatus: draft?.status)
     } catch {
       // Read retry never submits Send or Discard; its original Task presents any failure.
     }
   }
 
-  private func reconcileAttempt(with draft: ChatMailDraft?, clearError: Bool = true) {
+  private func reconcileAttempt(
+    withStatus status: ChatMailDraft.Status?, clearError: Bool = true
+  ) {
     let rejected = snapshot(of: attempt).sendWasRejected
     // Observing an in-progress send supersedes even an earlier definite rejection.
-    if rejected, draft?.status == .sending {
+    if rejected, status == .sending {
       update { $0.sendWasRejected = false }
       return
     }
     // A surviving draft releases only a known rejection, never an ambiguous send.
-    guard !requiresReadback || rejected || draft?.status == .sent || draft?.status == .deleted
+    guard
+      !requiresReadback || rejected || status == .sent || status == .queued || status == .deleted
     else { return }
     update {
       $0.requiresReadback = false
       $0.sendWasRejected = false
       if clearError { $0.error = nil }
+    }
+  }
+
+  func beginReviewRefresh() {
+    guard isActive, !closed, !isWorking, !batchOperationActive else { return }
+    updateReview {
+      $0.isCurrent = false
+      $0.loadFailed = false
+    }
+  }
+
+  func applyStreamedReview(_ item: ChatMailReviewItem) {
+    guard isActive, !closed, !isWorking, !batchOperationActive else { return }
+    let preservesTerminal: Bool
+    if case .confirmed(let confirmed) = snapshot(of: source),
+      confirmed == nil || confirmed?.status == .sent || confirmed?.status == .deleted
+    {
+      preservesTerminal = true
+    } else {
+      preservesTerminal = false
+    }
+    var next = snapshot(of: reviewState)
+    let outcome = next.apply(item, preservesTerminalWrite: preservesTerminal)
+    if outcome.resetRemoteSource { writeState(source, .remote) }
+    writeState(reviewState, next)
+    if let status = outcome.reconcileStatus { reconcileAttempt(withStatus: status) }
+  }
+
+  func markStreamedReviewFailed() {
+    guard isActive, !closed, !isWorking, !batchOperationActive, !snapshot(of: reviewState).isCurrent
+    else { return }
+    updateReview { $0.loadFailed = true }
+  }
+
+  func beginBatchSend() -> Bool {
+    guard isActive, !closed, operation == nil, !batchOperationActive, !isWorking,
+      !requiresReadback, snapshot(of: review).isReady
+    else { return false }
+    batchOperationActive = true
+    current?.cancel()
+    pending = nil
+    didBeginMutation(self)
+    update {
+      $0.isWorking = true
+      $0.error = nil
+      $0.sendWasRejected = false
+      $0.requiresReadback = true
+    }
+    return true
+  }
+
+  func applyBatchSendItem(_ item: ChatMailDraftBatchSendItem) {
+    batchOperationActive = false
+    let transition = MailDraftBatchItemTransition(item)
+    if let status = transition.confirmedStatus {
+      confirmBatchStatus(status, draft: item.mailDraft)
+    }
+    update {
+      $0.isWorking = false
+      $0.requiresReadback = transition.requiresReadback
+      $0.sendWasRejected = false
+      $0.error = transition.error
+      if transition.incrementSent { $0.sentCount += 1 }
+    }
+  }
+
+  func applyBatchSendRejection(message: String) {
+    batchOperationActive = false
+    update {
+      $0.isWorking = false
+      $0.requiresReadback = false
+      $0.sendWasRejected = false
+      $0.error = message
+    }
+  }
+
+  func markBatchSendInterrupted(message: String? = nil) {
+    batchOperationActive = false
+    update {
+      $0.isWorking = false
+      $0.requiresReadback = true
+      $0.sendWasRejected = false
+      if let message { $0.error = message }
+    }
+  }
+
+  private func confirmBatchStatus(_ status: ChatMailDraft.Status, draft: ChatMailDraft?) {
+    if let draft {
+      do { try stateStore.set(confirm, draft) } catch { didFail(error) }
+      return
+    }
+    let current = snapshot(of: reviewState)
+    if let existing = current.draft {
+      do { try stateStore.set(confirm, existing.withStatus(status)) } catch { didFail(error) }
+      return
+    }
+    if let summary = current.summary {
+      updateReview {
+        $0.summary = summary.withStatus(status)
+        $0.isUnavailable = status == .deleted
+        $0.isCurrent = true
+      }
     }
   }
 
@@ -346,7 +430,8 @@ final class MailDraftCardStore {
           pending = nil
           try stateStore.set(confirm, result)
           update {
-            $0.requiresReadback = result.status != .sent && result.status != .deleted
+            $0.requiresReadback =
+              result.status != .sent && result.status != .queued && result.status != .deleted
             if result.status == .sent { $0.sentCount += 1 }
           }
         } else {
@@ -361,43 +446,26 @@ final class MailDraftCardStore {
         guard !closed, isActive, self.generation == generation, !Task.isCancelled else { return }
         // A batch must revoke sibling sends before this failure is presented or read back.
         onFailure?(error)
-        let apiError = error as? APIClientError
-        let status = apiError?.statusCode
-        let code = apiError?.serverCode
-        let isSendRateLimited =
-          sending && code == Self.rateLimitedCode && (status == 400 || status == 429)
-        let message: String
-        if isSendRateLimited {
-          message = ChatRequestFailure.message(for: error)
-        } else if let failure = apiError, sending, failure.statusCode == 400 {
-          message = String(
-            localized: "The mail provider rejected this email. Check the recipients.")
-        } else if let failure = apiError, sending, failure.statusCode == 409 {
-          message = String(localized: "This draft can no longer be sent.")
-        } else {
-          message = ChatRequestFailure.message(for: error)
-        }
+        let failure = MailDraftMutationFailure(error: error, sending: sending)
         update {
-          $0.error = message
-          if isSendRateLimited {
+          $0.error = failure.message
+          if failure.isRateLimited {
             // Confirmed not accepted by the provider; keep the draft ready for explicit retry
             // without triggering a GET readback storm while rate-limited.
             $0.requiresReadback = false
             $0.sendWasRejected = false
           } else {
-            $0.sendWasRejected = sending && [400, 401, 403, 404, 426].contains(status ?? 0)
+            $0.sendWasRejected = failure.sendWasRejected
           }
         }
         didFail(error)
         // Known provider rejection reconciles with a read, never another write.
-        if !isSendRateLimited, let failure = apiError, sending,
-          failure.statusCode == 400 || failure.statusCode == 409
-        {
+        if failure.shouldReconcileRead {
           do {
             try await readbackAfterMutation()
             try checkOwner(generation)
             let reconciled = try await read()
-            reconcileAttempt(with: reconciled, clearError: false)
+            reconcileAttempt(withStatus: reconciled?.status, clearError: false)
           } catch {}
         }
       }
@@ -418,7 +486,7 @@ final class MailDraftCardStore {
         try checkOwner(generation)
         let draft = try await read()
         try checkOwner(generation)
-        reconcileAttempt(with: draft)
+        reconcileAttempt(withStatus: draft?.status)
       } catch {
         // The original read Task presents the error; only another invalidation starts a new read.
       }
@@ -444,6 +512,7 @@ final class MailDraftCardStore {
 
   func deactivate() {
     refreshAfterMutation = false
+    batchOperationActive = false
     generation = UUID()
     current?.cancel()
     current = nil
@@ -467,6 +536,18 @@ final class MailDraftCardStore {
     }
   }
 
+  private func writeState<Value>(_ state: CCState.State<Value>, _ value: Value) {
+    do { try stateStore.set(state, value) } catch {
+      preconditionFailure("Cannot update the mail draft card graph: \(error)")
+    }
+  }
+
+  private func updateReview(_ mutation: (inout MailDraftReviewSnapshot) -> Void) {
+    var next = snapshot(of: reviewState)
+    mutation(&next)
+    writeState(reviewState, next)
+  }
+
   private func update(_ mutation: (inout Attempt) -> Void) {
     var next = snapshot(of: attempt)
     mutation(&next)
@@ -478,75 +559,5 @@ final class MailDraftCardStore {
   isolated deinit {
     current?.cancel()
     operation?.cancel()
-  }
-}
-
-/// The concurrent mail draft reads of one conversation. Its cards share this budget, as on Web,
-/// because Gmail rejects a mailbox's excess concurrent requests with HTTP 429.
-final class MailDraftReadLimit: Sendable {
-  private struct Waiter: Sendable {
-    let id: UUID
-    let continuation: CheckedContinuation<Void, Error>
-  }
-
-  private struct State {
-    var reading = 0
-    var waiters: [Waiter] = []
-  }
-
-  private let maxConcurrent: Int
-  private let state = Mutex(State())
-
-  init(maxConcurrent: Int) {
-    self.maxConcurrent = maxConcurrent
-  }
-
-  /// Waits in arrival order for a read slot. A cancelled waiter leaves without taking one.
-  func acquire() async throws {
-    let id = UUID()
-    try await withTaskCancellationHandler {
-      try Task.checkCancellation()
-      try await withCheckedThrowingContinuation { continuation in
-        admit(id, continuation)
-      }
-    } onCancel: {
-      leave(id)
-    }
-  }
-
-  /// Hands the slot to the longest waiter, or frees it.
-  func release() {
-    let next = state.withLock { state -> Waiter? in
-      guard !state.waiters.isEmpty else {
-        state.reading -= 1
-        return nil
-      }
-      return state.waiters.removeFirst()
-    }
-    next?.continuation.resume()
-  }
-
-  private func admit(_ id: UUID, _ continuation: CheckedContinuation<Void, Error>) {
-    let admitted = state.withLock { state -> Result<Void, Error>? in
-      // The flag is set before `leave` runs, so a cancelled waiter is either refused here or
-      // found in the queue by `leave`.
-      if Task.isCancelled { return .failure(CancellationError()) }
-      guard state.reading < maxConcurrent else {
-        state.waiters.append(Waiter(id: id, continuation: continuation))
-        return nil
-      }
-      state.reading += 1
-      return .success(())
-    }
-    // No continuation resumes while the state lock is held.
-    if let admitted { continuation.resume(with: admitted) }
-  }
-
-  private func leave(_ id: UUID) {
-    let waiter = state.withLock { state -> Waiter? in
-      guard let index = state.waiters.firstIndex(where: { $0.id == id }) else { return nil }
-      return state.waiters.remove(at: index)
-    }
-    waiter?.continuation.resume(throwing: CancellationError())
   }
 }

@@ -8,7 +8,22 @@ public struct ChatMailDraft: Decodable, Equatable, Sendable {
   }
 
   public enum Status: String, Decodable, Sendable {
-    case draft, sending, sent, deleted
+    case draft, queued, sending, sent, deleted
+  }
+
+  public enum BounceReason: String, Decodable, Equatable, Sendable {
+    case addressNotFound = "address_not_found"
+    case domainNotFound = "domain_not_found"
+    case mailboxFull = "mailbox_full"
+    case rejected
+    case sendingLimit = "sending_limit"
+    case undeliverable
+  }
+
+  public struct Bounce: Decodable, Equatable, Sendable {
+    public let recipient: String
+    public let reason: BounceReason
+    public let bouncedAt: String
   }
 
   public let provider: String
@@ -25,9 +40,109 @@ public struct ChatMailDraft: Decodable, Equatable, Sendable {
   public let attachments: [Attachment]
   public let outlookWebLink: URL?
   public let gmailThreadId: String?
+  public let bounces: [Bounce]?
 
   /// The provider must be reconnected before this draft can be sent.
   public var needsReconnect: Bool { accessStatus == "reconnect" }
+
+  public var hasBounces: Bool { !(bounces?.isEmpty ?? true) }
+
+  public func withStatus(_ status: Status) -> ChatMailDraft {
+    ChatMailDraft(
+      provider: provider, from: from, fromName: fromName, to: to, cc: cc, bcc: bcc,
+      subject: subject, body: body, status: status, detailAvailable: detailAvailable,
+      accessStatus: accessStatus, attachments: attachments, outlookWebLink: outlookWebLink,
+      gmailThreadId: gmailThreadId, bounces: bounces)
+  }
+}
+
+/// Verified email headers returned by the streaming batch review endpoint.
+public struct ChatMailReviewDraft: Decodable, Equatable, Sendable {
+  public let provider: String
+  public let to: [String]
+  public let cc: [String]
+  public let bcc: [String]
+  public let subject: String
+  public let accessStatus: String?
+  public let status: ChatMailDraft.Status
+  public let detailAvailable: Bool
+  public let bounces: [ChatMailDraft.Bounce]?
+
+  public init(draft: ChatMailDraft) {
+    provider = draft.provider
+    to = draft.to
+    cc = draft.cc
+    bcc = draft.bcc
+    subject = draft.subject
+    accessStatus = draft.accessStatus
+    status = draft.status
+    detailAvailable = draft.detailAvailable
+    bounces = draft.bounces
+  }
+
+  public var needsReconnect: Bool { accessStatus == "reconnect" }
+
+  public var hasBounces: Bool { !(bounces?.isEmpty ?? true) }
+
+  public func withStatus(_ status: ChatMailDraft.Status) -> ChatMailReviewDraft {
+    ChatMailReviewDraft(
+      provider: provider, to: to, cc: cc, bcc: bcc, subject: subject,
+      accessStatus: accessStatus, status: status, detailAvailable: detailAvailable,
+      bounces: bounces)
+  }
+
+  private init(
+    provider: String, to: [String], cc: [String], bcc: [String], subject: String,
+    accessStatus: String?, status: ChatMailDraft.Status, detailAvailable: Bool,
+    bounces: [ChatMailDraft.Bounce]?
+  ) {
+    self.provider = provider
+    self.to = to
+    self.cc = cc
+    self.bcc = bcc
+    self.subject = subject
+    self.accessStatus = accessStatus
+    self.status = status
+    self.detailAvailable = detailAvailable
+    self.bounces = bounces
+  }
+}
+
+/// One streamed item from `GET /api/mail/batches/:batchId/review`.
+public struct ChatMailReviewItem: Decodable, Equatable, Sendable {
+  public let mailDraftId: String
+  public let draft: ChatMailReviewDraft?
+  public let failed: Bool?
+}
+
+/// Per-draft outcome returned by server-side `POST /api/mail/drafts/send`.
+public enum ChatMailDraftBatchSendOutcome: String, Decodable, Equatable, Sendable {
+  case sent
+  case queued
+  case sending
+  case deleted
+  case failed
+  case rateLimited = "rate_limited"
+  case notStarted = "not_started"
+  case skipped
+}
+
+/// One item in the `POST /api/mail/drafts/send` response.
+public struct ChatMailDraftBatchSendItem: Decodable, Equatable, Sendable {
+  public let mailDraftId: String
+  public let outcome: ChatMailDraftBatchSendOutcome
+  public let mailDraft: ChatMailDraft?
+  public let message: String?
+
+  public init(
+    mailDraftId: String, outcome: ChatMailDraftBatchSendOutcome,
+    mailDraft: ChatMailDraft? = nil, message: String? = nil
+  ) {
+    self.mailDraftId = mailDraftId
+    self.outcome = outcome
+    self.mailDraft = mailDraft
+    self.message = message
+  }
 }
 
 /// Mail drafts the user reviews together. The stored batch owns its title and members; each
@@ -38,6 +153,7 @@ public struct ChatMailDraftBatch: Decodable, Equatable, Sendable {
     /// nil, like `status`, when the member's draft no longer exists for the user.
     public let provider: String?
     public let status: ChatMailDraft.Status?
+    public let bounced: Bool?
   }
 
   public let title: String
@@ -84,6 +200,15 @@ extension APIClient {
     return envelope.mailDraft
   }
 
+  public func sendMailDrafts(ids: [String]) async throws -> [ChatMailDraftBatchSendItem] {
+    struct Body: Encodable { let mailDraftIds: [String] }
+    struct Envelope: Decodable { let results: [ChatMailDraftBatchSendItem] }
+    let encoded = try JSONEncoder().encode(Body(mailDraftIds: ids))
+    let envelope: Envelope = try await request(
+      "/api/mail/drafts/send", method: "POST", body: encoded)
+    return envelope.results
+  }
+
   public func discardMailDraft(id: String) async throws {
     try await data("/api/mail/drafts/\(id)", method: "DELETE")
   }
@@ -96,6 +221,14 @@ extension APIClient {
     } catch let error as APIClientError where error.statusCode == 404 {
       return nil
     }
+  }
+
+  /// Streams verified member headers for a stored batch via NDJSON.
+  public func reviewMailDraftBatch(
+    id: String, onItem: @Sendable (ChatMailReviewItem) async throws -> Void
+  ) async throws {
+    try await streamNDJSON(
+      "/api/mail/batches/\(id)/review", as: ChatMailReviewItem.self, onItem: onItem)
   }
 
   public func shellAuthorization(id: String) async throws -> ChatShellAuthorization {

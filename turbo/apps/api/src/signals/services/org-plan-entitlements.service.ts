@@ -26,7 +26,14 @@ export interface UpsertOrgPlanEntitlementArgs {
   readonly cancelAt?: Date | null;
   readonly expiresAt?: Date | null;
   readonly showUsagePack?: boolean;
+  readonly cn2RelayAllowed?: boolean;
   readonly sourceMetadata?: OrgPlanEntitlementSourceMetadata;
+}
+
+export function parseCn2RelayAllowedMetadata(
+  metadata: Readonly<Record<string, string | undefined>> | null | undefined,
+): boolean {
+  return metadata?.cn2RelayAllowed === "true";
 }
 
 interface ResolvedStripeSubscriptionSnapshot {
@@ -64,6 +71,7 @@ export function orgPlanEntitlementValues(
     computerLimit: limits.computerLimit,
     reverificationAllowed: limits.reverificationAllowed,
     computerAccessLimitAllowed: limits.computerAccessLimitAllowed,
+    cn2RelayAllowed: args.cn2RelayAllowed === true,
     source: args.source,
     status: args.status ?? "active",
     baseConcurrencyLimit: limits.baseConcurrencyLimit,
@@ -113,6 +121,7 @@ export function usagePackSubscriptionEntitlementValues(args: {
     readonly status: string;
     readonly cancel_at?: number | null;
     readonly cancel_at_period_end?: boolean | null;
+    readonly metadata?: Readonly<Record<string, string | undefined>> | null;
   };
   readonly subscriptionOwner: string | undefined;
 }) {
@@ -141,6 +150,9 @@ export function usagePackSubscriptionEntitlementValues(args: {
         cancelAt,
         expiresAt: cancelAt,
         showUsagePack: true,
+        cn2RelayAllowed: parseCn2RelayAllowedMetadata(
+          args.subscription.metadata,
+        ),
       },
       {
         stripeSubscriptionId: duplicateOwner ? null : args.subscription.id,
@@ -161,7 +173,7 @@ const DEFAULT_ENTITLEMENT_VALUE_COLUMNS = sql`
   plan_key, plan_rank, source, status, base_concurrency_limit,
   can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
   restricted_built_in_models, workflow_webhook_trigger_allowed, computer_limit, reverification_allowed,
-  computer_access_limit_allowed,
+  computer_access_limit_allowed, cn2_relay_allowed,
   audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
   stripe_subscription_id, stripe_price_id, current_period_start,
   current_period_end, cancel_at, expires_at, source_metadata, updated_at
@@ -181,6 +193,7 @@ function defaultOrgPlanEntitlementValueRows(orgId: string): SQL[] {
       ${values.workflowWebhookTriggerAllowed}::boolean,
       ${values.computerLimit}::integer, ${values.reverificationAllowed}::boolean,
       ${values.computerAccessLimitAllowed}::boolean,
+      ${values.cn2RelayAllowed}::boolean,
       ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
       ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
       ${values.stripePriceId},

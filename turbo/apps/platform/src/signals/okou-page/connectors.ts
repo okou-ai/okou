@@ -13,7 +13,10 @@ import {
   subscribeBuiltinConnectorChanges$,
   withConnectorCompletion,
 } from "../external/connectors.ts";
-import { customConnectors$ } from "./settings/custom-connectors.ts";
+import {
+  customConnectors$,
+  resetCustomConnectorConnectInput$,
+} from "./settings/custom-connectors.ts";
 import { resetBuiltinManualGrantForm$ } from "./settings/connectors.ts";
 import { createChatConnectorAccessSignals } from "./chat-connector-access.ts";
 
@@ -245,6 +248,9 @@ function createConnectorUiSignals(
       }
       if (patch.selectedConnectorSlug) {
         set(resetBuiltinManualGrantForm$, patch.selectedConnectorSlug);
+      }
+      if (patch.selectedCustomConnectorId) {
+        set(resetCustomConnectorConnectInput$);
       }
       set(syncAddDialogSearch$, current, next);
       set(internalUiState$, next);

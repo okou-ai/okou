@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -493,6 +494,250 @@ class PreviewChromePrimitivesTest {
         dismissAndVerifyCleared(saveFailedLabel)
     }
 
+    @Test
+    fun localPreviewExportCancelsInFlightOpenWithOnActiveKeyChange() {
+        val activeKey = mutableStateOf("first")
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = activeKey.value,
+                        pickerTarget = pickerTarget,
+                        feedbackKey = activeKey.value,
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                        shouldReportShareFailure = { key -> key == activeKey.value },
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing(activeKey.value),
+                                saveResult = export.saveResultFor(activeKey.value),
+                                opening = export.isOpening(activeKey.value),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("first") {
+                started = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingLabel)
+        compose.waitUntil(5_000) { started }
+        compose.runOnIdle {
+            assertTrue(export.isOpening("first"))
+            assertFalse(export.enabled)
+        }
+
+        // Switching activeKey cancels the in-flight open job and re-enables export on the new page.
+        compose.runOnIdle { activeKey.value = "second" }
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("first"))
+            assertFalse(export.isOpening("second"))
+            assertTrue(export.enabled)
+            // Stale-key openWith callbacks are ignored once activeKey has moved on.
+            var staleStarted = false
+            export.openWith("first") {
+                staleStarted = true
+                ArtifactOpenResult.Opened
+            }
+            assertFalse(staleStarted)
+            assertFalse(export.isOpening("first"))
+            assertTrue(export.enabled)
+        }
+        compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+    }
+
+    @Test
+    fun localPreviewExportCancelsInFlightOpenWithWhenDestinationBecomesNonInteractive() {
+        val interactive = mutableStateOf(true)
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme(interactive = interactive.value) {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = "archive",
+                        pickerTarget = pickerTarget,
+                        feedbackKey = "archive",
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing("archive"),
+                                saveResult = export.saveResultFor("archive"),
+                                opening = export.isOpening("archive"),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("archive") {
+                started = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingLabel)
+        compose.waitUntil(5_000) { started }
+        compose.runOnIdle {
+            assertTrue(export.isOpening("archive"))
+            assertFalse(export.enabled)
+        }
+
+        // Pushing an overlay or starting a back transition cancels openWith without switching key.
+        compose.runOnIdle { interactive.value = false }
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("archive"))
+            assertTrue(export.enabled)
+            // Non-interactive destination refuses new openWith starts.
+            export.openWith("archive") { ArtifactOpenResult.Opened }
+            assertFalse(export.isOpening("archive"))
+            assertTrue(export.enabled)
+        }
+    }
+
+    @Test
+    fun localPreviewExportCancelHandoffCancelsSynchronouslyBeforeRecomposition() {
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        val shareGate = CompletableDeferred<ArtifactSaveResult>()
+        var openStarted = false
+        var openCancelled = false
+        var shareStarted = false
+        var shareCancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme(interactive = true) {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = "doc",
+                        pickerTarget = pickerTarget,
+                        feedbackKey = "doc",
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing("doc"),
+                                saveResult = export.saveResultFor("doc"),
+                                opening = export.isOpening("doc"),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingOpenLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("doc") {
+                openStarted = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    openCancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingOpenLabel)
+        compose.waitUntil(5_000) { openStarted }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                export.cancelHandoff()
+                openGate.complete(ArtifactOpenResult.Denied)
+                compose.mainClock.scheduler.runCurrent()
+            }
+            assertTrue(openCancelled)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(preparingOpenLabel).assertDoesNotExist()
+        compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("doc"))
+            assertTrue(export.enabled)
+        }
+
+        // Unified handoff cancellation also cancels in-flight share synchronously.
+        val preparingShareLabel = str(MediaR.string.artifact_share_preparing)
+        compose.runOnIdle {
+            export.share("doc") {
+                shareStarted = true
+                try {
+                    shareGate.await()
+                } catch (e: CancellationException) {
+                    shareCancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingShareLabel)
+        compose.waitUntil(5_000) { shareStarted }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                export.cancelHandoff()
+                shareGate.complete(ArtifactSaveResult.Denied)
+                compose.mainClock.scheduler.runCurrent()
+            }
+            assertTrue(shareCancelled)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(preparingShareLabel).assertDoesNotExist()
+        compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isSharing("doc"))
+            assertTrue(export.enabled)
+        }
+    }
+
     @Composable
     private fun InteractiveTheme(
         interactive: Boolean = true,
@@ -556,6 +801,7 @@ class PreviewChromePrimitivesTest {
                                     resolveViewerActionFeedback(
                                         sharing = export.isSharing(activeKey),
                                         saveResult = export.saveResultFor(activeKey),
+                                        opening = export.isOpening(activeKey),
                                     ),
                                 snackbar = export.snackbar,
                                 modifier = bottom,

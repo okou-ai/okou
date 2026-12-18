@@ -53,18 +53,23 @@ function executableCapabilityDigest(args: {
   return `sha256:${createHash("sha256").update(preimage).digest("hex")}`;
 }
 
+const CONFIGURATION_NAMES: readonly string[] = Object.freeze(
+  [
+    ...new Set(
+      getConnectorAuthProviderRegistrationCapabilities().flatMap(
+        (registration) => {
+          return registration.requiredConfigurationNames;
+        },
+      ),
+    ),
+  ].sort(compareStrings),
+);
+
 export function connectorCatalogExecutableCapabilityState(args: {
   readonly isConfigured: (name: string) => boolean;
 }): ExecutableCapabilityState {
   const registrations = getConnectorAuthProviderRegistrationCapabilities();
-  const configurationNames = [
-    ...new Set(
-      registrations.flatMap((registration) => {
-        return registration.requiredConfigurationNames;
-      }),
-    ),
-  ].sort(compareStrings);
-  const configuration = configurationNames.map((name) => {
+  const configuration = CONFIGURATION_NAMES.map((name) => {
     return { name, present: args.isConfigured(name) };
   });
   const configuredNames = new Set(

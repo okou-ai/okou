@@ -12,6 +12,8 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.entry.PendingComposerEntry
+import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
@@ -303,6 +305,8 @@ internal fun ChatComposerField(
     openModelDirectly: Boolean = false,
     onDirectModelOpened: () -> Unit = {},
     hostDraftPreviewInRoute: Boolean = false,
+    pendingEntry: PendingComposerEntry? = null,
+    onPendingEntryHandled: (String) -> Unit = {},
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
     val state by
@@ -1044,6 +1048,89 @@ internal fun ChatComposerField(
                 keyboard?.show()
             }
         }
+    }
+    val latestPendingEntryHandled by rememberUpdatedState(onPendingEntryHandled)
+    LaunchedWhenInteractive(
+        pendingEntry?.id,
+        hasDraft,
+        activeEditorReady,
+        editAvailable,
+        workspacePreparing,
+        dismissOverlaysToken,
+        dismissChatOptions,
+        voiceAvailable,
+        voiceBusy,
+        voice != null,
+        attachmentPicker != null,
+    ) {
+        val request = pendingEntry ?: return@LaunchedWhenInteractive
+        if (!hasDraft || !activeEditorReady || dismissOverlaysToken > 0 || dismissChatOptions) {
+            return@LaunchedWhenInteractive
+        }
+        val requiresReadyWorkspace =
+            when (request.kind) {
+                PendingComposerEntryKind.FocusInput -> false
+                PendingComposerEntryKind.StartVoice,
+                PendingComposerEntryKind.TakePhoto,
+                PendingComposerEntryKind.PickPhotos,
+                PendingComposerEntryKind.PickFiles -> true
+            }
+        if (requiresReadyWorkspace && workspacePreparing) return@LaunchedWhenInteractive
+        withFrameNanos {}
+        when (request.kind) {
+            PendingComposerEntryKind.FocusInput -> {
+                if (editAvailable) {
+                    latestActiveFocus.requestFocus()
+                    keyboard?.show()
+                }
+            }
+            PendingComposerEntryKind.StartVoice -> {
+                if (voiceBusy) {
+                    // Leave an active voice capture or transcription untouched.
+                } else {
+                    val controls = voice?.takeIf { voiceAvailable }
+                    if (controls != null) {
+                        controls.request(false)
+                    } else if (editAvailable) {
+                        latestActiveFocus.requestFocus()
+                        keyboard?.show()
+                    }
+                }
+            }
+            PendingComposerEntryKind.TakePhoto -> {
+                val picker = attachmentPicker
+                if (editingEnabled && picker != null && picker.canTakePhoto) {
+                    picker.takePhoto(draftKey, target.key) {
+                        conversationSnackbar?.let { snackbar ->
+                            feedbackScope.launch {
+                                snackbar.showFeedbackFailure(cameraUnavailable)
+                            }
+                        }
+                    }
+                } else {
+                    conversationSnackbar?.let { snackbar ->
+                        feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
+                    }
+                }
+            }
+            PendingComposerEntryKind.PickPhotos -> {
+                if (editingEnabled && attachmentPicker != null) {
+                    attachmentPicker.pick(true, draftKey, target.key, null)
+                } else if (editAvailable) {
+                    latestActiveFocus.requestFocus()
+                    keyboard?.show()
+                }
+            }
+            PendingComposerEntryKind.PickFiles -> {
+                if (editingEnabled && attachmentPicker != null) {
+                    attachmentPicker.pick(false, draftKey, target.key, null)
+                } else if (editAvailable) {
+                    latestActiveFocus.requestFocus()
+                    keyboard?.show()
+                }
+            }
+        }
+        latestPendingEntryHandled(request.id)
     }
     if (interactive) {
         LifecycleResumeEffect(model, target, submitInPlace == null) {

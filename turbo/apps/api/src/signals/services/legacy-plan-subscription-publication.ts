@@ -108,6 +108,7 @@ export function legacyPlanSubscriptionEntitlementPublication(
     ${sql.param(values.computerLimit, orgPlanEntitlements.computerLimit)},
     ${sql.param(values.reverificationAllowed, orgPlanEntitlements.reverificationAllowed)},
     ${sql.param(values.computerAccessLimitAllowed, orgPlanEntitlements.computerAccessLimitAllowed)},
+    ${sql.param(values.cn2RelayAllowed, orgPlanEntitlements.cn2RelayAllowed)},
     ${orgPlanEntitlements.freeMemberLimit.default}, NULL, NULL, NULL, NULL,
     ${sql.param(values.audioLifetimeLimit, orgPlanEntitlements.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, orgPlanEntitlements.audioDailyRateLimit)},

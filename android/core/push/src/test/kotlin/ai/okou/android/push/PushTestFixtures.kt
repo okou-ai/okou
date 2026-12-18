@@ -1,9 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
-import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
@@ -73,16 +69,15 @@ internal class FakePushAuthentication(initial: AuthenticationState = testPushAut
 }
 
 internal open class FakeAndroidPushService : AndroidPushService {
-    override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) =
-        Unit
+    override suspend fun register(session: NativeSession, request: PushRegistrationRequest) = Unit
 
-    override suspend fun unregister(session: NativeSession, request: UnregisterAndroidPushRequest) =
+    override suspend fun unregister(session: NativeSession, request: PushUnregistrationRequest) =
         Unit
 
     override suspend fun reconcile(
         session: NativeSession,
-        request: ReconcileAndroidNotificationsRequest,
-    ): ReconcileAndroidNotificationsResponse = ReconcileAndroidNotificationsResponse(emptyList())
+        request: PushNotificationReconcileRequest,
+    ): PushNotificationReconcileResponse = PushNotificationReconcileResponse(emptyList())
 }
 
 internal fun MockWebServer.requireRequest(): RecordedRequest =
@@ -126,8 +121,15 @@ class TestPushHostApplication : Application(), PushMessagingHost {
     override val pushRegistrar: AndroidPushRegistrar
         get() = pushRegistrarOverride ?: defaultRegistrar
 
+    var onRunNotificationHook: suspend (AndroidPushPayload) -> Unit = {}
+
+    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {
+        onRunNotificationHook(payload)
+    }
+
     override fun onTerminate() {
         pushRegistrarOverride = null
+        onRunNotificationHook = {}
         scope.cancel()
         super.onTerminate()
     }

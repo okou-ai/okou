@@ -367,6 +367,11 @@ jobs:
           cd crates
           cargo xtask check-rust-path-attributes
 
+      - name: Check Cargo workspace dependencies
+        run: |
+          cd crates
+          cargo xtask check-workspace-dependencies
+
       - name: Check formatting
         run: |
           cd crates

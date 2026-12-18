@@ -145,7 +145,7 @@ function isCallStart(tokens: readonly Token[], index: number): boolean {
   const token = tokens[index]!;
   return (
     token.kind === "word" &&
-    ["request", "data"].includes(token.value) &&
+    ["request", "data", "streamNDJSON"].includes(token.value) &&
     tokens[index + 1]?.value === "(" &&
     tokens[index - 1]?.value !== "func"
   );

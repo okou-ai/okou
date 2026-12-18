@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.35.3](https://github.com/okou-ai/okou/compare/desktop-v1.35.2...desktop-v1.35.3) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.35.2](https://github.com/okou-ai/okou/compare/desktop-v1.35.1...desktop-v1.35.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **desktop:** allow remote commands to request automation permission ([#57495](https://github.com/okou-ai/okou/issues/57495)) ([500ee87](https://github.com/okou-ai/okou/commit/500ee87f0396196f8eee0838ead1b4b573c39aaf))
+
 ## [1.35.1](https://github.com/okou-ai/okou/compare/desktop-v1.35.0...desktop-v1.35.1) (2026-12-18)
 
 ### Release Dependencies

@@ -24,7 +24,17 @@ export function createOptimisticChatEventEntry(
   return { ...input };
 }
 
+type SessionOutputPreview = Extract<
+  OptimisticChatEvent,
+  { readonly eventType: "output.message" }
+>;
+
 const localChatEvents$ = state<OptimisticChatEventEntry[]>([]);
+// Each thread holds at most one live streaming preview. A new preview's
+// chunk zero replaces it, and persisted output or terminal run events clear it.
+const sessionOutputPreviews$ = state<ReadonlyMap<string, SessionOutputPreview>>(
+  new Map(),
+);
 
 export const appendOptimisticSessionOutput$ = command(
   (
@@ -35,54 +45,34 @@ export const appendOptimisticSessionOutput$ = command(
     if (persistedIds.has(chunk.eventId)) {
       return false;
     }
-    const entries = get(localChatEvents$);
-    const existing = entries.find((entry) => {
-      return (
-        entry.threadId === chunk.threadId && entry.event.id === chunk.eventId
-      );
-    });
-    if (existing) {
-      if (
-        existing.event.eventType !== "output.message" ||
-        existing.event.runId !== chunk.runId ||
-        chunk.chunkIndex === 0
-      ) {
+    const previews = get(sessionOutputPreviews$);
+    const existing = previews.get(chunk.threadId);
+    if (existing?.id === chunk.eventId) {
+      if (existing.runId !== chunk.runId || chunk.chunkIndex === 0) {
         return false;
       }
-      set(
-        localChatEvents$,
-        entries.map((entry) => {
-          return entry === existing
-            ? {
-                ...entry,
-                event: {
-                  ...existing.event,
-                  content: existing.event.content + chunk.delta,
-                },
-              }
-            : entry;
-        }),
-      );
+      const next = new Map(previews);
+      next.set(chunk.threadId, {
+        ...existing,
+        content: existing.content + chunk.delta,
+      });
+      set(sessionOutputPreviews$, next);
       return true;
     }
     if (chunk.chunkIndex !== 0) {
       return false;
     }
-    set(localChatEvents$, [
-      ...entries,
-      {
-        threadId: chunk.threadId,
-        event: {
-          id: chunk.eventId,
-          threadId: chunk.threadId,
-          runId: chunk.runId,
-          runEventId: chunk.runEventId,
-          eventType: "output.message",
-          content: chunk.delta,
-          createdAt: chunk.createdAt,
-        },
-      },
-    ]);
+    const next = new Map(previews);
+    next.set(chunk.threadId, {
+      id: chunk.eventId,
+      threadId: chunk.threadId,
+      runId: chunk.runId,
+      runEventId: chunk.runEventId,
+      eventType: "output.message",
+      content: chunk.delta,
+      createdAt: chunk.createdAt,
+    });
+    set(sessionOutputPreviews$, next);
     return true;
   },
 );
@@ -138,6 +128,13 @@ export function createOptimisticChatEventsForThread(threadId: string) {
     });
   });
 }
+
+export function createSessionOutputPreviewForThread(threadId: string) {
+  return computed((get): SessionOutputPreview | undefined => {
+    return get(sessionOutputPreviews$).get(threadId);
+  });
+}
+
 export const appendOptimisticChatEvent$ = command(
   ({ set }, entry: OptimisticChatEventEntry) => {
     set(localChatEvents$, (prev) => {
@@ -151,29 +148,39 @@ export const appendOptimisticChatEvent$ = command(
 
 export const reconcileOptimisticChatEvents$ = command(
   (
-    { set },
+    { get, set },
     {
       threadId,
       serverIds,
-      completedRunIds,
+      clearSessionOutputPreview,
     }: {
       readonly threadId: string;
       readonly serverIds: ReadonlySet<string>;
-      readonly completedRunIds: ReadonlySet<string>;
+      readonly clearSessionOutputPreview: boolean;
     },
   ) => {
-    set(localChatEvents$, (prev) => {
-      return prev.filter((entry) => {
-        if (entry.threadId !== threadId) {
-          return true;
-        }
-        const { event } = entry;
-        const isCompletedRunPreview =
-          event.eventType === "output.message" &&
-          event.runId !== undefined &&
-          completedRunIds.has(event.runId);
-        return !serverIds.has(event.id) && !isCompletedRunPreview;
-      });
-    });
+    const entries = get(localChatEvents$);
+    if (
+      entries.some((entry) => {
+        return entry.threadId === threadId && serverIds.has(entry.event.id);
+      })
+    ) {
+      set(
+        localChatEvents$,
+        entries.filter((entry) => {
+          return entry.threadId !== threadId || !serverIds.has(entry.event.id);
+        }),
+      );
+    }
+    const previews = get(sessionOutputPreviews$);
+    const preview = previews.get(threadId);
+    if (
+      preview !== undefined &&
+      (clearSessionOutputPreview || serverIds.has(preview.id))
+    ) {
+      const next = new Map(previews);
+      next.delete(threadId);
+      set(sessionOutputPreviews$, next);
+    }
   },
 );

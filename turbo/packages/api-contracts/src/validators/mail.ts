@@ -10,6 +10,8 @@ import {
   type infer as zInfer,
 } from "zod";
 
+export const GMAIL_DRAFT_READ_TIMEOUT_CODE =
+  "GMAIL_DRAFT_READ_TIMEOUT" as const;
 export const MAIL_RATE_LIMITED_CODE = "MAIL_RATE_LIMITED" as const;
 
 /**

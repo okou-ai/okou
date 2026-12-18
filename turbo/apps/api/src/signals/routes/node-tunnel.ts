@@ -18,7 +18,7 @@ import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/comput
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { cfIpCountry$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import {
   createNodeWebRtcTokens,
@@ -33,8 +33,7 @@ import {
 } from "../services/computer-use.service";
 import {
   isTunnelV3Enabled,
-  resolveIrohRelaySession,
-  resolveTargetRelayUrls,
+  resolveIrohRelaySession$,
 } from "../services/iroh-transport";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
@@ -494,22 +493,21 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const targetEndpointId = access.irohTransport.endpointId;
-  const relaySession = await resolveIrohRelaySession(
-    { userId: auth.userId, orgId: auth.orgId },
+  const relaySession = await set(
+    resolveIrohRelaySession$,
+    {
+      userId: auth.userId,
+      orgId: auth.orgId,
+      callerCountry: get(cfIpCountry$),
+      targetRelayUrls: access.irohTransport.relayUrls,
+    },
     signal,
   );
   signal.throwIfAborted();
-  if (!relaySession) {
+  if (!relaySession || relaySession.relayUrls.length === 0) {
     return v3IrohRelayUnavailable();
   }
-  const relayUrls = resolveTargetRelayUrls(
-    access.irohTransport.relayUrls,
-    relaySession.relayUrls,
-  );
-  if (relayUrls.length === 0) {
-    return v3IrohRelayUnavailable();
-  }
-  const { relayToken } = relaySession;
+  const { relayUrls, relayToken } = relaySession;
   const directAddrs = [...access.irohTransport.directAddrs];
   const managed = access.managed === true;
   const thread =

@@ -33,9 +33,10 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    api(project(":core:api"))
     api(project(":core:auth"))
+    api(project(":core:network"))
     api(libs.coroutines.core)
+    implementation(project(":core:api-push"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)

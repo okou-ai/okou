@@ -47,6 +47,30 @@ interface ConnectorAuthProviderMethodRegistration {
 
 // This is Okou's executable compatibility contract, not connector catalog data.
 // Keep it limited to facts required to select and validate provider handlers.
+const gmailContract = {
+  client: {
+    kind: "static-confidential-env",
+    clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
+    clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
+  },
+  grant: {
+    kind: "auth-code",
+    callbackOrigin: "web",
+    outputNames: ["accessToken", "refreshToken"],
+    startOptionNames: [],
+  },
+  access: {
+    kind: "refresh-token",
+    inputNames: ["refreshToken"],
+    outputNames: ["accessToken", "refreshToken"],
+    platformSecrets: [],
+  },
+  revoke: {
+    kind: "none",
+    inputNames: [],
+  },
+} as const;
+
 export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   {
     connectorSlug: "airtable",
@@ -532,29 +556,12 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   {
     connectorSlug: "gmail",
     authMethodId: "oauth",
-    contract: {
-      client: {
-        kind: "static-confidential-env",
-        clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
-        clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
-      },
-      grant: {
-        kind: "auth-code",
-        callbackOrigin: "web",
-        outputNames: ["accessToken", "refreshToken"],
-        startOptionNames: [],
-      },
-      access: {
-        kind: "refresh-token",
-        inputNames: ["refreshToken"],
-        outputNames: ["accessToken", "refreshToken"],
-        platformSecrets: [],
-      },
-      revoke: {
-        kind: "none",
-        inputNames: [],
-      },
-    },
+    contract: gmailContract,
+  },
+  {
+    connectorSlug: "google-gmail-mcp",
+    authMethodId: "oauth",
+    contract: gmailContract,
   },
   {
     connectorSlug: "google-ads",

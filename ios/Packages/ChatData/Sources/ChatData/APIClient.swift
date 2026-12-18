@@ -148,6 +148,58 @@ public struct APIClient: Sendable {
     body: Data? = nil,
     headers: [String: String] = [:]
   ) async throws -> APIResponse {
+    let request = try await makeRequest(
+      path, method: method, query: query, body: body, headers: headers)
+    return try await execute(request)
+  }
+
+  /// Streams newline-delimited JSON items as each line arrives from an authenticated API endpoint.
+  public func streamNDJSON<Item: Decodable & Sendable>(
+    _ path: String,
+    headers: [String: String] = [:],
+    as type: Item.Type = Item.self,
+    onItem: @Sendable (Item) async throws -> Void
+  ) async throws {
+    var streamHeaders = headers
+    if streamHeaders["Accept"] == nil {
+      streamHeaders["Accept"] = "application/x-ndjson"
+    }
+    let request = try await makeRequest(
+      path, method: "GET", query: [], body: nil, headers: streamHeaders)
+    try Task.checkCancellation()
+    let (bytes, response) = try await session.bytes(for: request)
+    try Task.checkCancellation()
+    guard let response = response as? HTTPURLResponse else { throw APIClientError.invalidResponse }
+    guard (200..<300).contains(response.statusCode) else {
+      var errorData = Data()
+      for try await byte in bytes {
+        try Task.checkCancellation()
+        if errorData.count >= 65_536 { break }
+        errorData.append(byte)
+      }
+      throw Self.httpError(response: response, data: errorData)
+    }
+    let decoder = Self.decoder()
+    for try await line in bytes.lines {
+      try Task.checkCancellation()
+      guard !line.isEmpty else { continue }
+      let item: Item
+      do {
+        item = try decoder.decode(type, from: Data(line.utf8))
+      } catch {
+        throw APIClientError.incompatibleData
+      }
+      try await onItem(item)
+    }
+  }
+
+  private func makeRequest(
+    _ path: String,
+    method: String,
+    query: [URLQueryItem],
+    body: Data?,
+    headers: [String: String]
+  ) async throws -> URLRequest {
     guard path.hasPrefix("/api/"),
       var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
     else { throw APIClientError.invalidURL }
@@ -178,7 +230,7 @@ public struct APIClient: Sendable {
     let channel = await distribution()
     try Task.checkCancellation()
     request.setValue(channel.rawValue, forHTTPHeaderField: "X-Client-Distribution")
-    return try await execute(request)
+    return request
   }
 
   /// Snapshot URLs are signed separately. Never forward the user's bearer token or client headers.
@@ -204,20 +256,24 @@ public struct APIClient: Sendable {
     return formatter.date(from: value).map { max(0, $0.timeIntervalSinceNow) }
   }
 
+  private static func httpError(response: HTTPURLResponse, data: Data) -> APIClientError {
+    let serverError = try? Self.decoder().decode(ErrorEnvelope.self, from: data)
+    return APIClientError.http(
+      status: response.statusCode,
+      message: serverError?.error.message
+        ?? HTTPURLResponse.localizedString(forStatusCode: response.statusCode),
+      code: serverError?.error.code,
+      retryAfter: Self.retryDelay(response.value(forHTTPHeaderField: "Retry-After"))
+    )
+  }
+
   private func execute(_ request: URLRequest) async throws -> APIResponse {
     try Task.checkCancellation()
     let (data, response) = try await session.data(for: request)
     try Task.checkCancellation()
     guard let response = response as? HTTPURLResponse else { throw APIClientError.invalidResponse }
     guard (200..<300).contains(response.statusCode) else {
-      let serverError = try? Self.decoder().decode(ErrorEnvelope.self, from: data)
-      throw APIClientError.http(
-        status: response.statusCode,
-        message: serverError?.error.message
-          ?? HTTPURLResponse.localizedString(forStatusCode: response.statusCode),
-        code: serverError?.error.code,
-        retryAfter: Self.retryDelay(response.value(forHTTPHeaderField: "Retry-After"))
-      )
+      throw Self.httpError(response: response, data: data)
     }
     return APIResponse(data: data, response: response)
   }

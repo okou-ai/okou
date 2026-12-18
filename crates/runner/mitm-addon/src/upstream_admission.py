@@ -27,6 +27,19 @@ _PLATFORM_CONNECTOR_AUTH_PATH_DENYLIST: Final = frozenset(("/api",))
 _PLATFORM_CONNECTOR_AUTH_PATH_DENY_PREFIXES: Final = ("/api/", "/mcp/")
 _TEST_ENDPOINT_BYPASS_HEADER: Final = b"x-okou-test-endpoint-bypass"
 _UPSTREAM_BINDING_DIAGNOSTICS = "_upstream_binding_diagnostics"
+_ATTEMPTED_SERVER_STATES: Final = frozenset(
+    (
+        connection.ConnectionState.CAN_READ,
+        connection.ConnectionState.CAN_WRITE,
+    )
+)
+_ATTEMPTED_SERVER_FIELDS: Final = (
+    "timestamp_start",
+    "timestamp_tcp_setup",
+    "timestamp_tls_setup",
+    "timestamp_end",
+    "peername",
+)
 
 TlsAdmissionKind = Literal[
     "valid_registry_sandbox",
@@ -249,6 +262,15 @@ def _server_connect_binding_kinds(
     return frozenset(kinds)
 
 
+def server_was_attempted(server: object) -> bool:
+    """Return whether mitmproxy already attempted, half-closed, or errored on this server."""
+    if getattr(server, "state", None) in _ATTEMPTED_SERVER_STATES:
+        return True
+    if getattr(server, "error", None):
+        return True
+    return any(getattr(server, field, None) is not None for field in _ATTEMPTED_SERVER_FIELDS)
+
+
 def _bind_privileged_upstream_destination(
     *,
     client: object,
@@ -260,6 +282,9 @@ def _bind_privileged_upstream_destination(
     api_url: str,
 ) -> None:
     if isinstance(registry_state, registry.RegistryUnavailable):
+        return
+    connected = bool(getattr(server, "connected", False))
+    if getattr(server, "error", None) or (not connected and server_was_attempted(server)):
         return
 
     tls_admission = tls_admission_for_client(client)
@@ -299,6 +324,8 @@ def _bind_privileged_upstream_destination(
         destination=destination,
         kind=reusable_kind,
     ):
+        if not connected:
+            server.sni = destination.host
         return
 
     kinds = _server_connect_binding_kinds(
@@ -320,13 +347,16 @@ def _bind_privileged_upstream_destination(
             )
             for kind in kinds
         ):
+            if not connected:
+                server.sni = destination.host
             return
         return
 
-    if bool(getattr(server, "connected", False)):
+    if connected:
         return
 
     server.address = (destination.host, destination.port)
+    server.sni = destination.host
 
     upstream_destination_binding.record_normalized_server_binding(
         server,
@@ -361,10 +391,11 @@ def handle_server_connect(
     must currently qualify before a matching binding is extended or a new binding is recorded. A
     nonmatching binding is preserved.
 
-    Without a matching binding, only an unconnected server may be retargeted and bound; SNI alone
-    never binds an already-connected server. This connection-phase binding records eligibility,
-    not HTTP request authorization. Request handling must still authorize the current request
-    before platform API allowance or connector credential mutation.
+    Without a matching binding, only a fresh never-opened server may be retargeted and bound; SNI
+    alone never binds an already-connected server, and errored or previously-attempted disconnected
+    servers are never retargeted, bound, reused, or extended. This connection-phase binding records
+    eligibility, not HTTP request authorization. Request handling must still authorize the current
+    request before platform API allowance or connector credential mutation.
     """
     client = getattr(data, "client", None)
     server = getattr(data, "server", None)
@@ -497,6 +528,50 @@ def has_bound_destination(
     )
 
 
+def authorized_flow_destination(
+    flow: http.HTTPFlow,
+    *,
+    kind: upstream_destination_binding.BindingKind,
+    api_url: str,
+    platform_connector_auth: bool = False,
+) -> upstream_destination_binding.NormalizedUpstreamDestination | None:
+    """Return the normalized flow destination when eligible for ``kind``."""
+    trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
+    if not trusted_host:
+        return None
+    try:
+        destination = upstream_destination_binding.normalize_upstream_destination(
+            host=trusted_host,
+            port=flow.request.port,
+        )
+    except UnicodeError, ValueError:
+        return None
+
+    api_destination = _api_destination(api_url)
+    is_api_destination = api_destination is not None and (
+        _scheme_hostname_port_matches_api_destination(
+            scheme=flow.request.scheme,
+            hostname=destination.host,
+            port=destination.port,
+            api_destination=api_destination,
+        )
+    )
+    if kind == "api_allow" and not is_api_destination:
+        return None
+    # Two connector-auth paths intentionally share the platform API authority:
+    # test providers require their internal bypass secret, while the MCP resource
+    # requires an explicit proof from successful connector-owner classification.
+    if kind == "connector_auth" and is_api_destination:
+        has_test_endpoint_bypass = _request_has_platform_test_endpoint_bypass(flow)
+        has_platform_connector_authorization = (
+            platform_connector_auth
+            and platform_connector_auth_path_decision(flow.request.path) == "allow"
+        )
+        if not (has_test_endpoint_bypass or has_platform_connector_authorization):
+            return None
+    return destination
+
+
 def _bind_flow_upstream_destination(
     flow: http.HTTPFlow,
     *,
@@ -512,6 +587,8 @@ def _bind_flow_upstream_destination(
         destination=destination,
         kind=kind,
     ):
+        if not flow.server_conn.connected and flow.request.scheme == "https":
+            flow.server_conn.sni = destination.host
         return True
 
     if flow.server_conn.connected:
@@ -538,6 +615,8 @@ def _bind_flow_upstream_destination(
         return False
     else:
         flow.server_conn.address = (destination.host, destination.port)
+        if flow.request.scheme == "https":
+            flow.server_conn.sni = destination.host
 
     upstream_destination_binding.record_normalized_server_binding(
         flow.server_conn,
@@ -568,10 +647,12 @@ def ensure_bound_destination(
     reuse.
 
     A direct server binding may be reused, extended with ``kind``, or refreshed
-    only while its authority and current destination remain valid. Otherwise an
-    unconnected server may be retargeted and bound to the normalized authority;
-    a connected server requires current verified upstream TLS and authoritative
-    endpoint evidence rather than fresh DNS. Client-associated matches are not
+    only while its authority and current destination remain valid. Otherwise a
+    fresh never-opened server may be retargeted and bound to the normalized
+    authority (syncing ``server.sni`` for HTTPS); a connected server requires
+    current verified upstream TLS and authoritative endpoint evidence rather
+    than fresh DNS. Errored servers and previously-attempted disconnected
+    servers are never mutated or bound here. Client-associated matches are not
     durable proof for the current server connection, so they still pass through
     the direct binding path.
 
@@ -582,39 +663,18 @@ def ensure_bound_destination(
     callers must fail closed before API auto-allow or ordinary connector
     credential injection.
     """
-    trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
-    if not trusted_host:
-        return False
-    try:
-        destination = upstream_destination_binding.normalize_upstream_destination(
-            host=trusted_host,
-            port=flow.request.port,
-        )
-    except UnicodeError, ValueError:
-        return False
-
-    api_destination = _api_destination(api_url)
-    is_api_destination = api_destination is not None and (
-        _scheme_hostname_port_matches_api_destination(
-            scheme=flow.request.scheme,
-            hostname=destination.host,
-            port=destination.port,
-            api_destination=api_destination,
-        )
+    destination = authorized_flow_destination(
+        flow,
+        kind=kind,
+        api_url=api_url,
+        platform_connector_auth=platform_connector_auth,
     )
-    if kind == "api_allow" and not is_api_destination:
+    if destination is None:
         return False
-    # Two connector-auth paths intentionally share the platform API authority:
-    # test providers require their internal bypass secret, while the MCP resource
-    # requires an explicit proof from successful connector-owner classification.
-    if kind == "connector_auth" and is_api_destination:
-        has_test_endpoint_bypass = _request_has_platform_test_endpoint_bypass(flow)
-        has_platform_connector_authorization = (
-            platform_connector_auth
-            and platform_connector_auth_path_decision(flow.request.path) == "allow"
-        )
-        if not (has_test_endpoint_bypass or has_platform_connector_authorization):
-            return False
+    if getattr(flow.server_conn, "error", None):
+        return False
+    if not flow.server_conn.connected and server_was_attempted(flow.server_conn):
+        return False
 
     allowed_kinds = frozenset((kind,))
     has_bound = upstream_destination_binding.flow_matches_normalized_destination(
@@ -623,6 +683,8 @@ def ensure_bound_destination(
         allowed_kinds=allowed_kinds,
     )
     if has_bound and upstream_destination_binding.has_server_binding(flow.server_conn):
+        if not flow.server_conn.connected and flow.request.scheme == "https":
+            flow.server_conn.sni = destination.host
         return True
     # If has_bound is true here, it is only an unconnected address or
     # prior-client match. That is retargetable, not durable proof for later

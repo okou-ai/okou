@@ -665,3 +665,93 @@ def test_api_allow_bounded_prebind_ignores_unregistered_client(
     assert metadata_keys.ORIGINAL_URL not in flow.metadata
     assert flow.server_conn.address == ("203.0.113.10", 443)
     assert upstream_destination_binding.binding_snapshot_for_tests() == {}
+
+
+async def test_streamed_api_allow_on_disconnected_server_selects_request_host(
+    tmp_path, real_flow, mitm_ctx, headers, monkeypatch
+):
+    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    flow = real_flow(
+        with_response=False,
+        client_ip="10.200.0.5",
+        host="104.21.16.1",
+        sni="api.okou.ai",
+        method="POST",
+        path="/api/webhooks/run/telemetry",
+        request_headers=headers(
+            ("Host", "API.OKOU.AI.:443"),
+            ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
+        ),
+    )
+    dead_server = flow.server_conn
+    dead_server.timestamp_start = 1.0
+    dead_server.timestamp_end = 2.0
+    dead_server.peername = ("104.21.16.1", 443)
+    monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        assert mitm_addon.requestheaders(flow) is None
+
+        assert callable(flow.request.stream)
+        assert flow.request.host == "api.okou.ai"
+        assert flow.request.headers["Host"] == "API.OKOU.AI.:443"
+        assert flow.request.headers["x-vercel-protection-bypass"] == "preview-secret"
+        assert dead_server.address == ("104.21.16.1", 443)
+        assert dead_server.id not in upstream_destination_binding.binding_snapshot_for_tests()
+
+        replacement = connection.Server(address=("api.okou.ai", 443), tls=True)
+        flow.server_conn = replacement
+        mark_connected_tls_upstream(
+            flow,
+            sni="api.okou.ai",
+            server_address=("api.okou.ai", 443),
+            peername=("104.21.16.2", 443),
+        )
+        await mitm_addon.request(flow)
+
+    assert flow.response is None
+    assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "ALLOW"
+    binding = upstream_destination_binding.binding_snapshot_for_tests()[replacement.id]
+    assert binding.host == "api.okou.ai"
+    assert binding.kinds == frozenset(("api_allow",))
+    assert binding.original_address == ("104.21.16.2", 443)
+
+
+async def test_streamed_api_allow_on_disconnected_server_blocks_when_ssl_insecure(
+    tmp_path, real_flow, mitm_ctx, headers, monkeypatch
+):
+    reg_path = _write_api_registry(tmp_path, capture_network_bodies=True)
+    flow = real_flow(
+        with_response=False,
+        client_ip="10.200.0.5",
+        host="104.21.16.1",
+        sni="api.okou.ai",
+        method="POST",
+        path="/api/webhooks/run/telemetry",
+        request_headers=headers(
+            ("Host", "api.okou.ai"),
+            ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
+        ),
+    )
+    flow.server_conn.timestamp_start = 1.0
+    flow.server_conn.timestamp_end = 2.0
+    flow.server_conn.peername = ("104.21.16.1", 443)
+    monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
+
+    with mitm_ctx(
+        registry_path=str(reg_path),
+        api_url="https://api.okou.ai",
+        ssl_insecure=True,
+    ):
+        assert mitm_addon.requestheaders(flow) is None
+        _assert_no_request_stream(flow)
+        assert "x-vercel-protection-bypass" not in flow.request.headers
+        assert flow.server_conn.address == ("104.21.16.1", 443)
+
+        await mitm_addon.request(flow)
+
+    assert flow.response is not None
+    assert flow.response.status_code == 403
+    assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "upstream_destination_unbound"
+    assert flow.server_conn.address == ("104.21.16.1", 443)
+    assert upstream_destination_binding.binding_snapshot_for_tests() == {}

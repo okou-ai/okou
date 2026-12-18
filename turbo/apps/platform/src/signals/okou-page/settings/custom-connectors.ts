@@ -1,3 +1,4 @@
+import type { ApiErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import {
   reverificationExpected$,
   reverify$,
@@ -139,21 +140,57 @@ const finishCustomConnectorMutation$ = command(
   },
 );
 
+const internalInvalidPrefix$ = state(false);
+export const customConnectorInvalidPrefix$ = computed((get) => {
+  return get(internalInvalidPrefix$);
+});
+
+const handleConnectorBadRequest$ = command(
+  async (
+    { get, set },
+    result: { readonly status: 400; readonly body: ApiErrorResponse },
+    dialog: DialogState,
+    prefixes: string,
+    signal: AbortSignal,
+  ): Promise<null> => {
+    // Other validation failures share BAD_REQUEST and still need the normal error path.
+    if (
+      result.body.error.code !== "BAD_REQUEST" ||
+      !result.body.error.message.startsWith("Invalid prefix URL: ")
+    ) {
+      return await accept(Promise.resolve(result), [200, 201], signal);
+    }
+    if (
+      get(internalDialog$) === dialog &&
+      get(internalCreateForm$).prefixesRaw === prefixes
+    ) {
+      set(internalEditConfirmation$, null);
+      set(internalInvalidPrefix$, true);
+    }
+    return null;
+  },
+);
+
 export const createCustomConnector$ = command(
   async (
     { get, set },
     body: CreateCustomConnectorBody,
     signal: AbortSignal,
-  ): Promise<CustomConnectorResponse> => {
+  ): Promise<CustomConnectorResponse | null> => {
     const dialog = get(internalDialog$);
+    const prefixes = get(internalCreateForm$).prefixesRaw;
     const result = await accept(
       get(apiClient$)(customConnectorsContract).create({
         body,
         fetchOptions: { signal },
       }),
-      [201],
+      [201, 400],
+      signal,
     );
     signal.throwIfAborted();
+    if (result.status === 400) {
+      return set(handleConnectorBadRequest$, result, dialog, prefixes, signal);
+    }
     const connector = customConnectorResponseSchema.parse(result.body);
     set(finishCustomConnectorMutation$, {
       dialog,
@@ -177,17 +214,22 @@ export const updateCustomConnector$ = command(
       readonly body: UpdateCustomConnectorBody;
     },
     signal: AbortSignal,
-  ): Promise<CustomConnectorResponse> => {
+  ): Promise<CustomConnectorResponse | null> => {
     const dialog = get(internalDialog$);
+    const prefixes = get(internalCreateForm$).prefixesRaw;
     const result = await accept(
       get(apiClient$)(customConnectorByIdContract).update({
         params: { id: args.id },
         body: args.body,
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 400],
+      signal,
     );
     signal.throwIfAborted();
+    if (result.status === 400) {
+      return set(handleConnectorBadRequest$, result, dialog, prefixes, signal);
+    }
     const connector = customConnectorResponseSchema.parse(result.body);
     set(finishCustomConnectorMutation$, {
       dialog,
@@ -674,6 +716,7 @@ const openCustomConnectorFormDialog$ = command(
     form: CustomConnectorCreateForm,
   ) => {
     set(resetIconSelection$);
+    set(internalInvalidPrefix$, false);
     set(internalCreateForm$, form);
     set(internalEditConfirmation$, null);
     set(internalDialog$, dialog);
@@ -760,14 +803,22 @@ export const openLinkedCustomConnector$ = command(
 // Create form state
 // ---------------------------------------------------------------------------
 
+export type CustomConnectorInjectionTarget = "header" | "query";
+
+export interface CustomConnectorInjectionDraft {
+  readonly id: string;
+  readonly target: CustomConnectorInjectionTarget;
+  readonly name: string;
+  readonly valueTemplate: string;
+}
+
 export interface CustomConnectorCreateForm {
   kind: CustomConnectorResponse["kind"];
   displayName: string;
   iconDataUrl: string;
   prefixesRaw: string;
   mcpEndpoint: string;
-  headerName: string;
-  headerTemplate: string;
+  injections: readonly CustomConnectorInjectionDraft[];
   authMethodType: CustomConnectorAuthMethodType | null;
   oauthAuthorizationUrl: string;
   oauthTokenUrl: string;
@@ -811,14 +862,24 @@ const OAUTH_CREATE_FORM_DEFAULTS = {
   oauthClientSecret: "",
 } as const satisfies CustomConnectorOAuthCreateForm;
 
+const DEFAULT_HEADER_INJECTION = {
+  id: "injection-0",
+  target: "header",
+  name: "Authorization",
+  valueTemplate: "Bearer {{secret}}",
+} as const satisfies CustomConnectorInjectionDraft;
+
+const DEFAULT_QUERY_INJECTION_NAME = "api_key";
+const DEFAULT_QUERY_INJECTION_TEMPLATE = "{{secret}}";
+const SECRET_TEMPLATE_PLACEHOLDER_RE = /\{\{\s*secrets\.secret\s*\}\}/gu;
+
 const CREATE_FORM_DEFAULTS = {
   kind: "http",
   displayName: "",
   iconDataUrl: "",
   prefixesRaw: "",
   mcpEndpoint: "",
-  headerName: "Authorization",
-  headerTemplate: "Bearer {{secret}}",
+  injections: [DEFAULT_HEADER_INJECTION],
   authMethodType: null,
   ...OAUTH_CREATE_FORM_DEFAULTS,
 } as const satisfies CustomConnectorCreateForm;
@@ -856,10 +917,43 @@ function oauthCreateFormFromConnector(
   };
 }
 
+function injectionsFromConnector(
+  connector: CustomConnectorResponse,
+): readonly CustomConnectorInjectionDraft[] {
+  if (connector.authMode !== "manual") {
+    return CREATE_FORM_DEFAULTS.injections;
+  }
+  const headerRows: CustomConnectorInjectionDraft[] =
+    connector.headerInjections.map((injection, index) => {
+      return {
+        id: `header-${index}`,
+        target: "header",
+        name: injection.name,
+        valueTemplate: injection.valueTemplate.replaceAll(
+          SECRET_TEMPLATE_PLACEHOLDER_RE,
+          "{{secret}}",
+        ),
+      };
+    });
+  const queryRows: CustomConnectorInjectionDraft[] =
+    connector.queryInjections.map((injection, index) => {
+      return {
+        id: `query-${index}`,
+        target: "query",
+        name: injection.name,
+        valueTemplate: injection.valueTemplate.replaceAll(
+          SECRET_TEMPLATE_PLACEHOLDER_RE,
+          "{{secret}}",
+        ),
+      };
+    });
+  const combined = [...headerRows, ...queryRows];
+  return combined.length > 0 ? combined : CREATE_FORM_DEFAULTS.injections;
+}
+
 function createFormFromConnector(
   connector: CustomConnectorResponse,
 ): CustomConnectorCreateForm {
-  const firstHeader = connector.headerInjections[0];
   return {
     kind: connector.kind,
     displayName: connector.displayName,
@@ -867,12 +961,7 @@ function createFormFromConnector(
     prefixesRaw:
       connector.kind === "http" ? connector.prefixTemplates.join("\n") : "",
     mcpEndpoint: connector.kind === "mcp" ? connector.endpoint : "",
-    headerName: firstHeader?.name ?? CREATE_FORM_DEFAULTS.headerName,
-    headerTemplate:
-      firstHeader?.valueTemplate.replaceAll(
-        "{{secrets.secret}}",
-        "{{secret}}",
-      ) ?? CREATE_FORM_DEFAULTS.headerTemplate,
+    injections: injectionsFromConnector(connector),
     authMethodType: AUTH_METHOD_TYPE_BY_MODE[connector.authMode],
     ...oauthCreateFormFromConnector(connector),
   };
@@ -906,10 +995,95 @@ export const selectCustomConnectorIcon$ = command(
 export const setCustomConnectorCreateField$ = command(
   (
     { get, set },
-    field: Exclude<keyof CustomConnectorCreateForm, "authMethodType" | "kind">,
+    field: Exclude<
+      keyof CustomConnectorCreateForm,
+      "authMethodType" | "kind" | "injections"
+    >,
     value: string,
   ) => {
+    if (field === "prefixesRaw") {
+      set(internalInvalidPrefix$, false);
+    }
     set(internalCreateForm$, { ...get(internalCreateForm$), [field]: value });
+  },
+);
+export const addCustomConnectorInjection$ = command(({ get, set }) => {
+  const form = get(internalCreateForm$);
+  const next: CustomConnectorInjectionDraft = {
+    id: crypto.randomUUID(),
+    target: "header",
+    name: "",
+    valueTemplate: "",
+  };
+  set(internalCreateForm$, {
+    ...form,
+    injections: [...form.injections, next],
+  });
+});
+export const updateCustomConnectorInjection$ = command(
+  (
+    { get, set },
+    args: {
+      readonly id: string;
+      readonly patch: Partial<
+        Pick<CustomConnectorInjectionDraft, "target" | "name" | "valueTemplate">
+      >;
+    },
+  ) => {
+    const form = get(internalCreateForm$);
+    set(internalCreateForm$, {
+      ...form,
+      injections: form.injections.map((injection) => {
+        if (injection.id !== args.id) {
+          return injection;
+        }
+        const nextTarget = args.patch.target ?? injection.target;
+        if (args.patch.target && args.patch.target !== injection.target) {
+          if (
+            nextTarget === "query" &&
+            injection.name === DEFAULT_HEADER_INJECTION.name &&
+            injection.valueTemplate === DEFAULT_HEADER_INJECTION.valueTemplate
+          ) {
+            return {
+              ...injection,
+              target: nextTarget,
+              name: DEFAULT_QUERY_INJECTION_NAME,
+              valueTemplate: DEFAULT_QUERY_INJECTION_TEMPLATE,
+            };
+          }
+          if (
+            nextTarget === "header" &&
+            injection.name === DEFAULT_QUERY_INJECTION_NAME &&
+            injection.valueTemplate === DEFAULT_QUERY_INJECTION_TEMPLATE
+          ) {
+            return {
+              ...injection,
+              target: nextTarget,
+              name: DEFAULT_HEADER_INJECTION.name,
+              valueTemplate: DEFAULT_HEADER_INJECTION.valueTemplate,
+            };
+          }
+        }
+        return {
+          ...injection,
+          ...args.patch,
+        };
+      }),
+    });
+  },
+);
+export const removeCustomConnectorInjection$ = command(
+  ({ get, set }, id: string) => {
+    const form = get(internalCreateForm$);
+    if (form.injections.length <= 1) {
+      return;
+    }
+    set(internalCreateForm$, {
+      ...form,
+      injections: form.injections.filter((injection) => {
+        return injection.id !== id;
+      }),
+    });
   },
 );
 export const setCustomConnectorCreateKind$ = command(
@@ -936,13 +1110,32 @@ export const selectCustomConnectorAuthMethod$ = command(
 // Connect form state
 // ---------------------------------------------------------------------------
 
+export interface CustomConnectorBasicAuthDraft {
+  readonly username: string;
+  readonly password: string;
+}
+
 interface CustomConnectorConnectForm {
   readonly values: Readonly<Record<string, string>>;
+  readonly basicAuth: Readonly<Record<string, CustomConnectorBasicAuthDraft>>;
 }
 
 const CONNECT_FORM_DEFAULTS = {
   values: {},
+  basicAuth: {},
 } as const satisfies CustomConnectorConnectForm;
+
+function encodeBasicAuthCredentials(
+  username: string,
+  password: string,
+): string {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
 
 const internalConnectForm$ = state<CustomConnectorConnectForm>(
   CONNECT_FORM_DEFAULTS,
@@ -953,8 +1146,40 @@ export const customConnectorConnectForm$ = computed((get) => {
 export const setCustomConnectorConnectField$ = command(
   ({ get, set }, args: { readonly key: string; readonly value: string }) => {
     const form = get(internalConnectForm$);
+    const { [args.key]: _clearedBasicAuth, ...remainingBasicAuth } =
+      form.basicAuth;
     set(internalConnectForm$, {
       values: { ...form.values, [args.key]: args.value },
+      basicAuth: remainingBasicAuth,
+    });
+  },
+);
+export const setCustomConnectorBasicAuthField$ = command(
+  (
+    { get, set },
+    args: {
+      readonly key: string;
+      readonly field: "username" | "password";
+      readonly value: string;
+    },
+  ) => {
+    const form = get(internalConnectForm$);
+    const current = Object.hasOwn(form.basicAuth, args.key)
+      ? form.basicAuth[args.key]
+      : undefined;
+    const nextDraft: CustomConnectorBasicAuthDraft = {
+      username: current?.username ?? "",
+      password: current?.password ?? "",
+      [args.field]: args.value,
+    };
+    const encoded =
+      nextDraft.username.includes(":") ||
+      (nextDraft.username.length === 0 && nextDraft.password.length === 0)
+        ? ""
+        : encodeBasicAuthCredentials(nextDraft.username, nextDraft.password);
+    set(internalConnectForm$, {
+      values: { ...form.values, [args.key]: encoded },
+      basicAuth: { ...form.basicAuth, [args.key]: nextDraft },
     });
   },
 );

@@ -15,7 +15,10 @@ mod upgrade;
 mod wire;
 
 pub use diagnostic::{ProxyExit, ProxyExitReason, TimedProxyExit};
-pub use error::{ProtocolError, ProxyStartupError};
+pub use error::{
+    ExtensionFailureReason, ExtensionStartupDiagnostic, ExtensionStartupStage, ProtocolError,
+    ProxyStartupError,
+};
 pub use limits::ProxyLimits;
 pub use policy::{AllowAllPolicy, BrowserPolicy, PolicyDecision, TargetInfo};
 pub use proxy::{ProxyConfig, UpstreamConnector, UpstreamIo, WindowProxy};

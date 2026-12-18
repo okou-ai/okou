@@ -64,14 +64,18 @@ export class ClerkOAuthVerificationUnavailableError extends Error {
   }
 }
 
+const jwtHeaderTypSchema = object({ typ: string() });
+
 /** Choose a verifier only; an untrusted JWT header never authorizes a request. */
 export function isClerkOAuthAccessToken(token: string): boolean {
-  const header = token.split(".", 1)[0];
-  if (!header) {
+  const dot = token.indexOf(".");
+  if (dot <= 0) {
     return false;
   }
-  const parsed = object({ typ: string() }).safeParse(
-    safeJsonParse(Buffer.from(header, "base64url").toString("utf8")),
+  const parsed = jwtHeaderTypSchema.safeParse(
+    safeJsonParse(
+      Buffer.from(token.slice(0, dot), "base64url").toString("utf8"),
+    ),
   );
   return (
     parsed.success &&

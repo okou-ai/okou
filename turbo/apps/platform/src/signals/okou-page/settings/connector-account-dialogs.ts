@@ -22,6 +22,7 @@ import {
   createConnectorAccountAccessSettingsSignals,
 } from "./connector-accounts.ts";
 import { resetBuiltinManualGrantForm$ } from "./connectors.ts";
+import { resetCustomConnectorConnectInput$ } from "./custom-connectors.ts";
 
 export type ConnectorAccountConnectMode =
   | { readonly kind: "add" }
@@ -196,6 +197,8 @@ const openAccountConnectDialog$ = command(
     set(closeAccountManager$);
     if (dialog.kind === "builtin") {
       set(resetBuiltinManualGrantForm$, dialog.connector.slug);
+    } else {
+      set(resetCustomConnectorConnectInput$);
     }
     set(internalAccountConnectDialog$, dialog);
   },

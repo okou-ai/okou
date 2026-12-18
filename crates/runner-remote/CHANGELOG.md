@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.22](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.21...runner-remote-v0.37.22) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runner-browser:** attribute extension startup failures and fix readiness races ([#57481](https://github.com/okou-ai/okou/issues/57481)) ([849c8f0](https://github.com/okou-ai/okou/commit/849c8f0086862c5d5e9b67310dd69c16e8e0f100))
+
 ## [0.37.21](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.20...runner-remote-v0.37.21) (2026-12-17)
 
 ## [0.37.20](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.19...runner-remote-v0.37.20) (2026-12-17)

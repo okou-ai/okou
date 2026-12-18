@@ -1,6 +1,6 @@
 import type { FormEvent, ReactNode } from "react";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import type {
   CreateCustomConnectorBody,
   UpdateCustomConnectorBody,
@@ -29,18 +29,24 @@ import { useTranslation } from "react-i18next";
 import { resolveApiBaseForTarget } from "../../../../signals/api-base.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import {
+  addCustomConnectorInjection$,
+  removeCustomConnectorInjection$,
   selectCustomConnectorIcon$,
   selectCustomConnectorAuthMethod$,
   closeCustomConnectorEditConfirmationDialog$,
   closeCustomConnectorDialog$,
   createCustomConnector$,
   customConnectorCreateForm$,
+  customConnectorInvalidPrefix$,
   customConnectorEditConfirmation$,
   openCustomConnectorEditConfirmationDialog$,
   setCustomConnectorCreateField$,
   setCustomConnectorCreateKind$,
+  updateCustomConnectorInjection$,
   type CustomConnectorAuthMethodType,
   type CustomConnectorCreateForm,
+  type CustomConnectorInjectionDraft,
+  type CustomConnectorInjectionTarget,
   updateCustomConnector$,
 } from "../../../../signals/okou-page/settings/custom-connectors.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
@@ -49,7 +55,7 @@ import { CustomConnectorIconField } from "./custom-connector-icon-field.tsx";
 
 type CreateField = Exclude<
   keyof CustomConnectorCreateForm,
-  "authMethodType" | "kind"
+  "authMethodType" | "kind" | "injections"
 >;
 
 interface CreateFormFieldProps {
@@ -110,6 +116,7 @@ function ConnectorField({
   placeholder,
   type,
   multiline = false,
+  error,
 }: CreateFormFieldProps & {
   readonly id: string;
   readonly field: CreateField;
@@ -118,6 +125,7 @@ function ConnectorField({
   readonly placeholder?: string;
   readonly type?: string;
   readonly multiline?: boolean;
+  readonly error?: string;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -130,6 +138,8 @@ function ConnectorField({
       {multiline ? (
         <Textarea
           id={id}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           value={form[field]}
           onChange={(event) => {
             setField(field, event.target.value);
@@ -148,6 +158,11 @@ function ConnectorField({
           }}
           placeholder={placeholder}
         />
+      )}
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
       )}
     </div>
   );
@@ -222,6 +237,7 @@ function BaseFields({
   readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
 }) {
   const { t } = useTranslation();
+  const invalidPrefix = useGet(customConnectorInvalidPrefix$);
   const connectorTypeLabel = t(($) => {
     return $.connectors.custom.create.connectorType;
   });
@@ -259,6 +275,13 @@ function BaseFields({
         <ConnectorField
           id="cc-prefixes"
           field="prefixesRaw"
+          error={
+            invalidPrefix
+              ? t(($) => {
+                  return $.connectors.custom.create.invalidPrefix;
+                })
+              : undefined
+          }
           form={form}
           setField={setField}
           label={t(($) => {
@@ -291,14 +314,191 @@ function BaseFields({
   );
 }
 
+function hasDuplicateInjections(
+  injections: readonly CustomConnectorInjectionDraft[],
+): boolean {
+  const headers = new Set<string>();
+  const queries = new Set<string>();
+  for (const injection of injections) {
+    const name = injection.name.trim();
+    if (name.length === 0) {
+      continue;
+    }
+    if (injection.target === "header") {
+      const key = name.toLowerCase();
+      if (headers.has(key)) {
+        return true;
+      }
+      headers.add(key);
+    } else {
+      if (queries.has(name)) {
+        return true;
+      }
+      queries.add(name);
+    }
+  }
+  return false;
+}
+
+interface ApiInjectionRowProps {
+  readonly injection: CustomConnectorInjectionDraft;
+  readonly index: number;
+  readonly canRemove: boolean;
+  readonly locationLabel: string;
+  readonly locationItems: readonly {
+    readonly value: CustomConnectorInjectionTarget;
+    readonly label: string;
+  }[];
+  readonly updateInjection: (args: {
+    readonly id: string;
+    readonly patch: Partial<
+      Pick<CustomConnectorInjectionDraft, "target" | "name" | "valueTemplate">
+    >;
+  }) => void;
+  readonly removeInjection: (id: string) => void;
+}
+
+function ApiInjectionRow({
+  injection,
+  index,
+  canRemove,
+  locationLabel,
+  locationItems,
+  updateInjection,
+  removeInjection,
+}: ApiInjectionRowProps) {
+  const { t } = useTranslation();
+  const nameId = `cc-injection-name-${index}`;
+  const templateId = `cc-injection-template-${index}`;
+  const isHeader = injection.target === "header";
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
+      <div className="flex items-end gap-2">
+        <div className="w-40 shrink-0">
+          <ConnectorSelectField
+            label={locationLabel}
+            ariaLabel={`${locationLabel} ${index + 1}`}
+            items={locationItems}
+            value={injection.target}
+            onSelect={(target) => {
+              updateInjection({
+                id: injection.id,
+                patch: { target },
+              });
+            }}
+          />
+        </div>
+        <div className="flex flex-1 flex-col gap-2">
+          <label
+            htmlFor={nameId}
+            className="text-sm font-medium text-foreground"
+          >
+            {isHeader
+              ? t(($) => {
+                  return $.connectors.custom.create.headerName;
+                })
+              : t(($) => {
+                  return $.connectors.custom.create.queryParamName;
+                })}
+          </label>
+          <Input
+            id={nameId}
+            value={injection.name}
+            onChange={(event) => {
+              updateInjection({
+                id: injection.id,
+                patch: { name: event.target.value },
+              });
+            }}
+            placeholder={isHeader ? "Authorization" : "api_key"}
+          />
+        </div>
+        {canRemove && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t(($) => {
+              return $.connectors.custom.create.removeInjection;
+            })}
+            onClick={() => {
+              removeInjection(injection.id);
+            }}
+          >
+            <Trash2 size={16} />
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <label
+          htmlFor={templateId}
+          className="text-sm font-medium text-foreground"
+        >
+          {isHeader
+            ? t(($) => {
+                return $.connectors.custom.create.headerTemplate;
+              })
+            : t(($) => {
+                return $.connectors.custom.create.queryParamTemplate;
+              })}
+        </label>
+        <Input
+          id={templateId}
+          value={injection.valueTemplate}
+          onChange={(event) => {
+            updateInjection({
+              id: injection.id,
+              patch: { valueTemplate: event.target.value },
+            });
+          }}
+          placeholder={isHeader ? "Bearer {{secret}}" : "{{secret}}"}
+        />
+      </div>
+    </div>
+  );
+}
+
 function ApiAuthenticationFields({
   form,
-  setField,
   editable = true,
-}: CreateFormFieldProps & {
+  addInjection,
+  updateInjection,
+  removeInjection,
+}: {
+  readonly form: CustomConnectorCreateForm;
   readonly editable?: boolean;
+  readonly addInjection: () => void;
+  readonly updateInjection: (args: {
+    readonly id: string;
+    readonly patch: Partial<
+      Pick<CustomConnectorInjectionDraft, "target" | "name" | "valueTemplate">
+    >;
+  }) => void;
+  readonly removeInjection: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const locationLabel = t(($) => {
+    return $.connectors.custom.create.injectionLocation;
+  });
+  const locationItems: readonly {
+    readonly value: CustomConnectorInjectionTarget;
+    readonly label: string;
+  }[] = [
+    {
+      value: "header",
+      label: t(($) => {
+        return $.connectors.custom.create.injectionLocationHeader;
+      }),
+    },
+    {
+      value: "query",
+      label: t(($) => {
+        return $.connectors.custom.create.injectionLocationQuery;
+      }),
+    },
+  ];
+  const duplicateNames = editable && hasDuplicateInjections(form.injections);
+
   return (
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted-foreground">
@@ -308,32 +508,52 @@ function ApiAuthenticationFields({
       </p>
       {editable ? (
         <>
-          <ConnectorField
-            id="cc-header-name"
-            field="headerName"
-            form={form}
-            setField={setField}
-            label={t(($) => {
-              return $.connectors.custom.create.headerName;
+          <div className="flex flex-col gap-3">
+            {form.injections.map((injection, index) => {
+              return (
+                <ApiInjectionRow
+                  key={injection.id}
+                  injection={injection}
+                  index={index}
+                  canRemove={form.injections.length > 1}
+                  locationLabel={locationLabel}
+                  locationItems={locationItems}
+                  updateInjection={updateInjection}
+                  removeInjection={removeInjection}
+                />
+              );
             })}
-            placeholder="Authorization"
-          />
-          <ConnectorField
-            id="cc-header-template"
-            field="headerTemplate"
-            form={form}
-            setField={setField}
-            label={t(($) => {
-              return $.connectors.custom.create.headerTemplate;
-            })}
-            hint={t(
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t(
               ($) => {
-                return $.connectors.custom.create.headerTemplateHint;
+                return $.connectors.custom.create.injectionSecretHint;
               },
-              { placeholder: "{{secret}}" },
+              { placeholder: "{{secret}}", basicExample: "Basic {{secret}}" },
             )}
-            placeholder="Bearer {{secret}}"
-          />
+          </p>
+          {duplicateNames && (
+            <p role="alert" className="text-xs text-destructive">
+              {t(($) => {
+                return $.connectors.custom.create.injectionDuplicateError;
+              })}
+            </p>
+          )}
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addInjection}
+            >
+              <Plus size={14} />
+              <span>
+                {t(($) => {
+                  return $.connectors.custom.create.addInjection;
+                })}
+              </span>
+            </Button>
+          </div>
         </>
       ) : (
         <p className="text-xs text-muted-foreground">
@@ -623,20 +843,25 @@ function OAuth2AuthenticationFields({
   );
 }
 
-function connectorHasSimpleApiDefinition(
+const SECRET_FIELD_TEMPLATE_RE = /\{\{\s*secrets\.secret\s*\}\}/u;
+
+function connectorHasEditableApiDefinition(
   connector: CustomConnectorResponse,
 ): boolean {
   const field = connector.fields[0];
-  const injection = connector.headerInjections[0];
+  const allInjections = [
+    ...connector.headerInjections,
+    ...connector.queryInjections,
+  ];
   return (
     connector.authMode === "manual" &&
     connector.fields.length === 1 &&
     field?.key === "secret" &&
     field.kind === "secret" &&
     field.required &&
-    connector.headerInjections.length === 1 &&
-    injection?.valueTemplate.includes("{{secrets.secret}}") === true &&
-    connector.queryInjections.length === 0
+    allInjections.some((injection) => {
+      return SECRET_FIELD_TEMPLATE_RE.test(injection.valueTemplate);
+    })
   );
 }
 
@@ -645,7 +870,7 @@ function connectorHasAdvancedApiDefinition(
 ): boolean {
   return (
     connector?.authMode === "manual" &&
-    !connectorHasSimpleApiDefinition(connector)
+    !connectorHasEditableApiDefinition(connector)
   );
 }
 
@@ -666,26 +891,44 @@ function manualDefinitionFromForm(
       queryInjections: connector.queryInjections,
     };
   }
+  const fields =
+    connector && connectorHasEditableApiDefinition(connector)
+      ? connector.fields
+      : [
+          {
+            key: "secret",
+            label: "Secret",
+            kind: "secret" as const,
+            required: true,
+            description: "API credential",
+          },
+        ];
+  const headerInjections: {
+    readonly name: string;
+    readonly valueTemplate: string;
+  }[] = [];
+  const queryInjections: {
+    readonly name: string;
+    readonly valueTemplate: string;
+  }[] = [];
+  for (const injection of form.injections) {
+    const entry = {
+      name: injection.name.trim(),
+      valueTemplate: injection.valueTemplate.replaceAll(
+        "{{secret}}",
+        "{{secrets.secret}}",
+      ),
+    };
+    if (injection.target === "header") {
+      headerInjections.push(entry);
+    } else {
+      queryInjections.push(entry);
+    }
+  }
   return {
-    fields: [
-      {
-        key: "secret",
-        label: "Secret",
-        kind: "secret",
-        required: true,
-        description: "API credential",
-      },
-    ],
-    headerInjections: [
-      {
-        name: form.headerName.trim(),
-        valueTemplate: form.headerTemplate.replaceAll(
-          "{{secret}}",
-          "{{secrets.secret}}",
-        ),
-      },
-    ],
-    queryInjections: [],
+    fields,
+    headerInjections,
+    queryInjections,
   };
 }
 
@@ -877,8 +1120,16 @@ function formCanSubmit(
   if (form.authMethodType === "api") {
     return (
       connectorHasAdvancedApiDefinition(connector) ||
-      (form.headerName.trim().length > 0 &&
-        form.headerTemplate.includes("{{secret}}"))
+      (form.injections.every((injection) => {
+        return (
+          injection.name.trim().length > 0 &&
+          injection.valueTemplate.trim().length > 0
+        );
+      }) &&
+        form.injections.some((injection) => {
+          return injection.valueTemplate.includes("{{secret}}");
+        }) &&
+        !hasDuplicateInjections(form.injections))
     );
   }
   return (
@@ -894,6 +1145,14 @@ interface AuthenticationFieldsProps extends CreateFormFieldProps {
   readonly editing: boolean;
   readonly advancedApiDefinition: boolean;
   readonly selectAuthMethod: (type: CustomConnectorAuthMethodType) => void;
+  readonly addInjection: () => void;
+  readonly updateInjection: (args: {
+    readonly id: string;
+    readonly patch: Partial<
+      Pick<CustomConnectorInjectionDraft, "target" | "name" | "valueTemplate">
+    >;
+  }) => void;
+  readonly removeInjection: (id: string) => void;
 }
 
 function AuthenticationFields({
@@ -902,6 +1161,9 @@ function AuthenticationFields({
   editing,
   advancedApiDefinition,
   selectAuthMethod,
+  addInjection,
+  updateInjection,
+  removeInjection,
 }: AuthenticationFieldsProps) {
   const { t } = useTranslation();
   const items = [
@@ -952,8 +1214,10 @@ function AuthenticationFields({
       {form.authMethodType === "api" && (
         <ApiAuthenticationFields
           form={form}
-          setField={setField}
           editable={!advancedApiDefinition}
+          addInjection={addInjection}
+          updateInjection={updateInjection}
+          removeInjection={removeInjection}
         />
       )}
       {form.authMethodType === "automatic" && (
@@ -1000,6 +1264,9 @@ function CustomConnectorFormBody({
   const setField = useSet(setCustomConnectorCreateField$);
   const setKind = useSet(setCustomConnectorCreateKind$);
   const selectAuthMethod = useSet(selectCustomConnectorAuthMethod$);
+  const addInjection = useSet(addCustomConnectorInjection$);
+  const updateInjection = useSet(updateCustomConnectorInjection$);
+  const removeInjection = useSet(removeCustomConnectorInjection$);
   const [iconLoadable, selectIcon] = useLoadableSet(selectCustomConnectorIcon$);
   const signal = useGet(pageSignal$);
   const editing = connector !== undefined;
@@ -1039,6 +1306,9 @@ function CustomConnectorFormBody({
         editing={editing}
         advancedApiDefinition={connectorHasAdvancedApiDefinition(connector)}
         selectAuthMethod={selectAuthMethod}
+        addInjection={addInjection}
+        updateInjection={updateInjection}
+        removeInjection={removeInjection}
       />
       <DialogFooter>
         <Button

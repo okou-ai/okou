@@ -5,8 +5,6 @@ import ai.okou.android.MainActivity
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsGroup
 import ai.okou.android.TestAndroidPushService
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.feature.settings.R as SettingsR
 import android.Manifest
@@ -109,8 +107,7 @@ class NotificationOnboardingAndSettingsTest {
 
     private fun installPushRegistrar(
         available: () -> Boolean = { true },
-        applicationId: RegisterAndroidPushRequestApplicationId? =
-            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+        applicationId: PushApplicationId? = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
         notificationsEnabled: () -> Boolean,
         onRegister: () -> Unit = {},
         tokenProvider: PushTokenProvider? = null,
@@ -137,7 +134,7 @@ class NotificationOnboardingAndSettingsTest {
                     object : TestAndroidPushService() {
                         override suspend fun register(
                             session: NativeSession,
-                            request: RegisterAndroidPushRequest,
+                            request: PushRegistrationRequest,
                         ) {
                             onRegister()
                         }

@@ -15,6 +15,7 @@ import ai.okou.android.connectors.MemberApprovalReview
 import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -446,6 +447,16 @@ internal class ConnectorPolicyApprovalStore(
                     )
                     book.sendFollowup(id, target, prompt)
                 }
+            } catch (cancelled: CancellationException) {
+                val current = entries.value[id]
+                if (
+                    current != null &&
+                        current.phase == Phase.Applying &&
+                        !book.publishRecorded(id, current)
+                ) {
+                    book.put(id, current.copy(phase = Phase.Ready))
+                }
+                throw cancelled
             } catch (error: ApiFailure) {
                 val current = entries.value.getValue(id)
                 if (!book.publishRecorded(id, current)) {
@@ -479,6 +490,14 @@ internal class ConnectorPolicyApprovalStore(
             val rules =
                 try {
                     actions.patch(slug, permissions, allow, duration)
+                } catch (cancelled: CancellationException) {
+                    if (index == 0) {
+                        val current = entries.value[id]
+                        if (current != null) {
+                            book.put(id, current.withDuration(review.selectedDuration))
+                        }
+                    }
+                    throw cancelled
                 } catch (error: ApiFailure) {
                     if (index == 0) {
                         val current = entries.value.getValue(id)

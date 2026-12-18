@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">Questo progetto non è disponibile. Scegli un’altra destinazione.</string>
     <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
     <string name="composer_project_destination">%1$s. Invia a %2$s</string>
-    <string name="composer_sending">Invio in corso…</string>
     <string name="composer_retry">Riprova lo stesso messaggio</string>
     <string name="updates_title">Aggiornamenti app</string>
     <string name="updates_installed">Versione corrente: %1$s</string>
@@ -97,28 +96,6 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">Azione non disponibile</string>
-    <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
-    <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
-    <string name="chat_remote_service_control">Controlla questo computer</string>
-    <string name="chat_remote_service_exec">Esegui comandi</string>
-    <string name="chat_remote_service_fs">Accedi ai file</string>
-    <string name="chat_remote_service_forward">Inoltra qualsiasi porta TCP raggiungibile</string>
-    <string name="chat_remote_service_desktop">Desktop remoto</string>
-    <string name="chat_remote_service_resources">Risorse</string>
-    <string name="chat_remote_mac_access_scope">In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.</string>
-    <string name="chat_remote_authorization_unavailable">Questo link di accesso remoto non è più valido. Chiedi a Okou di richiedere l’accesso al dispositivo remoto.</string>
-    <string name="conversation_action_allow_hour">Consenti per 1 ora</string>
-    <string name="conversation_action_checking">Verifica della richiesta…</string>
-    <string name="conversation_action_check_failed">Impossibile verificare questa richiesta.</string>
-    <string name="chat_remote_approving">Concessione dell’accesso…</string>
-    <string name="chat_remote_approval_failed">Impossibile consentire l’accesso.</string>
-    <string name="chat_remote_allowed">Accesso consentito</string>
-    <string name="conversation_action_access_followup_failed">Accesso consentito. Impossibile inviare il messaggio di seguito.</string>
-    <string name="conversation_action_followup_sent">Messaggio di seguito inviato</string>
-    <string name="chat_followup_rejected">Messaggio di seguito rifiutato</string>
-    <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>
-    <string name="conversation_action_cancelled">Richiesta annullata</string>
     <string name="conversation_browser_session_title">Browser cloud</string>
     <string name="conversation_browser_session_live">Attivo</string>
     <string name="conversation_browser_session_stopped">Arrestato</string>
@@ -128,7 +105,6 @@
     <string name="banking_title">Accesso bancario personale</string>
     <string name="banking_scope">Sola lettura · Automazioni disattivate</string>
     <string name="conversation_action_check_status">Controlla stato</string>
-    <string name="conversation_action_continue">Continua</string>
     <string name="banking_connect">Collega banca</string>
     <string name="banking_review">Seleziona conti</string>
     <string name="banking_manage">Gestisci</string>
@@ -216,7 +192,4 @@
     <string name="elicitation_min_length">Deve contenere almeno %1$s caratteri.</string>
     <string name="elicitation_min_number">Deve essere almeno %1$s.</string>
     <string name="elicitation_select_at_least_one">Seleziona almeno un\'opzione.</string>
-    <string name="verification_email">Codice di verifica via email</string>
-    <string name="verification_sms">Codice di verifica via SMS</string>
-    <string name="verification_authenticator">Codice dell’app di autenticazione</string>
 </resources>

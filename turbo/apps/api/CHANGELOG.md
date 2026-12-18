@@ -11,6 +11,68 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.75.0](https://github.com/okou-ai/okou/compare/api-v3.74.0...api-v3.75.0) (2026-12-18)
+
+
+### Features
+
+* **api,db:** add cn2 relay entitlement, okr1 scopes, and regional routing ([#57537](https://github.com/okou-ai/okou/issues/57537)) ([e19567c](https://github.com/okou-ai/okou/commit/e19567cd19796e21c181c02f082e6071c3dd7bf5))
+* **api:** append model, effort, and speed footer to feishu replies ([#57521](https://github.com/okou-ai/okou/issues/57521)) ([7e46a50](https://github.com/okou-ai/okou/commit/7e46a506a5cdbc7c9df128a8784295ec3e139ba8))
+* **node-tunnel:** roll out tunnel v3 beta with bounded quic receive windows ([#57535](https://github.com/okou-ai/okou/issues/57535)) ([cd35707](https://github.com/okou-ai/okou/commit/cd357076dacd029443e1ee174c483858b7813463))
+
+
+### Bug Fixes
+
+* **api:** fix automatic mcp oauth discovery, dcr, refresh, and safe-fetch ([#57486](https://github.com/okou-ai/okou/issues/57486)) ([f1bb86b](https://github.com/okou-ai/okou/commit/f1bb86b5f93a2d1a3cc8eaad7ca5f2c52b4f6e0b))
+* **api:** preserve nested error causes and claude dual-failure context in logs ([#57477](https://github.com/okou-ai/okou/issues/57477)) ([384518c](https://github.com/okou-ai/okou/commit/384518c10f2c7492cbb199e837bfe9b81947e6c8))
+* **connectors:** preserve manual secret spaces and expand web manual auth config ([#57488](https://github.com/okou-ai/okou/issues/57488)) ([2df8118](https://github.com/okou-ai/okou/commit/2df8118062f763ae48dfd3526f04768fc550243b))
+* **mail:** let users retry gmail draft reads after connection timeouts ([#57507](https://github.com/okou-ai/okou/issues/57507)) ([93de91b](https://github.com/okou-ai/okou/commit/93de91b73a6a11ffb32923dc7c62d2d74969d357))
+
+
+### Performance Improvements
+
+* **api:** speed up connector catalog sync and split cron-connector-catalog-013 ([#57491](https://github.com/okou-ai/okou/issues/57491)) ([7bb691d](https://github.com/okou-ai/okou/commit/7bb691dff8472d94a9720ccd0e25057f1e5aec51))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.69.0
+    * @okouai/connectors bumped to 3.34.1
+    * @okouai/core bumped to 8.995.0
+    * @okouai/db bumped to 3.38.0
+    * @okouai/pi-agent-runtime bumped to 1.58.7
+
+## [3.74.0](https://github.com/okou-ai/okou/compare/api-v3.73.0...api-v3.74.0) (2026-12-18)
+
+
+### Features
+
+* **connectors:** gate managed gmail mcp oauth for staff ([#57500](https://github.com/okou-ai/okou/issues/57500)) ([18883cf](https://github.com/okou-ai/okou/commit/18883cfec48b61630955344b74873ff7eee90823))
+* **ios:** align bulk email sending and batch review with web ([#57451](https://github.com/okou-ai/okou/issues/57451)) ([e544504](https://github.com/okou-ai/okou/commit/e54450449bd654773c766bd84e24c714bf30284d))
+
+
+### Bug Fixes
+
+* **api:** link to the Okou task when Telegram rejects a completed reply ([#57501](https://github.com/okou-ai/okou/issues/57501)) ([0b3ab8a](https://github.com/okou-ai/okou/commit/0b3ab8ac6471011ebabcd5b21382ae0926b3a134))
+
+
+### Performance Improvements
+
+* **api:** project chat event search solely via the scheduled cron ([#57494](https://github.com/okou-ai/okou/issues/57494)) ([dec9ba5](https://github.com/okou-ai/okou/commit/dec9ba5a9c8a784f9a4bd0bb4bfc01f6ca94b1c5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.68.0
+    * @okouai/connectors bumped to 3.34.0
+    * @okouai/core bumped to 8.994.0
+    * @okouai/db bumped to 3.37.2
+    * @okouai/pi-agent-runtime bumped to 1.58.6
+
 ## [3.73.0](https://github.com/okou-ai/okou/compare/api-v3.72.0...api-v3.73.0) (2026-12-18)
 
 

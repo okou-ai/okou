@@ -21,7 +21,9 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.Computers,
+    FeatureSwitchKey.NodeTunnelV3,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
@@ -277,6 +279,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.PiDelegation].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.NodeTunnelV3].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.ComputerAccessLimit].rolloutStage).toBe(
       "released",
     );

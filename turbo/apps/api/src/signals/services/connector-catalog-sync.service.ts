@@ -3,9 +3,10 @@ import type {
   ConnectorCatalogSyncAttemptReport,
   ConnectorCatalogSyncFailureCode,
 } from "@okouai/api-contracts/contracts/connector-catalog-sync";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import {
   CONNECTOR_CATALOG_ACTIVE_KEY,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
@@ -25,7 +26,7 @@ import type { ConnectorCatalogRelationshipRule } from "@okouai/connectors/connec
 import { networkFirewall } from "@okouai/connectors/connector-catalog/artifacts/relationships";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { logger } from "../../lib/log";
-import { writeDb$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import {
   downloadS3BufferWithMaxBytes$,
   S3ObjectSizeLimitError,
@@ -40,7 +41,7 @@ import {
   type ConnectorCatalogSource,
 } from "./connector-catalog-source";
 import { materializeConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
-import { loadAcceptedConnectorCatalogSnapshot$ } from "./connector-catalog-external-reader.service";
+import { loadConnectorCatalogSnapshotByHash$ } from "./connector-catalog-external-reader.service";
 import { publishCatalogRuntimeWakeups$ } from "./connector-catalog-runtime-wakeup.service";
 import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 
@@ -297,24 +298,78 @@ const prepareUnchangedCatalog$ = command(
   },
 );
 
-const loadPreviousRuntime$ = command(async ({ set }, signal: AbortSignal) => {
-  const previous = await settle(
-    (async () => {
-      return materializeConnectorRuntimeSnapshot(
-        await set(loadAcceptedConnectorCatalogSnapshot$),
-      );
-    })(),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (previous.ok) {
-    return previous.value;
-  }
-  log.warn("Failed to load previous connector runtime snapshot", {
-    error: previous.error,
-  });
-  return undefined;
+const loadPreviousRuntime$ = command(
+  async (
+    { set },
+    previousRelease: { readonly schemaVersion: number; readonly hash: string },
+  ) => {
+    const previous = await settle(
+      (async () => {
+        return materializeConnectorRuntimeSnapshot(
+          await set(loadConnectorCatalogSnapshotByHash$, previousRelease),
+        );
+      })(),
+    );
+    if (previous.ok) {
+      return previous.value;
+    }
+    log.warn("Failed to load previous connector runtime snapshot", {
+      error: previous.error,
+    });
+    return undefined;
+  },
+);
+
+const hasActiveWakeupTargetRun$ = command(async ({ get }) => {
+  const [active] = await get(db$)
+    .select({ runId: activeAgentRuns.runId })
+    .from(activeAgentRuns)
+    .where(
+      and(
+        eq(activeAgentRuns.status, "running"),
+        isNotNull(activeAgentRuns.runnerGroup),
+      ),
+    )
+    .limit(1);
+  return active !== undefined;
 });
+
+// Finish wakeup lookup and notification attempts for the committed switch
+// before the sync caller observes cancellation, matching publishCatalogRuntimeWakeups$.
+const notifySwitchedCatalogRuntimeWakeups$ = command(
+  async (
+    { set },
+    args: {
+      readonly previousRelease:
+        { readonly schemaVersion: number; readonly hash: string } | undefined;
+      readonly candidate: ValidatedConnectorCatalogCandidate;
+    },
+  ) => {
+    const activeWakeupResult = await settle(set(hasActiveWakeupTargetRun$));
+    if (activeWakeupResult.ok && !activeWakeupResult.value) {
+      return;
+    }
+    const previousSnapshot = args.previousRelease
+      ? await set(loadPreviousRuntime$, args.previousRelease)
+      : undefined;
+    await set(publishCatalogRuntimeWakeups$, {
+      currentArtifact: {
+        connectors: args.candidate.entries.map(
+          ({ slug, label, mcp, authMethods, firewall }) => {
+            return {
+              slug,
+              label,
+              mcp,
+              authMethods,
+              firewall: networkFirewall(firewall),
+            };
+          },
+        ),
+      },
+      previousSnapshot,
+    });
+  },
+);
 
 /** The manual trigger pins both sides of the same publication as cron. */
 export const syncConnectorCatalog$ = command(
@@ -385,13 +440,6 @@ export const syncConnectorCatalog$ = command(
     }
     const candidate = candidateResult.value;
 
-    // A preview seed only initializes its own database. It must never publish
-    // workspace notifications or a Run snapshot to a shared bucket.
-    const previousSnapshot =
-      servingHash && !preview
-        ? await set(loadPreviousRuntime$, signal)
-        : undefined;
-
     const published = await set(
       publishCandidate$,
       { source, candidate, baseline: servingHash },
@@ -405,6 +453,8 @@ export const syncConnectorCatalog$ = command(
         servingHash,
       });
     }
+    // A preview seed only initializes its own database. It must never publish
+    // workspace notifications or a Run snapshot to a shared bucket.
     if (preview) {
       return { outcome: "accepted", failureCode: null };
     }
@@ -416,21 +466,14 @@ export const syncConnectorCatalog$ = command(
       previousHash: servingHash,
       rawBytes: candidate.byteLength,
     });
-    await set(publishCatalogRuntimeWakeups$, {
-      currentArtifact: {
-        connectors: candidate.entries.map(
-          ({ slug, label, mcp, authMethods, firewall }) => {
-            return {
-              slug,
-              label,
-              mcp,
-              authMethods,
-              firewall: networkFirewall(firewall),
-            };
-          },
-        ),
-      },
-      previousSnapshot,
+    await set(notifySwitchedCatalogRuntimeWakeups$, {
+      previousRelease: servingCatalog
+        ? {
+            schemaVersion: servingCatalog.schemaVersion,
+            hash: servingCatalog.hash,
+          }
+        : undefined,
+      candidate,
     });
     signal.throwIfAborted();
     await set(

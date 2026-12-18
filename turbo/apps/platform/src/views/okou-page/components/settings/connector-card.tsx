@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronRight, Loader2, Plus } from "lucide-react";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { PlatformConnectorCatalogStatusItem } from "../../../../signals/connector-domain.ts";
-import { surfaceVariants, cn } from "@okouai/ui";
+import { Button, surfaceVariants, cn } from "@okouai/ui";
 import { builtinConnectorCurrentConnectionStatus } from "../../../../signals/okou-page/settings/connectors.ts";
 import {
   ConnectorCardAction,
@@ -415,15 +415,15 @@ function ActionConnectorCard({
           {receipt}
         </span>
       ) : (
-        <button
+        <Button
           type="button"
           disabled={complete || busy}
           onClick={onActivate}
-          className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover disabled:cursor-not-allowed disabled:opacity-60 @[640px]:w-auto"
+          className="h-9 w-full shrink-0 px-3 text-[0.9375rem] @[640px]:w-auto"
         >
           {busy ? <Loader2 size={15} className="animate-spin" /> : null}
           {actionLabel}
-        </button>
+        </Button>
       )}
     </div>
   );

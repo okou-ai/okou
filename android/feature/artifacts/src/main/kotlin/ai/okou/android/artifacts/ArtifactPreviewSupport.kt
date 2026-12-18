@@ -27,7 +27,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,8 +38,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.IOException
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.launch
 
 @Composable
 fun ArtifactVisibilityLifecycle(model: ArtifactCatalogModel?) {
@@ -202,10 +199,12 @@ fun ArtifactPreviewViewportBody(
 data class ArtifactExportControls(
     val enabled: Boolean,
     val sharing: Boolean,
+    val opening: Boolean,
     val snackbar: SnackbarHostState,
     val result: ArtifactSaveResult?,
     val save: (ArtifactSave) -> Unit,
     val share: (() -> Unit)?,
+    val openWith: (() -> Unit)?,
     val onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     val onBrowserLaunchFailure: () -> Unit,
     val leavePreview: () -> Unit,
@@ -221,11 +220,9 @@ fun rememberArtifactExportControls(
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
         val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
         var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-        var sharing by remember { mutableStateOf(false) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
@@ -251,37 +248,49 @@ fun rememberArtifactExportControls(
             actionFailures.add(FeedbackReceipt(message))
         }
 
-        fun isBusyNow(): Boolean =
+        fun isSaveBusyNow(): Boolean =
             model.saveResult.value?.second == ArtifactSaveResult.Saving ||
-                sharing ||
                 page.pickerArtifactId != null
+
+        val handoff =
+            rememberPreviewHandoff(
+                activeKey = id,
+                canStart = { !isSaveBusyNow() },
+                onStarted = {
+                    model.previewStore.clearSaveResult()
+                    copyResult = null
+                    actionFailures.clear()
+                },
+                onFailure = { _, message -> reportFailure(message) },
+            )
 
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
-                if (!isBusyNow()) {
-                    model.previewStore.clearSaveResult()
-                    sharing = true
-                    scope.launch {
-                        val outcome =
-                            try {
-                                executeExportShare {
-                                    shareArtifactOriginal(context, model, id, file)
-                                }
-                            } finally {
-                                sharing = false
-                            }
-                        outcome.toShareFailureMessageRes()?.let(::reportFailure)
-                    }
+                handoff.start(PreviewHandoffKind.Share, id) {
+                    executeExportShare { shareArtifactOriginal(context, model, id, file) }
+                        .toShareFailureMessageRes()
                 }
             }
         }
+        val openWith: (() -> Unit)? =
+            shareableOriginal
+                ?.takeIf { canOpenOriginalExternally(it.contentType, it.filename) }
+                ?.let { file ->
+                    {
+                        handoff.start(PreviewHandoffKind.Open, id) {
+                            executeExportOpen { openArtifactOriginal(context, model, id, file) }
+                                .toOpenFailureMessageRes()
+                        }
+                    }
+                }
         ArtifactExportControls(
-            enabled = !saving && !sharing && page.pickerArtifactId == null,
-            sharing = sharing,
+            enabled = !saving && !handoff.active && page.pickerArtifactId == null,
+            sharing = handoff.isActive(PreviewHandoffKind.Share),
+            opening = handoff.isActive(PreviewHandoffKind.Open),
             snackbar = snackbar,
             result = saveResult?.second,
             save = { file ->
-                if (!isBusyNow()) {
+                if (!isSaveBusyNow() && !handoff.active) {
                     model.previewStore.clearSaveResult()
                     page.pickerArtifactId = id
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
@@ -291,6 +300,7 @@ fun rememberArtifactExportControls(
                 }
             },
             share = share,
+            openWith = openWith,
             onLinkCopyFeedback = { notice ->
                 if (notice.isError) reportFailure(notice.message)
                 else copyResult = FeedbackReceipt(notice.message)
@@ -298,7 +308,7 @@ fun rememberArtifactExportControls(
             onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
-                scope.coroutineContext.cancelChildren()
+                handoff.cancel()
                 actionFailures.clear()
                 copyResult = null
             },

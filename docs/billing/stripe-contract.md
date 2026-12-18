@@ -73,6 +73,7 @@ The App contract check reads these examples. Event tests additionally exercise s
     "userId",
     "type",
     "planExpiresAt",
+    "cn2RelayAllowed",
     "creditsExpiresAt",
     "taskKey",
     "taskInstance",

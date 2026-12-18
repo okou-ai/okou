@@ -5,7 +5,13 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import {
   findAction,
@@ -163,6 +169,55 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
       .getByTitle(deck.title + " HTML preview")
       .getAttribute("srcdoc"),
   ).toContain("Owners");
+});
+
+test("the active slide changes theme during a thumbnail reload and the thumbnail catches up on load", async () => {
+  serveDeck(
+    context,
+    '<section data-slide style="background-color:var(--bg)">Plan</section>' +
+      '<section data-slide style="background-color:var(--bg)">Budget</section>',
+  );
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Preview template " + deck.title));
+  const modal = await screen.findByRole("dialog");
+  await within(modal).findByText("1 / 2");
+  const firstThumbnail = () => {
+    return getAction("button", "Preview slide 1", modal).querySelector(
+      "iframe",
+    )!;
+  };
+  const activeSlide = () => {
+    return within(modal).getByTitle<HTMLIFrameElement>(
+      deck.title + " HTML preview",
+    );
+  };
+  const background = (frame: HTMLIFrameElement) => {
+    const doc = frame.contentDocument!;
+    return doc.defaultView!.getComputedStyle(doc.querySelector("section")!)
+      .backgroundColor;
+  };
+  await waitFor(() => {
+    expect(background(firstThumbnail())).toBe("#FFFFFF");
+  });
+
+  // Model the gap before the browser has parsed the replacement document's head.
+  const thumbnail = firstThumbnail();
+  const doc = thumbnail.contentDocument!;
+  const head = doc.head;
+  head.remove();
+  click(getAction("button", "Preview next slide", modal));
+  expect(within(modal).getByText("2 / 2")).toBeInTheDocument();
+  await waitFor(() => {
+    expect(activeSlide().contentDocument!.body).toHaveTextContent("Budget");
+    expect(background(activeSlide())).toBe("#FFFFFF");
+  });
+  click(getAction("button", "Deep dive", modal));
+  expect(background(activeSlide())).toBe("#0E2A33");
+
+  doc.documentElement.prepend(head);
+  fireEvent.load(thumbnail);
+  expect(background(firstThumbnail())).toBe("#0E2A33");
 });
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);

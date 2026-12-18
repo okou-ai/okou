@@ -134,7 +134,7 @@ internal fun ConversationForkHost(
         if (entry.forkRejected || sending) {
             Text(
                 stringResource(
-                    if (sending) R.string.composer_sending
+                    if (sending) UiR.string.composer_sending
                     else R.string.composer_first_send_rejected,
                 ),
                 modifier =
