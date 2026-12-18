@@ -6,12 +6,14 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.rememberLocalAnimatedImageBadge
 import ai.okou.android.artifacts.rememberLocalDocumentSave
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -421,7 +423,13 @@ private fun ChatDraftAttachmentCard(
             ) {
                 val reference = attachment.reference
                 var localFailed by remember(local) { mutableStateOf(false) }
-                if (local != null && !localFailed)
+                if (local != null && !localFailed) {
+                    val localAnimatedBadge =
+                        rememberLocalAnimatedImageBadge(
+                            file = local.takeIf { reference != null },
+                            contentType = resolvedType,
+                            filename = attachment.filename,
+                        )
                     AsyncImage(
                         model = local,
                         contentDescription = null,
@@ -429,7 +437,16 @@ private fun ChatDraftAttachmentCard(
                         contentScale = ContentScale.Fit,
                         onError = { localFailed = true },
                     )
-                else if (reference != null && remoteImages != null)
+                    if (localAnimatedBadge != null) {
+                        AnimatedImageBadge(
+                            kind = localAnimatedBadge,
+                            modifier =
+                                Modifier.align(Alignment.BottomStart)
+                                    .padding(6.dp)
+                                    .testTag("chat_draft_animated_badge"),
+                        )
+                    }
+                } else if (reference != null && remoteImages != null)
                     ChatAttachmentImage(
                         reference,
                         remoteImages,

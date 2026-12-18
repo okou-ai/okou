@@ -5,6 +5,7 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
@@ -14,6 +15,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.artifacts.stateDescriptionRes
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -144,6 +146,7 @@ internal fun ConversationInlineImage(
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
+        val animatedBadge = state?.result?.animatedBadge?.takeUnless { isVideo }
         val reducedMotion = rememberReducedMotion()
         val targetOpacity = if (bitmap != null) 1f else 0f
         val shouldAnimate =
@@ -209,6 +212,11 @@ internal fun ConversationInlineImage(
                         else MediaR.string.artifact_image_unavailable,
                     )
             }
+        val animatedStateDescription =
+            animatedBadge
+                ?.takeIf { bitmap != null && status == InlineImageStatus.Ready }
+                ?.let { stringResource(it.stateDescriptionRes()) }
+        val tileStateDescription = statusLabel ?: animatedStateDescription
         val actionLabel =
             when {
                 opensLink -> stringResource(R.string.inline_image_open_link)
@@ -294,7 +302,7 @@ internal fun ConversationInlineImage(
                 .border(1.dp, colors.outlineVariant, shape)
                 .semantics {
                     contentDescription = description
-                    if (statusLabel != null) stateDescription = statusLabel
+                    if (tileStateDescription != null) stateDescription = tileStateDescription
                 }
                 .then(activation),
             contentAlignment = Alignment.Center,
@@ -308,6 +316,15 @@ internal fun ConversationInlineImage(
                 )
                 if (playableVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))
+                } else if (animatedBadge != null) {
+                    AnimatedImageBadge(
+                        kind = animatedBadge,
+                        modifier =
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .graphicsLayer { alpha = imageOpacity }
+                                .testTag("inline_image_animated_badge"),
+                    )
                 }
             } else {
                 val base = with(density) { 16.sp.toDp() }

@@ -304,4 +304,110 @@ class ArtifactImageFilesTest {
                 }
             }
         }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun animatedGifAndWebPDecodeStaticThumbnailsAndPreserveFormatMetadataAcrossCaches() =
+        runBlocking {
+            val gifFile =
+                temporary.newFile("uploaded.gif").apply {
+                    writeBytes(AnimatedImageTestFixtures.animatedGif)
+                }
+            val gifUploadedKey = uploadedAttachmentImageKey("file-animated-gif-1")
+            val gifUrl = "https://storage.test/uploaded/animated.gif".toHttpUrl()
+            val gifVersion = imageVersion("file-animated-gif-1", gifUrl)
+
+            MockWebServer().use { server ->
+                server.enqueue(
+                    MockResponse().setBody(Buffer().write(AnimatedImageTestFixtures.animatedWebP)),
+                )
+                val webpUrl = server.url("/signed/animated.webp")
+                val webpVersion = imageVersion("file-animated-webp-1", webpUrl)
+                val aliasedVersion = "$webpVersion/alias"
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                    ArtifactImageFiles(::mediaTestContext, transfers).use { files ->
+                        assertTrue(files.retainLocalFile(gifUploadedKey, gifFile))
+                        val previewKey = files.uploadedPreviewKey(gifUploadedKey)
+                        assertEquals(
+                            AnimatedImageFormat.Gif,
+                            files.cachedImage(previewKey)?.animatedFormat,
+                        )
+                        val diskGif =
+                            checkNotNull(
+                                files.cachedBitmapFromDisk(gifUploadedKey, gifUploadedKey, 120),
+                            )
+                        assertEquals(
+                            AnimatedImageFormat.Gif,
+                            files.cachedImage(gifUploadedKey, 120)?.animatedFormat,
+                        )
+                        val aliasedGif =
+                            checkNotNull(
+                                files.cachedBitmapFromDisk(gifUploadedKey, aliasedVersion, 120),
+                            )
+                        assertSame(diskGif, aliasedGif)
+                        assertEquals(
+                            AnimatedImageFormat.Gif,
+                            files.cachedImage(aliasedVersion, 120)?.animatedFormat,
+                        )
+                        assertNotNull(
+                            files.bitmap(
+                                gifUrl,
+                                gifVersion,
+                                120,
+                                fallbackCacheKey = gifUploadedKey,
+                            ),
+                        )
+                        assertEquals(
+                            AnimatedImageFormat.Gif,
+                            files.cachedImage(gifVersion, 120)?.animatedFormat,
+                        )
+                        assertNotNull(
+                            files.withFile(
+                                gifUrl,
+                                gifVersion,
+                                cachedOnly = true,
+                                fallbackCacheKey = gifUploadedKey,
+                            ) {
+                                it.file
+                            },
+                        )
+
+                        assertNotNull(files.bitmap(webpUrl, webpVersion, 120))
+                        assertEquals(
+                            AnimatedImageFormat.WebP,
+                            files.cachedImage(webpVersion, 120)?.animatedFormat,
+                        )
+                        assertEquals(1, server.requestCount)
+                    }
+                }
+            }
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun staticGifAndStaticWebPCacheWithoutAnimatedFormatMetadata() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody(Buffer().write(AnimatedImageTestFixtures.staticGif)),
+            )
+            server.enqueue(
+                MockResponse().setBody(Buffer().write(AnimatedImageTestFixtures.staticWebP)),
+            )
+            val gifUrl = server.url("/signed/static.gif")
+            val webpUrl = server.url("/signed/static.webp")
+            val gifVersion = imageVersion("file-static-gif-1", gifUrl)
+            val webpVersion = imageVersion("file-static-webp-1", webpUrl)
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                ArtifactImageFiles(::mediaTestContext, transfers).use { files ->
+                    assertNotNull(files.bitmap(gifUrl, gifVersion, 120))
+                    val cachedGif = checkNotNull(files.cachedImage(gifVersion, 120))
+                    assertNull(cachedGif.animatedFormat)
+
+                    assertNotNull(files.bitmap(webpUrl, webpVersion, 120))
+                    val cachedWebp = checkNotNull(files.cachedImage(webpVersion, 120))
+                    assertNull(cachedWebp.animatedFormat)
+                }
+            }
+        }
+    }
 }
