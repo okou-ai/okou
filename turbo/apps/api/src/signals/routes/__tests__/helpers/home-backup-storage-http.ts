@@ -10,14 +10,14 @@ export function r2UserStoragesOrigin(): string {
   return `https://${env("R2_USER_STORAGES_BUCKET_NAME")}.${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
 }
 
-export function parseDeleteObjectKeys(xml: string): string[] {
+function parseDeleteObjectKeys(xml: string): string[] {
   const body = parseDocument(xml, { xmlMode: true });
   return DomUtils.getElementsByTagName("Key", body.children).map((node) => {
     return DomUtils.textContent(node);
   });
 }
 
-export function deleteObjectsXmlResponse(keys: readonly string[]) {
+function deleteObjectsXmlResponse(keys: readonly string[]) {
   const deleted = keys.map((key) => {
     return `<Deleted><Key>${escapeUTF8(key)}</Key></Deleted>`;
   });

@@ -29,8 +29,7 @@ import {
   type EntitledChatActor,
 } from "./helpers/chat-events-fixture";
 import {
-  deleteObjectsXmlResponse,
-  parseDeleteObjectKeys,
+  installHomeBackupDeleteHttp,
   r2UserStoragesOrigin,
 } from "./helpers/home-backup-storage-http";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -151,7 +150,6 @@ function homeStorage(key: string) {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const origin = r2UserStoragesOrigin();
   const objectUrl = `${origin}/${key}`;
-  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
   context.mocks.s3.useRealUploads.mockReturnValue(true);
   const uploads = new Map<
     string,
@@ -295,21 +293,20 @@ function homeStorage(key: string) {
       if (!uploadId) {
         return;
       }
+      if (!uploads.delete(uploadId)) {
+        return xmlError("NoSuchUpload", "gone", 404);
+      }
       aborted.push(uploadId);
-      uploads.delete(uploadId);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.post(`${origin}/`, async ({ request }) => {
-      if (!new URL(request.url).searchParams.has("delete")) {
-        return;
-      }
-      const keys = parseDeleteObjectKeys(await request.text());
-      expect(keys).toStrictEqual([key]);
-      deletedKeys.push(key);
-      stored = undefined;
-      return deleteObjectsXmlResponse(keys);
-    }),
   );
+  installHomeBackupDeleteHttp(context, {
+    expectedKey: key,
+    onDelete(keys) {
+      deletedKeys.push(...keys);
+      stored = undefined;
+    },
+  });
 
   return {
     created,
