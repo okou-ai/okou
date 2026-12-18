@@ -681,10 +681,7 @@ class ArtifactService(
                     decodeBoundedUtf8Text(downloaded.bytes, downloaded.truncated)
                         ?: return ArtifactContent.Unsupported
                 val format = artifactDocumentFormat(type, access.name)
-                val totalBytes =
-                    (downloaded.totalBytes ?: access.sizeBytes)?.takeIf {
-                        it >= downloaded.bytes.size
-                    }
+                val totalBytes = downloaded.totalBytes ?: access.sizeBytes
                 val prepared =
                     withContext(Dispatchers.Default) {
                         prepareArtifactDocumentText(

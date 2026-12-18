@@ -1014,8 +1014,7 @@ private fun LocalDocumentPreviewPage(
                         LocalTextRead.Binary -> LocalDocumentLoadState.Unsupported
                         is LocalTextRead.Ready -> {
                             val format = artifactDocumentFormat(mediaType, filename)
-                            val totalBytes =
-                                (read.totalBytes ?: size)?.takeIf { it >= read.previewBytes }
+                            val totalBytes = read.totalBytes ?: size
                             val prepared =
                                 withContext(Dispatchers.Default) {
                                     prepareArtifactDocumentText(

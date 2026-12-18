@@ -22,13 +22,7 @@ data class ArtifactTextTruncation(
     val previewBytes: Long? = null,
     val totalBytes: Long? = null,
     val displayedRows: Int? = null,
-) {
-    val isByteTruncated: Boolean
-        get() = previewBytes != null
-
-    val isRowTruncated: Boolean
-        get() = displayedRows != null
-}
+)
 
 data class PreparedArtifactText(
     val text: String,
@@ -68,7 +62,9 @@ fun prepareArtifactDocumentText(
     totalBytes: Long? = null,
 ): PreparedArtifactText {
     val effectivePreviewBytes = previewBytes.takeIf { byteTruncated }
-    val effectiveTotalBytes = totalBytes.takeIf { byteTruncated }
+    val effectiveTotalBytes = totalBytes?.takeIf {
+        byteTruncated && (effectivePreviewBytes == null || it > effectivePreviewBytes)
+    }
     val byteTruncation =
         if (byteTruncated) {
             ArtifactTextTruncation(
@@ -599,7 +595,7 @@ fun formatJsonForPreview(text: String, truncatedPrefix: Boolean = false): String
                         index += 4
                         markCompleteValue()
                         expect = JsonExpect.AfterValue
-                    } else if (truncatedPrefix && "true".startsWith(text.substring(index))) {
+                    } else if (truncatedPrefix && isTruncatedLiteralPrefix(text, index, "true")) {
                         return finishTruncatedPrefix()
                     } else {
                         return null
@@ -612,7 +608,7 @@ fun formatJsonForPreview(text: String, truncatedPrefix: Boolean = false): String
                         index += 5
                         markCompleteValue()
                         expect = JsonExpect.AfterValue
-                    } else if (truncatedPrefix && "false".startsWith(text.substring(index))) {
+                    } else if (truncatedPrefix && isTruncatedLiteralPrefix(text, index, "false")) {
                         return finishTruncatedPrefix()
                     } else {
                         return null
@@ -625,7 +621,7 @@ fun formatJsonForPreview(text: String, truncatedPrefix: Boolean = false): String
                         index += 4
                         markCompleteValue()
                         expect = JsonExpect.AfterValue
-                    } else if (truncatedPrefix && "null".startsWith(text.substring(index))) {
+                    } else if (truncatedPrefix && isTruncatedLiteralPrefix(text, index, "null")) {
                         return finishTruncatedPrefix()
                     } else {
                         return null
@@ -789,6 +785,11 @@ private fun scanJsonNumber(text: String, start: Int, allowTruncatedEof: Boolean)
     }
     if (allowTruncatedEof && index == text.length) return JSON_SCAN_TRUNCATED
     return index
+}
+
+private fun isTruncatedLiteralPrefix(text: String, index: Int, literal: String): Boolean {
+    val remaining = text.length - index
+    return remaining in 1 until literal.length && literal.regionMatches(0, text, index, remaining)
 }
 
 private fun Char.isJsonHexDigit(): Boolean =

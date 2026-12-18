@@ -560,5 +560,31 @@ class ArtifactStructuredTextTest {
             ArtifactTextTruncation(previewBytes = 21L, totalBytes = 500_000L, displayedRows = 3),
             cutCsv.truncation,
         )
+
+        // Stale metadata reporting totalBytes <= previewBytes is dropped on byte-truncated files.
+        val staleTotalCsv =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.Csv,
+                rawText = "a,b\n1,2\n3,4\n5,partial",
+                byteTruncated = true,
+                previewBytes = 21L,
+                totalBytes = 21L,
+            )
+        assertEquals(
+            ArtifactTextTruncation(previewBytes = 21L, totalBytes = null, displayedRows = 3),
+            staleTotalCsv.truncation,
+        )
+        val staleTotalText =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.PlainText,
+                rawText = "line1\nline2",
+                byteTruncated = true,
+                previewBytes = 21L,
+                totalBytes = 10L,
+            )
+        assertEquals(
+            ArtifactTextTruncation(previewBytes = 21L, totalBytes = null),
+            staleTotalText.truncation,
+        )
     }
 }
