@@ -4623,6 +4623,7 @@ interface AssistantErrorCardContent {
   readonly title: string;
   readonly description: ReactNode;
   readonly descriptionTitle?: string;
+  readonly wrapDescription?: boolean;
   readonly details?: ReactNode;
   readonly actions?: ReactNode;
   readonly reserveActions?: boolean;
@@ -4635,11 +4636,12 @@ function AssistantErrorCard({
   title,
   description,
   descriptionTitle,
+  wrapDescription,
   details,
   actions,
-  reserveActions = false,
+  reserveActions,
   testId,
-  pending = false,
+  pending,
 }: AssistantErrorCardContent & { readonly pending?: boolean }) {
   const hasDescription = Boolean(description);
   const accessibleDescription =
@@ -4649,7 +4651,10 @@ function AssistantErrorCard({
     <div
       role="status"
       data-testid={pending ? "assistant-error-card-loading" : testId}
-      className="flex h-full w-full min-w-0 flex-col justify-between gap-3 p-3 text-foreground @[640px]:flex-row @[640px]:items-center"
+      className={cn(
+        "flex w-full min-w-0 flex-col justify-between gap-3 p-3 text-foreground @[640px]:flex-row @[640px]:items-center",
+        !wrapDescription && "h-full",
+      )}
     >
       <div className="flex min-w-0 items-start gap-2.5 @[640px]:flex-1">
         {pending ? (
@@ -4675,7 +4680,8 @@ function AssistantErrorCard({
             <div
               data-testid="assistant-error-description"
               className={cn(
-                "mt-0.5 h-5 truncate text-sm leading-5 text-muted-foreground",
+                "mt-0.5 text-sm leading-5 text-muted-foreground",
+                wrapDescription ? "text-balance" : "h-5 truncate",
                 pending && "invisible",
               )}
               title={pending ? undefined : accessibleDescription}
@@ -4754,7 +4760,11 @@ function transientFailure(icon: LucideIcon): FailureCard {
   };
 }
 
-const genericFailure = transientFailure(AlertCircle);
+const genericFailure = recoveryCard(
+  AlertCircle,
+  "interruptedTitle",
+  "interruptedDescription",
+);
 const filesystemFull = recoveryCard(
   Coffee,
   "filesystemFullTitle",
@@ -5181,16 +5191,20 @@ function AssistantErrorContent({
   failureReason: KnownRunFailureReason | undefined;
   thread: ChatPanelSignals;
 }) {
-  // A paused run has no asynchronous description or actions to reserve space for.
+  // These notices have no asynchronous actions, so their copy can set the height.
+  const interrupted =
+    failureReason !== undefined &&
+    failureCards[failureReason] === genericFailure;
   const paused =
     failureReason === undefined &&
     error.trim().toLowerCase() === "run cancelled";
   return (
     <ChatNoticeCard
       data-testid="assistant-error-card-shell"
-      className={paused ? "h-auto @[640px]:h-auto" : undefined}
+      className={paused || interrupted ? "h-auto @[640px]:h-auto" : undefined}
     >
       <AssistantErrorState
+        wrapDescription={interrupted}
         error={error}
         eventId={eventId}
         failureReason={failureReason}
@@ -5201,11 +5215,13 @@ function AssistantErrorContent({
 }
 
 function AssistantErrorState({
+  wrapDescription,
   error,
   eventId,
   failureReason,
   thread,
 }: {
+  wrapDescription: boolean;
   error: string;
   eventId: string;
   failureReason: KnownRunFailureReason | undefined;
@@ -5246,6 +5262,7 @@ function AssistantErrorState({
   return (
     <AssistantErrorCard
       {...content}
+      wrapDescription={wrapDescription}
       pending={loadable.state === "loading" && pendingEventId === eventId}
     />
   );

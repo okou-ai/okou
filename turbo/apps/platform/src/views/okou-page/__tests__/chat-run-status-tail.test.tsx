@@ -24,7 +24,7 @@ const runId = "70755889-0650-4423-af5f-4469cfa70880";
 const checkEventId = "2f1a6c3e-91b4-4d5e-8c7a-0b3d9e6f4a21";
 const result = "The dependency check identified two owners.";
 const file = "owners.md";
-const generic = "This run couldn't finish";
+const generic = "Something went wrong";
 function outputs(): MockChatEventInput[] {
   return [
     promptEvent({

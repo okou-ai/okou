@@ -1910,6 +1910,8 @@
         "googleAccountVerificationTitle": "Google account verification required",
         "inputTooLargeDescription": "Shorten your message and send it again.",
         "inputTooLargeTitle": "Your message is too large",
+        "interruptedDescription": "Don’t worry, our conversation is still here. Just say “continue” and we’ll pick up where we left off.",
+        "interruptedTitle": "Something went wrong",
         "invalidApiKeyTitle": "Your subscription sign-in needs updating",
         "invalidCredentialsTitle": "Your model connection needs attention",
         "newChat": "New chat",

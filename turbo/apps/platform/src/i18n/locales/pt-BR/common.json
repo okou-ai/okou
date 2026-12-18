@@ -1929,6 +1929,8 @@
         "googleAccountVerificationTitle": "É preciso verificar sua conta do Google",
         "inputTooLargeDescription": "Encurte sua mensagem e envie de novo.",
         "inputTooLargeTitle": "Sua mensagem é grande demais",
+        "interruptedDescription": "Não se preocupe, nossa conversa continua aqui. É só dizer “continuar” e a gente retoma de onde parou.",
+        "interruptedTitle": "Algo deu errado",
         "invalidApiKeyTitle": "O login da sua assinatura precisa ser atualizado",
         "invalidCredentialsTitle": "Sua conexão com o modelo precisa de atenção",
         "newChat": "Novo chat",
