@@ -20,32 +20,9 @@ describe("FeatureSwitchKey", () => {
 });
 
 describe("isFeatureEnabled", () => {
-  it.each([FeatureSwitchKey.MailBatchSend])(
-    "enables %s for staff and the pilot account",
-    (key) => {
-      for (const identity of [
-        {
-          userId: "staff-member",
-          orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-        },
-        {
-          userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-          orgId: "external-org",
-        },
-      ]) {
-        expect(isFeatureEnabled(key, identity)).toBe(true);
-        expect(getAllFeatureStates(identity)[key]).toBe(true);
-        const optedOut = { ...identity, overrides: { [key]: false } };
-        expect(isFeatureEnabled(key, optedOut)).toBe(false);
-        expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-      }
-    },
-  );
   it.each([
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.MailBatchSend,
-    FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.ForYouReflection,
@@ -72,6 +49,8 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.MailBatchSend, "released"],
+    [FeatureSwitchKey.MailBounceStatus, "released"],
     [FeatureSwitchKey.WorkflowRecap, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);

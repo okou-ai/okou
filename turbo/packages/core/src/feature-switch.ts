@@ -124,15 +124,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
-    enabled: false,
-    enabledUserHashes: ["032a75d8"],
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.MailBounceStatus]: {
     maintainer: "bingjie@okou.ai",
     description: "Check emails sent through Gmail for bounced recipients.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
