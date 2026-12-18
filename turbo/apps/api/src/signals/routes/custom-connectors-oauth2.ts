@@ -359,22 +359,6 @@ function safeAutomaticOAuthCallbackErrorMessage(
   }
 }
 
-function safeCustomConnectorNetworkCallbackErrorMessage(
-  error: CustomConnectorNetworkError,
-): string {
-  switch (error.reason) {
-    case "changed": {
-      return "Custom connector network configuration changed during authorization - please try again";
-    }
-    case "scope": {
-      return "OAuth token URL is outside the custom connector's allowed network scope";
-    }
-    case "unavailable": {
-      return "Custom connector network authentication is unavailable - check the connector network settings";
-    }
-  }
-}
-
 function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
   const oauthError =
     error instanceof OAuthError
@@ -426,7 +410,7 @@ function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
     return "Could not reach the OAuth provider token endpoint - please try again";
   }
   if (error instanceof CustomConnectorNetworkError) {
-    return safeCustomConnectorNetworkCallbackErrorMessage(error);
+    return "Custom connector network authentication is unavailable - check the connector network settings";
   }
   return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
 }

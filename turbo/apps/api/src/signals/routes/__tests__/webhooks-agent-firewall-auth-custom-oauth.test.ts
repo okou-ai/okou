@@ -295,33 +295,6 @@ async function connectorRun(
         [200, 502],
       );
     },
-    async requestProtectedAccess(phase: "credentials" | "admission") {
-      const intent = {
-        kind: "cloudflare_access" as const,
-        configId: randomUUID(),
-        generation: 1,
-      };
-      return await firewall.requestFirewallAuth(
-        headers,
-        phase === "credentials"
-          ? {
-              ...shared,
-              authHeaders: api.auth.headers ?? {},
-              networkIntent: intent,
-            }
-          : {
-              ...shared,
-              authHeaders: {},
-              networkAdmission: true,
-              networkRequest: {
-                method: "GET",
-                url: `${API_BASE}records`,
-                intent,
-              },
-            },
-        [400],
-      );
-    },
     async admitDirect() {
       return await firewall.requestFirewallAuth(
         headers,
@@ -578,12 +551,6 @@ test(
     await fixture.run(async () => {
       const { connector } = await connectConfiguredApi(fixture);
       const run = await connectorRun(fixture, connector.id);
-
-      for (const phase of ["credentials", "admission"] as const) {
-        const denied = await run.requestProtectedAccess(phase);
-        expect(denied.status).toBe(400);
-        expect(denied.body).toMatchObject({ error: { code: "BAD_REQUEST" } });
-      }
 
       const installed = await run.authorize(false);
       expect(installed.status).toBe(200);

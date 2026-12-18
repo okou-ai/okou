@@ -457,14 +457,9 @@ describe("Sandbox transient session output", () => {
 });
 
 describe("Run completion metadata", () => {
-  const completion = {
-    cliAgentType: "codex",
-    cliAgentSessionId: "native-session",
-    cliAgentSessionHistoryDisposition: "native_only",
-  };
   const body = { runId: "run", exitCode: 0 };
-  it("accepts both Guest formats and metadata-free Runner fallback", () => {
-    for (const metadata of [{ completion }, { completion: {} }, {}]) {
+  it("accepts an empty Guest completion and metadata-free Runner fallback", () => {
+    for (const metadata of [{ completion: {} }, {}]) {
       expect(
         webhookCompleteContract.complete.body.parse({ ...body, ...metadata }),
       ).toStrictEqual({ ...body, ...metadata });
@@ -481,26 +476,16 @@ describe("Run completion metadata", () => {
         },
       ],
     ]) {
-      for (const identity of [completion, {}]) {
-        const request = {
-          ...body,
-          completion: { ...identity, storageOutputs: outputs },
-        };
-        expect(
-          webhookCompleteContract.complete.body.parse(request),
-        ).toStrictEqual(request);
-      }
+      const request = { ...body, completion: { storageOutputs: outputs } };
+      expect(
+        webhookCompleteContract.complete.body.parse(request),
+      ).toStrictEqual(request);
     }
   });
-  it("rejects partial identities, unknown fields and malformed outputs", () => {
+  it("rejects unknown fields and malformed outputs", () => {
     for (const invalid of [
-      { cliAgentSessionId: "native-session", storageOutputs: [] },
       { unexpected: true },
       { storageOutputs: [{ name: "memory" }] },
-      { ...completion, cliAgentSessionId: "" },
-      { ...completion, cliAgentType: "" },
-      { ...completion, cliAgentSessionHistoryDisposition: undefined },
-      { ...completion, cliAgentSessionHistoryDisposition: "unknown" },
     ]) {
       expect(
         webhookCompleteContract.complete.body.safeParse({

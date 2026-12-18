@@ -23,7 +23,6 @@ import { authHeadersSchema, initContract } from "./base";
 import { connectorSlugSchema } from "./connector-identity";
 import { apiErrorSchema } from "./errors";
 import {
-  customConnectorNetworkAdmissionSchema,
   customConnectorNetworkIntentSchema,
   customConnectorNetworkRequestSchema,
 } from "../validators/custom-connector-network";
@@ -322,21 +321,10 @@ export const webhookBuiltInGenerationFalContract = c.router({
 
 const storageOutputsSchema = array(runStorageOutputSchema);
 
-export const runCompletionMetadataSchema = object({
+const runCompletionMetadataSchema = object({
   // Versions of the run's authorized writeback mounts after publication.
   storageOutputs: storageOutputsSchema.optional(),
 }).strict();
-
-// Guests before #57068 also send their native CLI identity. The API ignores it.
-// Remove this variant after those Guests and their callbacks drain and leave
-// the supported rollback set.
-const identityRunCompletionMetadataSchema = runCompletionMetadataSchema
-  .extend({
-    cliAgentType: string().min(1, "cliAgentType is required"),
-    cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
-    cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
-  })
-  .strict();
 
 const webhookCompleteBodySchema = object({
   finalActivityFollows: boolean().optional(),
@@ -350,10 +338,7 @@ const webhookCompleteBodySchema = object({
   // because a run that fails before sandbox creation has no sandbox. The API
   // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
-  completion: union([
-    runCompletionMetadataSchema,
-    identityRunCompletionMetadataSchema,
-  ]).optional(),
+  completion: runCompletionMetadataSchema.optional(),
 });
 
 /**
@@ -413,7 +398,7 @@ const firewallMcpRequestSchema = strictObject({
 export type FirewallMcpRequest = zInfer<typeof firewallMcpRequestSchema>;
 const firewallAuthResponseSchema = object({
   mcpAdmitted: literal(true).optional(),
-  networkAdmission: customConnectorNetworkAdmissionSchema.optional(),
+  networkAdmission: customConnectorNetworkIntentSchema.optional(),
   headers: record(string(), string()),
   base: string().optional(),
   query: record(string(), string()).optional(),

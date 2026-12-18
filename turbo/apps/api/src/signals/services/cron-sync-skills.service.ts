@@ -216,21 +216,12 @@ const syncSingleSkill$ = command(
   ): Promise<boolean> => {
     const context = buildSkillSyncContext(extracted);
     const [existingSkill] = await get(db$)
-      .select({
-        versionHash: builtInSkills.versionHash,
-        contentBundle: builtInSkills.contentBundle,
-        contentBundleSourceVersionHash:
-          builtInSkills.contentBundleSourceVersionHash,
-      })
+      .select({ versionHash: builtInSkills.versionHash })
       .from(builtInSkills)
       .where(eq(builtInSkills.url, context.url))
       .limit(1);
     signal.throwIfAborted();
-    if (
-      existingSkill?.versionHash === context.versionHash &&
-      existingSkill.contentBundle !== null &&
-      existingSkill.contentBundleSourceVersionHash === context.versionHash
-    ) {
+    if (existingSkill?.versionHash === context.versionHash) {
       return false;
     }
     const timestamp = nowDate();
@@ -280,36 +271,18 @@ export const syncSkills$ = command(
     signal.throwIfAborted();
 
     const seedSkillUrls = BUILT_IN_SKILLS.map(skillUrl);
-    // commitSha is a batch completion marker. A failed or interrupted attempt
-    // leaves the set incomplete so the next cron run downloads the same commit
-    // and retries its missing work. Historical non-Seed rows belong to retained
-    // Registry/Run inputs and must not participate in this batch.
+    // Each URL is unique and the catalog requires a bundle matching its
+    // version. Only a complete batch advances every seed's commit marker.
     const existing = await get(db$)
-      .select({
-        url: builtInSkills.url,
-        commitSha: builtInSkills.commitSha,
-        versionHash: builtInSkills.versionHash,
-        contentBundle: builtInSkills.contentBundle,
-        contentBundleSourceVersionHash:
-          builtInSkills.contentBundleSourceVersionHash,
-      })
+      .select({ commitSha: builtInSkills.commitSha })
       .from(builtInSkills)
       .where(inArray(builtInSkills.url, seedSkillUrls));
     signal.throwIfAborted();
 
     if (
-      existing.length > 0 &&
+      existing.length === seedSkillUrls.length &&
       existing.every((skill) => {
         return skill.commitSha === headSha;
-      }) &&
-      BUILT_IN_SKILLS.every((name) => {
-        return existing.some((skill) => {
-          return (
-            skill.url === skillUrl(name) &&
-            skill.contentBundle !== null &&
-            skill.contentBundleSourceVersionHash === skill.versionHash
-          );
-        });
       })
     ) {
       return {

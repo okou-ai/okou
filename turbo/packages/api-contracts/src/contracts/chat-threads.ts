@@ -1494,24 +1494,6 @@ export type UserMessageInputDocument = zInfer<
 >;
 export type UserMessagePart = zInfer<typeof userMessagePartSchema>;
 export type UserMessageDocument = zInfer<typeof userMessageDocumentSchema>;
-export type LegacyThreadGenerationTemplateType = Exclude<
-  GenerationTemplateType,
-  "workflow" | "website"
->;
-/**
- * Legacy generation template shape retained for older thread-level storage.
- * Current prompt injection uses the generation template attached to the current
- * message only.
- */
-export type ThreadGenerationTemplates = Partial<
-  Record<
-    LegacyThreadGenerationTemplateType,
-    Extract<
-      GenerationTemplateRequest,
-      { type: LegacyThreadGenerationTemplateType }
-    >
-  >
->;
 export type PresentationGenerationTemplateRequest = zInfer<
   typeof presentationGenerationTemplateRequestSchema
 >;
