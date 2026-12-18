@@ -13,8 +13,8 @@ final class ShareViewController: UIViewController {
     status.textAlignment = .center
     status.font = .preferredFont(forTextStyle: .body)
     status.adjustsFontForContentSizeCategory = true
-    status.text = "Saving to Okou…"
-    action.setTitle("Cancel", for: .normal)
+    status.text = String(localized: "Saving to Okou…")
+    action.setTitle(String(localized: "Cancel"), for: .normal)
     action.addTarget(self, action: #selector(close), for: .touchUpInside)
     let stack = UIStackView(arrangedSubviews: [status, action])
     stack.axis = .vertical
@@ -56,8 +56,9 @@ final class ShareViewController: UIViewController {
       do {
         try inbox.publish(folder)
         saved = true
-        status.text = "Saved on this device. Open a chat in Okou within 24 hours and tap Add."
-        action.setTitle("Done", for: .normal)
+        status.text = String(
+          localized: "Saved on this device. Open a chat in Okou within 24 hours and tap Add.")
+        action.setTitle(String(localized: "Done"), for: .normal)
       } catch { fail(folder) }
       return
     }
@@ -92,7 +93,8 @@ final class ShareViewController: UIViewController {
 
   private func fail(_ folder: URL? = nil) {
     if let folder { try? FileManager.default.removeItem(at: folder) }
-    status.text = "Could not save to Okou. Choose up to 10 files of 512 MB or less each."
-    action.setTitle("Close", for: .normal)
+    status.text = String(
+      localized: "Could not save to Okou. Choose up to 10 files of 512 MB or less each.")
+    action.setTitle(String(localized: "Close"), for: .normal)
   }
 }
