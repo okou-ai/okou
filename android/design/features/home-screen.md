@@ -106,9 +106,11 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
     clock time `HH:mm`, or quiet `What can I help with?` with time hidden, plus
     a pill-shaped `New chat` button — `44×30dp` pill inside a `48×36dp` frame)
     over a scrollable `ListView` with native `1dp` `outlineVariant` inter-item
-    dividers (no outer header/footer dividers), a `20dp` vertical fading edge
-    when overflowing, bottom corner clearance (`12dp` card bottom padding), and
-    no decorative scroll or item-limit footer copy.
+    dividers (no outer header/footer dividers), `12dp` bottom `ListView`
+    padding with `clipToPadding="false"` (so scrolling rows use the full height
+    to the rounded card outline while the last row clears the bottom corner
+    radius cleanly), a `16dp` vertical fading edge when overflowing, and no
+    decorative scroll or item-limit footer copy.
 - **Named M3 touch-target exception (`status-chats-widget-compact-row`):** In
   the unified `4×2` / `4×3+` Status and Chats widget only, full-width
   scrollable chat rows (~`310dp` wide on standard phones) use `36dp`

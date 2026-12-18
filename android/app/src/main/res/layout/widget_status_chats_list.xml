@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
+    android:clipToOutline="true"
     android:orientation="vertical"
-    android:paddingStart="14dp"
-    android:paddingTop="10dp"
+    android:paddingStart="12dp"
+    android:paddingTop="8dp"
     android:paddingEnd="10dp"
-    android:paddingBottom="12dp">
+    android:paddingBottom="1dp"
+    tools:targetApi="31">
 
     <RelativeLayout
         android:layout_width="match_parent"
@@ -96,13 +99,15 @@
         android:layout_height="0dp"
         android:layout_marginTop="2dp"
         android:layout_weight="1"
+        android:clipToPadding="false"
         android:divider="@color/okou_widget_outline_variant"
         android:dividerHeight="1dp"
-        android:fadingEdgeLength="20dp"
+        android:fadingEdgeLength="16dp"
         android:footerDividersEnabled="false"
         android:headerDividersEnabled="false"
         android:paddingStart="0dp"
         android:paddingEnd="6dp"
+        android:paddingBottom="12dp"
         android:requiresFadingEdge="vertical"
         android:scrollbars="none" />
 
@@ -115,6 +120,7 @@
         android:minHeight="48dp"
         android:paddingStart="0dp"
         android:paddingEnd="4dp"
+        android:paddingBottom="8dp"
         android:text="@string/widget_empty_chats"
         android:textColor="@color/okou_widget_on_surface_variant"
         android:textSize="14sp"
