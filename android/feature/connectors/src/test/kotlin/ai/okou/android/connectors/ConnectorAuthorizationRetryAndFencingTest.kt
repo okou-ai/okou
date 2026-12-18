@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.testTimeSource
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -503,7 +504,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
     @Test
     fun connectorModelWallClockControlsPermissionsAndHasPendingPermissionChanges() =
         runTest(timeout = 15.seconds) {
-            val permission = "读取日历与日程"
+            val permission = OTHER_CONNECTOR_ENDPOINTS
             val base = Clock.System.now() + 10.days
             var fakeNow = base
             val wallClock =
@@ -523,14 +524,14 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                         it.permissions.data != null &&
                         it.permissionGrants.data != null
                 }
-                model.editPermissions(listOf(permission), ConnectorFirewallChoice.Ask)
+                model.editPermissions(listOf(permission), ConnectorFirewallChoice.Deny)
                 assertTrue(model.hasPendingPermissionChanges())
 
                 // Advancing the injected wallClock past the grant expiry causes the grant to
-                // fall back to the Ask default even though Clock.System.now() is 10 days earlier.
+                // fall back to the Deny default even though Clock.System.now() is 10 days earlier.
                 fakeNow = base + 2.hours
                 assertFalse(model.hasPendingPermissionChanges())
-                model.editPermissions(listOf(permission), ConnectorFirewallChoice.Ask)
+                model.editPermissions(listOf(permission), ConnectorFirewallChoice.Deny)
                 assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
             }
         }
