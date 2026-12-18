@@ -151,5 +151,5 @@ test("an older Desktop points to the local Sparkle menu", async () => {
 
 test("an offline computer needs to reconnect before a remote update", async () => {
   const { dialog } = await openComputer("node", true, "offline");
-  expect(dialog).toHaveTextContent("Reconnect this computer before updating.");
+  expect(dialog).toHaveTextContent("Reconnect this device before updating.");
 });

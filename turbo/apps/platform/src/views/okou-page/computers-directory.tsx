@@ -152,6 +152,11 @@ function CapacityUsage({ usage }: { readonly usage: Usage }) {
         )}
       </div>
       <ActivityBar usage={usage} mine={mine} />
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.computers.privacy;
+        })}
+      </p>
       {full && (
         <p
           role="status"

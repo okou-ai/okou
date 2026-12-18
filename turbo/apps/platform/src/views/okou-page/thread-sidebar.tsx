@@ -596,7 +596,7 @@ function ThreadComputers({ thread }: { readonly thread: ChatPanelSignals }) {
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
   const title = t(($) => {
-    return $.computers.title;
+    return $.remoteDevices.title;
   });
   return (
     <aside

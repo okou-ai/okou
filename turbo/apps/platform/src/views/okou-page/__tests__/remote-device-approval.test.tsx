@@ -1118,7 +1118,7 @@ test.each([
     const items = queryAllByRoleFast("menuitem", menu);
     const labels = [
       ...links,
-      "Share computer Only me",
+      "Share device Only me",
       "Rename",
       "Delete device",
     ];
@@ -1515,7 +1515,7 @@ test("the owner can select a workspace member without granting any service", asy
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   await screen.findByText("Build Linux");
   await user.click(screen.getByLabelText("More options for Build Linux"));
-  await user.click(await screen.findByText("Share computer"));
+  await user.click(await screen.findByText("Share device"));
   await user.click(await screen.findByText("Specific members"));
   await user.click(await screen.findByText("lisa@example.test"));
   await user.click(await findFastControl("button", "Save"));
@@ -1961,7 +1961,7 @@ test("Add node provides a direct Mac download and copies the Linux installer ver
     path: "/connectors?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  click(await findFastControl("button", "Connect computer"));
+  click(await findFastControl("button", "Connect device"));
   const dialog = await screen.findByRole("dialog", { name: "Add node" });
   await expect(
     findFastControl("link", "Download for macOS", dialog),
@@ -2044,7 +2044,7 @@ test("opening Terminal from Computers targets the selected computer without leav
       [FeatureSwitchKey.Computers]: true,
     },
   });
-  click(await findFastControl("button", "Computers"));
+  click(await findFastControl("button", "Remote devices"));
   click(await findFastControl("button", "Terminal"));
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByText("Access denied.");
@@ -2066,7 +2066,7 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
       [FeatureSwitchKey.Computers]: true,
     },
   });
-  click(await findFastControl("button", "Computers"));
+  click(await findFastControl("button", "Remote devices"));
   click(await findFastControl("button", /Build Mac.*Online/));
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByTitle("macOS · office");
@@ -2201,6 +2201,66 @@ test("Computers is unavailable by direct URL without the beta", async () => {
   expect(screen.queryByText("My active chats")).toBeNull();
 });
 
+test("the device tabs show owner sharing scopes and reveal shared search results", async () => {
+  function device(displayName: string): RemoteDeviceWireItem {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [
+        {
+          id,
+          displayName,
+          kind: "desktop",
+          lastSeenAt: null,
+          sshDependencyIds: [],
+        },
+      ],
+    };
+  }
+  const devices: RemoteDeviceWireItem[] = [
+    { ...device("Work laptop"), sharing: { scope: "private" } },
+    { ...device("Office server"), sharing: { scope: "organization" } },
+    {
+      ...device("Build node"),
+      sharing: { scope: "members", userIds: ["member"] },
+    },
+    { ...device("Studio Mac"), sharedWithMe: true },
+  ];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const mine = await findFastControl("tab", /My devices\s*3/);
+  expect(mine).toHaveAttribute("aria-selected", "true");
+  const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
+  expect(panel.getByText("Only me")).toBeVisible();
+  expect(panel.getByText("Entire organization")).toBeVisible();
+  expect(panel.getByText("Specific members")).toBeVisible();
+  click(await findFastControl("tab", /Devices shared with me\s*1/));
+  await screen.findByText("Studio Mac");
+  expect(screen.queryByText("Work laptop")).toBeNull();
+  click(mine);
+  await screen.findByText("Work laptop");
+  fireEvent.input(
+    screen.getByRole("textbox", { name: "Search chats and devices" }),
+    { target: { value: "Studio" } },
+  );
+  await waitFor(() => {
+    expect(screen.getByText("Studio Mac")).toBeVisible();
+    expect(queryFastControl("tab", /Devices shared with me/)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+});
+
 test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
   const chat = mockChatLifecycle(context, {
     threadId: context.resourceId,
@@ -2233,6 +2293,11 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     '[role="status"]',
   );
   expect(usageSummary).toHaveTextContent(/2\s*Working for you/);
+  expect(
+    screen.getByText(
+      /Sharing cloud computers doesn’t give other members access to your data or chats/,
+    ),
+  ).toBeVisible();
   expect(usageSummary).toHaveTextContent(/1\s*Other members/);
   expect(usageSummary).toHaveTextContent(/7\s*Available now/);
   await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
@@ -2251,11 +2316,11 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     screen.getByText(/Only recent active chats appear here/),
   ).toBeVisible();
   const search = screen.getByRole("textbox", {
-    name: "Search chats and computers",
+    name: "Search chats and devices",
   });
   fireEvent.input(search, { target: { value: "Build" } });
   await screen.findByText("No matching chats");
-  expect(screen.queryByText("No computers shared with you")).toBeNull();
+  expect(screen.queryByText("No devices shared with you")).toBeNull();
   await click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe("/computers");
@@ -2271,10 +2336,9 @@ test("The Computers beta moves the directory out of Connectors", async () => {
   });
   await findFastControl("radio", "Discover");
   expect(queryFastControl("radio", "Remote access")).toBeNull();
-  await expect(findFastControl("link", "Computers")).resolves.toHaveAttribute(
-    "href",
-    "/computers",
-  );
+  await expect(
+    findFastControl("link", "Computers and devices"),
+  ).resolves.toHaveAttribute("href", "/computers");
 });
 
 async function openComputerChat() {
@@ -2381,7 +2445,7 @@ test("sending from Computers opens the new thread without clearing the workspace
   });
   expect(editor.querySelector("[data-computer-task-hint]")).toHaveAttribute(
     "data-computer-task-hint",
-    "What should I do on this computer?",
+    "What should I do on this device?",
   );
   await expect(
     findFastControl("button", "Send", dialog),
