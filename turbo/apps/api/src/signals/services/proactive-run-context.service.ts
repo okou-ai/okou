@@ -1,8 +1,6 @@
+import { reflectionEnabled } from "./proactive-reflection";
 import {
-  REFLECTION_INSTRUCTION,
-  reflectionEnabled,
-} from "./proactive-reflection";
-import {
+  nullableDriverValueDecoder,
   pgTextDecoder,
   pgBooleanDecoder,
 } from "../../lib/db-structured-result";
@@ -12,10 +10,11 @@ import {
   proactiveTasks,
   type ProactiveTask,
 } from "@okouai/api-contracts/contracts/proactive";
+import { userLocaleSchema } from "@okouai/api-contracts/contracts/user-preferences";
 import { proactiveOccurrences } from "@okouai/db/schema/proactive-schedule";
 import { command, computed, type Computed } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
-import { boolean, date, object, enum as zEnum } from "zod";
+import { boolean, date, object, string, enum as zEnum } from "zod";
 import { db$ } from "../external/db";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import {
@@ -30,13 +29,14 @@ export const proactiveInstructions = Object.freeze({
   "morning-brief": MORNING_BRIEF_INSTRUCTION,
   suggestions: PROACTIVE_SUGGESTIONS_INSTRUCTION,
   learning: PROACTIVE_LEARNING_INSTRUCTION,
-  reflection: REFLECTION_INSTRUCTION,
-} satisfies Record<ProactiveTask, string>);
+} satisfies Record<Exclude<ProactiveTask, "reflection">, string>);
 const inputSchema = object({
   scheduledAt: date(),
   task: zEnum(proactiveTasks),
   suggestionsEnabled: boolean(),
   cardDeliveryEnabled: boolean(),
+  locale: userLocaleSchema.nullable(),
+  previousReflection: string().nullable(),
 });
 interface ProactiveIdentity {
   readonly orgId: string;
@@ -54,12 +54,13 @@ export function proactiveInputSql(
   },
 ) {
   const suggestions = sql`(o.task<>'reflection' AND coalesce(m.proactive_suggestions_enabled,false))`;
-  return sql`SELECT o.task,o.scheduled_at,${suggestions} AS "suggestionsEnabled",coalesce(f.suggestions,true) AS "cardDeliveryEnabled"
+  return sql`SELECT o.task,o.scheduled_at,${suggestions} AS "suggestionsEnabled",coalesce(f.suggestions,true) AS "cardDeliveryEnabled",m.locale,r.content AS "previousReflection"
     FROM proactive_occurrences o JOIN proactive_schedules s USING (org_id,user_id,task)
     JOIN chat_threads t ON t.id=o.chat_thread_id AND t.org_id=o.org_id AND t.user_id=o.user_id AND t.hidden
     JOIN org_members_cache member ON member.org_id=o.org_id AND member.user_id=o.user_id
     LEFT JOIN org_members_metadata m ON m.org_id=o.org_id AND m.user_id=o.user_id
     LEFT JOIN feed_preferences f ON f.org_id=o.org_id AND f.user_id=o.user_id
+    LEFT JOIN member_reflections r ON o.task='reflection' AND r.org_id=o.org_id AND r.user_id=o.user_id
     WHERE o.id=${identity.id}::uuid AND o.org_id=${identity.orgId} AND o.user_id=${identity.userId}
       AND o.chat_thread_id=${identity.chatThreadId}::uuid AND s.chat_thread_id=o.chat_thread_id
       AND o.settled_at IS NULL AND o.run_id IS NULL AND o.preference_revision=s.preference_revision
@@ -93,6 +94,12 @@ export function createProactiveInput(
         ),
         cardDeliveryEnabled: sql`source."cardDeliveryEnabled"`.mapWith(
           pgBooleanDecoder,
+        ),
+        locale: sql`source.locale`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
+        previousReflection: sql`source."previousReflection"`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
         ),
       })
       .from(
