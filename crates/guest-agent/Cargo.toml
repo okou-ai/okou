@@ -41,7 +41,7 @@ guest-control-client.workspace = true
 guest-control-proto.workspace = true
 guest-control-server = { workspace = true, features = ["test-support"] }
 guest-telemetry = { workspace = true, features = ["test-support"] }
-http-body-util = { version = "0.1", default-features = false }
+http-body-util = { workspace = true }
 httpmock = { workspace = true, features = ["cookies"] }
 hyper = { workspace = true, features = ["server", "http1", "http2"] }
 hyper-util = { workspace = true, features = ["tokio"] }
