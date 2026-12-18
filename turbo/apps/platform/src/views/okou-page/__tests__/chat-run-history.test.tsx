@@ -5,8 +5,6 @@ import {
   computerUseHostSchema,
   computerUseHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   billingPlanCapabilities,
@@ -829,7 +827,7 @@ test("the original usage panel ignores subagents when disabled", async () => {
   expect(panel.queryByText("Subagents")).toBeNull();
 });
 
-test("the activity panel shows the plan and files beside the thinking summary", async () => {
+test("the activity panel shows the plan, connectors and computers beside the thinking summary", async () => {
   const run = crypto.randomUUID();
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   mockLiveDiagnostics(
@@ -917,26 +915,6 @@ test("the activity panel shows the plan and files beside the thinking summary", 
       });
     },
   );
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        {
-          ...artifactSummary(crypto.randomUUID(), "file", "H08-refs.zip"),
-          sourceUrl: "/artifacts/abcdef1234.zip",
-          updatedAt: "2026-08-01T10:00:03Z",
-        },
-        {
-          ...artifactSummary(crypto.randomUUID(), "file", "launch.xlsx"),
-          updatedAt: "2026-08-01T10:00:03Z",
-        },
-        {
-          ...artifactSummary(crypto.randomUUID(), "file", "old.xlsx"),
-          updatedAt: "2026-07-31T10:00:00Z",
-        },
-      ],
-      nextCursor: null,
-    });
-  });
   await setupPage({
     context,
     path: RUN_PATH,
@@ -948,13 +926,6 @@ test("the activity panel shows the plan and files beside the thinking summary", 
   );
   await rail.findByText("Collect launch data");
   await screen.findByText("Checking launch dates...");
-  const workbook = await rail.findByText("launch.xlsx");
-  expect(workbook.closest("button")).toBeInTheDocument();
-  const archive = await rail.findByText("H08-refs.zip");
-  expect(archive.closest("a")).toHaveAttribute(
-    "href",
-    "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment",
-  );
   const send = await stream.promise;
   send({
     panel: {
@@ -984,7 +955,6 @@ test("the activity panel shows the plan and files beside the thinking summary", 
   await rail.findByText("Shared");
   await rail.findByText("Online");
   expect(rail.queryByText("Other Mac")).toBeNull();
-  expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.queryByText("Review source data")).toBeNull();
   send({ plan: { steps: [], truncated: false } });
   await rail.findByText("Review source data");
@@ -1011,9 +981,6 @@ test("hiding the tab cancels an in-flight activity connection before a first fra
       });
     },
   );
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   createChatRunFixtures(context).installRunChat({
     chatEvents: [
       input(run, 1, "Prepare release notes"),
@@ -1056,9 +1023,6 @@ test.each(["empty", "completed"])(
         stream.resolve(send);
         disconnect.resolve(close);
       }
-    });
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts: [], nextCursor: null });
     });
     createChatRunFixtures(context).installRunChat({ chatEvents: events });
     const run = crypto.randomUUID();

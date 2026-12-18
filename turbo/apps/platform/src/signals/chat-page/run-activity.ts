@@ -3,7 +3,6 @@ import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -114,12 +113,10 @@ export function createRunActivity(
   events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
   {
     diagnostics,
-    resourceCatalog,
     visible$,
     syncVisibleRows$,
   }: {
     diagnostics: ReturnType<typeof createLiveDiagnostics>;
-    resourceCatalog: ArtifactCatalogViewSignals;
     visible$: State<boolean | null>;
     syncVisibleRows$: Command<void, []>;
   },
@@ -200,36 +197,12 @@ export function createRunActivity(
         return computer ? [computer] : [];
       });
     });
-    // The thread catalog has timestamps but no run id. Show only changes
-    // since the active prompt, never the whole catalog on a partial window.
-    const startedAt$ = computed((get) => {
-      const first = get(events.chatEvents$).find((event) => {
-        return event.runId === runId || event.id === runId;
-      });
-      return first ? Date.parse(first.createdAt) : null;
-    });
-    const files$ = computed(async (get) => {
-      const start = get(startedAt$);
-      if (start === null) {
-        return [];
-      }
-      const { artifacts } = await get(resourceCatalog.catalog$);
-      return artifacts.filter((artifact) => {
-        return (
-          artifact.kind !== "shared-thread" &&
-          Date.parse(artifact.updatedAt) >= start &&
-          (!saved ||
-            Date.parse(artifact.updatedAt) <= Date.parse(saved.completedAt))
-        );
-      });
-    });
     return {
       runId,
       historical: saved !== null,
       panel$,
       connectors$,
       devices$,
-      files$,
       frame$,
     };
   });

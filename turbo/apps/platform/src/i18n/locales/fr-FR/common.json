@@ -33,7 +33,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Mis à jour durant cette exécution",
       "computers": "Ordinateurs actifs",
       "connectors": "Connecteurs utilisés",
       "tasks": "Tâches",

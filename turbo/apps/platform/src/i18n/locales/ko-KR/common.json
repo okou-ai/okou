@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "이번 실행 중 업데이트됨",
       "computers": "접속 중인 컴퓨터",
       "connectors": "사용한 커넥터",
       "tasks": "작업",

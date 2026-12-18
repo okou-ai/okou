@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Diperbarui selama proses ini",
       "computers": "Komputer aktif",
       "connectors": "Konektor yang digunakan",
       "tasks": "Tugas",

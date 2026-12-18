@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Updated during this run",
       "computers": "Active computers",
       "connectors": "Connectors used",
       "tasks": "Tasks",

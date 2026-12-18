@@ -32,7 +32,6 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "本轮期间更新的产物",
       "computers": "正在访问的电脑",
       "connectors": "已用连接器",
       "tasks": "任务",
