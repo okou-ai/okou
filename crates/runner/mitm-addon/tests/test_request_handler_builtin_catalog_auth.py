@@ -400,12 +400,12 @@ async def test_builtin_static_headers_follow_catalog_across_mcp_requests_and_pro
         )
 
 
+@pytest.mark.parametrize("slug", ["gmail", "google-gmail-mcp"])
 async def test_tool_permission_checks_the_actual_message_on_every_request(
-    tmp_path, real_flow, mitm_ctx
+    tmp_path, real_flow, mitm_ctx, slug
 ):
     registry_path = tmp_path / "registry.json"
     cache_path = tmp_path / "catalog.json"
-    slug = "gmail"
     policy = {
         "allow": [],
         "deny": [],

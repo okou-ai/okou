@@ -117,7 +117,7 @@ def authorize(
         or set(params) - {"name", "arguments", "_meta", "inputResponses", "requestState"}
     ):
         raise InvalidMcpRequestError
-    if connector == "gmail":
+    if connector in ("gmail", "google-gmail-mcp"):
         _check_gmail_arguments(arguments)
     if "inputResponses" in params or "requestState" in params:
         if not confirmation or not isinstance(params.get("inputResponses"), dict):
