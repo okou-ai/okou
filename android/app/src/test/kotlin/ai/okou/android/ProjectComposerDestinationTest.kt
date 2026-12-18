@@ -156,7 +156,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         jsonResponse("""{"events":[$event],"hasMore":false}""")
     }
 
-    private fun holdCreatedReceipts(app: ProjectComposerRootApplication) {
+    private fun holdCreatedReceipts() {
         val fixture = app.fixture
         val sendGate = app.sendGate
         fixture.beforeInputStatusReturn = { sendGate.await() }
@@ -165,8 +165,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         }
     }
 
-    private fun editableText(node: SemanticsNodeInteraction) =
-        node.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+    private fun projectNameText() =
+        projectNameInput.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     private fun dismissLatestDialog() {
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
@@ -298,7 +298,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertDestination("Outside Projects")
 
         openNewProjectEditor()
-        assertEquals("", editableText(projectNameInput))
+        assertEquals("", projectNameText())
         text(lengthError).assertDoesNotExist()
         projectNameInput.performTextInput("Interviews")
         useThisName.performClick()
@@ -309,7 +309,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertDestination("Interviews")
 
         openNewProjectEditor()
-        assertEquals("Interviews", editableText(projectNameInput))
+        assertEquals("Interviews", projectNameText())
         projectNameInput.performTextReplacement("Interviews draft")
         compose.activityRule.scenario.recreate()
         projectNameInput.assertTextContains("Interviews draft")
@@ -317,7 +317,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         projectNameInput.assertDoesNotExist()
         assertDestination("Interviews")
         openNewProjectEditor()
-        assertEquals("Interviews", editableText(projectNameInput))
+        assertEquals("Interviews", projectNameText())
     }
 
     @Test
@@ -339,7 +339,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         newProject.assertDoesNotExist()
 
         openNewProjectEditor()
-        assertEquals("", editableText(projectNameInput))
+        assertEquals("", projectNameText())
     }
 
     @Test
@@ -624,7 +624,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     @Test
     fun aSystemShareWaitsForTheProjectFirstInputBeforeOpeningAFreshDraft() {
         val current = app
-        holdCreatedReceipts(current)
+        holdCreatedReceipts()
         startComposer { openProjectDraft("Research") }
         input.performTextInput("First message for the Project")
         send.assertIsEnabled().performClick()
@@ -648,7 +648,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     fun aFirstSendWithListReadbackAlreadyAvailableKeepsFocusAndSelection() {
         val current = app
         // List publication can proceed while every authoritative input receipt is held.
-        holdCreatedReceipts(current)
+        holdCreatedReceipts()
         current.fixture.chats.historyCatchUp = {
             jsonResponse("""{"events":{},"notFoundThreads":[]}""")
         }

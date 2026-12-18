@@ -479,11 +479,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun sendNewChat(
-        app: ComposerRootApplication,
         prompt: String,
         waitForInput: Boolean = true,
         checkEnabled: Boolean = true,
     ): PendingText {
+        val app = rootApp
         text("New chat").performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
@@ -1157,7 +1157,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         withLatches(create, list, history) {
             val prompt = "First message before the server responds"
-            val pending = sendNewChat(app, prompt, waitForInput = false)
+            val pending = sendNewChat(prompt, waitForInput = false)
             messageText(pending.eventId, prompt).shown()
             assertSending(pending.eventId)
             messageText(pending.eventId, "Sending…").gone()
@@ -1225,7 +1225,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         withLatches(create) {
             val prompt = "Keep the first send through recreation"
-            val pending = sendNewChat(app, prompt, waitForInput = false, checkEnabled = false)
+            val pending = sendNewChat(prompt, waitForInput = false, checkEnabled = false)
             compose.activityRule.scenario.recreate()
             awaitConversation {
                 compose.onAllNodesWithText(prompt).fetchSemanticsNodes().size == 1
@@ -1254,7 +1254,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             tag("chat_$CHAT_PERSONAL").shown()
             // The provisional conversation can start a list read before its first send completes.
             app.fixture.beforeListReturn = { if (it) oldList.await() }
-            val pending = sendNewChat(app, "An accepted first send", checkEnabled = false)
+            val pending = sendNewChat("An accepted first send", checkEnabled = false)
             app.sendGate.countDown()
             awaitDurable { it.entry(ComposerTarget()).createdThreadId == pending.threadId }
             closeActivityAndJournal(app, beforeStoreClose = { oldList.countDown() })
@@ -1313,7 +1313,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         withLatches(releaseList, app.sendGate) {
             val prompt = "Input with a delayed receipt"
-            val pending = sendNewChat(app, prompt)
+            val pending = sendNewChat(prompt)
             val chats = readySession().chats
             compose.waitUntil("first input is visible before list confirmation", 10_000) {
                 messageText(pending.eventId, prompt).isDisplayed()
@@ -1642,7 +1642,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.fixture.beforeListReturn = { if (it) releaseList.await() }
         withLatches(releaseList) {
             val prompt = "Already delivered to the run"
-            sendNewChat(app, prompt)
+            sendNewChat(prompt)
             val (eventId, sent) = app.fixture.inputs.entries.single()
             val threadId = sent.str("threadId")
             app.sendGate.countDown()

@@ -342,11 +342,7 @@ class ArtifactCatalogKeyedObservationTest {
         )
     }
 
-    private fun siteMetaRoute(
-        path: String,
-        sitesBySlug: Map<String, String>,
-        slugsById: Map<String, String>,
-    ): MockResponse? =
+    private fun siteMetaRoute(path: String, sitesBySlug: Map<String, String>): MockResponse? =
         when {
             path.startsWith("/api/host/sites/") && path.endsWith("/url") -> {
                 val slug = path.removePrefix("/api/host/sites/").removeSuffix("/url")
@@ -357,7 +353,7 @@ class ArtifactCatalogKeyedObservationTest {
             }
             path.startsWith("/api/artifacts/") && path.endsWith("/visibility") -> {
                 val id = path.removePrefix("/api/artifacts/").removeSuffix("/visibility")
-                val slug = checkNotNull(slugsById[id])
+                val slug = checkNotNull(sitesBySlug.entries.firstOrNull { it.value == id }?.key)
                 artifactJsonResponse(
                     """{"artifactId":"$id","kind":"hosted-site","visibility":"public","audienceRole":"viewer","ownerUrl":"https://$slug.okou.app/","shareUrl":"https://$slug.okou.app/","shortUrl":"https://$slug.okou.app/","organization":{"id":"org","name":"Launch team"}}""",
                 )
@@ -810,7 +806,6 @@ class ArtifactCatalogKeyedObservationTest {
         val previewReqs = CopyOnWriteArrayList<String>()
         val bySlug =
             mapOf("cached-a" to cachedId, "healthy-b" to healthyId, "direct-unavail" to directId)
-        val byId = bySlug.entries.associate { (slug, id) -> id to slug }
         withKeyedCatalog(
             routes = { _, path ->
                 when {
@@ -822,7 +817,7 @@ class ArtifactCatalogKeyedObservationTest {
                         previewReqs += path
                         MockResponse().setResponseCode(500)
                     }
-                    else -> siteMetaRoute(path, bySlug, byId)
+                    else -> siteMetaRoute(path, bySlug)
                 }
             },
         ) {
@@ -1182,12 +1177,7 @@ class ArtifactCatalogKeyedObservationTest {
                         coverReqs += path
                         MockResponse().setResponseCode(404)
                     }
-                    else ->
-                        siteMetaRoute(
-                            path,
-                            mapOf("secret-site" to siteId),
-                            mapOf(siteId to "secret-site"),
-                        )
+                    else -> siteMetaRoute(path, mapOf("secret-site" to siteId))
                 }
             },
         ) {

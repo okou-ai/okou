@@ -636,11 +636,9 @@ class DefaultModelSettingsTest {
     fun aDefinitiveRejectionImmediatelyRestoresTheConfirmedValue() =
         withDefaultModel { api, fixture ->
             val writes = AtomicInteger()
-            api.onCommand { req, prev ->
-                if (req.method == "PUT" && req.requestUrl?.encodedPath == PREF_PATH) {
-                    writes.incrementAndGet()
-                    jsonResponse("{}").setResponseCode(400)
-                } else prev(req)
+            api.failWrites(400) {
+                writes.incrementAndGet()
+                true
             }
             val store = temporary.modelStore(backgroundScope)
             val m = model(api, store) { assertEquals(400, (it as ApiFailure.Http).status) }

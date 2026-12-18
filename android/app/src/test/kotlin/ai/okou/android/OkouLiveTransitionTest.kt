@@ -1337,11 +1337,6 @@ internal class OkouLiveTransitionTest {
         compose.waitForIdle()
     }
 
-    private fun cancelBack() {
-        compose.runOnIdle { input.backCancelled() }
-        compose.waitForIdle()
-    }
-
     private fun commitBack() {
         compose.runOnIdle { input.backCompleted() }
         compose.waitForIdle()
@@ -1350,7 +1345,8 @@ internal class OkouLiveTransitionTest {
     private fun dragCancelThenCommit(onInactive: () -> Unit, afterCommit: () -> Unit) {
         drag()
         compose.runOnIdle(onInactive)
-        cancelBack()
+        compose.runOnIdle { input.backCancelled() }
+        compose.waitForIdle()
         compose.runOnIdle(onInactive)
         drag()
         compose.runOnIdle(onInactive)

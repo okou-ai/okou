@@ -58,7 +58,7 @@ class StructuredUserMessageTest {
     private fun fb(quote: String = "Quote", note: String = "", src: String? = null) =
         """{"type":"feedback","quote":${JsonPrimitive(quote)}${if (src != null) ""","source":$src""" else ""},"note":[$note]}"""
 
-    private fun pendingPreview(
+    private fun pendingText(
         prompt: String,
         id: String,
         sortId: String,
@@ -134,7 +134,7 @@ class StructuredUserMessageTest {
                 "v1-digest",
             )
         val parts = card.customMessage(listOf(textDraftPart(note)), emptyList())
-        val pending = pendingPreview(title, "event-1", "sort-1", wireMessage(parts))
+        val pending = pendingText(title, "event-1", "sort-1", wireMessage(parts))
         val optimistic = optimisticMessage(pending.preview(sending = true))
         val confirmed = message(event("""{"version":1,"parts":${JsonArray(parts)}}"""))
 
@@ -161,7 +161,7 @@ class StructuredUserMessageTest {
     @Test
     fun plainTextPendingPreviewSkipsStructuredSerializationOverhead() {
         val preview =
-            pendingPreview(
+            pendingText(
                     "Plain hello",
                     "plain-1",
                     "sort-plain",
@@ -712,7 +712,7 @@ class StructuredUserMessageTest {
     @Test
     fun metadataOnlyStructuredPendingPreviewFallsBackToPromptText() {
         val preview =
-            pendingPreview(
+            pendingText(
                     "Preset card title",
                     "meta-1",
                     "sort-meta",

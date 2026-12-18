@@ -105,7 +105,6 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         model: ChatComposerModel,
         target: ComposerTarget = existing,
         editor: JournalEditor = JournalEditor(TextFieldState()),
-        draftKey: String = model.uiState.value.draftKey(target),
         speech: VoiceService = Speech(),
         playback: VoicePlayback? = null,
         record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
@@ -113,7 +112,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
     ) =
         VoiceInput(
             ComposerTextController(editor, model, target),
-            draftKey,
+            model.uiState.value.draftKey(target),
             speech,
             playback,
             record = record,
@@ -833,7 +832,6 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     model,
                     home,
                     editor,
-                    draftKey = pending.draftKey(home),
                     speech =
                         Speech(
                             transcript = {
