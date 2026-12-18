@@ -795,4 +795,31 @@ describe("Runner Home backups", () => {
       expect(restored.body).toMatchObject({ metadata: { sourceRunId: runId } });
     },
   );
+
+  it("completes Thread deletion and settles background cleanup when R2 purge reports an error", async () => {
+    const orgId = requireOrgId(entitled.actor);
+    const created = await chat.chat.createThread(entitled.actor, {
+      title: "Delete despite R2 error",
+    });
+    const expectedKey = `home-backups/${orgId}/${entitled.actor.userId}/${created.id}.tar.zst`;
+    const deleteBodies: string[] = [];
+    context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+    server.use(
+      http.post(`${r2UserStoragesOrigin()}/`, async ({ request }) => {
+        if (!new URL(request.url).searchParams.has("delete")) {
+          return;
+        }
+        const body = await request.text();
+        deleteBodies.push(body);
+        return HttpResponse.xml(
+          `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Error><Key>${expectedKey}</Key><Code>InternalError</Code><Message>R2 unavailable</Message></Error></DeleteResult>`,
+        );
+      }),
+    );
+
+    await chat.chat.deleteThread(entitled.actor, created.id);
+    await flushWaitUntilForTest();
+    expect(deleteBodies).toHaveLength(1);
+    expect(deleteBodies[0]).toContain(expectedKey);
+  });
 });

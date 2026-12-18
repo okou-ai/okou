@@ -23,7 +23,7 @@ import { cleanupBrowserScreenshots$ } from "../services/browser-screenshot-clean
 import { deleteThreadHomeBackup$ } from "../services/home-backup.service";
 import { dispatchCancelSideEffects$ } from "../services/run-cancel.service";
 import { publishBrowserInvalidationsForRuns } from "../services/remote-runtime-wakeup.service";
-import { settle, tapError } from "../utils";
+import { settle, settleIncludingAbort, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
 const L = logger("ChatThreadDelete");
@@ -55,15 +55,17 @@ const deleteAndCleanUp$ = command(
     // Once deletion commits, a retry will see 404. Register the purge before
     // any independent cleanup can fail or block on a provider.
     waitUntil(
-      tapError(
-        set(deleteThreadHomeBackup$, args, AbortSignal.timeout(30_000)),
-        (error) => {
+      (async () => {
+        const purged = await settleIncludingAbort(
+          set(deleteThreadHomeBackup$, args, AbortSignal.timeout(30_000)),
+        );
+        if (!purged.ok) {
           L.error("Home backup purge failed", {
             threadId: args.threadId,
-            error,
+            error: purged.error,
           });
-        },
-      ),
+        }
+      })(),
     );
 
     // Drafts have no foreign key. Surface a draft failure only after the
