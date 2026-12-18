@@ -80,15 +80,15 @@ class CanonicalAndroidPushServiceTest {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(204))
         server.start()
+        val auth = FakePushAuthentication().apply { sessionTokenAction = { _, _ -> "tok-1" } }
+        val service =
+            CanonicalAndroidPushService(
+                apiOrigin = server.url("/").toString().trimEnd('/'),
+                authentication = auth,
+                appVersion = TEST_PUSH_APP_VERSION,
+                allowLoopbackCleartext = true,
+            )
         try {
-            val auth = FakePushAuthentication().apply { sessionTokenAction = { _, _ -> "tok-1" } }
-            val service =
-                CanonicalAndroidPushService(
-                    apiOrigin = server.url("/").toString().trimEnd('/'),
-                    authentication = auth,
-                    appVersion = TEST_PUSH_APP_VERSION,
-                    allowLoopbackCleartext = true,
-                )
             val session = NativeSession("user-a", "session-a", "org-a", active = true)
             service.unregister(
                 session,
@@ -115,6 +115,7 @@ class CanonicalAndroidPushServiceTest {
             assertTrue(error is IllegalStateException)
             assertEquals(1, server.requestCount)
         } finally {
+            service.close()
             server.shutdown()
         }
     }

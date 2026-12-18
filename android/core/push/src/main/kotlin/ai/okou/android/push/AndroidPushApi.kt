@@ -87,9 +87,9 @@ class CanonicalAndroidPushService(
     private val lock = Any()
     private var closed = false
     private var transport: ApiTransport? = null
-    private var service: PushApi? = null
+    private var service: ApiTransport.Service<PushApi>? = null
 
-    private fun requireClient(): Pair<ApiTransport, PushApi> =
+    private fun requireClient(): Pair<ApiTransport, ApiTransport.Service<PushApi>> =
         synchronized(lock) {
             check(!closed) { "API owner has closed" }
             val activeTransport =
