@@ -1066,20 +1066,35 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_REGISTRY = buildRuntimeProviderRegistry(
   CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES,
 );
 
+function freezeCapability<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    Object.freeze(value);
+    for (const entry of Object.values(value)) {
+      freezeCapability(entry);
+    }
+  }
+  return value;
+}
+
+const CONNECTOR_AUTH_PROVIDER_REGISTRATION_CAPABILITIES: readonly ConnectorAuthProviderRegistrationCapability[] =
+  freezeCapability(
+    CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES.map((registration) => {
+      return structuredClone(
+        getRuntimeAuthProviderRegistration(
+          registration.connectorSlug,
+          registration.authMethodId,
+        ).capability,
+      );
+    }).sort((left, right) => {
+      return (
+        compareCapabilityStrings(left.connectorSlug, right.connectorSlug) ||
+        compareCapabilityStrings(left.authMethodId, right.authMethodId)
+      );
+    }),
+  );
+
 export function getConnectorAuthProviderRegistrationCapabilities(): readonly ConnectorAuthProviderRegistrationCapability[] {
-  return CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES.map((registration) => {
-    return structuredClone(
-      getRuntimeAuthProviderRegistration(
-        registration.connectorSlug,
-        registration.authMethodId,
-      ).capability,
-    );
-  }).sort((left, right) => {
-    return (
-      compareCapabilityStrings(left.connectorSlug, right.connectorSlug) ||
-      compareCapabilityStrings(left.authMethodId, right.authMethodId)
-    );
-  });
+  return CONNECTOR_AUTH_PROVIDER_REGISTRATION_CAPABILITIES;
 }
 
 interface RuntimeAuthCodeAuthorizeArgs {

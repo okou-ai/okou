@@ -155,7 +155,6 @@ export function honoSignalHandler(
     streamJsonResponse,
   }: HonoSignalHandlerOptions,
 ): Handler {
-  const warmup = runCatalogWarmup();
   return async (context) => {
     const apiStartTime = now();
     const store = createStore();
@@ -176,6 +175,7 @@ export function honoSignalHandler(
       : store.get(handler$));
 
     const finish = (response: Response) => {
+      const warmup = runCatalogWarmup();
       if (warmup.pending && response.ok && !currentRequestRuntime()) {
         warmup.pending = false;
         waitUntil(store.set(warmRunCatalogAfterResponse$));

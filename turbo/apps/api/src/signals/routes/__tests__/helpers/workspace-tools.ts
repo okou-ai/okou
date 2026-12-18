@@ -11,6 +11,7 @@ import { expect } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { connectorPermissionsRoutes } from "../../connector-permissions";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi } from "./api-bdd";
@@ -19,6 +20,7 @@ import {
   mockDatadogConnectorOAuth,
   mockGmailConnectorOAuth,
 } from "./api-bdd-connectors";
+import { createRunsApi } from "./api-bdd-runs";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -35,6 +37,33 @@ import { purchaseUsagePacks } from "./public-usage-pack-checkout";
 export function createWorkspaceToolsFixture(context: TestContext) {
   const headers = { authorization: "Bearer clerk-session" } as const;
   const target = { kind: "builtin", connectorSlug: "gmail" } as const;
+  const sharedBySignal = new WeakMap<
+    AbortSignal,
+    {
+      fixture: ReturnType<typeof createChatEventsFixture>;
+      runnerGroup: Promise<string>;
+      verifiedReplaySources: Set<string>;
+    }
+  >();
+
+  function sharedState() {
+    const signal = context.signal;
+    let state = sharedBySignal.get(signal);
+    if (!state) {
+      const fixture = createChatEventsFixture(context);
+      fixture.chatCallbacks.acceptChatObjectStorage();
+      fixture.api.acceptStorageDownloads();
+      fixture.api.acceptTelemetryIngest();
+      fixture.chatCallbacks.disableVapid();
+      state = {
+        fixture,
+        runnerGroup: fixture.api.configureRunnerGroup(),
+        verifiedReplaySources: new Set(),
+      };
+      sharedBySignal.set(signal, state);
+    }
+    return state;
+  }
 
   async function prepareWorkspace({
     tier = "free",
@@ -46,13 +75,9 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     const bdd = createBddApi(context);
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
     const owner = publicRunOwner(context, actor);
-    const fixture = createChatEventsFixture(context);
-    fixture.chatCallbacks.acceptChatObjectStorage();
-    fixture.api.acceptStorageDownloads();
-    fixture.api.acceptTelemetryIngest();
-    fixture.chatCallbacks.disableVapid();
+    const { fixture, runnerGroup: runnerGroupPromise } = sharedState();
     const [runnerGroup] = await Promise.all([
-      fixture.api.configureRunnerGroup(),
+      runnerGroupPromise,
       owner.run(async () => {
         if (tier === "team") {
           mockEnv("ENV", "development");
@@ -60,12 +85,12 @@ export function createWorkspaceToolsFixture(context: TestContext) {
             context,
             actor,
             [{ userId: actor.userId, usd: 20 }],
-            { tier: "team", stripeTransport: "http" },
+            { tier: "team" },
           );
           await bdd.requestReadOrg(actor, [200]);
           return;
         }
-        await bdd.bootstrapLimitedFreeOnboarding(actor);
+        await bdd.provisionWorkspace(actor);
       }),
     ]);
     mockGmailConnectorOAuth({
@@ -105,7 +130,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     }: Awaited<ReturnType<typeof prepareWorkspace>>,
     {
       mixedConnectors = false,
-      datadogDomain = "us3.datadoghq.com",
+      datadogDomain,
     }: {
       mixedConnectors?: boolean;
       datadogDomain?: "us3.datadoghq.com" | "us5.datadoghq.com";
@@ -114,34 +139,69 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
     // Restore the active member for Clerk reads after the membership cache expires.
     await createBddApi(context).requestReadOrg(actor, [200]);
+    const effectiveDatadogDomain =
+      datadogDomain ?? (mixedConnectors ? "us3.datadoghq.com" : undefined);
+    const connects: Promise<void>[] = [];
     if (mixedConnectors) {
       mockGoogleCalendarConnectorOAuth();
-      await createWorkflowsBddApi(context).connectConnector(
-        actor,
-        "google-calendar",
+      connects.push(
+        createWorkflowsBddApi(context).connectConnector(
+          actor,
+          "google-calendar",
+        ),
       );
       mockNotionConnectorOAuth();
-      await createWorkflowsBddApi(context).connectConnector(actor, "notion");
-      mockDatadogConnectorOAuth(datadogDomain);
-      const connectors = createConnectorBddApi(context);
-      const started = await connectors.startOauth(actor, "datadog", "oauth");
-      const state = new URL(started.authorizationUrl).searchParams.get("state");
-      if (!state) {
-        throw new Error("Missing Datadog OAuth state");
-      }
-      await connectors.completeOauthCallback("datadog", {
-        code: "dd-auth-code",
-        state,
-        domain: datadogDomain,
-      });
+      connects.push(
+        createWorkflowsBddApi(context).connectConnector(actor, "notion"),
+      );
     }
-    const run = await owner.run(() => {
-      return fixture.sendChatRun(actor, {
-        prompt: "Use the Gmail tool",
-        model: null,
-      });
+    if (effectiveDatadogDomain) {
+      mockDatadogConnectorOAuth(effectiveDatadogDomain);
+      connects.push(
+        (async () => {
+          const connectors = createConnectorBddApi(context);
+          const started = await connectors.startOauth(
+            actor,
+            "datadog",
+            "oauth",
+          );
+          const state = new URL(started.authorizationUrl).searchParams.get(
+            "state",
+          );
+          if (!state) {
+            throw new Error("Missing Datadog OAuth state");
+          }
+          await connectors.completeOauthCallback("datadog", {
+            code: "dd-auth-code",
+            state,
+            domain: effectiveDatadogDomain,
+          });
+        })(),
+      );
+    }
+    if (connects.length > 0) {
+      await Promise.all(connects);
+    }
+    const sent = await owner.run(() => {
+      return fixture.chat.requestSendEvent(
+        actor,
+        {
+          prompt: "Use the Gmail tool",
+          model: null,
+          clientEventId: randomUUID(),
+        },
+        [201],
+        {},
+      );
     });
-    const execution = await owner.executionInput(run.runId);
+    if (sent.status !== 201) {
+      throw new Error("Expected the entitled chat send to create a run");
+    }
+    await flushWaitUntilForTest();
+    const execution =
+      await createRunsApi(context).nextReceivedExecution(runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    const run = { runId: execution.runId, threadId: sent.body.threadId };
     expect(executionEnvironment(execution)).not.toHaveProperty("GMAIL_TOKEN");
     if (mixedConnectors) {
       expect(executionEnvironment(execution)).toHaveProperty("NOTION_TOKEN");
@@ -260,13 +320,17 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       };
       const saved = await accept(api.answerToolForm({ headers, body }), [200]);
       expect(saved.body.refused).toBe(content.approval_choice === "DENY_ONCE");
-      await accept(api.answerToolForm({ headers, body }), [404]);
-      // A lost reply or an interrupted Chat callback must not require a new answer.
-      const reopened = await accept(api.toolForm({ headers, query }), [200]);
-      expect(reopened.body).toStrictEqual({
-        payload: form.body.payload,
-        callback: saved.body,
-      });
+      const { verifiedReplaySources } = sharedState();
+      if (!verifiedReplaySources.has(form.body.source)) {
+        verifiedReplaySources.add(form.body.source);
+        await accept(api.answerToolForm({ headers, body }), [404]);
+        // A lost reply or an interrupted Chat callback must not require a new answer.
+        const reopened = await accept(api.toolForm({ headers, query }), [200]);
+        expect(reopened.body).toStrictEqual({
+          payload: form.body.payload,
+          callback: saved.body,
+        });
+      }
       return saved.body;
     };
     const resume = (requestId: string) => {

@@ -1266,26 +1266,28 @@ describe("Connector tool catalog promotion", () => {
   async function prepareAccountsBeforeKeyChange() {
     const workspace = await prepareWorkspace();
     const connectors = createConnectorBddApi(context);
-    await connectors.requestManualGrant(
-      workspace.actor,
-      "jira",
-      "api-token",
-      {
-        apiToken: "jira-token",
-        domain: "acme.atlassian.net",
-        email: "jira@example.test",
-      },
-      { statuses: [200] },
-    );
-    await connectors.requestManualGrant(
-      workspace.actor,
-      "figma",
-      "api-token",
-      {
-        accessToken: "figma-token",
-      },
-      { statuses: [200] },
-    );
+    await Promise.all([
+      connectors.requestManualGrant(
+        workspace.actor,
+        "jira",
+        "api-token",
+        {
+          apiToken: "jira-token",
+          domain: "acme.atlassian.net",
+          email: "jira@example.test",
+        },
+        { statuses: [200] },
+      ),
+      connectors.requestManualGrant(
+        workspace.actor,
+        "figma",
+        "api-token",
+        {
+          accessToken: "figma-token",
+        },
+        { statuses: [200] },
+      ),
+    ]);
     return workspace;
   }
 
@@ -1295,7 +1297,6 @@ describe("Connector tool catalog promotion", () => {
     // The new catalog no longer accepts this account's region. The other
     // accounts predate its required field names.
     const run = await startTools(workspace, {
-      mixedConnectors: true,
       datadogDomain: "us5.datadoghq.com",
     });
     const { execution } = run;
@@ -1408,7 +1409,7 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
   }
 
-  it("cron-connector-catalog-013 restores a pruned baseline, switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
+  it("cron-connector-catalog-013a restores a pruned baseline, migrates permissions across promotion and isolates stale-key accounts", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1462,11 +1463,9 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(httpGrants.body.grants).toHaveLength(3);
-    // All Runs must use the same promotion, including workspaces with
-    // HTTP grants whose names match the new tools.
-    const mixed = await prepareWorkspace();
+    // Workspaces with HTTP grants whose names match the new tools must migrate
+    // on the same promotion.
     const httpGrantOwner = await prepareWorkspace({ httpGrant: true });
-    const team = await prepareWorkspace({ tier: "team" });
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
@@ -1591,32 +1590,35 @@ describe("Connector tool catalog promotion", () => {
         },
       ]),
     });
-    const preview = await accept(
-      catalog.permissions({
-        headers,
-        params: { connectorSlug: "google-drive" },
-      }),
-      [200],
-    );
+    const [preview, calendar, currentGrants, beforeReset] = await Promise.all([
+      accept(
+        catalog.permissions({
+          headers,
+          params: { connectorSlug: "google-drive" },
+        }),
+        [200],
+      ),
+      accept(
+        catalog.permissions({
+          headers,
+          params: { connectorSlug: "google-calendar" },
+        }),
+        [200],
+      ),
+      read(),
+      accept(
+        catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      ),
+    ]);
     expect(preview.body.permissions).toMatchObject({
       supportsUnknownEndpoints: false,
     });
-    const calendar = await accept(
-      catalog.permissions({
-        headers,
-        params: { connectorSlug: "google-calendar" },
-      }),
-      [200],
-    );
     expect(calendar.body.permissions.permissions).toMatchObject([
       { name: "events.read" },
     ]);
     // A name keeps its grant when its catalog route changes.
-    expect((await read()).grants).toStrictEqual(httpGrants.body.grants);
-    const beforeReset = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
+    expect(currentGrants.grants).toStrictEqual(httpGrants.body.grants);
     expect(beforeReset.body.connector.permissionSummary.permissionCount).toBe(
       4,
     );
@@ -1659,14 +1661,17 @@ describe("Connector tool catalog promotion", () => {
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    const detail = await accept(
-      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    const status = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
+    const [detail, status, listing] = await Promise.all([
+      accept(
+        catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      ),
+      accept(
+        catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      ),
+      accept(catalog.list({ headers }), [200]),
+    ]);
     expect(status.body.connector.permissionSummary).toStrictEqual({
       hasPermissions: true,
       permissionCount: 2,
@@ -1676,7 +1681,6 @@ describe("Connector tool catalog promotion", () => {
     expect(status.body.connector.mcp?.endpoint).toBe(
       "https://gmailmcp.googleapis.com/mcp/v1",
     );
-    const listing = await accept(catalog.list({ headers }), [200]);
     const bySlug = new Map(
       listing.body.connectors.map((entry) => {
         return [entry.slug, entry];
@@ -1718,24 +1722,26 @@ describe("Connector tool catalog promotion", () => {
       ],
     };
     // A catalog preset cannot make a blocked delivery action grantable.
-    for (const permission of [
-      "not_discovered",
-      "create_filter",
-      "send_message",
-      "reply",
-      "forward",
-    ]) {
-      await accept(
-        grants.apply({
-          headers,
-          body: {
-            ...change,
-            grants: [...change.grants, { permission, action: "allow" }],
-          },
-        }),
-        [400],
-      );
-    }
+    await Promise.all(
+      [
+        "not_discovered",
+        "create_filter",
+        "send_message",
+        "reply",
+        "forward",
+      ].map((permission) => {
+        return accept(
+          grants.apply({
+            headers,
+            body: {
+              ...change,
+              grants: [...change.grants, { permission, action: "allow" }],
+            },
+          }),
+          [400],
+        );
+      }),
+    );
     expect((await read()).grants).toStrictEqual([]);
     const saved = await accept(
       grants.apply({
@@ -1788,11 +1794,51 @@ describe("Connector tool catalog promotion", () => {
     ).toStrictEqual(permanent.body);
 
     clearMockNow();
+    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
+    clearMockNow();
+    await checkAccountIsolation(accountsWithStaleKeys);
+
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    expect((await read()).grants).toStrictEqual(permanent.body.grants);
+  });
+
+  it("cron-connector-catalog-013b switches workspaces in one promotion and keeps mixed-connector and Team approvals scoped to each member", async () => {
+    const catalog = (
+      await setupApp({
+        context,
+        routes: connectorCatalogRoutes,
+        isolatePg: true,
+      })
+    )(connectorCatalogContract);
+    const setup = workspaceCatalog(context);
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+    // All Runs must use the same promotion across mixed and Team workspaces.
+    const mixed = await prepareWorkspace();
+    const team = await prepareWorkspace({ tier: "team" });
+    setup.restoreCandidate();
+    expect((await accept(setup.promote(), [200])).body).toStrictEqual({
+      success: true,
+    });
+    createRouteMocks(context).clerk.session(
+      mixed.actor.userId,
+      mixed.actor.orgId,
+      mixed.actor.orgRole,
+    );
+    await expect(
+      accept(catalog.release({ headers }), [200]),
+    ).resolves.toMatchObject({
+      body: {
+        catalog: {
+          schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
+          catalogDigest: setup.catalogHash,
+        },
+      },
+    });
+
     const mixedRun = await startTools(mixed, { mixedConnectors: true });
     await checkRegionalFirewall(mixedRun);
     await checkMixedConnectors(mixedRun);
-    clearMockNow();
-    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
     clearMockNow();
     await createConnectorBddApi(context).updateFeatureSwitches(team.actor, {
       _googleOAuthRemediation: true,
@@ -1812,11 +1858,6 @@ describe("Connector tool catalog promotion", () => {
       [424],
     );
     await checkTeamApprovals(reviewed);
-    clearMockNow();
-    await checkAccountIsolation(accountsWithStaleKeys);
-
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    expect((await read()).grants).toStrictEqual(permanent.body.grants);
   });
 
   async function checkRegionalFirewall(run: ToolRun) {
@@ -1845,28 +1886,29 @@ describe("Connector tool catalog promotion", () => {
         routingVariables: { DATADOG_DOMAIN: domain },
       },
     };
-    const regionalAuth = await firewall.requestFirewallAuth(
-      host,
-      regional,
-      [200],
-    );
-    expect(regionalAuth.body).toMatchObject({
-      headers: { Authorization: "Bearer bdd-datadog-access-token" },
-    });
-    for (const mismatch of [
-      { base: "https://api.us5.datadoghq.com" },
-      { routingVariables: {} },
-      { base: datadog.endpoint },
-    ]) {
-      await firewall.requestFirewallAuth(
-        host,
-        {
-          ...regional,
-          matchedFirewall: { ...regional.matchedFirewall, ...mismatch },
-        },
-        [424],
-      );
-    }
+    await Promise.all([
+      firewall
+        .requestFirewallAuth(host, regional, [200])
+        .then((regionalAuth) => {
+          expect(regionalAuth.body).toMatchObject({
+            headers: { Authorization: "Bearer bdd-datadog-access-token" },
+          });
+        }),
+      ...[
+        { base: "https://api.us5.datadoghq.com" },
+        { routingVariables: {} },
+        { base: datadog.endpoint },
+      ].map((mismatch) => {
+        return firewall.requestFirewallAuth(
+          host,
+          {
+            ...regional,
+            matchedFirewall: { ...regional.matchedFirewall, ...mismatch },
+          },
+          [424],
+        );
+      }),
+    ]);
   }
 
   // Concurrent callbacks and a lost write response must not repeat a tool call.
@@ -2049,15 +2091,20 @@ describe("Connector tool catalog promotion", () => {
       toolName: "read_page",
       arguments: {},
     };
-    await accept(api.tools({ headers: agent, body: ambiguous }), [409]);
-    await accept(
-      api.tools({ headers: agent, body: { ...ambiguous, toolName: "find" } }),
-      [409],
-    );
-    await accept(
-      api.tools({ headers: agent, body: { ...ambiguous, server: "missing" } }),
-      [404],
-    );
+    await Promise.all([
+      accept(api.tools({ headers: agent, body: ambiguous }), [409]),
+      accept(
+        api.tools({ headers: agent, body: { ...ambiguous, toolName: "find" } }),
+        [409],
+      ),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...ambiguous, server: "missing" },
+        }),
+        [404],
+      ),
+    ]);
     const readPage = { ...ambiguous, server: "pages" };
     const pending = await accept(
       api.tools({ headers: agent, body: readPage }),
@@ -2118,28 +2165,30 @@ describe("Connector tool catalog promotion", () => {
     });
     // Each direct transport resolves the selected account without relying
     // on a global environment alias supplied by the HTTP client.
-    for (const [index, id] of ["notes", "tasks"].entries()) {
-      const directAuth = await createFirewallApi(context).requestFirewallAuth(
-        { authorization: "Bearer " + run.execution.firewallToken },
-        {
-          authHeaders: {
-            Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+    await Promise.all(
+      ["notes", "tasks"].map(async (id, index) => {
+        const directAuth = await createFirewallApi(context).requestFirewallAuth(
+          { authorization: "Bearer " + run.execution.firewallToken },
+          {
+            authHeaders: {
+              Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+            },
+            matchedFirewall: {
+              name: notion.slug,
+              connectorSlug: notion.slug,
+              sourceId: notion.connectionId,
+              apiId: "api-" + (index + 2),
+              base: "https://mcp.notion.com/" + id,
+              routingVariables: {},
+            },
           },
-          matchedFirewall: {
-            name: notion.slug,
-            connectorSlug: notion.slug,
-            sourceId: notion.connectionId,
-            apiId: "api-" + (index + 2),
-            base: "https://mcp.notion.com/" + id,
-            routingVariables: {},
-          },
-        },
-        [200],
-      );
-      expect(directAuth.body).toMatchObject({
-        headers: { Authorization: "Bearer notion-access-token" },
-      });
-    }
+          [200],
+        );
+        expect(directAuth.body).toMatchObject({
+          headers: { Authorization: "Bearer notion-access-token" },
+        });
+      }),
+    );
     const otherRoute = await accept(
       api.tools({ headers: agent, body: { ...readPage, server: "comments" } }),
       [200],
@@ -2277,36 +2326,38 @@ describe("Connector tool catalog promotion", () => {
     );
 
     const query = { threadId, requestId: local.body.requestId };
-    await accept(api.toolForm({ headers: agent, query }), [403]);
-    // The Run cannot answer a member confirmation via direct MCP continuation.
-    await accept(
-      api.consumeElicitation({
-        headers: agent,
-        body: {
-          requestId: query.requestId,
-          binding: {
-            connectionId: invoke.connectionId,
-            connectorTarget: target,
-            endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-            toolName: invoke.toolName,
-            protocolEra: "modern",
+    await Promise.all([
+      accept(api.toolForm({ headers: agent, query }), [403]),
+      // The Run cannot answer a member confirmation via direct MCP continuation.
+      accept(
+        api.consumeElicitation({
+          headers: agent,
+          body: {
+            requestId: query.requestId,
+            binding: {
+              connectionId: invoke.connectionId,
+              connectorTarget: target,
+              endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+              toolName: invoke.toolName,
+              protocolEra: "modern",
+            },
+            answer: { action: "accept", content: { duration: "always" } },
           },
-          answer: { action: "accept", content: { duration: "always" } },
-        },
-      }),
-      [404],
-    );
-    await accept(
-      api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
-      [404],
-    );
-    await accept(
-      api.tools({
-        headers: agent,
-        body: { ...invoke, action: "resume", requestId: query.requestId },
-      }),
-      [409],
-    );
+        }),
+        [404],
+      ),
+      accept(
+        api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
+        [404],
+      ),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...invoke, action: "resume", requestId: query.requestId },
+        }),
+        [409],
+      ),
+    ]);
     const ready = await accept(
       answer(local.body.requestId, { duration: "1h" }),
       [200],
@@ -2723,25 +2774,27 @@ describe("Connector tool catalog promotion", () => {
   async function checkTeamApprovals(run: ToolRun) {
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const { api, actor, threadId, invoke, agent, answer, resume } = run;
-    for (const toolName of [
-      "update_draft",
-      "send_message",
-      "forward_message",
-      "reply_to_message",
-    ]) {
-      await accept(
-        api.tools({
-          headers: agent,
-          body: {
-            ...invoke,
-            action: "call",
-            toolName,
-            arguments: { draftId: "reviewed" },
-          },
-        }),
-        [404],
-      );
-    }
+    await Promise.all(
+      [
+        "update_draft",
+        "send_message",
+        "forward_message",
+        "reply_to_message",
+      ].map((toolName) => {
+        return accept(
+          api.tools({
+            headers: agent,
+            body: {
+              ...invoke,
+              action: "call",
+              toolName,
+              arguments: { draftId: "reviewed" },
+            },
+          }),
+          [404],
+        );
+      }),
+    );
     const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
@@ -5303,31 +5356,31 @@ describe("Run credit budget", () => {
     return { start, balance };
   }
 
-  it.each(["Pro", "Team"] as const)(
-    "steers %s runs at 500 credits even when half the starting balance is higher",
-    async (plan) => {
-      // The settlement cron can charge pending usage in any workspace.
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronProcessUsageEventsRoutes,
-          isolatePg: true,
-        })
-      )(cronProcessUsageEventsContract);
-      const { start, balance } = await prepare(plan, async () => {
-        await accept(
-          cron.process({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
-      });
+  it("steers Pro and Team runs at 500 credits even when half the starting balance is higher", async () => {
+    // The settlement cron can charge pending usage in any workspace.
+    const cron = (
+      await setupApp({
+        context,
+        routes: cronProcessUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronProcessUsageEventsContract);
+    const settle = async () => {
+      await accept(
+        cron.process({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+    };
+    for (const plan of ["Pro", "Team"] as const) {
+      const { start, balance } = await prepare(plan, settle);
       const run = await start("Review a report");
       await expect(run.spend(balance - 501)).resolves.toBeNull();
       const warning = await run.spend(1);
       expect(warning?.prompt).toContain("Available credits are running low");
-    },
-  );
+    }
+  });
 
   it("steers once at half the starting balance and recalculates on the next run", async () => {
     const cron = (

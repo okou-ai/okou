@@ -91,6 +91,7 @@ const toolFormSchema = discriminatedUnion("kind", [
 ]);
 type ToolForm = Infer<typeof toolFormSchema>;
 
+const idRowSchema = object({ id: uuid() });
 const formTooLarge = badRequestMessage(
   "MCP confirmation state exceeds the 256 KiB limit",
 );
@@ -357,10 +358,7 @@ export const answerToolForm$ = command(
           encryptedInvocation,
         },
       );
-      const [saved] = parseRawRows(
-        object({ id: uuid() }),
-        await db.execute(mutation),
-      );
+      const [saved] = parseRawRows(idRowSchema, await db.execute(mutation));
       signal.throwIfAborted();
       if (!saved) {
         return conflict(

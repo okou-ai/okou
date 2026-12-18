@@ -258,6 +258,8 @@ const builtinPermissionRules$ = command(
   },
 );
 
+const idRowSchema = object({ id: uuid() });
+
 export const applyConnectorPermissions$ = command(
   async (
     { set },
@@ -293,7 +295,7 @@ export const applyConnectorPermissions$ = command(
       }
     }
     const rows = parseRawRows(
-      object({ id: uuid() }),
+      idRowSchema,
       await db.execute(
         connectorPermissionMutationSql(
           owner,
