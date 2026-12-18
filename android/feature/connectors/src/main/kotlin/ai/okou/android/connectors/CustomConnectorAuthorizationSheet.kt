@@ -9,27 +9,75 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Base64
+
+private val basicAuthSecretTemplateRegex =
+    Regex("""^Basic\s+\{\{\s*secrets\.([a-z][a-z0-9_]*)\s*\}\}$""", RegexOption.IGNORE_CASE)
+
+internal fun basicAuthSecretKeys(connector: CustomConnectorDefinition): Set<String> = buildSet {
+    for (injection in connector.headerInjections) {
+        val match = basicAuthSecretTemplateRegex.matchEntire(injection.valueTemplate.trim())
+        val key = match?.groupValues?.getOrNull(1)
+        if (key != null) add(key)
+    }
+}
+
+internal fun encodeBasicAuthCredentials(username: String, password: String): String? {
+    if (username.contains(':') || (username.isEmpty() && password.isEmpty())) return null
+    return Base64.getEncoder().encodeToString("$username:$password".toByteArray(Charsets.UTF_8))
+}
+
+private class BasicAuthDraftState(
+    val username: TextFieldState = TextFieldState(),
+    val password: TextFieldState = TextFieldState(),
+) {
+    var expanded by mutableStateOf(false)
+    var lastEncoded: String? = null
+
+    fun clear() {
+        username.edit { replace(0, length, "") }
+        password.edit { replace(0, length, "") }
+        lastEncoded = null
+    }
+}
 
 @Composable
 fun CustomConnectorAuthorizationHost(
@@ -58,7 +106,12 @@ fun CustomConnectorAuthorizationSheet(
     val connector = state.connector
     val isReconnect = state.connectionId != null
     val actionLabel =
-        if (isReconnect) R.string.connector_reauthorize else R.string.connector_connect
+        when {
+            isReconnect && state.proactiveReconnect -> R.string.connector_reconnect
+            isReconnect -> R.string.connector_reauthorize
+            state.addingAccount -> R.string.connector_add
+            else -> R.string.connector_connect
+        }
     val title =
         stringResource(
             R.string.connector_authorization,
@@ -68,9 +121,11 @@ fun CustomConnectorAuthorizationSheet(
     val isOAuth =
         connector.authMode == CustomConnectorAuthMode.OAuth ||
             connector.authMode == CustomConnectorAuthMode.Automatic
+    val basicAuthKeys =
+        remember(connector.id, connector.headerInjections) { basicAuthSecretKeys(connector) }
     val hasSecretField =
         !isOAuth && connector.fields.any { it.kind == CustomConnectorFieldKind.Secret }
-    val idle = !state.busy
+    val idle = !state.busy && state.authorizedConnectionId == null
     val canDismiss = state.canDismissConversationPanel
     val step = state.step
     val browserOpened = state.browserOpened
@@ -85,11 +140,59 @@ fun CustomConnectorAuthorizationSheet(
                 fieldKeys.associateWith { TextFieldState() }
             }
         } else emptyMap()
-    DisposableEffect(fieldStates) {
+    val basicAuthDrafts =
+        if (!isOAuth && basicAuthKeys.isNotEmpty()) {
+            remember(connector.id, state.connectionId, fieldKeys, basicAuthKeys) {
+                connector.fields
+                    .filter {
+                        it.kind == CustomConnectorFieldKind.Secret && it.key in basicAuthKeys
+                    }
+                    .associate { it.key to BasicAuthDraftState() }
+            }
+        } else emptyMap()
+    DisposableEffect(fieldStates, basicAuthDrafts) {
         onDispose {
             for (fieldState in fieldStates.values) {
                 fieldState.edit { replace(0, length, "") }
             }
+            for (draft in basicAuthDrafts.values) {
+                draft.clear()
+            }
+        }
+    }
+    for ((fieldKey, draft) in basicAuthDrafts) {
+        val secretState = fieldStates[fieldKey] ?: continue
+        LaunchedEffect(secretState, draft) {
+            snapshotFlow { draft.username.text.toString() to draft.password.text.toString() }
+                .collect { (username, password) ->
+                    if (username.isEmpty() && password.isEmpty()) {
+                        if (draft.lastEncoded != null) {
+                            draft.lastEncoded = null
+                            if (secretState.text.isNotEmpty()) {
+                                secretState.edit { replace(0, length, "") }
+                            }
+                        }
+                    } else {
+                        val encoded = encodeBasicAuthCredentials(username, password).orEmpty()
+                        draft.lastEncoded = encoded
+                        if (secretState.text.toString() != encoded) {
+                            secretState.edit { replace(0, length, encoded) }
+                        }
+                    }
+                }
+        }
+        LaunchedEffect(secretState, draft) {
+            snapshotFlow { secretState.text.toString() }
+                .collect { currentSecret ->
+                    if (
+                        currentSecret == secretState.text.toString() &&
+                            (draft.username.text.isNotEmpty() ||
+                                draft.password.text.isNotEmpty()) &&
+                            currentSecret != draft.lastEncoded
+                    ) {
+                        draft.clear()
+                    }
+                }
         }
     }
 
@@ -108,8 +211,10 @@ fun CustomConnectorAuthorizationSheet(
                 fieldStates.mapValues { it.value.text.toString() },
             )
         } else emptyList()
+    val hasInvalidBasicAuth = basicAuthDrafts.values.any { it.username.text.contains(':') }
     val canSubmitValues =
         !isOAuth &&
+            !hasInvalidBasicAuth &&
             canSubmitCustomConnectorValues(
                 connector,
                 normalizedValues,
@@ -118,7 +223,8 @@ fun CustomConnectorAuthorizationSheet(
     val directSubmission = !isOAuth || connector.authMode == CustomConnectorAuthMode.Automatic
     val checkingAuthorization =
         !idle &&
-            (browserVerification ||
+            (state.authorizedConnectionId != null ||
+                browserVerification ||
                 step is CustomConnectorAuthorizationStep.Receipt ||
                 step == null && directSubmission)
     val startingAuthorization = !idle && !checkingAuthorization
@@ -275,16 +381,102 @@ fun CustomConnectorAuthorizationSheet(
                                     )
                                     .joinToString(" · ")
                                     .takeIf(String::isNotEmpty)
-                            ConnectorInput(
-                                label = fieldLabel,
-                                state = fieldStates.getValue(field.key),
-                                readOnly = !canContinue,
-                                secret = field.kind == CustomConnectorFieldKind.Secret,
-                                supportingText = support,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ConnectorInput(
+                                    label = fieldLabel,
+                                    state = fieldStates.getValue(field.key),
+                                    readOnly = !canContinue,
+                                    secret = field.kind == CustomConnectorFieldKind.Secret,
+                                    supportingText = support,
+                                )
+                                basicAuthDrafts[field.key]?.let { draft ->
+                                    BasicAuthHelperSection(
+                                        fieldKey = field.key,
+                                        draft = draft,
+                                        readOnly = !canContinue,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BasicAuthHelperSection(
+    fieldKey: String,
+    draft: BasicAuthDraftState,
+    readOnly: Boolean,
+) {
+    val expanded = draft.expanded
+    val expandedLabel = stringResource(R.string.connector_permissions_expanded)
+    val collapsedLabel = stringResource(R.string.connector_permissions_collapsed)
+    val usernameInvalid = draft.username.text.contains(':')
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier =
+                Modifier.heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { draft.expanded = !expanded }
+                    .padding(vertical = 4.dp)
+                    .semantics {
+                        stateDescription = if (expanded) expandedLabel else collapsedLabel
+                    }
+                    .testTag("connector-basic-auth-toggle-$fieldKey"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(UiR.drawable.okou_ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
+            )
+            Text(
+                text = stringResource(R.string.connector_basic_auth_toggle),
+                style = connectorFeedbackType(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (expanded) {
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.connector_basic_auth_description),
+                    style = connectorFeedbackType(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ConnectorInput(
+                    label = stringResource(R.string.connector_basic_auth_username),
+                    state = draft.username,
+                    readOnly = readOnly,
+                    secret = false,
+                    supportingText =
+                        if (usernameInvalid) {
+                            stringResource(R.string.connector_basic_auth_username_colon_error)
+                        } else null,
+                    isError = usernameInvalid,
+                    testTag = "connector-basic-auth-username-$fieldKey",
+                )
+                ConnectorInput(
+                    label = stringResource(R.string.connector_basic_auth_password),
+                    state = draft.password,
+                    readOnly = readOnly,
+                    secret = true,
+                    testTag = "connector-basic-auth-password-$fieldKey",
+                )
             }
         }
     }

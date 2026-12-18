@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorTarget
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -105,7 +106,7 @@ class ConversationConnectorAuthorizationTest {
             val mailModel = store.mailModel(draft, overlay)
 
             directory.setOpen(true)
-            directory.select(CONNECTOR_CALENDAR)
+            directory.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
             directory.uiState.first { it.slug == CONNECTOR_CALENDAR }
 
             val cardId = "30000000-0000-4000-8000-000000000021"

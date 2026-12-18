@@ -392,7 +392,7 @@ class ConnectorConversationModelTest {
                                     )
                                 "/api/custom-connectors" ->
                                     jsonResponse(
-                                        """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","iconDataUrl":null,"authMode":"manual","fields":[],"oauthConfig":null}]}""",
+                                        """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":null,"authMode":"manual","fields":[],"headerInjections":[],"oauthConfig":null}]}""",
                                     )
                                 else -> MockResponse().setResponseCode(404)
                             }

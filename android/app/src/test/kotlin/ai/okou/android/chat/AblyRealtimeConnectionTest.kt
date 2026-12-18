@@ -36,17 +36,23 @@ class AblyRealtimeConnectionTest {
     fun userChannelRoutesConnectorAndBillingChangesAlongsideMailAndResync() =
         withAblyConnection { remote, sdk ->
             val connected = sdk.state.value
+            val customId = "44444444-4444-4444-8444-444444444444"
             remote.output(userChannel, "connector:changed", """{"connectorSlug":"github"}""")
             remote.output(userChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
+            remote.output(
+                userChannel,
+                "connector:changed",
+                """{"customConnectorId":"${customId.uppercase()}"}""",
+            )
             remote.message(userChannel, "connectorPermissionUpdated")
             remote.message(userChannel, "billing:changed")
-            sdk.state.first { it.revision >= connected.revision + 4 }
+            sdk.state.first { it.revision >= connected.revision + 5 }
 
             assertEquals(
                 ChatChanges(
                     resync = true,
                     mailConnectorSlugs = setOf("gmail"),
-                    connectorSlugs = setOf("github", "gmail"),
+                    connectorSlugs = setOf("github", "gmail", "custom:$customId"),
                     connectorPermissions = true,
                     billing = true,
                 ),

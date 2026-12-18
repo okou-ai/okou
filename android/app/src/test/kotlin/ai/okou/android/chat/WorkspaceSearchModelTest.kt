@@ -18,9 +18,14 @@ import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorMatches
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorSavedAccount
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.CustomConnectorAuthMode
+import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.connectors.CustomConnectorKind
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -392,7 +397,7 @@ class WorkspaceSearchModelTest {
             checkNotNull(
                 connectorDirectorySections(
                     state = state,
-                    connectedOnly = false,
+                    scope = ConnectorDirectoryScope.All,
                     category = null,
                     filter = filter,
                     query = "messaging",
@@ -401,6 +406,69 @@ class WorkspaceSearchModelTest {
         assertEquals(listOf("slack"), sections.connected.map { it.slug })
         assertEquals(listOf("discord"), sections.discover.map { it.slug })
         assertEquals(ConnectorsR.string.connector_discover, sections.discoverHeading)
+    }
+
+    @Test
+    fun customConnectorsAppearInSearchCatalogAndDirectoryScopesExcludingIntegrationManaged() {
+        val visibleCustom =
+            CustomConnectorDefinition(
+                id = "custom-billing",
+                slug = "billing-api",
+                displayName = "Billing API",
+                iconDataUrl = null,
+                authMode = CustomConnectorAuthMode.Manual,
+                fields = emptyList(),
+                integrationManaged = false,
+                managedStatus = null,
+                kind = CustomConnectorKind.Http,
+                prefixTemplates = listOf("https://billing.internal/v1"),
+            )
+        val managedFeishu =
+            CustomConnectorDefinition(
+                id = "custom-feishu",
+                slug = "feishu-managed",
+                displayName = "Billing Feishu",
+                iconDataUrl = null,
+                authMode = CustomConnectorAuthMode.OAuth,
+                fields = emptyList(),
+                integrationManaged = true,
+                managedStatus = null,
+                kind = CustomConnectorKind.Http,
+                prefixTemplates = listOf("https://open.feishu.cn"),
+            )
+        val filter = checkNotNull(ConnectorBrowseFilter.of("billing", null))
+        val state =
+            ConnectorUiState(
+                connected = ConnectorRead(emptyMap()),
+                customConnectors = ConnectorRead(listOf(visibleCustom, managedFeishu)),
+                matches =
+                    ConnectorMatches(
+                        filter,
+                        ConnectorRead(ConnectorBrowse(emptyList(), emptySet())),
+                    ),
+            )
+
+        val searchHits = state.searchCatalog("billing") as SearchRead.Ready
+        assertEquals(
+            listOf(ConnectorTarget.Custom("custom-billing")),
+            searchHits.rows.map { it.target },
+        )
+
+        val customScope =
+            checkNotNull(
+                connectorDirectorySections(
+                    state = state,
+                    scope = ConnectorDirectoryScope.Custom,
+                    category = null,
+                    filter = null,
+                    query = "",
+                ),
+            )
+        assertEquals(
+            listOf(ConnectorTarget.Custom("custom-billing")),
+            customScope.discover.map { it.target },
+        )
+        assertNull(customScope.discoverHeading)
     }
 
     @Test
@@ -604,10 +672,11 @@ class WorkspaceSearchModelTest {
             connected =
                 ConnectorRead(
                     mapOf(
-                        connected.first.slug to
+                        connected.first.target to
                             ConnectedService(connected.first, listOf(connected.second)),
                     ),
                 ),
+            customConnectors = ConnectorRead(emptyList()),
             matches = ConnectorMatches(filter, ConnectorRead(ConnectorBrowse(matches, emptySet()))),
         )
 

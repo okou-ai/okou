@@ -34,6 +34,7 @@ import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.HubArtifactVisit
@@ -206,7 +207,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun clearConnectorSelection() {
         chrome.pendingPermissionExit = null
         chrome.connectorOpeningRow = null
-        state.connectorDirectory.slug = null
+        state.connectorDirectory.target = null
         models.connectors?.select(null)
     }
 
@@ -584,11 +585,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun closeHubConnectorDetail() {
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        val slug = state.connectorDirectory.slug
-        if (slug != null) {
+        val target = state.connectorDirectory.target
+        if (target != null) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Connectors) {
                 chrome.connectorReturnFocus.returningFrom(
-                    "connector-$slug",
+                    target.rowKey,
                     platform.returnInputMode.inputMode,
                     keyboardOnly = false,
                     previousIndex = chrome.connectorOpeningRow?.index,
@@ -596,8 +597,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 )
                 if (state.listWidth == null) {
                     chrome.enteredConnectorDirectory = true
-                    chrome.enteredConnectorConnected = state.connectorDirectory.connected
-                    models.connectors?.enterDirectoryTab(state.connectorDirectory.connected)
+                    chrome.enteredConnectorScope = state.connectorDirectory.scope
+                    models.connectors?.enterDirectoryTab(state.connectorDirectory.scope)
                 }
             }
             clearConnectorSelection()
@@ -1447,8 +1448,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openSearchConnector(hit: SearchConnectorHit) {
         releaseSearchFocus()
         clearHubDetails(keepConnector = true)
-        state.connectorDirectory.slug = hit.slug
-        models.connectors?.select(hit.slug, hit.entry)
+        state.connectorDirectory.target = hit.target
+        models.connectors?.select(hit.target, hit.entry)
     }
 
     fun selectArtifactFilter(next: ArtifactFilter) {
@@ -1543,18 +1544,33 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun selectConnectorConnectedOnly(next: Boolean) {
-        if (state.connectorDirectory.connected != next) {
+    fun selectConnectorScope(next: ConnectorDirectoryScope) {
+        val nextCategory =
+            if (next == ConnectorDirectoryScope.Custom) null else state.connectorDirectory.category
+        if (
+            state.connectorDirectory.scope != next ||
+                state.connectorDirectory.category != nextCategory
+        ) {
             chrome.connectorOpeningRow = null
             chrome.connectorPosition.requestScrollToItem(0)
-            state.connectorDirectory.connected = next
+            state.connectorDirectory.scope = next
+            state.connectorDirectory.category = nextCategory
         }
     }
 
     fun selectConnectorCategory(next: String?) {
-        if (state.connectorDirectory.category != next) {
+        val nextScope =
+            if (next != null && state.connectorDirectory.scope == ConnectorDirectoryScope.Custom) {
+                ConnectorDirectoryScope.All
+            } else {
+                state.connectorDirectory.scope
+            }
+        if (
+            state.connectorDirectory.category != next || state.connectorDirectory.scope != nextScope
+        ) {
             chrome.connectorOpeningRow = null
             chrome.connectorPosition.requestScrollToItem(0)
+            state.connectorDirectory.scope = nextScope
             state.connectorDirectory.category = next
         }
     }
@@ -1567,7 +1583,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             clearHubDetails(keepConnector = true)
             val row =
                 chrome.connectorPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                    it.key == "connector-${entry.slug}"
+                    it.key == entry.target.rowKey
                 }
             chrome.connectorOpeningRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
             if (
@@ -1576,8 +1592,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 platform.focus.clearFocus()
             }
             platform.keyboard?.hide()
-            state.connectorDirectory.slug = entry.slug
-            models.connectors?.select(entry.slug, entry)
+            state.connectorDirectory.target = entry.target
+            models.connectors?.select(entry.target, entry)
         }
     }
 }

@@ -23,6 +23,7 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorServiceDetail
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.CustomConnectorAuthMode
 import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
@@ -96,7 +97,7 @@ class ChatCardSheetDesignConformanceTest {
     fun builtinConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() =
         withNonTouchMode {
             ConnectorApiFixture().use { fixture ->
-                val target = ConnectorAccountTarget("sample", null)
+                val target = ConnectorAccountTarget(ConnectorTarget.Builtin("sample"), null)
                 val detail =
                     ConnectorServiceDetail(
                         entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
@@ -278,7 +279,7 @@ class ChatCardSheetDesignConformanceTest {
                                 )
                                 .apply {
                                     setOpen(true, loadBrowse = false)
-                                    select(CONNECTOR_CALENDAR)
+                                    select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                                 }
                         }
                     OkouTheme(dark = false) {
@@ -327,7 +328,7 @@ class ChatCardSheetDesignConformanceTest {
                             )
                             .apply {
                                 setOpen(true, loadBrowse = false)
-                                select(CONNECTOR_CALENDAR)
+                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                             }
                     }
                 OkouTheme(dark = false) {
@@ -363,7 +364,7 @@ class ChatCardSheetDesignConformanceTest {
                             )
                             .apply {
                                 setOpen(true, loadBrowse = false)
-                                select(CONNECTOR_CALENDAR)
+                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                             }
                     }
                 OkouTheme(dark = false) {
@@ -398,7 +399,7 @@ class ChatCardSheetDesignConformanceTest {
                             )
                             .apply {
                                 setOpen(true, loadBrowse = false)
-                                select(CONNECTOR_CALENDAR)
+                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                             }
                     }
                 OkouTheme(dark = false) {
@@ -533,7 +534,7 @@ class ChatCardSheetDesignConformanceTest {
             // External authorization code sets FLAG_SECURE and clears code on dispose/reopen.
             val externalAction =
                 ConnectorAction(
-                    target = ConnectorAccountTarget("sample", null),
+                    target = ConnectorAccountTarget(ConnectorTarget.Builtin("sample"), null),
                     authorization =
                         ConnectorAuthorization.External(
                             url = "https://provider.example/external".toHttpUrl(),
