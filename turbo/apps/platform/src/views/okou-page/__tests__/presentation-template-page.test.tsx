@@ -5,6 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
+import {
+  SOCIAL_IMAGE_BASE,
+  SOCIAL_FORMATS,
+} from "@okouai/core/social-image-templates";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   userTemplatesContract,
@@ -312,7 +316,11 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   const page = await screen.findByRole("region", { name: "Image" });
   click(await findAction("button", "Solar Veil", page));
   const modal = await screen.findByRole("dialog");
-  await within(modal).findByRole("img", { name: "Solar Veil" });
+  const image = await within(modal).findByRole("img", { name: "Solar Veil" });
+  expect(image).toHaveAttribute(
+    "src",
+    `${SOCIAL_IMAGE_BASE}/solar-veil/${SOCIAL_FORMATS[0].layout}.webp`,
+  );
   expect(editor).not.toHaveTextContent("Solar Veil");
   click(await findAction("button", "Use this template", modal));
   await waitFor(() => {

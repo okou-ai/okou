@@ -193,7 +193,7 @@ function customImagePreview(
   template: UserTemplateCatalogEntry,
 ): ComposerImagePreview {
   return {
-    url: template.previewAssets[0]?.url ?? template.coverUrl,
+    url: template.previewAssets[0]?.url ?? null,
     template: {
       type: "custom",
       selection: { userTemplateId: template.id },
@@ -282,7 +282,7 @@ function ComposerTemplateRail({
         ...(isLoading
           ? templateCardSkeletons({ columns, leadingCount, ratio })
           : previews.map((preview) => {
-              const websiteItem = preview.websiteItem ?? null;
+              const { websiteItem } = preview;
               return (
                 <ComposerTemplateCover
                   page={page}
@@ -307,7 +307,7 @@ function ComposerTemplateRail({
                             previewRecommendation({
                               type: "image",
                               item: {
-                                url: preview.imageUrl ?? preview.coverUrl,
+                                url: preview.imageUrl,
                                 template: preview.template,
                                 attachment: preview.attachment,
                               },

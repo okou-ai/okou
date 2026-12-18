@@ -144,15 +144,16 @@ export function toDocumentGenerationTemplate(
 
 export type ComposerTemplatePreviewCategory = "illustration" | "website";
 
-export interface ComposerTemplatePreview {
+export type ComposerTemplatePreview = {
   readonly slug: string;
   readonly title: string;
   readonly coverUrl: string;
   readonly template: GenerationTemplateRequest;
   readonly attachment: ComposerTemplateAttachment;
-  readonly imageUrl?: string;
-  readonly websiteItem?: BuiltinWebsiteTemplateItem;
-}
+} & (
+  | { readonly imageUrl: string; readonly websiteItem?: never }
+  | { readonly websiteItem: BuiltinWebsiteTemplateItem }
+);
 
 export function illustrationPreview(
   item: Pick<
