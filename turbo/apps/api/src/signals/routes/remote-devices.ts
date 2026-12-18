@@ -380,6 +380,16 @@ const applyServiceChange$ = command(
     }
     const close =
       change.action === "deny" || change.action === "ask" || changed.revoked;
+    await set(
+      notifyDesktopHostsAccessChanged$,
+      {
+        owner: { orgId: owner.orgId, userId: changed.hostOwnerId },
+        deviceId,
+        revoked: !changed.managed && changed.revoked,
+        services: changed.services,
+      },
+      signal,
+    );
     const closed =
       !close ||
       (await set(
@@ -387,16 +397,6 @@ const applyServiceChange$ = command(
         servicePipes(owner.orgId, deviceId, owner.userId, changed.services),
         signal,
       ));
-    await set(
-      notifyDesktopHostsAccessChanged$,
-      {
-        owner,
-        deviceId,
-        revoked: !changed.managed && changed.revoked,
-        services: changed.services,
-      },
-      signal,
-    );
     signal.throwIfAborted();
     if (!closed) {
       return revocationPending(503);

@@ -1,3 +1,4 @@
+import type { NodeAccessVersion } from "../services/node-access-versions";
 import { issueStreamPairing$ } from "../services/node-stream-pairing";
 import { checkReverification$ } from "../auth/reverification";
 import { sql } from "drizzle-orm";
@@ -110,6 +111,7 @@ type NodeAccess =
       readonly connectionGeneration: number;
       readonly ownerId: string;
       readonly managed: boolean;
+      readonly accessVersion?: NodeAccessVersion;
       readonly services: readonly RemoteService[];
       readonly webRtc: boolean;
       readonly rendezvous: boolean;
@@ -226,6 +228,7 @@ const resolveNodeAccess$ = command(
       connectionGeneration: access.connectionGeneration,
       ownerId: access.ownerId,
       managed: access.managed,
+      accessVersion: access.accessVersion,
       services: effectiveServices,
       webRtc: access.webRtc,
       rendezvous: access.rendezvous,
@@ -543,6 +546,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,
+    accessVersion: access.accessVersion,
     endpointId: targetEndpointId,
   });
 

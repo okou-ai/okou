@@ -1,3 +1,4 @@
+import { nodeMemberVersions$ } from "../services/node-access-versions";
 import { redeemStreamPairing$ } from "../services/node-stream-pairing";
 import { nodeCredentials } from "../services/pipe-grant";
 import {
@@ -601,6 +602,10 @@ const v3Access$ = hostBodyHandler(
       body: {
         control: host.controlRevocation,
         network: host.networkRevocation,
+        generation: host.connectionGeneration,
+        ...(host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)
+          ? { members: await set(nodeMemberVersions$, host.id, signal) }
+          : {}),
       },
     };
   },

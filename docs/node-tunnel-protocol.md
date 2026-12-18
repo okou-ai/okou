@@ -42,8 +42,20 @@ advertised. The caller’s transport determines which presence source to check.
 Ably owns reconnects. A disconnect closes V3 sessions and blocks admission
 until attach and a successful generation-bound access read. Notifications
 carry no grants, credentials or operation payloads. The host reads revocation
-versions on attach and on access changes. Each version advances in the same
-statement as the corresponding revocation, including across a rapid regrant.
+versions on attach, on `accessChanged`, at each session admission and every
+60 seconds while sessions are active. A failed synchronization closes the
+generation's sessions and blocks admission. While attached, the host can
+regain readiness when a notification or the next periodic check triggers a
+successful read.
+
+The API signs `access_version` into V3 host tickets before handing them to the
+caller. It includes the registration generation, Control and Network counters
+and, for a sharing recipient, an opaque member ID. The node compares the
+relevant counters on admission and throughout the session. A counter advances
+in the same statement as the corresponding revocation, so a rapid regrant
+cannot restore an old ticket. Removing a recipient retires the member ID,
+including for interactive sessions. Interactive access is independent of
+agent service grants. Sandbox tickets use their publication's authorization.
 
 The V3 browser sends its `pairId` in the iroh stream header. The node constructs
 the ticket ID from the signed subject, live session, requested service and

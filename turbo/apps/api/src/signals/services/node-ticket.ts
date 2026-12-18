@@ -1,3 +1,4 @@
+import type { NodeAccessVersion } from "./node-access-versions";
 import {
   createPrivateKey,
   createPublicKey,
@@ -90,6 +91,7 @@ export function signNodeTicket(
     readonly accessDeadline?: number | undefined;
     readonly managedPort?: number;
     readonly delegation?: NodeTunnelPipeGrant;
+    readonly accessVersion?: NodeAccessVersion;
     /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
     readonly endpointId?: string;
   },
@@ -139,6 +141,7 @@ export function signNodeTicket(
     iat,
     exp,
     access_exp: params.accessDeadline,
+    access_version: params.accessVersion,
     jti: params.ticketId ?? randomUUID(),
     ...(params.delegation
       ? {
