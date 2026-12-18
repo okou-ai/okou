@@ -274,13 +274,13 @@ upstream establishment error from permanently poisoning an open HTTP/2 client
 connection. Before delegating a failed `RegisterHttpConnection` to upstream
 `HttpLayer.register_connection` (which pops `waiting_for_establishment` and
 notifies all concurrent waiters), the bridge evicts that failed `Server` from
-`HttpLayer.connections` and retains its child handler only when a transport
-actually started and `ConnectionClosed` has not already arrived, routing any
-in-flight `ConnectionEvent`s until `ConnectionClosed` settles so later HTTP/2
-retries can open a fresh upstream connection without `KeyError` or unbounded map
-growth. An eager initial `context.server.error` is reported once on the first
-matching stream and does not permanently block subsequent HTTP/2 retries while
-keeping the original `context.server.error` intact.
+`HttpLayer.connections` and tracks it only when a transport actually started and
+`ConnectionClosed` has not already arrived, draining any late `ConnectionEvent`s
+until `ConnectionClosed` settles so later HTTP/2 retries can open a fresh
+upstream connection without `KeyError`, re-entering a terminated child layer, or
+unbounded state growth. An eager initial `context.server.error` is reported once
+on the first matching stream and does not permanently block subsequent HTTP/2
+retries while keeping the original `context.server.error` intact.
 
 TLS identity is separate from public routability. `publicDestination` retains
 its concrete endpoint policy and still-valid pending-binding path. A lost binding

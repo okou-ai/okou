@@ -439,11 +439,12 @@ def _install_http_failed_server_eviction_bridge() -> None:
 
     Evict failed Server entries from self.connections before delegating to
     upstream register_connection (which notifies all concurrent waiters in
-    waiting_for_establishment), route late ConnectionEvents for any failed
-    Server with a started transport until ConnectionClosed settles so
-    HttpLayer._handle_event never raises KeyError or leaks entries, and report
-    an eager context.server.error at most once before allowing retries to open
-    a fresh Server with preserved transparent SNI.
+    waiting_for_establishment), drain late ConnectionEvents for any retired
+    failed Server with a started transport until ConnectionClosed settles so
+    HttpLayer._handle_event never raises KeyError, invokes a terminated child
+    layer, or leaks entries, and report an eager context.server.error at most
+    once before allowing retries to open a fresh Server with preserved
+    transparent SNI.
     """
     current_register = HttpLayer.register_connection
     if hasattr(current_register, _FAILED_SERVER_EVICTION_BRIDGE):
@@ -489,9 +490,10 @@ def _install_http_failed_server_eviction_bridge() -> None:
             # CloseConnection (which synchronously sets state=CLOSED and cancels
             # handle_connection) before RegisterHttpConnection(err), and
             # handle_connection delivers ConnectionClosed on the next tick.
-            # Retain the handler until that ConnectionClosed arrives whenever a
-            # transport actually started and ConnectionClosed was not already
-            # delivered during establishment.
+            # Track the retired connection until that ConnectionClosed arrives
+            # whenever a transport actually started and ConnectionClosed was not
+            # already delivered during establishment; the failed child stack is
+            # already terminated and needs no further ConnectionEvents.
             has_started_transport = (
                 command.connection.state != ConnectionState.CLOSED
                 or command.connection.peername is not None
@@ -501,27 +503,19 @@ def _install_http_failed_server_eviction_bridge() -> None:
                 )
             )
             if handler is not None and has_started_transport and not already_closed_event:
-                retired: dict[Connection, layer.Layer] | None = getattr(
-                    self, _RETIRED_ERRORED_SERVERS, None
-                )
+                retired: set[Connection] | None = getattr(self, _RETIRED_ERRORED_SERVERS, None)
                 if retired is None:
-                    retired = {}
+                    retired = set()
                     setattr(self, _RETIRED_ERRORED_SERVERS, retired)
-                retired[command.connection] = handler
+                retired.add(command.connection)
         yield from current_register(self, command)
 
     def _handle_event(self: HttpLayer, event: events.Event) -> layer.CommandGenerator[None]:
         if isinstance(event, events.ConnectionEvent) and event.connection not in self.connections:
-            retired: dict[Connection, layer.Layer] | None = getattr(
-                self, _RETIRED_ERRORED_SERVERS, None
-            )
+            retired: set[Connection] | None = getattr(self, _RETIRED_ERRORED_SERVERS, None)
             if retired is not None and event.connection in retired:
-                handler = retired[event.connection]
-                try:
-                    yield from self.event_to_child(handler, event)
-                finally:
-                    if isinstance(event, events.ConnectionClosed):
-                        retired.pop(event.connection, None)
+                if isinstance(event, events.ConnectionClosed):
+                    retired.discard(event.connection)
                 return
         if (
             isinstance(event, events.ConnectionClosed)
@@ -535,15 +529,6 @@ def _install_http_failed_server_eviction_bridge() -> None:
                 setattr(self, _CLOSED_DURING_ESTABLISHMENT, closed_during_est)
             closed_during_est.add(event.connection)
         yield from current_handle_event(self, event)
-        if (
-            isinstance(event, events.ConnectionClosed)
-            and event.connection is not self.context.client
-            and event.connection.error
-            and event.connection not in self.waiting_for_establishment
-        ):
-            self.connections.pop(event.connection, None)
-            if event.connection is self.context.server:
-                setattr(self, _INITIAL_SERVER_ERROR_REPORTED, self.context.server)
 
     def get_connection(
         self: HttpLayer, event: GetHttpConnection, *, reuse: bool = True

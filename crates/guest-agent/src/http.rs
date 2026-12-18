@@ -657,11 +657,13 @@ where
             }
             Ok(resp) => {
                 let status = resp.status();
+                let failure = RetryableFailure::from_status(status);
+                let observed =
+                    observe_attempt_finished(observer, active_attempt, failure.attempt_outcome());
                 if is_pool_retirement_status(status) {
                     pool.retire(&active_client);
                 }
-                let failure = RetryableFailure::from_status(status);
-                observe_attempt_finished(observer, active_attempt, failure.attempt_outcome())?;
+                observed?;
                 // 4xx errors are deterministic except for rate limits.
                 if status.is_client_error() && status.as_u16() != HTTP_TOO_MANY_REQUESTS {
                     return Err(build_client_error(resp, attempt, max_attempts).await);
@@ -673,9 +675,11 @@ where
                 );
             }
             Err(error) => {
-                pool.retire(&active_client);
                 let failure = RetryableFailure::from_transport(&error);
-                observe_attempt_finished(observer, active_attempt, failure.attempt_outcome())?;
+                let observed =
+                    observe_attempt_finished(observer, active_attempt, failure.attempt_outcome());
+                pool.retire(&active_client);
+                observed?;
                 last_retryable_failure = Some(failure);
                 let error = format_reqwest_error(error);
                 log_warn!(

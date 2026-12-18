@@ -364,12 +364,12 @@ async def test_h2_api_allow_recovers_after_transient_tls_failure_with_concurrent
         assert healthy_session.server in http_layer.connections
 
         # Late ConnectionClosed for the retired errored Server must not raise KeyError
-        # and must clean up the retired map without disturbing healthy_session.
+        # and must clean up the retired set without disturbing healthy_session.
         failed_session.server.state = connection.ConnectionState.CLOSED
         failed_session.server.timestamp_end = 30.0
         mitm_addon.server_disconnected(SimpleNamespace(server=failed_session.server))
-        list(http_layer.handle_event(events.ConnectionClosed(failed_session.server)))
-        assert retired == {}
+        assert list(http_layer.handle_event(events.ConnectionClosed(failed_session.server))) == []
+        assert retired == set()
         assert healthy_session.server in http_layer.connections
 
 
@@ -812,14 +812,18 @@ async def test_h2_tls_failure_with_sync_close_before_register_and_next_tick_conn
         retired = getattr(http_layer, mitmproxy_compat._RETIRED_ERRORED_SERVERS)
         assert failed_server in retired
 
-        # A trailing DataReceived while state==CLOSED must not prematurely pop retired,
-        # and next-tick ConnectionClosed must settle cleanly without KeyError and drain retired.
-        list(http_layer.handle_event(events.DataReceived(failed_server, b"")))
+        # A non-empty trailing DataReceived (e.g., TLS alert bytes) while state==CLOSED
+        # must drain silently without invoking the terminated layer or prematurely popping
+        # retired, and next-tick ConnectionClosed must settle cleanly and drain retired.
+        trailing_alert = b"\x15\x03\x03\x00\x02\x02\x28"
+        assert (
+            list(http_layer.handle_event(events.DataReceived(failed_server, trailing_alert))) == []
+        )
         assert failed_server in retired
         failed_server.timestamp_end = 25.0
         mitm_addon.server_disconnected(SimpleNamespace(server=failed_server))
-        list(http_layer.handle_event(events.ConnectionClosed(failed_server)))
-        assert retired == {}
+        assert list(http_layer.handle_event(events.ConnectionClosed(failed_server))) == []
+        assert retired == set()
 
         # Stream 3 on the same H2 client opens a fresh Server and succeeds.
         wire_3 = _send_h2_post(

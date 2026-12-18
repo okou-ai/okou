@@ -189,7 +189,7 @@ impl TestTlsServer {
     }
 
     async fn stop(self) {
-        self.shutdown.notify_waiters();
+        self.shutdown.notify_one();
         let _ = self.accept_task.await;
     }
 }
