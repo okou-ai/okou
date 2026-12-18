@@ -18,6 +18,7 @@ export interface PendingLaunchClaim {
     readonly userId: string;
     readonly cardDeliveryEnabled: boolean;
     readonly suggestionsEnabled: boolean;
+    readonly includeReflection: boolean;
   };
   readonly automationQueueEventId: string | null;
 }

@@ -1,5 +1,47 @@
 # Changelog
 
+## [11.42.0](https://github.com/okou-ai/okou/compare/cli-v11.41.0...cli-v11.42.0) (2026-12-18)
+
+
+### Features
+
+* add inline chat options preview and selection card ([#57568](https://github.com/okou-ai/okou/issues/57568)) ([2a15166](https://github.com/okou-ai/okou/commit/2a15166c0436f3e05a41d98d9b9ccb8c4a3cc3a9))
+
+
+### Bug Fixes
+
+* **connectors:** fix custom connector manual oauth follow-up issues ([#57573](https://github.com/okou-ai/okou/issues/57573)) ([4b782c3](https://github.com/okou-ai/okou/commit/4b782c311e8b1d6f822c06b84e47706c48a2c95b))
+* **runner:** validate mcp endpoints against the trusted request authority ([#57571](https://github.com/okou-ai/okou/issues/57571)) ([a2b92f0](https://github.com/okou-ai/okou/commit/a2b92f0a8de36b096cc0b983f27cf61f22d43866))
+
+
+### Refactoring
+
+* remove abandoned pi delegation feature switch and control stream ([#57576](https://github.com/okou-ai/okou/issues/57576)) ([2613fc1](https://github.com/okou-ai/okou/commit/2613fc1275a5ade276bcc127565ae8a96e801589))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.71.0
+    * @okouai/core bumped to 8.997.1
+    * @okouai/pi-agent-runtime bumped to 1.58.10
+
+## [11.41.0](https://github.com/okou-ai/okou/compare/cli-v11.40.0...cli-v11.41.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add eight material & finish cube covers and move screen print to poster ([#57474](https://github.com/okou-ai/okou/issues/57474)) ([131796f](https://github.com/okou-ai/okou/commit/131796fa6bcafc4b9a497157390374a4411df7cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.997.0
+    * @okouai/pi-agent-runtime bumped to 1.58.9
+
 ## [11.40.0](https://github.com/okou-ai/okou/compare/cli-v11.39.3...cli-v11.40.0) (2026-12-18)
 
 

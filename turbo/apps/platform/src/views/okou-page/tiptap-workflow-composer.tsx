@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { computersEnabled$ } from "../../signals/computers.ts";
+import { EditorSocialImages } from "./composer-social-image.tsx";
 import { EditorDeviceReferences } from "./device-reference.tsx";
 import { useEditorState } from "@tiptap/react";
 import {
@@ -1217,6 +1218,7 @@ function ComposerSuggestionMenu({
   return (
     <>
       <EditorDeviceReferences composer={composer} />
+      <EditorSocialImages composer={composer} />
       <div
         ref={placeholderRef}
         className="relative flex min-h-full flex-col [&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none"

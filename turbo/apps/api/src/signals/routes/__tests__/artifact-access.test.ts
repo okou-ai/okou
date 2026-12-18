@@ -8,6 +8,7 @@ import {
 } from "./helpers/api-bdd-host-files";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { hostRoutes } from "../host";
@@ -20,6 +21,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -305,6 +307,14 @@ describe("Unified artifact access API", () => {
         expect(download.status).toBe(200);
         await expect(download.text()).resolves.toBe(bytes);
       } else {
+        const favorites = setupApp({
+          context,
+          routes: artifactFavoritesRoutes,
+        })(artifactFavoritesContract);
+        await accept(
+          favorites.create({ headers: signIn(owner), body: params }),
+          [200],
+        );
         const html = "<h1>Edited site</h1>";
         const staged = await host.prepareHostedSite(editor, {
           site: opened.body.publicSlug,
@@ -334,6 +344,17 @@ describe("Unified artifact access API", () => {
         expect(current.deploymentId).toBe(staged.deploymentId);
         expect(current.files).toMatchObject([
           hostedTextFile("/index.html", html),
+        ]);
+        await accept(
+          favorites.create({ headers: signIn(editor), body: params }),
+          [200],
+        );
+        const saved = await accept(
+          favorites.list({ headers: signIn(owner), query: {} }),
+          [200],
+        );
+        expect(saved.body.favorites).toMatchObject([
+          { ...params, artifact: { sourceUrl: published.artifactUrl } },
         ]);
       }
       await accept(

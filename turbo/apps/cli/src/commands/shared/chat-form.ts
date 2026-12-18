@@ -53,9 +53,11 @@ async function readRawSchemaOption(options: FormOptions): Promise<unknown> {
   );
 }
 
-async function requireChatForms(): Promise<void> {
+export async function requireChatForms(
+  commandName = "okou chat form",
+): Promise<void> {
   if (getOkouCurrentIntegration() !== "web") {
-    throw new Error("Run okou chat form inside a Web chat.");
+    throw new Error(`Run ${commandName} inside a Web chat.`);
   }
   const client = initClient(featureSwitchesContract, await getClientConfig());
   const features = await client.enabled({});

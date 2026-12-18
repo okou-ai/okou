@@ -1,4 +1,3 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
 import {
   ServicePermissionButton,
@@ -418,17 +417,7 @@ export function useComposerDevices() {
   return { mount, load, devices, time, allowed, expiry };
 }
 
-export function ComposerRemoteDevicesMenu(
-  props: Parameters<typeof LegacyDeviceMenu>[0],
-) {
-  const computers = useLastResolved(computersEnabled$);
-  return computers ? (
-    <ChatConnectorMenu {...props} footer={null} />
-  ) : (
-    <LegacyDeviceMenu {...props} />
-  );
-}
-function LegacyDeviceMenu({
+export function ComposerRemoteDevicesMenu({
   signals,
   onOpenAddDialog,
 }: {

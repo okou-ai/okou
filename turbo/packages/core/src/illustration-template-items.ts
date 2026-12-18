@@ -566,6 +566,22 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/8e031129-9064-4d0b-85aa-27d29c9fa9b9/template-card-illustration-cyber-minimalism-512.jpg",
   "screen-print":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/adc69843-3339-479d-b9f7-2b8f45009bc7/template-card-illustration-screen-print-512.jpg",
+  "liquid-metal":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/2fc57805-f872-41ae-af02-7df4477cdc7f/template-card-illustration-liquid-metal-512.jpg",
+  "anodized-aluminium":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b2771efb-d08c-4c7b-b755-78d707e49237/template-card-illustration-anodized-aluminium-512.jpg",
+  "brushed-metal":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c4bda5ce-63b7-4fbd-8d7e-ec6372833ff8/template-card-illustration-brushed-metal-512.jpg",
+  "glazed-ceramic":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/f3f5d18f-efe9-45f4-bb24-6994ff463692/template-card-illustration-glazed-ceramic-512.jpg",
+  "translucent-resin":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/49972105-c07e-4c3a-b921-05b06edf2c31/template-card-illustration-translucent-resin-512.jpg",
+  "fluted-glass":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/20131f3f-e596-48fd-bcd2-a72848a03356/template-card-illustration-fluted-glass-512.jpg",
+  "soft-textile":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/64ec6066-218d-4091-9199-27967539ad23/template-card-illustration-soft-textile-512.jpg",
+  "carbon-fiber":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c27a752b-cc93-4a1e-9100-b1bc0abd60c2/template-card-illustration-carbon-fiber-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -668,6 +684,7 @@ export const ILLUSTRATION_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
   ILLUSTRATION_STYLES.map(illustrationTemplateItem);
 
 const POSTER_REFERENCE_SIZE = { width: 1086, height: 1448 };
+const PRODUCT_MATERIAL_IMAGE_SIZE = { width: 1122, height: 1402 };
 
 export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
   singleReferenceTemplate(
@@ -740,6 +757,12 @@ export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
     "ref-fern-studies.png",
     POSTER_REFERENCE_SIZE,
   ),
+  singleReferenceTemplate(
+    "screen-print",
+    "Screen Print",
+    "ref-coastal-egret.png",
+    PRODUCT_MATERIAL_IMAGE_SIZE,
+  ),
 ];
 
 const TECHNICAL_IMAGE_SIZE = { width: 1448, height: 1086 };
@@ -778,8 +801,6 @@ export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[]
     ),
   ];
 
-const PRODUCT_MATERIAL_IMAGE_SIZE = { width: 1122, height: 1402 };
-
 export const PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
   [
     singleReferenceTemplate(
@@ -807,9 +828,51 @@ export const PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplat
       PRODUCT_MATERIAL_IMAGE_SIZE,
     ),
     singleReferenceTemplate(
-      "screen-print",
-      "Screen Print",
-      "ref-coastal-egret.png",
+      "liquid-metal",
+      "Liquid Metal",
+      "liquid-metal.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "anodized-aluminium",
+      "Anodized Aluminium",
+      "anodized-aluminium.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "brushed-metal",
+      "Brushed Metal",
+      "brushed-metal.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "glazed-ceramic",
+      "Glazed Ceramic",
+      "glazed-ceramic.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "translucent-resin",
+      "Translucent Resin",
+      "translucent-resin.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "fluted-glass",
+      "Fluted Glass",
+      "fluted-glass.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "soft-textile",
+      "Soft Textile",
+      "soft-textile.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "carbon-fiber",
+      "Carbon Fiber",
+      "carbon-fiber.png",
       PRODUCT_MATERIAL_IMAGE_SIZE,
     ),
   ];

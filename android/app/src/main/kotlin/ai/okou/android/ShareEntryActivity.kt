@@ -21,7 +21,10 @@ class ShareEntryActivity : Activity() {
             if (savedInstanceState == null) {
                 val share = extractIncomingShare(this, intent)
                 if (share != null) {
-                    val inbox = (application as OkouApplication).incomingShares
+                    val app = application as OkouApplication
+                    app.notificationTaps.clear()
+                    app.appEntries.clear()
+                    val inbox = app.incomingShares
                     inbox.submit(share)
                     try {
                         forwardToMainActivity(share)

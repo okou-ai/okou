@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.57.3](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.2...sandbox-firecracker-v0.57.3) (2026-12-18)
+
+
+### Performance Improvements
+
+* **runner:** prewarm pi, antigravity, and codex app-server in sandbox snapshots ([#57556](https://github.com/okou-ai/okou/issues/57556)) ([44e066a](https://github.com/okou-ai/okou/commit/44e066abee9b16946f52dbf4f186be421f50acc7))
+
 ## [0.57.2](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.1...sandbox-firecracker-v0.57.2) (2026-12-18)
 
 ## [0.57.1](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.0...sandbox-firecracker-v0.57.1) (2026-12-17)

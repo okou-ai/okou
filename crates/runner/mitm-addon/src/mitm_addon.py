@@ -2017,6 +2017,11 @@ async def request(flow: http.HTTPFlow) -> None:
 
 def responseheaders(flow: http.HTTPFlow) -> None:
     """Install response stream buffering and incremental body parsers."""
+    # Invalidate cached firewall credentials on 401/403 before response headers
+    # stream downstream so an immediate client retry (or aborted error body)
+    # observes the cleared cache and force-refresh marker.
+    if flow_metadata.run_id(flow.metadata):
+        handle_response_auth_failure(flow)
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     catalog = codex_model_catalog_cache.handle_response_headers(flow)
     if catalog == "stop":

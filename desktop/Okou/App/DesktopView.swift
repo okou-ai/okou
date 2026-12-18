@@ -14,7 +14,6 @@ struct DesktopView: View {
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
   @State private var selectedDetailTab: LogDetailTab = .output
-  @State private var hoveredService: ServicePolicy.Service?
   @State private var hoveredLogId: String?
   @State private var hoveredThreadFilter: LogsThreadFilter?
   @State private var hoveredCollapseDetail = false
@@ -259,25 +258,14 @@ struct DesktopView: View {
     }
   }
   private func accessMenu(_ target: ServicePolicy.Service, title: String, label: String) -> some View {
-    Menu {
+    Menu(label) {
       if target == .mac { Text("Includes network access on this older Mac") }
       ForEach(model.accessState?.serviceOptions ?? [], id: \.self) { option in
         Button(option.title(currentlyOpen: model.accessPhase.isOpen)) { model.setAccess(.service(target, option)) }
       }
-    } label: {
-      HStack {
-        Text(label).monospacedDigit().lineLimit(2)
-        Spacer()
-        Image(systemName: "chevron.down").foregroundStyle(muted)
-      }
-      .padding(.horizontal, 12).frame(width: 180, height: 36)
-      .contentShape(Rectangle())
-      .background(hoveredService == target ? foreground.opacity(0.035) : .clear,
-                  in: RoundedRectangle(cornerRadius: 8))
-      .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
     }
-    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: 180)
-    .onHover { hoveredService = $0 ? target : nil }
+    .monospacedDigit()
+    .fixedSize()
     .accessibilityLabel(title)
     .accessibilityValue(label)
     .disabled(model.accessUpdating)
@@ -1281,7 +1269,7 @@ struct DesktopView: View {
           }
         }
       }
-      Section("Permissions") {
+      Section {
         if let access = model.accessState {
           if let target = access.accessTarget {
             LabeledContent("Agent access") {
@@ -1297,11 +1285,13 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
-        Text("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
-          .font(.caption).foregroundStyle(.secondary)
+      } header: {
+        Text("Permissions")
+      } footer: {
+        settingsFootnote("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
       }
       if model.antigravityAvailable {
-        Section("Subscriptions") {
+        Section {
           LabeledContent("Antigravity") {
             HStack(spacing: 8) {
               if model.subscriptionSyncing {
@@ -1326,8 +1316,10 @@ struct DesktopView: View {
               .font(.caption)
               .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149))
           }
-          Text("Scan your local agy login on this Mac and sync it to your Okou Antigravity subscriptions.")
-            .font(.caption).foregroundStyle(.secondary)
+        } header: {
+          Text("Subscriptions")
+        } footer: {
+          settingsFootnote("Scan your local agy login on this Mac and sync it to your Okou Antigravity subscriptions.")
         }
       }
       Section("Account") {
@@ -1354,9 +1346,15 @@ struct DesktopView: View {
       }
     }
     .formStyle(.grouped)
-    .scrollContentBackground(.hidden)
-    .frame(maxWidth: 640)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .font(.body)
+    .foregroundStyle(.primary)
+  }
+  private func settingsFootnote(_ text: String) -> some View {
+    Text(text)
+      .font(.subheadline)
+      .foregroundStyle(.secondary)
+      .multilineTextAlignment(.leading)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
   private func settingsPermissionRow(_ title: String, granted: Bool, screen: Bool) -> some View {
     LabeledContent(title) {

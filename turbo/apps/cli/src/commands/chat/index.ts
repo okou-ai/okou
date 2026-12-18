@@ -1,6 +1,7 @@
 import { Command } from "commander";
 
 import { createFormCommand } from "../shared/chat-form";
+import { createOptionsCommand } from "../shared/chat-options";
 import { archiveCommand, unarchiveCommand } from "./archive";
 import { cancelCommand } from "./cancel";
 import { createCommand } from "./create";
@@ -19,6 +20,7 @@ export const chatCommand = new Command()
   .addCommand(createCommand)
   .addCommand(sendCommand)
   .addCommand(createFormCommand("form"))
+  .addCommand(createOptionsCommand())
   .addCommand(cancelCommand)
   .addCommand(getCommand)
   .addCommand(messagesCommand)

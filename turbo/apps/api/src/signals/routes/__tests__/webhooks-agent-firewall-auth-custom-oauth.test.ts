@@ -11,6 +11,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -701,6 +702,109 @@ test(
         connectionStatus: "connected",
         reconnectReason: null,
       });
+    });
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-custom-oauth-046 concurrent rotating refresh token race recovers via publication-lost without false reconnect-required",
+  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture = await ownedOrganization();
+    await fixture.run(async () => {
+      const bothArrived = createDeferredPromise<void>(context.signal);
+      const winnerPersisted = createDeferredPromise<void>(context.signal);
+      let inFlightRefreshes = 0;
+
+      const { connector } = await connectConfiguredApi(fixture, {
+        tokenEndpointAuthMethod: "none",
+        refreshToken: "rotate-r1",
+        refresh: async (attempt) => {
+          inFlightRefreshes += 1;
+          if (inFlightRefreshes === 2) {
+            bothArrived.resolve();
+          }
+          await bothArrived.promise;
+          if (attempt === 1) {
+            return HttpResponse.json({
+              access_token: "rotated-access-2",
+              refresh_token: "rotate-r2",
+              token_type: "Bearer",
+              expires_in: 3600,
+            });
+          }
+          await winnerPersisted.promise;
+          return oauthError(400, "invalid_grant");
+        },
+      });
+      const run = await connectorRun(fixture, connector.id);
+
+      const firstRefresh = run.authorize(true);
+      const secondRefresh = run.authorize(true);
+
+      const winnerResult = await Promise.race([firstRefresh, secondRefresh]);
+      expect(winnerResult).toMatchObject(authorizedWith("rotated-access-2"));
+      winnerPersisted.resolve();
+
+      const [firstResult, secondResult] = await Promise.all([
+        firstRefresh,
+        secondRefresh,
+      ]);
+      expect(firstResult).toMatchObject(authorizedWith("rotated-access-2"));
+      expect(secondResult).toMatchObject(authorizedWith("rotated-access-2"));
+      await expect(accountOf(fixture, connector.id)).resolves.toMatchObject({
+        connectionStatus: "connected",
+        reconnectReason: null,
+      });
+    });
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-custom-oauth-047 stalled OIDC discovery during refresh times out without losing rotated tokens or stored identity",
+  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture = await ownedOrganization();
+    await fixture.run(async () => {
+      const { connector } = await connectConfiguredApi(fixture, {
+        identity: identity("stalled-initial"),
+        refreshIdentity: identity("stalled-refreshed"),
+      });
+      const run = await connectorRun(fixture, connector.id);
+
+      // Hang OIDC discovery until the bounded refresh-identity AbortSignal fires.
+      // Own the deferred with context.signal so TimeoutError is observed by the
+      // abort listener rather than reported as an unhandled deferred rejection.
+      let discoveryAborted = false;
+      server.use(
+        http.get(
+          "https://custom-oauth.example.test/.well-known/openid-configuration",
+          ({ request }) => {
+            const stalled = createDeferredPromise<Response>(context.signal);
+            const onAbort = () => {
+              discoveryAborted = true;
+              if (!stalled.settled()) {
+                stalled.resolve(HttpResponse.error());
+              }
+            };
+            if (request.signal.aborted) {
+              onAbort();
+            } else {
+              request.signal.addEventListener("abort", onAbort, { once: true });
+            }
+            return stalled.promise;
+          },
+        ),
+      );
+
+      const refreshed = await run.authorize(true);
+      expect(refreshed).toMatchObject(
+        authorizedWith("custom-oauth-refreshed-access-token"),
+      );
+      expect(discoveryAborted).toBeTruthy();
+      await expect(accountOf(fixture, connector.id)).resolves.toMatchObject(
+        connectedAs("stalled-initial"),
+      );
     });
   },
 );

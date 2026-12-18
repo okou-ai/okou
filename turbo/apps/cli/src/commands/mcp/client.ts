@@ -38,6 +38,11 @@ import {
 
 import { reauthorizeRunMcpConnectorOAuth } from "../../lib/api/domains/connectors";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
+import {
+  recordMcpPost,
+  mcpHttpMessage,
+  type McpHttpContext,
+} from "./http-diagnostics";
 
 declare const __CLI_VERSION__: string;
 
@@ -56,6 +61,7 @@ export class McpCallFailure extends Error {
     readonly code: string,
     message: string,
     readonly retryable: boolean,
+    readonly httpStatus?: number,
   ) {
     super(message);
   }
@@ -339,6 +345,7 @@ function isReplayableRequestBody(
 function createMcpFetch(
   connectorId: string,
   deadlineSignal: AbortSignal,
+  http: McpHttpContext,
   confirmationId?: string,
 ): FetchLike {
   return async (url: string | URL, init?: RequestInit) => {
@@ -375,8 +382,10 @@ function createMcpFetch(
       const retryResponse = await globalThis.fetch(retryRequest, {
         signal: retrySignal,
       });
+      recordMcpPost(http, retryRequest, retryResponse);
       return limitResponse(retryResponse);
     }
+    recordMcpPost(http, firstRequest, response);
     return limitResponse(response);
   };
 }
@@ -523,6 +532,7 @@ function sdkErrorCode(code: SdkErrorCode): string {
 async function safeMcpError(
   connector: McpConnector,
   error: unknown,
+  http: McpHttpContext,
   deadline: McpDeadline,
   signal: AbortSignal,
 ): Promise<McpCallFailure> {
@@ -555,19 +565,17 @@ async function safeMcpError(
     );
   }
   if (error instanceof SdkHttpError) {
-    if (error.status === 401) {
-      return new McpCallFailure(
-        "transport",
-        "unauthorized",
-        "MCP server rejected authentication (HTTP 401). Reconnect the connector account and try again.",
-        false,
-      );
-    }
+    // The SDK uses ClientHttpNotImplemented for any unhandled non-2xx POST.
+    const code =
+      error.code === SdkErrorCode.ClientHttpNotImplemented
+        ? "http_" + error.status
+        : sdkErrorCode(error.code);
     return new McpCallFailure(
       "transport",
-      sdkErrorCode(error.code),
-      "MCP server request failed",
+      error.status === 401 ? "unauthorized" : code,
+      mcpHttpMessage(error, http),
       false,
+      error.status,
     );
   }
   if (error instanceof SdkError) {
@@ -617,12 +625,14 @@ async function runMcpOperation<T>(
     );
   }
 
+  const http: McpHttpContext = {};
   const transport = new StreamableHTTPClientTransport(endpoint, {
     fetch: createMcpFetch(
       connector.target.kind === "builtin"
         ? connector.target.connectorSlug
         : connector.target.customConnectorId,
       signal,
+      http,
       options.confirmationId,
     ),
     requestInit: { redirect: "error" },
@@ -664,7 +674,7 @@ async function runMcpOperation<T>(
   } catch (error) {
     outcome = {
       ok: false,
-      error: await safeMcpError(connector, error, deadline, signal),
+      error: await safeMcpError(connector, error, http, deadline, signal),
     };
   }
 

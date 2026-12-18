@@ -1,3 +1,9 @@
+import {
+  SOCIAL_DESIGNS,
+  SOCIAL_FORMATS,
+  findSocialImage,
+  socialImageSelection,
+} from "../social-image-templates";
 import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/builtin-templates";
 import { describe, expect, it } from "vitest";
 import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
@@ -27,6 +33,11 @@ describe("builtin templates catalog", () => {
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
     expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
+    expect(parsed.posters.at(-1)).toMatchObject({
+      illustrationStyleId: "image-style:screen-print",
+      width: 1122,
+      height: 1402,
+    });
     expect(parsed.technicalImages).toMatchObject(
       [
         "image-style:exploded-view",
@@ -44,7 +55,14 @@ describe("builtin templates catalog", () => {
         "image-style:functional-design",
         "image-style:glassmorphism",
         "image-style:cyber-minimalism",
-        "image-style:screen-print",
+        "image-style:liquid-metal",
+        "image-style:anodized-aluminium",
+        "image-style:brushed-metal",
+        "image-style:glazed-ceramic",
+        "image-style:translucent-resin",
+        "image-style:fluted-glass",
+        "image-style:soft-textile",
+        "image-style:carbon-fiber",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1122, height: 1402 };
       }),
@@ -111,4 +129,25 @@ describe("builtin templates catalog", () => {
       }
     }
   });
+});
+
+it("resolves every social placement to an official reference and a unique selection", () => {
+  expect(SOCIAL_DESIGNS).toHaveLength(16);
+  expect(
+    new Set(
+      SOCIAL_FORMATS.map((format) => {
+        return format.platform;
+      }),
+    ).size,
+  ).toBe(8);
+  const ids = new Set<string>();
+  for (const design of SOCIAL_DESIGNS) {
+    for (const format of SOCIAL_FORMATS) {
+      const selection = socialImageSelection(design, format);
+      expect(findSocialImage(selection.id)).toStrictEqual(selection);
+      expect(isOfficialTemplatePreviewUrl(selection.url)).toBe(true);
+      ids.add(selection.id);
+    }
+  }
+  expect(ids.size).toBe(16 * 37);
 });

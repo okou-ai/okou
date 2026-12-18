@@ -188,9 +188,9 @@ class SettingsFeedbackRootTest {
     @Test
     fun recoveryCreditsOpensNativeBalanceAndReturnsToTheFailure() {
         openRecoveryFailure("insufficient_credits")
-        compose.waitUntilExactlyOneExists(hasText("Open Credits"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("Open Credit balance"), 10_000)
         compose.waitUntilExactlyOneExists(hasText("2,400"), 10_000)
-        compose.onNodeWithText("Open Credits").performClick()
+        compose.onNodeWithText("Open Credit balance").performClick()
         compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Out of Okou credits").assertIsDisplayed()

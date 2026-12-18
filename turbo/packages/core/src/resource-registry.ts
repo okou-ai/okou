@@ -141,6 +141,22 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "56ff8be4527e38d9f0a9a2b2efcc768af700574c1b37752d45c5260342aa4fa5",
   "screen-print":
     "b673c790cc038658cd89035634ec19563520e68a4ea16d81a13f34ef50e3eb57",
+  "liquid-metal":
+    "8a1343e516b0764db8629bd6ef2e52ace400cf16ae081565147ff7075bd08a1d",
+  "anodized-aluminium":
+    "e60a1923995a170eb1df2bb7209c16587e09ebaa40bc7995b702c8709c270b14",
+  "brushed-metal":
+    "fcfc2b4289acdd5c79be24d94aa73ad42ee6e045c2d9e6e8b47c725a4158e889",
+  "glazed-ceramic":
+    "0ebac8dd8d1c7d6e26737598afe355708f836a8972aa08d080fc4a13cc879108",
+  "translucent-resin":
+    "e36c8bedcc234dbcce82e07a14d5fa8cc3a9226488788eb4514c6b8a8d6891bb",
+  "fluted-glass":
+    "6b57c40828637eeb6162b6964ac4a06955e9cafa6e36cc8a067a0a9888663300",
+  "soft-textile":
+    "186aee7350710bec269e8f4b876e0ecd9d8b037d52d213e49a6fda083c6dcfe5",
+  "carbon-fiber":
+    "01a417601701c05298f8c881e77ac4a66631862bfd572be9e967f118b3136fbf",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3242,6 +3258,70 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Flat silkscreen prints with bold stencil silhouettes, opaque spot-ink fields, open paper knockouts and subtle edge registration shifts.",
     source: imageStyleSource("screen-print"),
+  },
+  {
+    id: "image-style:liquid-metal",
+    kind: "image-style",
+    name: "Liquid Metal",
+    description:
+      "Mirror-metal product imagery with fluid contours, curved environmental reflections and polished specular highlights.",
+    source: imageStyleSource("liquid-metal"),
+  },
+  {
+    id: "image-style:anodized-aluminium",
+    kind: "image-style",
+    name: "Anodized Aluminium",
+    description:
+      "Product photography of bead-blasted anodized aluminium with satin light falloff, subtle grain and crisp machined bevels.",
+    source: imageStyleSource("anodized-aluminium"),
+  },
+  {
+    id: "image-style:brushed-metal",
+    kind: "image-style",
+    name: "Brushed Metal",
+    description:
+      "Detailed product imagery of brushed metal, hairline steel and satin-ground surfaces with directional anisotropic highlights.",
+    source: imageStyleSource("brushed-metal"),
+  },
+  {
+    id: "image-style:glazed-ceramic",
+    kind: "image-style",
+    name: "Glazed Ceramic",
+    description:
+      "Glazed ceramic product studies with fired clay bodies, translucent glaze depth, subtle edge pooling and soft studio reflections.",
+    source: imageStyleSource("glazed-ceramic"),
+  },
+  {
+    id: "image-style:translucent-resin",
+    kind: "image-style",
+    name: "Translucent Resin",
+    description:
+      "Translucent resin and jelly-polymer product studies with diffused interiors, molded shell details and thickness-driven color depth.",
+    source: imageStyleSource("translucent-resin"),
+  },
+  {
+    id: "image-style:fluted-glass",
+    kind: "image-style",
+    name: "Fluted Glass",
+    description:
+      "Product imagery of fluted, ribbed or reeded glass with repeating optical distortion, narrow specular lines and refracted caustics.",
+    source: imageStyleSource("fluted-glass"),
+  },
+  {
+    id: "image-style:soft-textile",
+    kind: "image-style",
+    name: "Soft Textile",
+    description:
+      "Soft textile product photography with tactile fabric weaves, credible yarn scale, grazing fiber highlights and compressed joins.",
+    source: imageStyleSource("soft-textile"),
+  },
+  {
+    id: "image-style:carbon-fiber",
+    kind: "image-style",
+    name: "Carbon Fiber",
+    description:
+      "Carbon fiber composite product visuals with perspective-wrapped twill tows, directional fiber sheen and a smooth glossy clear coat.",
+    source: imageStyleSource("carbon-fiber"),
   },
 ];
 

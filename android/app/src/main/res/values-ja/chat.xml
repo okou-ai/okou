@@ -86,7 +86,7 @@
     <string name="inline_image_open_link">リンクを開く</string>
     <string name="chat_list_sync_failed">チャットを同期できませんでした。</string>
     <string name="chat_options_title">チャットオプション</string>
-    <string name="chat_options_settings">会話の設定</string>
+    <string name="chat_options_settings">チャットの設定</string>
     <string name="chat_options_model">モデル</string>
     <string name="workflow_creation_prompt">非公開のワークフローを作るのを手伝ってください。workflow-setup スキルを使い、繰り返したいタスクを尋ねてください。保存前に手順を提示して確認を求めてください。自動化は私が依頼した場合にだけ作成してください。</string>
     <string name="workflow_draft_unavailable">新しいチャットの下書きを開けませんでした。既存の下書きは保持されています。</string>

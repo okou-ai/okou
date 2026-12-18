@@ -88,15 +88,9 @@ function createIntegrationPrompts(
       }
       const suggestionsDisabledBrief =
         source.task === "morning-brief" && !source.suggestionsEnabled;
-      const instruction =
-        source.task === "reflection"
-          ? buildReflectionInstruction({
-              locale: source.locale,
-              previousReflection: source.previousReflection,
-            })
-          : suggestionsDisabledBrief
-            ? MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION
-            : proactiveInstructions[source.task];
+      const instruction = suggestionsDisabledBrief
+        ? MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION
+        : proactiveInstructions[source.task];
       const permission = suggestionsDisabledBrief
         ? "\nSuggestions are disabled for this Morning Brief. Skip all Suggestions maintenance."
         : "";
@@ -104,6 +98,7 @@ function createIntegrationPrompts(
         userPromptVariables: {
           message: [
             instruction,
+            source.includeReflection ? buildReflectionInstruction(source) : "",
             `Scheduled occurrence (UTC): ${source.scheduledAt.toISOString()}`,
             permission,
           ]
