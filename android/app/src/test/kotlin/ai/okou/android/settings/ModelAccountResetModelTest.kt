@@ -2,11 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RecoverySubscriptions
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.ResetSubscriptionResult
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.Duration.Companion.hours
@@ -55,7 +50,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                     override suspend fun resetSubscription(
                         accountId: String,
                         idempotencyKey: String,
-                    ): ResetSubscriptionResult {
+                    ): SubscriptionResetResult {
                         if (holdFirstReset) {
                             holdFirstReset = false
                             resetStarted.complete(Unit)
@@ -128,7 +123,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             var failRefresh = false
             val service =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         if (failRefresh) throw ApiFailure.Http(400, null, null, null)
                         return api.service.recoverySubscriptions()
                     }
@@ -173,7 +168,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             var failRefresh = false
             val service =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         if (failRefresh) throw ApiFailure.Http(400, null, null, null)
                         return api.service.recoverySubscriptions()
                     }
@@ -336,7 +331,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             val continueRead = CompletableDeferred<Unit>()
             val service =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         if (fixture.accountReads.get() != 0) {
                             rereadStarted.complete(Unit)
                             continueRead.await()
@@ -347,7 +342,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                     override suspend fun resetSubscription(
                         accountId: String,
                         idempotencyKey: String,
-                    ): ResetSubscriptionResult {
+                    ): SubscriptionResetResult {
                         resetStarted.complete(Unit)
                         continueReset.await()
                         return api.service.resetSubscription(accountId, idempotencyKey)
@@ -386,11 +381,11 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             // Pure helper checks for expiry filtering and eligibility.
             val now = 1_700_000_000_000L
             val base =
-                RecoverySubscriptionsSubscriptionsItem(
+                ModelAccountSubscription(
                     id = "acct",
                     isActive = true,
-                    type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                    framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                    type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                    framework = ModelAccountFramework.CODEX,
                     createdAt = "2026-01-01T00:00:00Z",
                     updatedAt = "2026-01-01T00:00:00Z",
                     needsReconnect = false,

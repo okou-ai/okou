@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1RunOptions
 import ai.okou.android.api.generated.SendRequestVariant1RunOptionsCodexServiceTier
@@ -12,6 +11,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12ServiceTier
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12Type
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
+import ai.okou.android.settings.SubscriptionResetOutcome
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -28,7 +28,7 @@ data class ComposerRecovery(
     val selection: RecoverySelection,
     val send: SendRequestVariant1? = null,
     val reset: RecoveryReset? = null,
-    val outcome: ResetSubscriptionResultOutcome? = null,
+    val outcome: SubscriptionResetOutcome? = null,
     val submitted: Boolean = false,
 )
 

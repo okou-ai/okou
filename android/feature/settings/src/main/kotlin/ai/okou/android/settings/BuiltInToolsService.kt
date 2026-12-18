@@ -1,13 +1,15 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.awaitBytes
 import ai.okou.android.api.closeTransport
-import ai.okou.android.api.generated.UpdateImageModelPreference
-import ai.okou.android.api.generated.UpdateImageModelPreferenceSelectedImageModel
-import ai.okou.android.api.generated.UpdatePaidTool
-import ai.okou.android.api.generated.dataRouterProtocolVersion
-import ai.okou.android.api.generated.imageToolPaidModelsAllowed
+import ai.okou.android.api.generated.settings.SettingsApi
+import ai.okou.android.api.generated.settings.UpdateImageModelPreference
+import ai.okou.android.api.generated.settings.UpdateImageModelPreferenceSelectedImageModel
+import ai.okou.android.api.generated.settings.UpdatePaidTool
+import ai.okou.android.api.generated.settings.dataRouterProtocolVersion
+import ai.okou.android.api.generated.settings.imageToolOptions
+import ai.okou.android.api.generated.settings.imageToolPaidModelsAllowed
 import ai.okou.android.api.httpClient
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -48,8 +50,19 @@ interface BuiltInToolsService {
     suspend fun paidImageModelsAvailable(): Boolean
 }
 
-class CanonicalBuiltInToolsService(private val api: ApiClient, origin: HttpUrl) :
-    BuiltInToolsService, AutoCloseable {
+fun imageToolTitle(id: String): String? = imageToolOptions.firstOrNull { it.id == id }?.title
+
+class CanonicalBuiltInToolsService
+internal constructor(
+    private val transport: ApiTransport,
+    private val api: ApiTransport.Service<SettingsApi>,
+    origin: HttpUrl,
+) : BuiltInToolsService, AutoCloseable {
+    constructor(
+        transport: ApiTransport,
+        origin: HttpUrl,
+    ) : this(transport, transport.createService<SettingsApi>(), origin)
+
     private val router =
         DataToolCatalog(
             if (origin.host == "api.okou.ai") "https://data.okou.ai/mcp"
@@ -59,13 +72,13 @@ class CanonicalBuiltInToolsService(private val api: ApiClient, origin: HttpUrl) 
     override suspend fun catalog() = router.read()
 
     override suspend fun disabledTools() =
-        api.read { paidToolPreferences(it) }.disabledTools.toSet()
+        transport.read(api) { paidToolPreferences(it) }.disabledTools.toSet()
 
     override suspend fun setEnabled(id: String, enabled: Boolean) =
-        !api.write { updatePaidTool(it, id, UpdatePaidTool(!enabled)) }.disabled
+        !transport.write(api) { updatePaidTool(it, id, UpdatePaidTool(!enabled)) }.disabled
 
     override suspend fun imageModel(): String? {
-        val preference = api.userModels().preference
+        val preference = transport.read(api) { userModels(it) }.preference
         return preference.selectedExpandedImageModel ?: preference.selectedImageModel
     }
 
@@ -74,14 +87,15 @@ class CanonicalBuiltInToolsService(private val api: ApiClient, origin: HttpUrl) 
             Json.decodeFromJsonElement<UpdateImageModelPreferenceSelectedImageModel>(
                 JsonPrimitive(id),
             )
-        val preference = api.write {
-            updateImageModelPreference(it, UpdateImageModelPreference(model))
-        }
+        val preference =
+            transport.write(api) {
+                updateImageModelPreference(it, UpdateImageModelPreference(model))
+            }
         return preference.selectedExpandedImageModel ?: preference.selectedImageModel
     }
 
     override suspend fun paidImageModelsAvailable() =
-        imageToolPaidModelsAllowed(api.recoveryBilling().planKey)
+        imageToolPaidModelsAllowed(transport.read(api) { recoveryBilling(it) }.planKey)
 
     override fun close() = router.close()
 }

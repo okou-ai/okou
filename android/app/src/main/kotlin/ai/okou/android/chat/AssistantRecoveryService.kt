@@ -1,19 +1,19 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.RecoveryBilling
-import ai.okou.android.api.generated.RecoverySubscriptions
-import ai.okou.android.api.generated.ResetSubscriptionResult
-import ai.okou.android.api.generated.UserModels
+import ai.okou.android.settings.ModelAccountSubscriptions
+import ai.okou.android.settings.SubscriptionResetResult
+import ai.okou.android.settings.UserModelCatalog
+import ai.okou.android.settings.WorkspaceBillingSummary
 
 interface AssistantRecoveryService {
-    suspend fun userModels(): UserModels
+    suspend fun userModels(): UserModelCatalog
 
-    suspend fun recoverySubscriptions(): RecoverySubscriptions
+    suspend fun recoverySubscriptions(): ModelAccountSubscriptions
 
-    suspend fun recoveryBilling(): RecoveryBilling
+    suspend fun recoveryBilling(): WorkspaceBillingSummary
 
     suspend fun resetSubscription(
         accountId: String,
         idempotencyKey: String,
-    ): ResetSubscriptionResult
+    ): SubscriptionResetResult
 }

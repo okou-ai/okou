@@ -11,7 +11,6 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1RunOptions
 import ai.okou.android.api.generated.SendRequestVariant1RunOptionsCodexServiceTier
@@ -32,6 +31,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.settings.SubscriptionResetOutcome
 import android.net.Uri
 import androidx.annotation.StringRes
 import java.io.File
@@ -1941,7 +1941,7 @@ internal class ChatComposerOwner(
                     } else if (
                         reset &&
                             (attempt.reset == null ||
-                                attempt.outcome == ResetSubscriptionResultOutcome.NOCREDIT)
+                                attempt.outcome == SubscriptionResetOutcome.NOCREDIT)
                     ) {
                         // A new explicit choice is safe before input dispatch when no reset was
                         // attempted or noCredit definitively spent nothing. Keep the input UUIDs.
@@ -1978,12 +1978,11 @@ internal class ChatComposerOwner(
                         attempt = attempt.copy(outcome = result.outcome)
                         put(op.key, mutable.value.entry(target).copy(recovery = attempt))
                     }
-                    if (reset && attempt.outcome == ResetSubscriptionResultOutcome.NOCREDIT)
-                        return@launch
+                    if (reset && attempt.outcome == SubscriptionResetOutcome.NOCREDIT) return@launch
                     val confirmedReset =
                         attempt.reset != null &&
                             attempt.outcome != null &&
-                            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+                            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
                     if (confirmedReset && mutable.value.entry(target).pending != null) {
                         markRecoveryResetNewerMessage(op.key, selected)
                         return@launch

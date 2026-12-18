@@ -3,7 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.parseBuildCommitSha

@@ -19,8 +19,6 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
@@ -631,20 +629,20 @@ fun ModelAccounts(
     }
 }
 
-private fun accountVisibleName(account: RecoverySubscriptionsSubscriptionsItem): String? =
+private fun accountVisibleName(account: ModelAccountSubscription): String? =
     account.accountEmail?.takeIf(String::isNotBlank)
         ?: account.workspaceName?.takeIf(String::isNotBlank)
 
 @Composable
 private fun accountDisplayName(
-    account: RecoverySubscriptionsSubscriptionsItem,
+    account: ModelAccountSubscription,
     index: Int,
 ): String =
     accountVisibleName(account) ?: stringResource(R.string.settings_model_account_fallback, index)
 
 @Composable
 private fun ModelAccountRow(
-    account: RecoverySubscriptionsSubscriptionsItem,
+    account: ModelAccountSubscription,
     providerName: String,
     index: Int,
     switching: Boolean,
@@ -1057,13 +1055,11 @@ private fun CreditBalance(
                     byCategory.map { (category, credits) ->
                         val label =
                             when (category) {
-                                RecoveryBillingCreditBreakdownItemCategory.PLAN ->
-                                    R.string.settings_credit_plan
-                                RecoveryBillingCreditBreakdownItemCategory.FREE ->
-                                    R.string.settings_credit_free
-                                RecoveryBillingCreditBreakdownItemCategory.PROMOTIONAL ->
+                                WorkspaceBillingCategory.PLAN -> R.string.settings_credit_plan
+                                WorkspaceBillingCategory.FREE -> R.string.settings_credit_free
+                                WorkspaceBillingCategory.PROMOTIONAL ->
                                     R.string.settings_credit_bonus
-                                RecoveryBillingCreditBreakdownItemCategory.PAYASYOUGO ->
+                                WorkspaceBillingCategory.PAYASYOUGO ->
                                     R.string.settings_credit_top_up
                             }
                         stringResource(label) to credits

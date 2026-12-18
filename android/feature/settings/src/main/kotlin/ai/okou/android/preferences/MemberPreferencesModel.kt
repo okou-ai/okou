@@ -5,14 +5,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequestColorTheme
-import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
-import ai.okou.android.api.generated.UpdatePreferencesRequestTheme
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesLocale
-import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.nextPaneFeedbackOrder
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
@@ -59,9 +51,9 @@ internal class PreferenceSaveNotice(
 }
 
 data class PreferenceChange(
-    val colorTheme: UserPreferencesColorTheme? = null,
-    val locale: UserPreferencesLocale? = null,
-    val theme: UserPreferencesTheme? = null,
+    val colorTheme: MemberColorTheme? = null,
+    val locale: MemberLocale? = null,
+    val theme: MemberTheme? = null,
     val timezone: String? = null,
     val timezoneToReconcile: String? = null,
 ) {
@@ -69,11 +61,11 @@ data class PreferenceChange(
         get() = timezone ?: timezoneToReconcile
 
     fun request() =
-        UpdatePreferencesRequest(
+        MemberPreferencesUpdate(
             timezone = timezoneToWrite,
-            colorTheme = colorTheme?.let { UpdatePreferencesRequestColorTheme.valueOf(it.name) },
-            locale = locale?.let { UpdatePreferencesRequestLocale.valueOf(it.name) },
-            theme = theme?.let { UpdatePreferencesRequestTheme.valueOf(it.name) },
+            colorTheme = colorTheme,
+            locale = locale,
+            theme = theme,
         )
 
     fun after(sent: PreferenceChange): PreferenceChange? {
@@ -101,7 +93,7 @@ data class PreferenceChange(
             (sent.timezoneToWrite != null && sent.timezoneToWrite == timezoneToWrite)
 }
 
-private fun UserPreferences.asChoice() =
+private fun MemberPreferences.asChoice() =
     PreferenceChange(
         colorTheme = colorTheme,
         locale = locale,
@@ -109,7 +101,10 @@ private fun UserPreferences.asChoice() =
         timezone = timezone,
     )
 
-private fun UserPreferences.withSavedFields(sent: PreferenceChange, response: UserPreferences) =
+private fun MemberPreferences.withSavedFields(
+    sent: PreferenceChange,
+    response: MemberPreferences,
+) =
     copy(
         colorTheme = if (sent.colorTheme != null) response.colorTheme else colorTheme,
         locale = if (sent.locale != null) response.locale else locale,
@@ -127,26 +122,26 @@ private fun PreferenceChange?.withKnownRepair(timezone: String?): PreferenceChan
     else (this ?: PreferenceChange()).copy(timezoneToReconcile = timezone)
 
 data class MemberPreferencesState(
-    val confirmed: UserPreferences,
+    val confirmed: MemberPreferences,
     val pending: PreferenceChange? = null,
     val status: PreferenceStatus = PreferenceStatus.Ready,
     val recovering: Boolean = false,
     val timezoneConfirmation: Long = 0,
-    val localTheme: UserPreferencesTheme? = null,
-    val localColorTheme: UserPreferencesColorTheme? = null,
+    val localTheme: MemberTheme? = null,
+    val localColorTheme: MemberColorTheme? = null,
 ) {
     val busy: Boolean
         get() = status == PreferenceStatus.Saving || status == PreferenceStatus.Refreshing
 
-    val colorTheme: UserPreferencesColorTheme
+    val colorTheme: MemberColorTheme
         get() =
             pending?.colorTheme
                 ?: localColorTheme
                 ?: confirmed.colorTheme
-                ?: UserPreferencesColorTheme.DEFAULT
+                ?: MemberColorTheme.DEFAULT
 
-    val theme: UserPreferencesTheme
-        get() = pending?.theme ?: localTheme ?: confirmed.theme ?: UserPreferencesTheme.SYSTEM
+    val theme: MemberTheme
+        get() = pending?.theme ?: localTheme ?: confirmed.theme ?: MemberTheme.SYSTEM
 
     val localSnapshot: CachedMemberPreferences
         get() =
@@ -165,14 +160,14 @@ data class MemberPreferencesState(
             pending?.timezone == null &&
                 pending?.timezoneToReconcile?.let { it == confirmed.timezone } == true
 
-    val supportedLocales: List<UserPreferencesLocale>
-        get() = confirmed.supportedLocales.map { UserPreferencesLocale.valueOf(it.name) }
+    val supportedLocales: List<MemberLocale>
+        get() = confirmed.supportedLocales
 
-    val locale: UserPreferencesLocale
+    val locale: MemberLocale
         get() = supportedLocale(pending?.locale ?: checkNotNull(confirmed.locale))
 
-    private fun supportedLocale(locale: UserPreferencesLocale): UserPreferencesLocale =
-        locale.takeIf { it in supportedLocales } ?: UserPreferencesLocale.EN_US
+    private fun supportedLocale(locale: MemberLocale): MemberLocale =
+        locale.takeIf { it in supportedLocales } ?: MemberLocale.EN_US
 }
 
 private fun MemberPreferencesState.afterTimezoneConflict(
@@ -201,7 +196,7 @@ private fun MemberPreferencesState.afterTimezoneConflict(
 
 /** Workspace-owned confirmed data and explicit user intent; native locale state is presentation. */
 class MemberPreferencesModel(
-    initial: UserPreferences,
+    initial: MemberPreferences,
     private val service: MemberPreferencesService,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
@@ -255,13 +250,13 @@ class MemberPreferencesModel(
         saveNotices.value = saveNotices.value.filterNot { it.order == order }
     }
 
-    fun selectTheme(value: UserPreferencesTheme) {
+    fun selectTheme(value: MemberTheme) {
         val state = mutable.value
         if (state.theme != value)
             select((state.pending ?: PreferenceChange()).copy(theme = value), PreferenceField.Theme)
     }
 
-    fun selectColorTheme(value: UserPreferencesColorTheme) {
+    fun selectColorTheme(value: MemberColorTheme) {
         val state = mutable.value
         if (state.colorTheme != value)
             select(
@@ -270,7 +265,7 @@ class MemberPreferencesModel(
             )
     }
 
-    fun selectLocale(value: UserPreferencesLocale) {
+    fun selectLocale(value: MemberLocale) {
         val state = mutable.value
         if (value in state.supportedLocales && state.locale != value)
             select(

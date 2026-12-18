@@ -8,6 +8,7 @@ import {
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
+  generatedKotlinSettingsRelativeDirectory,
   generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinProductionFiles,
 } from "../../kotlin-bindings/generate";
@@ -77,7 +78,7 @@ describe("Android generated consumption CLI", () => {
     expect(await lint()).toBe(1);
   });
 
-  it("rejects drift across generated common, artifacts, connectors, push, remote-devices, and workflows domain files", async () => {
+  it("rejects drift across generated common, artifacts, connectors, push, remote-devices, settings, and workflows domain files", async () => {
     const production = renderKotlinProductionFiles();
     const cases: [string, string, string][] = [
       [
@@ -104,6 +105,16 @@ describe("Android generated consumption CLI", () => {
         `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesApi.kt`,
         '@GET("/api/remote-devices/directory")',
         '@DELETE("/api/remote-devices/directory")',
+      ],
+      [
+        `${generatedKotlinSettingsRelativeDirectory}/SettingsApi.kt`,
+        '@GET("/api/user-preferences")',
+        '@POST("/api/user-preferences")',
+      ],
+      [
+        `${generatedKotlinSettingsRelativeDirectory}/BuiltInToolCatalog.kt`,
+        "enum class ImageToolVendor",
+        "enum class DriftedImageToolVendor",
       ],
       [
         `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,

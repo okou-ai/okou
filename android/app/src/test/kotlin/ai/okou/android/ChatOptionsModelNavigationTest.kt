@@ -1,8 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.DefaultModelRecord
 import android.os.SystemClock
 import android.view.MotionEvent

@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
@@ -18,6 +17,7 @@ import ai.okou.android.chat.PendingText
 import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
+import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
@@ -123,7 +123,7 @@ open class ComposerRootApplication : TestOkouApplication() {
     ): WorkspaceSession {
         val service = super.createWorkspaceSession(identity, tokens)
         return object : WorkspaceSession by service {
-            override suspend fun preferences(): UserPreferences {
+            override suspend fun preferences(): MemberPreferences {
                 preferencesResponse.await()
                 return service.preferences()
             }

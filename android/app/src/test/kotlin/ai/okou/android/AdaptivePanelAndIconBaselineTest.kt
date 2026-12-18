@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionEntryScreen
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.SessionUiState
@@ -21,6 +20,7 @@ import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateSheet
@@ -743,7 +743,7 @@ class AdaptivePanelAndIconBaselineTest {
                 PaletteSelectionSheet(
                     title = "Color theme",
                     dismiss = {},
-                    selected = UserPreferencesColorTheme.DEFAULT,
+                    selected = MemberColorTheme.DEFAULT,
                     dark = false,
                     onSelect = {},
                 )
@@ -768,7 +768,7 @@ class AdaptivePanelAndIconBaselineTest {
                 PaletteSelectionSheet(
                     title = "Color theme",
                     dismiss = {},
-                    selected = UserPreferencesColorTheme.DEFAULT,
+                    selected = MemberColorTheme.DEFAULT,
                     dark = false,
                     onSelect = {},
                 )

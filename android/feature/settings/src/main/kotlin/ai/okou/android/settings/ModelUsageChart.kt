@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.WithButtonFocusOutline
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
@@ -78,7 +77,7 @@ private data class ChartBarSegment(
 internal fun ModelUsageChart(
     rangeLabel: String,
     totalTokens: Double,
-    buckets: List<UsageSubscriptionTokensBucketsItem>,
+    buckets: List<ModelUsageBucket>,
     series: List<ModelUsageSeries>,
     locale: Locale,
     selectedBucketIndex: Int?,
@@ -457,7 +456,7 @@ internal fun ModelUsageChart(
 
 @Composable
 private fun BucketDetailStrip(
-    bucket: UsageSubscriptionTokensBucketsItem,
+    bucket: ModelUsageBucket,
     series: List<ModelUsageSeries>,
     locale: Locale,
     onClose: (restoreFocus: Boolean) -> Unit,

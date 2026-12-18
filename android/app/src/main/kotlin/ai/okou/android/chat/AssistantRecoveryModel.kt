@@ -1,14 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.RecoveryBilling
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.UserModelsModelsItem
-import ai.okou.android.api.generated.UserModelsModelsItemAvailability
-import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.ModelAvailability
+import ai.okou.android.settings.ModelCatalogItem
+import ai.okou.android.settings.ModelProvider
+import ai.okou.android.settings.WorkspaceBillingSummary
 import ai.okou.android.settings.isAutoDefaultModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -31,9 +31,9 @@ data class FailureRecoveryData(
     val selection: RecoverySelection,
     val failure: AssistantFailure,
     val classification: FailureClassification,
-    val models: List<UserModelsModelsItem>? = null,
-    val account: RecoverySubscriptionsSubscriptionsItem? = null,
-    val billing: RecoveryBilling? = null,
+    val models: List<ModelCatalogItem>? = null,
+    val account: ModelAccountSubscription? = null,
+    val billing: WorkspaceBillingSummary? = null,
     val resetTimes: List<String> = emptyList(),
     val hasEligibleReplacement: Boolean = false,
     val hasQueuedMessage: Boolean = false,
@@ -43,7 +43,7 @@ data class FailureRecoveryData(
             classification.canContinue &&
                 (classification.kind != FailureKind.Unavailable || hasEligibleReplacement)
 
-    val resetAccount: RecoverySubscriptionsSubscriptionsItem?
+    val resetAccount: ModelAccountSubscription?
         get() = account?.takeIf {
             classification.kind == FailureKind.Usage &&
                 classification.framework == RecoveryFramework.Codex &&
@@ -352,9 +352,9 @@ class AssistantRecoveryModel(
             }
         val personal =
             when (route) {
-                UserModelsModelsItemProvider.CODEX -> RecoveryFramework.Codex
-                UserModelsModelsItemProvider.CLAUDE -> RecoveryFramework.Claude
-                UserModelsModelsItemProvider.ANTIGRAVITY -> RecoveryFramework.Antigravity
+                ModelProvider.CODEX -> RecoveryFramework.Codex
+                ModelProvider.CLAUDE -> RecoveryFramework.Claude
+                ModelProvider.ANTIGRAVITY -> RecoveryFramework.Antigravity
                 else -> null
             }
         val classification = classifyFailure(failure, personal)
@@ -371,7 +371,7 @@ class AssistantRecoveryModel(
                     userModels.models.any {
                         it.id == selected.model &&
                             (it.availability == null ||
-                                it.availability == UserModelsModelsItemAvailability.AVAILABLE)
+                                it.availability == ModelAvailability.AVAILABLE)
                     })
         val account =
             if (
@@ -384,22 +384,14 @@ class AssistantRecoveryModel(
                         when (personal) {
                             RecoveryFramework.Codex ->
                                 it.isActive != false &&
-                                    it.type ==
-                                        RecoverySubscriptionsSubscriptionsItemType
-                                            .CODEX_OAUTH_TOKEN &&
-                                    it.framework ==
-                                        RecoverySubscriptionsSubscriptionsItemFramework.CODEX
+                                    it.type == ModelAccountType.CODEX_OAUTH_TOKEN &&
+                                    it.framework == ModelAccountFramework.CODEX
                             RecoveryFramework.Claude ->
                                 it.isActive != false &&
-                                    it.type ==
-                                        RecoverySubscriptionsSubscriptionsItemType
-                                            .CLAUDE_CODE_OAUTH_TOKEN &&
-                                    it.framework ==
-                                        RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE
+                                    it.type == ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN &&
+                                    it.framework == ModelAccountFramework.CLAUDE_CODE
                             RecoveryFramework.Antigravity ->
-                                it.isActive != false &&
-                                    it.type ==
-                                        RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY
+                                it.isActive != false && it.type == ModelAccountType.ANTIGRAVITY
                         }
                 }
             } else null

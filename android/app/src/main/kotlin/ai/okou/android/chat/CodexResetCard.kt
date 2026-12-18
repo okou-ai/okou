@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.settings.SubscriptionResetOutcome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -62,12 +62,11 @@ internal fun CodexResetCard(
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
                 when (entry.outcome) {
-                    ResetSubscriptionResultOutcome.RESET -> R.string.conversation_reset_done
-                    ResetSubscriptionResultOutcome.ALREADYREDEEMED ->
+                    SubscriptionResetOutcome.RESET -> R.string.conversation_reset_done
+                    SubscriptionResetOutcome.ALREADYREDEEMED ->
                         R.string.conversation_reset_already_redeemed
-                    ResetSubscriptionResultOutcome.NOTHINGTORESET ->
-                        R.string.conversation_reset_nothing
-                    ResetSubscriptionResultOutcome.NOCREDIT -> R.string.recovery_no_credit
+                    SubscriptionResetOutcome.NOTHINGTORESET -> R.string.conversation_reset_nothing
+                    SubscriptionResetOutcome.NOCREDIT -> R.string.recovery_no_credit
                     null -> null
                 }
             Phase.Unavailable -> null

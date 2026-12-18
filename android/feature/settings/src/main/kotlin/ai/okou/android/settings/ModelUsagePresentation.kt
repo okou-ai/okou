@@ -1,8 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
 import android.icu.text.CompactDecimalFormat
 import androidx.compose.ui.graphics.Color
 import java.text.NumberFormat
@@ -53,7 +50,7 @@ internal object ModelUsageSeriesPalette {
 }
 
 internal data class ModelUsageSeries(
-    val model: UsageSubscriptionTokensModelsItem,
+    val model: ModelUsageModelSummary,
     val color: Color,
 )
 
@@ -91,22 +88,21 @@ internal fun cacheHitRate(
     return cacheReadTokens / totalInput
 }
 
-internal fun UsageSubscriptionTokensTotals.totalInputTokens(): Double =
+internal fun ModelUsageTotals.totalInputTokens(): Double =
     totalInputTokens(inputTokens, cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensTotals.cacheTokens(): Double =
-    cacheTokens(cacheReadTokens, cacheWriteTokens)
+internal fun ModelUsageTotals.cacheTokens(): Double = cacheTokens(cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensTotals.cacheHitRate(): Double? =
+internal fun ModelUsageTotals.cacheHitRate(): Double? =
     cacheHitRate(inputTokens, cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensModelsItem.cacheTokens(): Double =
+internal fun ModelUsageModelSummary.cacheTokens(): Double =
     cacheTokens(cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensModelsItem.cacheHitRate(): Double? =
+internal fun ModelUsageModelSummary.cacheHitRate(): Double? =
     cacheHitRate(inputTokens, cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensBucketsItem.cacheHitRate(): Double? {
+internal fun ModelUsageBucket.cacheHitRate(): Double? {
     var input = 0.0
     var cacheRead = 0.0
     var cacheWrite = 0.0
@@ -162,14 +158,14 @@ internal fun formatCacheHitRate(rate: Double?, locale: Locale = Locale.getDefaul
 }
 
 internal fun buildModelSeries(
-    models: List<UsageSubscriptionTokensModelsItem>,
+    models: List<ModelUsageModelSummary>,
     dark: Boolean,
 ): List<ModelUsageSeries> = models.mapIndexed { index, item ->
     ModelUsageSeries(model = item, color = ModelUsageSeriesPalette.colorForIndex(index, dark))
 }
 
 internal fun buildBucketBreakdown(
-    bucket: UsageSubscriptionTokensBucketsItem,
+    bucket: ModelUsageBucket,
     series: List<ModelUsageSeries>,
     maxVisibleModels: Int = 4,
 ): BucketModelBreakdown {

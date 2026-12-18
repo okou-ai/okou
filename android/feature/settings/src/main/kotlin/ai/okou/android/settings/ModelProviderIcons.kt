@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.ImageToolVendor
-import ai.okou.android.api.generated.UserModelsModelsItemProvider
+import ai.okou.android.api.generated.settings.ImageToolVendor
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import androidx.annotation.DrawableRes
@@ -13,12 +12,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
 @DrawableRes
-internal fun modelProviderIcon(provider: UserModelsModelsItemProvider): Int =
+internal fun modelProviderIcon(provider: ModelProvider): Int =
     when (provider) {
-        UserModelsModelsItemProvider.BUILT_IN -> UiR.drawable.okou_logomark
-        UserModelsModelsItemProvider.CLAUDE -> R.drawable.ic_brand_anthropic
-        UserModelsModelsItemProvider.CODEX -> R.drawable.ic_brand_openai
-        UserModelsModelsItemProvider.ANTIGRAVITY -> R.drawable.ic_brand_gemini
+        ModelProvider.BUILT_IN -> UiR.drawable.okou_logomark
+        ModelProvider.CLAUDE -> R.drawable.ic_brand_anthropic
+        ModelProvider.CODEX -> R.drawable.ic_brand_openai
+        ModelProvider.ANTIGRAVITY -> R.drawable.ic_brand_gemini
     }
 
 @DrawableRes

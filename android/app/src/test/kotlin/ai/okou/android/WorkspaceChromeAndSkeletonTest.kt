@@ -2,9 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.ComposerWorkflows
 import ai.okou.android.api.generated.ComposerWorkflowsItem
-import ai.okou.android.api.generated.LabFeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
@@ -40,9 +37,12 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.FeatureSwitchContent
+import ai.okou.android.settings.FeatureSwitchRolloutStage
 import ai.okou.android.settings.FeatureSwitchSettings
 import ai.okou.android.settings.FeatureSwitchState
 import ai.okou.android.settings.FeatureSwitchToolbar
+import ai.okou.android.settings.LabFeatureSwitch
+import ai.okou.android.settings.LabFeatureSwitchCatalog
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsRead
 import ai.okou.android.state.ArtifactPageState
@@ -1035,14 +1035,14 @@ class WorkspaceChromeAndSkeletonTest {
                 override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
             }
         val catalog =
-            LabFeatureSwitches(
+            LabFeatureSwitchCatalog(
                 listOf(
-                    LabFeatureSwitchesItemsItem(
+                    LabFeatureSwitch(
                         key = "futureFeature",
                         enabled = false,
                         maintainer = "owner@example.test",
                         description = "A test feature",
-                        rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                        rolloutStage = FeatureSwitchRolloutStage.BETA,
                     ),
                 ),
             )

@@ -14,6 +14,7 @@ import {
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
+  generatedKotlinSettingsRelativeDirectory,
   generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinDomainFiles,
   renderKotlinFiles,
@@ -204,9 +205,13 @@ describe("selected Kotlin wire generation", () => {
   it("emits ImageToolVendor metadata for built-in image models", () => {
     const files = renderKotlinProductionFiles();
     const catalog = files.get(
-      `${generatedKotlinRelativeDirectory}/BuiltInToolCatalog.kt`,
+      `${generatedKotlinSettingsRelativeDirectory}/BuiltInToolCatalog.kt`,
     );
     expect(catalog).toBeDefined();
+    expect(catalog).toContain("package ai.okou.android.api.generated.settings");
+    expect(
+      files.has(`${generatedKotlinRelativeDirectory}/BuiltInToolCatalog.kt`),
+    ).toBe(false);
     expect(catalog).toContain("\nenum class ImageToolVendor {");
     for (const vendor of [
       "OPEN_AI",
@@ -248,7 +253,7 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("splits production Kotlin bindings into common, artifacts, connectors, push, remote-devices, workflows, and core domains without duplication", () => {
+  it("splits production Kotlin bindings into common, artifacts, connectors, push, remote-devices, settings, workflows, and core domains without duplication", () => {
     const files = renderKotlinProductionFiles();
     const commonModels = files.get(
       `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
@@ -279,6 +284,12 @@ describe("selected Kotlin wire generation", () => {
     )!;
     const remoteModels = files.get(
       `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesModels.kt`,
+    )!;
+    const settingsApi = files.get(
+      `${generatedKotlinSettingsRelativeDirectory}/SettingsApi.kt`,
+    )!;
+    const settingsModels = files.get(
+      `${generatedKotlinSettingsRelativeDirectory}/SettingsModels.kt`,
     )!;
     const workflowsApi = files.get(
       `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,
@@ -381,6 +392,56 @@ describe("selected Kotlin wire generation", () => {
     expect(remoteModels).toContain("data class RemoteDeviceDirectory(");
     expect(remoteModels).not.toContain("data object CanonicalTrue");
 
+    expect(settingsApi).toContain(
+      "package ai.okou.android.api.generated.settings",
+    );
+    expect(settingsApi).toContain("interface SettingsApi {");
+    expect(settingsApi).toContain('@GET("/api/user-preferences")');
+    expect(settingsApi).toContain('@POST("/api/user-preferences/initialize")');
+    expect(settingsApi).toContain('@POST("/api/user-preferences")');
+    expect(settingsApi).toContain('@GET("/api/instructions")');
+    expect(settingsApi).toContain('@GET("/api/v2/models")');
+    expect(settingsApi).toContain('@PUT("/api/user-model-preference")');
+    expect(settingsApi).toContain('@PATCH("/api/user-model-preference")');
+    expect(settingsApi).toContain('@GET("/api/paid-tools")');
+    expect(settingsApi).toContain(
+      '@GET("/api/preferences/email-subscription")',
+    );
+    expect(settingsApi).toContain('@GET("/api/feature-switches/enabled")');
+    expect(settingsApi).toContain('@DELETE("/api/feature-switches")');
+    expect(settingsApi).toContain('@GET("/api/preferences/morning-brief")');
+    expect(settingsApi).toContain('@GET("/api/feed/sources")');
+    expect(settingsApi).toContain('@GET("/api/me/3rd-party-subscriptions")');
+    expect(settingsApi).toContain('@GET("/api/me/subscriptions/{id}")');
+    expect(settingsApi).toContain('@GET("/api/billing/status")');
+    expect(settingsApi).toContain('@GET("/api/billing/usage-pack-credits")');
+    expect(settingsApi).toContain('@GET("/api/usage/subscription-tokens")');
+    expect(settingsApi).toContain(
+      '@POST("/api/me/model-provider-accounts/{id}/activate")',
+    );
+    expect(settingsApi).toContain(
+      '@POST("/api/me/model-provider-accounts/{id}/subscription-reset")',
+    );
+    expect(settingsModels).toContain(
+      "package ai.okou.android.api.generated.settings",
+    );
+    expect(settingsModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalOptional",
+    );
+    expect(settingsModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalTrue",
+    );
+    expect(settingsModels).toContain("data class UserPreferences(");
+    expect(settingsModels).toContain("data class PersonalInstructions(");
+    expect(settingsModels).toContain("data class DeletedFeatureSwitches(");
+    expect(settingsModels).toContain(
+      "data class RecoverySubscriptionsSubscriptionsItem(",
+    );
+    expect(settingsModels).not.toContain("data object CanonicalTrue");
+    expect(settingsModels).not.toContain(
+      "sealed interface CanonicalOptional<out T>",
+    );
+
     expect(workflowsApi).toContain(
       "package ai.okou.android.api.generated.workflows",
     );
@@ -419,6 +480,24 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).toContain('@GET("/api/workflows/recent")');
     expect(coreApi).toContain('@POST("/api/workflows/recent/use")');
     expect(coreApi).toContain('@GET("/api/web/file-url")');
+    expect(coreApi).toContain('@POST("/api/wallet/connect/status")');
+    expect(coreApi).toContain('@POST("/api/wallet/spend/status")');
+    expect(coreApi).not.toContain("/api/user-preferences");
+    expect(coreApi).not.toContain("/api/instructions");
+    expect(coreApi).not.toContain("/api/v2/models");
+    expect(coreApi).not.toContain("/api/user-model-preference");
+    expect(coreApi).not.toContain("/api/paid-tools");
+    expect(coreApi).not.toContain("/api/preferences/email-subscription");
+    expect(coreApi).not.toContain("/api/feature-switches");
+    expect(coreApi).not.toContain("/api/preferences/morning-brief");
+    expect(coreApi).not.toContain("/api/preferences/proactive-suggestions");
+    expect(coreApi).not.toContain("/api/feed/sources");
+    expect(coreApi).not.toContain("/api/me/3rd-party-subscriptions");
+    expect(coreApi).not.toContain("/api/me/subscriptions/{id}");
+    expect(coreApi).not.toContain("/api/billing/status");
+    expect(coreApi).not.toContain("/api/billing/usage-pack-credits");
+    expect(coreApi).not.toContain("/api/usage/subscription-tokens");
+    expect(coreApi).not.toContain("/api/me/model-provider-accounts");
     expect(coreApi).not.toContain("/api/connectors/connected");
     expect(coreApi).not.toContain('@GET("/api/workflows")');
     expect(coreApi).not.toContain("/api/workflows/{workflowId}");
@@ -453,6 +532,12 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(coreModels).not.toContain("data class RegisterAndroidPushRequest(");
     expect(coreModels).not.toContain("data class RemoteDeviceDirectory(");
+    expect(coreModels).not.toContain("data class UserPreferences(");
+    expect(coreModels).not.toContain("data class PersonalInstructions(");
+    expect(coreModels).not.toContain("data class DeletedFeatureSwitches(");
+    expect(coreModels).not.toContain(
+      "data class RecoverySubscriptionsSubscriptionsItem(",
+    );
   });
 
   it("rejects routes placed in the common domain or referencing DTOs from another domain", () => {

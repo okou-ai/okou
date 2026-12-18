@@ -1,8 +1,5 @@
 package ai.okou.android.preferences
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesLocale
-import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import android.util.AtomicFile
@@ -25,9 +22,9 @@ import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 @JsonIgnoreUnknownKeys
 @Serializable
 data class CachedMemberPreferences(
-    val theme: UserPreferencesTheme,
-    val colorTheme: UserPreferencesColorTheme,
-    val locale: UserPreferencesLocale? = null,
+    val theme: MemberTheme,
+    val colorTheme: MemberColorTheme,
+    val locale: MemberLocale? = null,
     val timezone: String? = null,
 )
 

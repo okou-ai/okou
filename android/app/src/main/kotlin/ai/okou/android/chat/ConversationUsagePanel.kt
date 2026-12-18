@@ -4,8 +4,8 @@ import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.SettledRunUsage
-import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.settings.imageToolTitle
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -169,12 +169,7 @@ private fun String.isAutoUsageModel() =
     this == "auto" || this == "okou-1.0" || startsWith("@preset/") && length in 9..255
 
 private fun generationModelName(provider: String): String? =
-    VideoUsageNames[provider]
-        ?: imageToolOptions
-            .firstOrNull {
-                it.id == (ImageUsageAliases[provider] ?: provider)
-            }
-            ?.title
+    VideoUsageNames[provider] ?: imageToolTitle(ImageUsageAliases[provider] ?: provider)
 
 private fun usageName(raw: String): CreditUsageLabel {
     val tokens = raw.trim().split('/', '.', '_', '-').filter { it.isNotEmpty() }

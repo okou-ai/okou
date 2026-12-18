@@ -4,8 +4,6 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceFilterRow
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -210,7 +208,7 @@ internal fun ModelUsageContent(
 }
 
 @Composable
-private fun ModelUsageSummaryHeader(totals: UsageSubscriptionTokensTotals, locale: Locale) {
+private fun ModelUsageSummaryHeader(totals: ModelUsageTotals, locale: Locale) {
     val stacked = settingsDetailsStacked()
     val totalValue = formatTokenCount(totals.totalTokens, locale)
     val breakdown =
@@ -312,7 +310,7 @@ private fun UsageMetricBlock(
 
 @Composable
 private fun ModelUsageModelRow(
-    item: UsageSubscriptionTokensModelsItem,
+    item: ModelUsageModelSummary,
     dotColor: Color,
     highlighted: Boolean,
     locale: Locale,

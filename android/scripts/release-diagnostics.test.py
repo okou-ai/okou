@@ -83,6 +83,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 "ai.okou.android.api.generated.connectors.ConnectorsApi",
                 "ai.okou.android.api.generated.push.PushApi",
                 "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
+                "ai.okou.android.api.generated.settings.SettingsApi",
                 "ai.okou.android.api.generated.workflows.WorkflowsApi",
             ),
         )
@@ -102,7 +103,8 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.c:",
             "ai.okou.android.api.generated.push.PushApi -> a.d:",
             "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.e:",
-            "ai.okou.android.api.generated.workflows.WorkflowsApi -> a.f:",
+            "ai.okou.android.api.generated.settings.SettingsApi -> a.f:",
+            "ai.okou.android.api.generated.workflows.WorkflowsApi -> a.g:",
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -121,7 +123,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f"])
+            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g"])
 
             # Fail closed when a generated service has an erased response type.
             def erased_artifacts(argv, text):
@@ -135,11 +137,11 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 main(str(root / "app.apk"), str(mapping))
 
             # Fail closed when R8 removes a generated service from mapping.txt.
-            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[6:]) + "\n", encoding="utf-8")
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[7:]) + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  self.assertRaisesRegex(
                      ValueError,
-                     "ArtifactsApi.*ConnectorsApi.*PushApi.*RemoteDevicesApi.*WorkflowsApi",
+                     "ArtifactsApi.*ConnectorsApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
                  ):
                 main(str(root / "app.apk"), str(mapping))
 

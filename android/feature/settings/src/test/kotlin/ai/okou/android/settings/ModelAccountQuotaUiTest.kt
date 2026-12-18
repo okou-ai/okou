@@ -1,13 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsage
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -73,7 +66,7 @@ class ModelAccountQuotaUiTest {
     }
 
     private fun fiveHour(used: Double = 20.0, resetAt: String? = null) =
-        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
+        SubscriptionQuotaWindow(
             usedPercent = used,
             remainingPercent = 100.0 - used,
             resetAt = resetAt,
@@ -81,7 +74,7 @@ class ModelAccountQuotaUiTest {
         )
 
     private fun weekly(used: Double = 40.0, resetAt: String? = null) =
-        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
+        SubscriptionQuotaWindow(
             usedPercent = used,
             remainingPercent = 100.0 - used,
             resetAt = resetAt,
@@ -89,7 +82,7 @@ class ModelAccountQuotaUiTest {
         )
 
     private fun modelWindow(key: String, label: String, used: Double, resetAt: String? = null) =
-        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
+        SubscriptionModelWindow(
             usedPercent = used,
             remainingPercent = 100.0 - used,
             resetAt = resetAt,
@@ -99,18 +92,16 @@ class ModelAccountQuotaUiTest {
         )
 
     private fun claudeState(
-        fiveHour: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour? = fiveHour(),
-        weekly: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly? = weekly(),
-        modelWindows:
-            List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem>? =
-            null,
+        fiveHour: SubscriptionQuotaWindow? = fiveHour(),
+        weekly: SubscriptionQuotaWindow? = weekly(),
+        modelWindows: List<SubscriptionModelWindow>? = null,
     ) =
         WorkspaceSettingsState(
             accounts =
                 SettingsRead(
                     listOf(
                         claudeAccount(
-                            RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
+                            SubscriptionUsage(
                                 fiveHour = fiveHour,
                                 weekly = weekly,
                                 modelWindows = modelWindows,
@@ -274,12 +265,12 @@ class ModelAccountQuotaUiTest {
         assertEquals(weeklyDual.right, weeklySingle.right)
     }
 
-    private fun claudeAccount(usage: RecoverySubscriptionsSubscriptionsItemSubscriptionUsage) =
-        RecoverySubscriptionsSubscriptionsItem(
+    private fun claudeAccount(usage: SubscriptionUsage) =
+        ModelAccountSubscription(
             id = "claude-active",
             isActive = true,
-            type = RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN,
-            framework = RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE,
+            type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+            framework = ModelAccountFramework.CLAUDE_CODE,
             createdAt = "2025-12-01T00:00:00Z",
             updatedAt = "2025-12-01T00:00:00Z",
             accountEmail = "claude@example.test",

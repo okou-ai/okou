@@ -3,7 +3,6 @@ package ai.okou.android.widget
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.ACTION_ENTRY_NEW_CHAT
 import ai.okou.android.entry.ACTION_ENTRY_PICK_FILES
@@ -11,6 +10,7 @@ import ai.okou.android.entry.ACTION_ENTRY_PICK_PHOTOS
 import ai.okou.android.entry.ACTION_ENTRY_SEARCH
 import ai.okou.android.entry.ACTION_ENTRY_TAKE_PHOTO
 import ai.okou.android.entry.ACTION_ENTRY_VOICE_INPUT
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -282,7 +282,7 @@ class QuickCaptureWidgetProviderTest {
                 R.string.widget_open_okou,
             )
         val english = resourcesFor("en-US")
-        for (locale in UserPreferencesLocale.entries) {
+        for (locale in MemberLocale.entries) {
             val tag = locale.languageTag()
             val res = resourcesFor(tag)
             for (id in plainIds) {
@@ -307,7 +307,7 @@ class QuickCaptureWidgetProviderTest {
                 res.getString(R.string.widget_summary_unread_working, unreadTwo, workingThree)
             assertTrue(tag, combined.contains("2") && combined.contains("3"))
             assertTrue(tag, res.getString(R.string.widget_updated_at, "10:30").contains("10:30"))
-            if (locale != UserPreferencesLocale.EN_US) {
+            if (locale != MemberLocale.EN_US) {
                 for (id in localizedDiffIds) {
                     assertTrue(
                         "$tag ${english.getResourceEntryName(id)}",

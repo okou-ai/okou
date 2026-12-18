@@ -4,7 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.generated.ForYouSources
+import ai.okou.android.api.generated.settings.ForYouSources
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart

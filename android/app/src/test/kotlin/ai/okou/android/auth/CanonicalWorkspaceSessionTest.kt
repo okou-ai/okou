@@ -4,10 +4,9 @@ import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TEST_PREFERENCES
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
-import ai.okou.android.api.initialLocale
+import ai.okou.android.preferences.MemberLocale
+import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.initialLocale
 import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
 import java.util.Locale
@@ -32,7 +31,7 @@ class CanonicalWorkspaceSessionTest {
             WorkspaceTokenProvider { "token" },
             ::testImageContext,
             TEST_APP_VERSION,
-            InitializePreferencesRequestLocale.ZH_HANT,
+            MemberLocale.ZH_HANT,
             timezone,
         )
 
@@ -41,7 +40,7 @@ class CanonicalWorkspaceSessionTest {
         server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
         owner().use {
             it.updatePreferences(
-                UpdatePreferencesRequest(locale = UpdatePreferencesRequestLocale.ZH_HANT),
+                MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT),
             )
         }
         val request = server.requireRequest()
@@ -55,7 +54,7 @@ class CanonicalWorkspaceSessionTest {
     @Test
     fun initializedCanonicalPreferencesNeedNoWrite() = runTest {
         server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
-        owner().use { assertTrue(it.preferences().memoryInitialized) }
+        owner().use { assertEquals("UTC", it.preferences().timezone) }
         assertEquals(1, server.requestCount)
         assertEquals("/api/user-preferences", server.requireRequest().path)
     }
@@ -83,7 +82,7 @@ class CanonicalWorkspaceSessionTest {
             )) {
             server.enqueue(response)
             server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
-            owner().use { assertTrue(it.preferences().memoryInitialized) }
+            owner().use { assertEquals("UTC", it.preferences().timezone) }
             server.requireRequest()
             val initialize = server.requireRequest()
             assertEquals("POST", initialize.method)
@@ -150,15 +149,15 @@ class CanonicalWorkspaceSessionTest {
     @Test
     fun bootstrapLocaleFollowsSupportedLanguageAndChineseScript() {
         assertEquals(
-            InitializePreferencesRequestLocale.ZH_HANT,
+            MemberLocale.ZH_HANT,
             initialLocale(Locale.forLanguageTag("zh-HK")),
         )
         assertEquals(
-            InitializePreferencesRequestLocale.ZH_HANS,
+            MemberLocale.ZH_HANS,
             initialLocale(Locale.forLanguageTag("zh-Hans-TW")),
         )
         assertEquals(
-            InitializePreferencesRequestLocale.EN_US,
+            MemberLocale.EN_US,
             initialLocale(Locale.forLanguageTag("ar-EG")),
         )
     }

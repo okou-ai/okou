@@ -231,6 +231,7 @@ jobs:
           android/core/api-connectors/build/test-results/test
           android/core/api-push/build/test-results/test
           android/core/api-remote-devices/build/test-results/test
+          android/core/api-settings/build/test-results/test
           android/core/api-workflows/build/test-results/test
           android/core/auth/build/test-results/testDebugUnitTest
           android/core/markdown/build/test-results/testDebugUnitTest

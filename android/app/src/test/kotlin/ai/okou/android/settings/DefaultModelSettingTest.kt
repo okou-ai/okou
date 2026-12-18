@@ -6,10 +6,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.SettingsRow
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.DefaultModelPreferenceServiceTier
-import ai.okou.android.api.generated.UpdateDefaultModelPreference
-import ai.okou.android.api.generated.UserModels
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
@@ -86,7 +82,7 @@ class DefaultModelSettingTest {
             ChatListApiFixture().use { api ->
                 val service =
                     object : WorkspaceSession by api.service {
-                        override suspend fun userModels(): UserModels {
+                        override suspend fun userModels(): UserModelCatalog {
                             finishCatalogRead.await()
                             throw ApiFailure.Http(400, null, null, null)
                         }
@@ -465,7 +461,7 @@ class DefaultModelSettingTest {
                         confirmed =
                             DefaultModelPreference(
                                 "gpt-test",
-                                DefaultModelPreferenceServiceTier.PRIORITY,
+                                ModelServiceTier.PRIORITY,
                                 emptyMap(),
                             ),
                         confirmedLabel = "GPT 5.6 Sol",
@@ -547,7 +543,7 @@ class DefaultModelSettingTest {
                             }
 
                         override suspend fun updateDefaultModelPreference(
-                            update: UpdateDefaultModelPreference,
+                            update: DefaultModelPreferenceUpdate,
                         ) =
                             pendingSave.await().let {
                                 api.service.updateDefaultModelPreference(update)

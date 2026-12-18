@@ -5,5 +5,5 @@
 -keep,allowobfuscation interface ai.okou.android.api.generated.connectors.CustomConnectorOauthStart
 -keep,allowobfuscation class ai.okou.android.api.generated.AbortChatMultipartUploadResult
 -keep,allowobfuscation class ai.okou.android.api.generated.BrowserAuthorizationResult
--keep,allowobfuscation class ai.okou.android.api.generated.DeletedFeatureSwitches
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.DeletedFeatureSwitches
 -keep,allowobfuscation class ai.okou.android.api.generated.ForYouRead

@@ -1,6 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest
@@ -19,15 +19,15 @@ class BuiltInToolsServiceTest {
             server.enqueue(jsonResponse(preference))
 
             val origin = server.url("/")
-            val api =
-                ApiClient(
+            val transport =
+                ApiTransport(
                     origin,
                     { "workspace-token" },
                     version = "0.134.1",
                     allowLoopbackCleartext = true,
                 )
-            api.use {
-                CanonicalBuiltInToolsService(api, origin).use { service ->
+            transport.use {
+                CanonicalBuiltInToolsService(transport, origin).use { service ->
                     assertEquals(expanded, service.imageModel())
                     assertEquals(expanded, service.selectImageModel(expanded))
                 }

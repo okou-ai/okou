@@ -6,9 +6,9 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.settings.SubscriptionResetOutcome
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -629,7 +629,7 @@ class AssistantRecoveryRefreshTest {
             assertEquals(1, f.remote.resets.size)
             assertTrue(f.remote.inputs.isEmpty())
             assertEquals(
-                ResetSubscriptionResultOutcome.RESET,
+                SubscriptionResetOutcome.RESET,
                 f.composer.uiState.value.entry(target).recovery!!.outcome,
             )
             assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])

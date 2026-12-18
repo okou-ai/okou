@@ -35,13 +35,14 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    api(project(":core:api"))
     api(project(":core:auth"))
+    api(project(":core:network"))
     api(project(":core:push"))
     api(project(":core:ui"))
     api(libs.datastore.preferences.core)
     api(libs.lifecycle.viewmodel.ktx)
     api(libs.okhttp)
+    implementation(project(":core:api-settings"))
     implementation(project(":core:markdown"))
     implementation(libs.appcompat)
     implementation(libs.core.ktx)

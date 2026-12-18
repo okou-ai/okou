@@ -10,13 +10,6 @@ import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.api.generated.UserModels
-import ai.okou.android.api.generated.UserModelsModelsItem
-import ai.okou.android.api.generated.UserModelsModelsItemProvider
-import ai.okou.android.api.generated.UserModelsPreference
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
@@ -45,6 +38,13 @@ import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.CachedMemberPreferences
+import ai.okou.android.preferences.MemberColorTheme
+import ai.okou.android.preferences.MemberPreferences
+import ai.okou.android.preferences.MemberTheme
+import ai.okou.android.settings.DefaultModelPreference
+import ai.okou.android.settings.ModelCatalogItem
+import ai.okou.android.settings.ModelProvider
+import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.updateRelease
@@ -218,8 +218,8 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 memberPreferencesCache.save(
                     identity,
                     CachedMemberPreferences(
-                        UserPreferencesTheme.DARK,
-                        UserPreferencesColorTheme.DAYDREAM,
+                        MemberTheme.DARK,
+                        MemberColorTheme.DAYDREAM,
                     ),
                 )
             }
@@ -259,7 +259,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 return service.organization()
             }
 
-            override suspend fun preferences(): UserPreferences {
+            override suspend fun preferences(): MemberPreferences {
                 preferencesResponse.await()
                 return service.preferences()
             }
@@ -318,14 +318,14 @@ open class HeldConversationStartupApplication : FreshWorkspaceAccessApplication(
 
 class CachedConversationStartupApplication : HeldConversationStartupApplication() {
     override fun onCreate() {
-        fun item(id: String, name: String, provider: UserModelsModelsItemProvider) =
-            UserModelsModelsItem(id, name, provider, name)
+        fun item(id: String, name: String, provider: ModelProvider) =
+            ModelCatalogItem(id, name, provider, name)
         val models =
-            UserModels(
-                UserModelsPreference("auto", null, emptyMap()),
+            UserModelCatalog(
+                DefaultModelPreference("auto", null, emptyMap()),
                 listOf(
-                    item("auto", "Okou", UserModelsModelsItemProvider.BUILT_IN),
-                    item("gpt-test", "GPT 5.6 Sol", UserModelsModelsItemProvider.CODEX),
+                    item("auto", "Okou", ModelProvider.BUILT_IN),
+                    item("gpt-test", "GPT 5.6 Sol", ModelProvider.CODEX),
                 ),
             )
         recoveryService =

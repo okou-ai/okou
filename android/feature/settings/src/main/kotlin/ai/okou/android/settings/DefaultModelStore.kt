@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.datastore.core.DataStore
