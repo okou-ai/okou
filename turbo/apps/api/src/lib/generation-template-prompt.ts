@@ -1,3 +1,4 @@
+import { findSocialImage } from "@okouai/core/social-image-templates";
 import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -580,6 +581,30 @@ function buildIllustrationGenerationTemplatePrompt(
   generationTemplate: IllustrationGenerationTemplateInput,
   imageGenerationEnabled: boolean,
 ): GenerationTemplateGuidanceResult {
+  const social = findSocialImage(
+    generationTemplate.selection.illustrationStyleId,
+  );
+  if (social) {
+    const { design, format, url } = social;
+    const size = `${format.width}x${format.height}`;
+    return {
+      status: "resolved",
+      render: () => {
+        return [
+          ...templateFraming("a social media image"),
+          `- Template: ${design.title}`,
+          `- Placement: ${format.platform} ${format.placement.replaceAll(/([A-Z])/gu, " $1").toLowerCase()}, ${size} px`,
+          `- Layout reference: ${url}`,
+          "- Follow the reference composition, typography and visual hierarchy. Replace the example content, logos and claims with the user's brief.",
+          ...(imageGenerationEnabled
+            ? [
+                `- Use okou generate image with --image-url ${url}. Use the closest supported aspect ratio, then lay out and export at exactly ${size} pixels. Verify dimensions and keep all text and subjects within the frame without stretching.`,
+              ]
+            : []),
+        ].join("\n");
+      },
+    };
+  }
   const imageStyle = findImageStyle(
     generationTemplate.selection.illustrationStyleId,
   );
