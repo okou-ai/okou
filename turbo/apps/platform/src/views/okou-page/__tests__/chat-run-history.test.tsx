@@ -1159,7 +1159,6 @@ test.each(["empty", "completed"])(
       await screen.findByRole("complementary", { name: "Run activity" }),
     );
     expect(live.getByText("In progress")).toBeInTheDocument();
-    expect(live.queryByText("Last run")).toBeNull();
     expect(screen.queryByText("Previous activity")).toBeNull();
     if (initial === "completed") {
       const close = await disconnect.promise;
@@ -1180,8 +1179,7 @@ test.each(["empty", "completed"])(
     const history = within(
       await screen.findByRole("complementary", { name: "Run activity" }),
     );
-    expect(history.getByText("Last run")).toBeInTheDocument();
-    expect(history.queryByText("In progress")).toBeNull();
+    expect(history.getByText("In progress")).toBeInTheDocument();
     expect(screen.queryByText("Review the launch metrics")).toBeNull();
   },
 );

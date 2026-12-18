@@ -218,6 +218,7 @@ internal fun ZipEntrySequenceScreen(
                                             file = extracted.file,
                                             format = nestedFormat,
                                             checkActive = { coroutineContext.ensureActive() },
+                                            archiveFilename = entry.filename,
                                         )
                                     }
                                 when (inspected) {
@@ -302,6 +303,37 @@ internal fun ZipEntrySequenceScreen(
     fun canCommitEntry(key: String): Boolean =
         currentIsCurrentOverlay() && key == currentSettledKey && canExportEntryKey(key)
 
+    val archiveExportable = !previewOnly && canExportArchive()
+    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
+    val safeFilename =
+        remember(settledEntry.filename) { sanitizeAttachmentFilename(settledEntry.filename) }
+    val exportMediaType =
+        remember(settledEntry.mimeType, settledEntry.filename) {
+            normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
+        }
+    val openContentType =
+        remember(settledEntry.mimeType, exportMediaType, safeFilename) {
+            if (requiresPackageInstallConfirmation(settledEntry.mimeType, safeFilename)) {
+                settledEntry.mimeType
+            } else {
+                exportMediaType
+            }
+        }
+    val settledPrepared =
+        if (preparedKey == settledEntry.key) {
+            preparedState
+        } else {
+            when {
+                settledEntry.isEncrypted -> ZipEntryPrepared.Encrypted
+                settledEntry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
+                else -> ZipEntryPrepared.Loading
+            }
+        }
+    val canOpenSettled =
+        canExportSettled &&
+            settledPrepared != ZipEntryPrepared.Unsafe &&
+            settledPrepared != ZipEntryPrepared.Encrypted
+
     val pickerTargetState = rememberLocalFileSaveTarget()
     val export =
         rememberLocalPreviewExport(
@@ -309,6 +341,7 @@ internal fun ZipEntrySequenceScreen(
             pickerTarget = pickerTargetState,
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
             canStartExport = ::canExportEntryKey,
+            openEnabled = canOpenSettled,
             isCurrentDestination = { currentIsCurrentOverlay() },
             acceptSaveDestination = { key -> key in entriesByKey },
             writeSave = { key, uri ->
@@ -332,40 +365,18 @@ internal fun ZipEntrySequenceScreen(
             },
         )
 
-    val archiveExportable = !previewOnly && canExportArchive()
-    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
-    val safeFilename =
-        remember(settledEntry.filename) { sanitizeAttachmentFilename(settledEntry.filename) }
-    val exportMediaType =
-        remember(settledEntry.mimeType, settledEntry.filename) {
-            normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
-        }
-    val settledPrepared =
-        if (preparedKey == settledEntry.key) {
-            preparedState
-        } else {
-            when {
-                settledEntry.isEncrypted -> ZipEntryPrepared.Encrypted
-                settledEntry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                else -> ZipEntryPrepared.Loading
-            }
-        }
     val openSettledExternally: (() -> Unit)? =
-        if (
-            canExportSettled &&
-                settledPrepared != ZipEntryPrepared.Unsafe &&
-                settledPrepared != ZipEntryPrepared.Encrypted &&
-                canOpenOriginalExternally(exportMediaType, safeFilename)
-        ) {
+        if (canOpenSettled) {
             {
                 val openKey = settledEntry.key
                 val openEntry = settledEntry
-                export.openWith(openKey) {
+                export.openWith(openKey, safeFilename, openContentType) { allowPackageInstall ->
                     openOriginalFile(
                         context = context,
                         filename = safeFilename,
-                        contentType = exportMediaType,
+                        contentType = openContentType,
                         canCommit = { canCommitEntry(openKey) },
+                        allowPackageInstall = allowPackageInstall,
                     ) { copy ->
                         streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
                     }

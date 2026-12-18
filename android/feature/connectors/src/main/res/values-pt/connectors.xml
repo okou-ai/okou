@@ -135,4 +135,17 @@
     <string name="connector_access_allow_day">Permitir por 24 horas</string>
     <string name="connector_access_allow_week">Permitir por 7 dias</string>
     <string name="connector_field_configured">Configurado</string>
+    <string name="connector_custom">Personalizados</string>
+    <string name="connector_empty_custom">Ainda não há conectores personalizados</string>
+    <string name="connector_needs_setup">Configuração incompleta</string>
+    <string name="connector_setup_unavailable">Configuração indisponível</string>
+    <string name="connector_reconnect">Reconectar</string>
+    <string name="connector_custom_access_private">Só eu</string>
+    <string name="connector_custom_access_viewer">Espaço de trabalho · Pode ver</string>
+    <string name="connector_custom_access_editor">Espaço de trabalho · Pode editar</string>
+    <string name="connector_basic_auth_toggle">Codificar usuário e senha</string>
+    <string name="connector_basic_auth_description">Informe as credenciais para codificá-las em Base64 na autenticação HTTP Basic.</string>
+    <string name="connector_basic_auth_username">Usuário</string>
+    <string name="connector_basic_auth_password">Senha</string>
+    <string name="connector_basic_auth_username_colon_error">O nome de usuário não pode conter dois-pontos (:).</string>
 </resources>

@@ -26,9 +26,9 @@ enum class ArtifactOpenResult {
     Failed,
 }
 
-private val blockedExternalOpenMimeTypes = setOf("application/vnd.android.package-archive")
+private val packageInstallerMimeTypes = setOf("application/vnd.android.package-archive")
 
-private val blockedExternalOpenExtensions = setOf("apk", "xapk", "apkm", "apks")
+private val packageInstallerExtensions = setOf("apk", "xapk", "apkm", "apks")
 
 private val externalOpenExtensionMimeTypes =
     mapOf(
@@ -44,13 +44,10 @@ private val externalOpenExtensionMimeTypes =
         "rtf" to "application/rtf",
         "epub" to "application/epub+zip",
         "pdf" to "application/pdf",
-        "zip" to "application/zip",
-        "tar" to "application/x-tar",
-        "tgz" to "application/gzip",
-        "gz" to "application/gzip",
         "html" to "text/html",
         "htm" to "text/html",
         "ts" to "text/plain",
+        "apk" to "application/vnd.android.package-archive",
     )
 
 private val concreteMimePattern = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
@@ -68,17 +65,24 @@ private fun String.normalizedExtension(): String {
     else name.substring(dot + 1).lowercase(Locale.ROOT)
 }
 
+/** Returns a safe basename for external handoff labels and confirmation prompts. */
+fun sanitizeExternalOpenDisplayName(filename: String): String =
+    filename.sanitizedBasename().takeUnless { it.isBlank() || it == "." || it == ".." }
+        ?: "artifact"
+
 /**
- * Blocks Android package installer payloads from arbitrary `ACTION_VIEW` handoff because the app
- * holds `REQUEST_INSTALL_PACKAGES` for its own signed self-updater.
+ * Returns true when opening [contentType] / [filename] via `Intent.ACTION_VIEW` can invoke
+ * Android's package installer or a split-APK installer. Because the app declares
+ * `REQUEST_INSTALL_PACKAGES` for its own signed self-updater, callers must obtain explicit user
+ * confirmation before staging or launching external handoff for these payloads.
  */
-fun canOpenOriginalExternally(contentType: String, filename: String): Boolean {
+fun requiresPackageInstallConfirmation(contentType: String, filename: String): Boolean {
     val rawMime = contentType.normalizedBaseMime()
-    if (rawMime in blockedExternalOpenMimeTypes) return false
+    if (rawMime in packageInstallerMimeTypes) return true
     val ext = filename.normalizedExtension()
-    if (ext in blockedExternalOpenExtensions) return false
+    if (ext in packageInstallerExtensions) return true
     val resolvedMime = resolveExternalOpenMimeType(contentType, filename)
-    return resolvedMime !in blockedExternalOpenMimeTypes
+    return resolvedMime in packageInstallerMimeTypes
 }
 
 /**
@@ -89,6 +93,9 @@ fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
     val normalized = contentType.normalizedBaseMime()
     if (concreteMimePattern.matches(normalized) && normalized != "application/octet-stream") {
         return normalized
+    }
+    archiveMimeTypeForFilename(filename.sanitizedBasename())?.let {
+        return it
     }
     val ext = filename.normalizedExtension()
     if (ext.isNotEmpty()) {
@@ -118,10 +125,7 @@ private suspend fun <T> stageOriginalFile(
     var directory: File? = null
     var handedOff = false
     try {
-        val name =
-            filename.sanitizedBasename().takeUnless {
-                it.isBlank() || it == "." || it == ".."
-            } ?: "artifact"
+        val name = sanitizeExternalOpenDisplayName(filename)
         val extension =
             name.substringAfterLast('.', "").takeIf {
                 it.length in 1..16 &&
@@ -195,18 +199,55 @@ suspend fun shareOriginalFile(
     }
 
 /**
+ * Hands a read-only `content://` [uri] to an external Android viewer via `Intent.ACTION_VIEW` with
+ * a concrete resolved MIME type and matching `ClipData`. Package installer payloads fail closed
+ * with [ArtifactOpenResult.Denied] unless [allowPackageInstall] is explicitly `true`.
+ */
+fun launchExternalOpenIntent(
+    context: Context,
+    uri: Uri,
+    filename: String,
+    contentType: String,
+    allowPackageInstall: Boolean = false,
+): ArtifactOpenResult {
+    if (!allowPackageInstall && requiresPackageInstallConfirmation(contentType, filename)) {
+        return ArtifactOpenResult.Denied
+    }
+    val mime = resolveExternalOpenMimeType(contentType, filename)
+    val label = sanitizeExternalOpenDisplayName(filename)
+    val view =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            clipData = ClipData(label, arrayOf(mime), ClipData.Item(uri))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    return try {
+        context.startActivity(view)
+        ArtifactOpenResult.Opened
+    } catch (_: ActivityNotFoundException) {
+        ArtifactOpenResult.NoApp
+    } catch (_: SecurityException) {
+        ArtifactOpenResult.Denied
+    }
+}
+
+/**
  * Stages an authorized original copy in `ArtifactShareFileProvider` and hands a read-only
- * `content://` URI to an external Android viewer via `Intent.ACTION_VIEW`.
+ * `content://` URI to an external Android viewer via `Intent.ACTION_VIEW`. Package installer
+ * payloads fail closed with [ArtifactOpenResult.Denied] before staging unless [allowPackageInstall]
+ * is explicitly `true`.
  */
 suspend fun openOriginalFile(
     context: Context,
     filename: String,
     contentType: String,
     canCommit: () -> Boolean = { true },
+    allowPackageInstall: Boolean = false,
     prepare: suspend (File) -> ArtifactSaveResult,
 ): ArtifactOpenResult {
-    if (!canOpenOriginalExternally(contentType, filename)) return ArtifactOpenResult.NoApp
-    val mime = resolveExternalOpenMimeType(contentType, filename)
+    if (!allowPackageInstall && requiresPackageInstallConfirmation(contentType, filename)) {
+        return ArtifactOpenResult.Denied
+    }
     return stageOriginalFile(
         context = context,
         filename = filename,
@@ -221,19 +262,14 @@ suspend fun openOriginalFile(
             }
         },
     ) { uri, name ->
-        val view =
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime)
-                clipData = ClipData(name, arrayOf(mime), ClipData.Item(uri))
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        try {
-            context.startActivity(view)
-            true to ArtifactOpenResult.Opened
-        } catch (_: ActivityNotFoundException) {
-            false to ArtifactOpenResult.NoApp
-        } catch (_: SecurityException) {
-            false to ArtifactOpenResult.Denied
-        }
+        val outcome =
+            launchExternalOpenIntent(
+                context = context,
+                uri = uri,
+                filename = name,
+                contentType = contentType,
+                allowPackageInstall = allowPackageInstall,
+            )
+        (outcome == ArtifactOpenResult.Opened) to outcome
     }
 }

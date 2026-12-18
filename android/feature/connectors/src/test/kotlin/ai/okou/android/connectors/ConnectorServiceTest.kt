@@ -40,7 +40,10 @@ class ConnectorServiceTest {
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
             assertEquals(
                 saved,
-                service.accountPolicies(CONNECTOR_CALENDAR)[CONNECTOR_CALENDAR_SECONDARY],
+                service
+                    .accountPolicies(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))[
+                        CONNECTOR_CALENDAR_SECONDARY,
+                    ],
             )
         }
     }
@@ -74,7 +77,10 @@ class ConnectorServiceTest {
             fixture.icons = mapOf("slack" to artwork)
 
             assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
-            val connected = checkNotNull(service.connected().getValue("slack").entry.icon)
+            val connected =
+                checkNotNull(
+                    service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon,
+                )
             assertEquals("slack-v1.svg", connected.url.pathSegments.last())
             assertTrue(connected.invertInDarkMode)
             assertEquals(2.2f, connected.scale, 0f)
@@ -85,7 +91,10 @@ class ConnectorServiceTest {
             val updated = checkNotNull(service.detail("slack").entry.icon)
             assertEquals("slack-v2.svg", updated.url.pathSegments.last())
             assertEquals(1f, updated.scale, 0f)
-            assertEquals(updated, service.connected().getValue("slack").entry.icon)
+            assertEquals(
+                updated,
+                service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon,
+            )
         }
     }
 
@@ -108,20 +117,21 @@ class ConnectorServiceTest {
                     )
                     .enabled,
             )
+            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             assertEquals(
                 "Renamed",
-                service.rename(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY, "Renamed"),
+                service.rename(calendarTarget, CONNECTOR_CALENDAR_PRIMARY, "Renamed"),
             )
             val after = service.accounts(CONNECTOR_CALENDAR)
             assertEquals("Renamed", after.first { it.id == CONNECTOR_CALENDAR_PRIMARY }.displayName)
             assertEquals(before[1], after[1])
-            assertEquals(2L, service.impact(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY))
-            service.disconnect(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            assertEquals(2L, service.impact(calendarTarget, CONNECTOR_CALENDAR_PRIMARY))
+            service.disconnect(calendarTarget, CONNECTOR_CALENDAR_PRIMARY)
             assertEquals(
                 listOf(CONNECTOR_CALENDAR_SECONDARY),
                 service.accounts(CONNECTOR_CALENDAR).map { it.id },
             )
-            assertTrue("slack" in service.connected())
+            assertTrue(ConnectorTarget.Builtin("slack") in service.connected())
         }
     }
 
@@ -131,8 +141,11 @@ class ConnectorServiceTest {
             val service = fixture.service
             val method = service.detail("gmail").methods.single()
             val pending =
-                service.start(ConnectorAccountTarget("gmail", null), method, emptyMap())
-                    as ConnectorAuthorization.Browser
+                service.start(
+                    ConnectorAccountTarget(ConnectorTarget.Builtin("gmail"), null),
+                    method,
+                    emptyMap(),
+                ) as ConnectorAuthorization.Browser
             assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
             assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
             assertNull(service.oauthCompletion("gmail", pending.attemptId))
@@ -201,7 +214,10 @@ class ConnectorServiceTest {
                             },
                             runCatching {
                                 service.start(
-                                    ConnectorAccountTarget(CONNECTOR_CALENDAR, null),
+                                    ConnectorAccountTarget(
+                                        ConnectorTarget.Builtin(CONNECTOR_CALENDAR),
+                                        null,
+                                    ),
                                     method,
                                     emptyMap(),
                                 )

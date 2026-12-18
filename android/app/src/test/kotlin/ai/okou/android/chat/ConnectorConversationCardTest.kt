@@ -259,7 +259,7 @@ class ConnectorConversationCardTest {
                     when (checkNotNull(request.requestUrl).encodedPath) {
                         "/api/custom-connectors" ->
                             jsonResponse(
-                                """{"connectors":[{"id":"$connectorId","slug":"_example","displayName":"Example CRM","authMode":"manual","fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}]}]}""",
+                                """{"connectors":[{"id":"$connectorId","slug":"_example","displayName":"Example CRM","kind":"http","prefixTemplates":["https://api.example.com"],"authMode":"manual","fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"headerInjections":[]}]}""",
                             )
                         "/api/connector-accounts/connections" ->
                             jsonResponse(

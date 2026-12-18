@@ -13,6 +13,8 @@ import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -68,6 +70,18 @@ class ArtifactTarPreviewStoreTest {
         return out.toByteArray()
     }
 
+    private fun buildZipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            for ((name, bytes) in entries) {
+                zos.putNextEntry(ZipEntry(name))
+                if (!name.endsWith("/")) zos.write(bytes)
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
     private fun buildTarGzBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(buildTarBytes(entries)) }
@@ -99,17 +113,22 @@ class ArtifactTarPreviewStoreTest {
     }
 
     @Test
-    fun loadsRemoteTarGzAndPlainTarWhileKeepingPlainGzAsUnsupportedFile() {
+    fun loadsRemoteTarGzPlainTarStandaloneGzAndJarWhileExcludingApkAndDocx() {
         val tarGzId = "20000000-1000-4000-8000-000000000001"
         val tarId = "20000000-1000-4000-8000-000000000002"
         val plainGzId = "20000000-1000-4000-8000-000000000003"
-        val plainGzDownloads = AtomicInteger()
+        val jarId = "20000000-1000-4000-8000-000000000005"
+        val apkId = "20000000-1000-4000-8000-000000000006"
+        val docxId = "20000000-1000-4000-8000-000000000007"
+        val excludedDownloads = AtomicInteger()
         val tarGzBytes = buildTarGzBytes(listOf("./README.md" to "Hello TarGz".toByteArray()))
         val tarBytes = buildTarBytes(listOf("docs/info.txt" to "Hello Tar".toByteArray()))
         val plainGzBytes =
             ByteArrayOutputStream()
                 .apply { GZIPOutputStream(this).use { it.write("plain log\n".toByteArray()) } }
                 .toByteArray()
+        val jarBytes =
+            buildZipBytes(listOf("META-INF/MANIFEST.MF" to "Manifest-Version: 1.0\n".toByteArray()))
 
         withCatalog(
             routes = { path ->
@@ -140,9 +159,39 @@ class ArtifactTarPreviewStoreTest {
                         jsonResponse(
                             """{"artifactId":"$plainGzId","url":"${server.url("/bytes/server.log.gz")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/bytes/server.log.gz")}","downloadAllowed":true,"filename":"server.log.gz","contentType":"application/gzip","target":{"kind":"file","id":"file-gz-1"}}""",
                         )
-                    "/bytes/server.log.gz" -> {
-                        plainGzDownloads.incrementAndGet()
-                        MockResponse().setBody(Buffer().write(plainGzBytes))
+                    "/bytes/server.log.gz" -> MockResponse().setBody(Buffer().write(plainGzBytes))
+                    "/api/artifacts/catalog/$jarId" ->
+                        jsonResponse(
+                            """{"id":"$jarId","title":"lib.jar","kind":"file","createdAt":"2026-12-18T10:00:00.000Z","updatedAt":"2026-12-18T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-jar-1","filename":"lib.jar","contentType":"application/java-archive","size":${jarBytes.size},"url":"/artifacts/lib0000001.jar","previewImageUrl":null}}""",
+                        )
+                    "/api/artifact-references/lib0000001.jar" ->
+                        jsonResponse(
+                            """{"artifactId":"$jarId","url":"${server.url("/bytes/lib.jar")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/bytes/lib.jar")}","downloadAllowed":true,"filename":"lib.jar","contentType":"application/java-archive","target":{"kind":"file","id":"file-jar-1"}}""",
+                        )
+                    "/bytes/lib.jar" -> MockResponse().setBody(Buffer().write(jarBytes))
+                    "/api/artifacts/catalog/$apkId" ->
+                        jsonResponse(
+                            """{"id":"$apkId","title":"app-release.apk","kind":"file","createdAt":"2026-12-18T10:00:00.000Z","updatedAt":"2026-12-18T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-apk-1","filename":"app-release.apk","contentType":"application/zip","size":${jarBytes.size},"url":"/artifacts/apk0000001.apk","previewImageUrl":null}}""",
+                        )
+                    "/api/artifact-references/apk0000001.apk" ->
+                        jsonResponse(
+                            """{"artifactId":"$apkId","url":"${server.url("/bytes/app-release.apk")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/bytes/app-release.apk")}","downloadAllowed":true,"filename":"app-release.apk","contentType":"application/zip","target":{"kind":"file","id":"file-apk-1"}}""",
+                        )
+                    "/bytes/app-release.apk" -> {
+                        excludedDownloads.incrementAndGet()
+                        MockResponse().setBody(Buffer().write(jarBytes))
+                    }
+                    "/api/artifacts/catalog/$docxId" ->
+                        jsonResponse(
+                            """{"id":"$docxId","title":"report.docx","kind":"file","createdAt":"2026-12-18T10:00:00.000Z","updatedAt":"2026-12-18T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-docx-1","filename":"report.docx","contentType":"application/zip","size":${jarBytes.size},"url":"/artifacts/docx000001.docx","previewImageUrl":null}}""",
+                        )
+                    "/api/artifact-references/docx000001.docx" ->
+                        jsonResponse(
+                            """{"artifactId":"$docxId","url":"${server.url("/bytes/report.docx")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/bytes/report.docx")}","downloadAllowed":true,"filename":"report.docx","contentType":"application/zip","target":{"kind":"file","id":"file-docx-1"}}""",
+                        )
+                    "/bytes/report.docx" -> {
+                        excludedDownloads.incrementAndGet()
+                        MockResponse().setBody(Buffer().write(jarBytes))
                     }
                     else -> null
                 }
@@ -172,18 +221,49 @@ class ArtifactTarPreviewStoreTest {
             )
             val gzState =
                 checkNotNull(
-                    model.observePreview(plainGzId).first {
+                    model.observePreview(plainGzId).first { it?.content is ArtifactContent.Zip },
+                )
+            val gzIndex = (gzState.content as ArtifactContent.Zip).index
+            assertEquals(ArchiveFormat.Gzip, gzIndex.format)
+            assertEquals(listOf("server.log"), gzIndex.entries.map { it.normalizedPath })
+
+            model.select(jarId, ArtifactItem(jarId, "lib.jar", ArtifactKind.File, null))
+            val jarState =
+                checkNotNull(
+                    model.observePreview(jarId).first { it?.content is ArtifactContent.Zip },
+                )
+            val jarIndex = (jarState.content as ArtifactContent.Zip).index
+            assertEquals(ArchiveFormat.Zip, jarIndex.format)
+            assertEquals(
+                listOf("META-INF/MANIFEST.MF"),
+                jarIndex.entries.map { it.normalizedPath },
+            )
+
+            model.select(apkId, ArtifactItem(apkId, "app-release.apk", ArtifactKind.File, null))
+            val apkState =
+                checkNotNull(
+                    model.observePreview(apkId).first {
                         it?.content == ArtifactContent.Unsupported
                     },
                 )
-            assertEquals(ArtifactKind.File, gzState.item?.kind)
-            assertFalse(gzState.isZip)
-            assertEquals(0, plainGzDownloads.get())
+            assertEquals(ArtifactKind.File, apkState.item?.kind)
+            assertFalse(apkState.isZip)
+
+            model.select(docxId, ArtifactItem(docxId, "report.docx", ArtifactKind.File, null))
+            val docxState =
+                checkNotNull(
+                    model.observePreview(docxId).first {
+                        it?.content == ArtifactContent.Unsupported
+                    },
+                )
+            assertEquals(ArtifactKind.File, docxState.item?.kind)
+            assertFalse(docxState.isZip)
+            assertEquals(0, excludedDownloads.get())
         }
     }
 
     @Test
-    fun preservesTgzAndTarGzDraftFilenamesAndClassifiesLocalArchivePreviews() {
+    fun preservesArchiveDraftFilenamesAndClassifiesLocalArchivePreviews() {
         assertEquals("bundle.tgz", normalizeAttachmentFilename("bundle.tgz", "application/gzip"))
         assertEquals(
             "bundle.tar.gz",
@@ -194,11 +274,21 @@ class ArtifactTarPreviewStoreTest {
             normalizeAttachmentFilename("bundle.tar.gz", "application/x-compressed-tar"),
         )
         assertEquals("backup.tar", normalizeAttachmentFilename("backup.tar", "application/x-tar"))
+        assertEquals("app.log.gz", normalizeAttachmentFilename("app.log.gz", "application/gzip"))
+        assertEquals("lib.jar", normalizeAttachmentFilename("lib.jar", "application/zip"))
+        assertEquals("pkg.whl", normalizeAttachmentFilename("pkg.whl", "application/zip"))
+        assertEquals("comic.cbz", normalizeAttachmentFilename("comic.cbz", "application/zip"))
 
         assertTrue(isAttachmentArchive("application/gzip", "bundle.tar.gz"))
         assertTrue(isAttachmentArchive("application/gzip", "bundle.tgz"))
         assertTrue(isAttachmentArchive("application/x-tar", "backup.tar"))
-        assertFalse(isAttachmentArchive("application/gzip", "app.log.gz"))
+        assertTrue(isAttachmentArchive("application/gzip", "app.log.gz"))
+        assertTrue(isAttachmentArchive("application/java-archive", "lib.jar"))
+        assertTrue(isAttachmentArchive("application/octet-stream", "pkg.whl"))
+        assertFalse(isAttachmentArchive("application/zip", "app.apk"))
+        assertFalse(isAttachmentArchive("application/octet-stream", "bundle.xapk"))
+        assertFalse(isAttachmentArchive("application/octet-stream", "split.apks"))
+        assertFalse(isAttachmentArchive("application/zip", "report.docx"))
 
         assertEquals(
             LocalFilePreviewKind.Zip,
@@ -212,7 +302,24 @@ class ArtifactTarPreviewStoreTest {
             LocalFilePreviewKind.Zip,
             localFilePreviewKind("application/x-tar", "backup.tar"),
         )
-        assertNull(localFilePreviewKind("application/gzip", "app.log.gz"))
+        assertEquals(
+            LocalFilePreviewKind.Zip,
+            localFilePreviewKind("application/gzip", "app.log.gz"),
+        )
+        assertEquals(
+            LocalFilePreviewKind.Zip,
+            localFilePreviewKind("application/octet-stream", "lib.jar"),
+        )
+        assertNull(localFilePreviewKind("application/zip", "app.apk"))
+        assertNull(localFilePreviewKind("application/octet-stream", "bundle.xapk"))
+        assertNull(localFilePreviewKind("application/zip", "report.docx"))
+        assertNull(localFilePreviewKind("application/octet-stream", ".tar.gz"))
+        assertNull(localFilePreviewKind("application/octet-stream", ".gz"))
+        assertNull(localFilePreviewKind("application/octet-stream", ".jar"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".tar.gz"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".gz"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".jar"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".zip"))
     }
 
     @Test

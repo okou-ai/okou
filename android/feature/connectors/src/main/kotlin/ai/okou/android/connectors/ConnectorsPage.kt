@@ -30,6 +30,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
@@ -103,14 +104,19 @@ import java.util.Locale
 
 data class ConnectorCatalogSections(
     val connected: List<ConnectorEntry>,
+    val custom: List<ConnectorEntry> = emptyList(),
     val discover: List<ConnectorEntry>,
     @param:StringRes val discoverHeading: Int? = null,
 ) {
     val isEmpty: Boolean
-        get() = connected.isEmpty() && discover.isEmpty()
+        get() = connected.isEmpty() && custom.isEmpty() && discover.isEmpty()
 
-    fun containsSlug(slug: String): Boolean =
-        connected.any { it.slug == slug } || discover.any { it.slug == slug }
+    fun containsTarget(target: ConnectorTarget): Boolean =
+        connected.any { it.target == target } ||
+            custom.any { it.target == target } ||
+            discover.any { it.target == target }
+
+    fun containsSlug(slug: String): Boolean = containsTarget(ConnectorTarget.Builtin(slug))
 }
 
 internal fun connectorReturnRowPosition(
@@ -121,13 +127,19 @@ internal fun connectorReturnRowPosition(
     var offset = 0
     if (sections.connected.isNotEmpty()) {
         offset++ // section-connected heading
-        val connectedIndex = sections.connected.indexOfFirst { "connector-${it.slug}" == key }
+        val connectedIndex = sections.connected.indexOfFirst { it.target.rowKey == key }
         if (connectedIndex >= 0) return RowPosition(key, offset + connectedIndex)
         offset += sections.connected.size
     }
+    if (sections.custom.isNotEmpty()) {
+        offset++ // section-custom heading
+        val customIndex = sections.custom.indexOfFirst { it.target.rowKey == key }
+        if (customIndex >= 0) return RowPosition(key, offset + customIndex)
+        offset += sections.custom.size
+    }
     if (sections.discover.isNotEmpty()) {
         if (sections.discoverHeading != null) offset++ // section-discover heading
-        val discoverIndex = sections.discover.indexOfFirst { "connector-${it.slug}" == key }
+        val discoverIndex = sections.discover.indexOfFirst { it.target.rowKey == key }
         if (discoverIndex >= 0) return RowPosition(key, offset + discoverIndex)
     }
     return null
@@ -164,6 +176,7 @@ fun DirectConnectorDetailScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val activated = rememberDestinationActivated(model, enabled = ownsVisibility)
 
+    val target = ConnectorTarget.Builtin(slug)
     if (ownsVisibility && LocalDestinationInteractive.current && activated) {
         ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
@@ -171,7 +184,7 @@ fun DirectConnectorDetailScreen(
             model?.setOpen(true, loadBrowse = false)
             onDispose { model?.setOpen(false) }
         }
-        LaunchedWhenInteractive(model, slug) { model?.select(slug) }
+        LaunchedWhenInteractive(model, target) { model?.select(target) }
     }
 
     fun closeDetail() {
@@ -185,9 +198,9 @@ fun DirectConnectorDetailScreen(
     ConnectorDetailHost(
         model = model,
         state = state,
-        selected = slug,
+        selected = target,
         filter = null,
-        connectedOnly = false,
+        scope = ConnectorDirectoryScope.All,
         wide = false,
         detailAnnouncements = detailAnnouncements,
         actionsEnabled = actionsEnabled,
@@ -205,9 +218,9 @@ fun DirectConnectorDetailScreen(
 fun ConnectorDetailHost(
     model: ConnectorModel?,
     state: ConnectorUiState,
-    selected: String?,
+    selected: ConnectorTarget?,
     filter: ConnectorBrowseFilter?,
-    connectedOnly: Boolean,
+    scope: ConnectorDirectoryScope,
     wide: Boolean,
     detailAnnouncements: PaneReadAnnouncements,
     onBack: () -> Unit,
@@ -230,37 +243,47 @@ fun ConnectorDetailHost(
         }
     }
     if (selected != null) {
-        key(selected) {
+        key(selected.wireKey) {
+            val connectedOnly = scope == ConnectorDirectoryScope.Connected
             val matchingState =
-                retainLivePageContent(interactive || state.slug == selected, state).takeIf {
-                    it.slug == selected
+                retainLivePageContent(interactive || state.target == selected, state).takeIf {
+                    it.target == selected
                 }
             val entry =
                 remember(
                     state.browse.data,
                     state.matches,
                     state.connected.data,
+                    state.customConnectors.data,
                     connectedOnly,
                     filter,
                     selected,
                 ) {
-                    val catalog =
-                        state.matches
-                            ?.takeIf { it.filter == filter }
-                            ?.entries
-                            ?.data
-                            ?.entries
-                            ?.find { it.slug == selected }
-                            ?: state.browse.data?.entries?.find { it.slug == selected }
-                    val connected = state.connected.data?.get(selected)?.entry
-                    if (connectedOnly && connected != null) {
-                        catalog?.copy(icon = connected.icon) ?: connected
-                    } else catalog ?: connected
+                    when (selected) {
+                        is ConnectorTarget.Builtin -> {
+                            val catalog =
+                                state.matches
+                                    ?.takeIf { it.filter == filter }
+                                    ?.entries
+                                    ?.data
+                                    ?.entries
+                                    ?.find { it.target == selected }
+                                    ?: state.browse.data?.entries?.find { it.target == selected }
+                            val connected = state.visibleConnected?.get(selected)?.entry
+                            if (connectedOnly && connected != null) {
+                                catalog?.copy(icon = connected.icon) ?: connected
+                            } else catalog ?: connected
+                        }
+                        is ConnectorTarget.Custom ->
+                            state.userCustomByTarget?.get(selected)?.toConnectorEntry()
+                                ?: state.visibleConnected?.get(selected)?.entry
+                    }
                 }
-            var permissionsOpen by rememberConnectorPermissionsOpen(selected)
+            var permissionsOpen by rememberConnectorPermissionsOpen(selected.wireKey)
+            val supportsPermissions = selected is ConnectorTarget.Builtin
             val current = matchingState ?: ConnectorUiState()
             val now =
-                if (permissionsOpen) {
+                if (supportsPermissions && permissionsOpen) {
                     rememberConnectorPermissionTime(current.permissionGrants.data)
                 } else null
             val canApply = now?.let(current::permissionSavePlan) != null
@@ -274,9 +297,14 @@ fun ConnectorDetailHost(
                 restorePermissionsFocus = true
             }
             val permissionsActive =
-                rememberDestinationActivated(model, selected, enabled = permissionsOpen)
+                rememberDestinationActivated(
+                    model,
+                    selected,
+                    enabled = supportsPermissions && permissionsOpen,
+                )
             if (
                 interactive &&
+                    supportsPermissions &&
                     permissionsActive &&
                     permissionsOpen &&
                     model != null &&
@@ -289,7 +317,8 @@ fun ConnectorDetailHost(
             }
             val detailResolved =
                 matchingState?.detail?.data != null || matchingState?.detail?.failure != null
-            val showsEntry = matchingState?.detail?.data?.hasPermissions == true
+            val showsEntry =
+                supportsPermissions && matchingState?.detail?.data?.hasPermissions == true
             LaunchedWhenInteractive(
                 model,
                 selected,
@@ -297,7 +326,7 @@ fun ConnectorDetailHost(
                 matchingState?.permissionSave,
             ) {
                 if (
-                    !permissionsOpen &&
+                    (!supportsPermissions || !permissionsOpen) &&
                         matchingState != null &&
                         matchingState.permissionSave != ConnectorPermissionSave.Saving
                 ) {
@@ -318,11 +347,12 @@ fun ConnectorDetailHost(
                     restorePermissionsFocus = false
                 }
             }
-            val backStack = if (permissionsOpen) listOf(false, true) else listOf(false)
+            val showingPermissions = supportsPermissions && permissionsOpen
+            val backStack = if (showingPermissions) listOf(false, true) else listOf(false)
             OkouNavDisplay(
                 backStack = backStack,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                onBack = if (permissionsOpen && !guardedBack) ::closePermissions else null,
+                onBack = if (showingPermissions && !guardedBack) ::closePermissions else null,
                 transition = { _, opening ->
                     WorkspacePageTransition(
                         if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
@@ -330,7 +360,7 @@ fun ConnectorDetailHost(
                 },
             ) { permissions ->
                 if (permissions) {
-                    val displayedTime = retainLivePageContent(permissionsOpen, now)
+                    val displayedTime = retainLivePageContent(showingPermissions, now)
                     ConnectorPermissionsScreen(
                         model,
                         current,
@@ -371,7 +401,7 @@ fun ConnectorDetailHost(
 
 @Composable
 fun ConnectorCatalogBody(
-    connectedOnly: Boolean,
+    scope: ConnectorDirectoryScope,
     category: String?,
     query: String,
     hasPendingInput: Boolean,
@@ -379,14 +409,14 @@ fun ConnectorCatalogBody(
     filter: ConnectorBrowseFilter?,
     position: LazyListState,
     announcements: PaneReadAnnouncements,
-    selected: String?,
+    selected: ConnectorTarget?,
     returnFocus: DirectoryReturnFocus,
     fallbackFocus: FocusRequester,
-    rowStillPresent: (String) -> Boolean,
+    rowStillPresent: (ConnectorTarget) -> Boolean,
     waitingForWorkspace: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
     onClearQuery: () -> Unit,
-    setConnectedOnly: (Boolean) -> Unit,
+    setScope: (ConnectorDirectoryScope) -> Unit,
     setCategory: (String?) -> Unit,
     open: (ConnectorEntry) -> Unit,
     filterFocus: FocusRequester,
@@ -399,6 +429,7 @@ fun ConnectorCatalogBody(
                 listOfNotNull(
                     state.browse.failureRound,
                     state.connected.failureRound,
+                    state.customConnectors.failureRound,
                     state.matches?.entries?.failureRound,
                 ),
             )
@@ -407,21 +438,26 @@ fun ConnectorCatalogBody(
     val restoreRow = returnFocus.pending?.rowKey
     val directory =
         key(
-            connectedOnly,
+            scope,
             filter,
             query,
             state.browse.failure == ConnectorReadFailure.Unavailable,
             state.connected.failure == ConnectorReadFailure.Unavailable,
+            state.customConnectors.failure == ConnectorReadFailure.Unavailable,
             state.matches?.entries?.failure == ConnectorReadFailure.Unavailable,
             state.accounts.failure == ConnectorReadFailure.Unavailable,
         ) {
             retainSearchResultsWhileComposing(state, hasPendingInput)
         }
-    val recommended = !connectedOnly && filter == null
+    val connectedOnly = scope == ConnectorDirectoryScope.Connected
+    val customOnly = scope == ConnectorDirectoryScope.Custom
+    val recommended = scope == ConnectorDirectoryScope.All && filter == null
     val connected = directory.connected.data
+    val customData = directory.customConnectors.data
+    val hasCustomConnected = connected?.keys?.any { it is ConnectorTarget.Custom } == true
     val filtered =
         filter
-            ?.takeUnless { connectedOnly && connected?.isEmpty() == true }
+            ?.takeUnless { customOnly || (connectedOnly && connected?.isEmpty() == true) }
             ?.let { current ->
                 directory.matches?.takeIf { it.filter == current }?.entries ?: ConnectorRead()
             }
@@ -429,25 +465,44 @@ fun ConnectorCatalogBody(
     val serviceEntries = catalogRead.data?.entries
     val sections =
         remember(
-            connectedOnly,
+            scope,
             category,
             filter,
             query,
             serviceEntries,
             connected,
+            customData,
             directory.browse.failure,
             directory.connected.failure,
+            directory.customConnectors.failure,
             filtered?.failure,
-            directory.slug,
+            directory.target,
             directory.accounts.data,
         ) {
-            connectorDirectorySections(directory, connectedOnly, category, filter, query)
+            connectorDirectorySections(directory, scope, category, filter, query)
         }
     val failure =
-        if (connectedOnly) {
-            listOfNotNull(directory.connected.failure, filtered?.failure).maxOrNull()
-        } else {
-            listOfNotNull(catalogRead.failure, directory.connected.failure).maxOrNull()
+        when (scope) {
+            ConnectorDirectoryScope.Custom ->
+                listOfNotNull(
+                        directory.customConnectors.failure,
+                        directory.connected.failure.takeIf { customData == null },
+                    )
+                    .maxOrNull()
+            ConnectorDirectoryScope.Connected ->
+                listOfNotNull(
+                        directory.connected.failure,
+                        filtered?.failure,
+                        directory.customConnectors.failure.takeIf { hasCustomConnected },
+                    )
+                    .maxOrNull()
+            ConnectorDirectoryScope.All ->
+                listOfNotNull(
+                        catalogRead.failure,
+                        directory.connected.failure,
+                        directory.customConnectors.failure.takeIf { category == null },
+                    )
+                    .maxOrNull()
         }
 
     val startedAt =
@@ -455,32 +510,47 @@ fun ConnectorCatalogBody(
             sections != null ||
                 (failure != null &&
                     catalogRead.startedAt == null &&
-                    directory.connected.startedAt == null) -> null
+                    directory.connected.startedAt == null &&
+                    directory.customConnectors.startedAt == null) -> null
+            customOnly ->
+                listOfNotNull(
+                        directory.customConnectors.startedAt.takeIf { customData == null },
+                        directory.connected.startedAt.takeIf { connected == null },
+                    )
+                    .minByOrNull { it.elapsedNow() }
             connectedOnly ->
                 when {
                     connected == null && filtered != null && serviceEntries == null ->
                         listOfNotNull(directory.connected.startedAt, filtered.startedAt)
                             .takeIf { it.size == 2 }
                             ?.minByOrNull { it.elapsedNow() }
+                    connected != null && hasCustomConnected && customData == null ->
+                        directory.customConnectors.startedAt
                     connected != null -> filtered?.startedAt
                     else -> directory.connected.startedAt
                 }
             else ->
-                when {
-                    serviceEntries == null && connected == null ->
-                        listOfNotNull(catalogRead.startedAt, directory.connected.startedAt)
-                            .minByOrNull { it.elapsedNow() }
-                    serviceEntries == null -> catalogRead.startedAt
-                    else -> directory.connected.startedAt
-                }
+                listOfNotNull(
+                        catalogRead.startedAt.takeIf { serviceEntries == null },
+                        directory.connected.startedAt.takeIf { connected == null },
+                        directory.customConnectors.startedAt.takeIf {
+                            category == null && customData == null
+                        },
+                    )
+                    .minByOrNull { it.elapsedNow() }
         }
     val showSkeleton =
         sections == null &&
             (failure == null || startedAt != null) &&
             startupRecovery == null &&
-            key(connectedOnly, filter) {
+            key(scope, filter) {
                 val readScope: Any? =
-                    if (startedAt != null && (connectedOnly && filtered != null || !connectedOnly))
+                    if (
+                        startedAt != null &&
+                            (connectedOnly && (filtered != null || hasCustomConnected) ||
+                                customOnly ||
+                                !connectedOnly)
+                    )
                         Unit
                     else startedAt
                 rememberContentPresentationSkeleton(
@@ -491,11 +561,29 @@ fun ConnectorCatalogBody(
             }
     val notices =
         when {
-            sections == null ||
-                (catalogRead.failure == ConnectorReadFailure.Unavailable &&
-                    directory.connected.failure == ConnectorReadFailure.Unavailable) -> emptyList()
-            connectedOnly -> listOfNotNull(directory.connected.notice(), filtered?.notice())
-            else -> listOfNotNull(directory.connected.notice(), catalogRead.notice())
+            sections == null -> emptyList()
+            customOnly ->
+                listOfNotNull(
+                    directory.customConnectors.notice(),
+                    directory.connected.notice(),
+                )
+            connectedOnly ->
+                listOfNotNull(
+                    directory.connected.notice(),
+                    filtered?.notice(),
+                    directory.customConnectors.notice().takeIf { hasCustomConnected },
+                )
+            catalogRead.failure == ConnectorReadFailure.Unavailable &&
+                directory.connected.failure == ConnectorReadFailure.Unavailable &&
+                (category != null ||
+                    directory.customConnectors.failure == ConnectorReadFailure.Unavailable) ->
+                emptyList()
+            else ->
+                listOfNotNull(
+                    directory.connected.notice(),
+                    catalogRead.notice(),
+                    directory.customConnectors.notice().takeIf { category == null },
+                )
         }
     val restoreFocus = remember { FocusRequester() }
     val returnRequest = returnFocus.pending
@@ -504,7 +592,15 @@ fun ConnectorCatalogBody(
         returnRequest != null && returnRow == null && sections != null && !sections.isEmpty
     val refreshInProgress =
         directory.connected.startedAt != null ||
-            (if (connectedOnly) filtered?.startedAt != null else catalogRead.startedAt != null)
+            (when (scope) {
+                ConnectorDirectoryScope.Custom -> directory.customConnectors.startedAt != null
+                ConnectorDirectoryScope.Connected ->
+                    filtered?.startedAt != null ||
+                        (hasCustomConnected && directory.customConnectors.startedAt != null)
+                ConnectorDirectoryScope.All ->
+                    catalogRead.startedAt != null ||
+                        (category == null && directory.customConnectors.startedAt != null)
+            })
     Column(
         modifier
             .fillMaxSize()
@@ -541,8 +637,8 @@ fun ConnectorCatalogBody(
                 else workspaceHubListBottomPadding
             val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             @Composable
-            fun rowModifier(slug: String): Modifier {
-                val rowKey = "connector-$slug"
+            fun rowModifier(target: ConnectorTarget): Modifier {
+                val rowKey = target.rowKey
                 return when {
                     returnRow?.key == rowKey ->
                         Modifier.then(PreserveReturnRowPosition)
@@ -551,7 +647,7 @@ fun ConnectorCatalogBody(
                                 if (
                                     !it.hasFocus &&
                                         returnRequest?.refreshRow?.key == rowKey &&
-                                        rowStillPresent(slug)
+                                        rowStillPresent(target)
                                 ) {
                                     returnFocus.finish(returnRequest)
                                 }
@@ -591,13 +687,22 @@ fun ConnectorCatalogBody(
                                     setCategory(null)
                                     filterFocus.requestFocus()
                                 }
+                            customOnly ->
+                                ConnectorDirectoryEmpty(
+                                    R.string.connector_empty_custom,
+                                    bodyHeight,
+                                    action = R.string.connector_discover_action,
+                                ) {
+                                    setScope(ConnectorDirectoryScope.All)
+                                    filterFocus.requestFocus()
+                                }
                             connectedOnly ->
                                 ConnectorDirectoryEmpty(
                                     R.string.connector_empty_connected,
                                     bodyHeight,
                                     action = R.string.connector_discover_action,
                                 ) {
-                                    setConnectedOnly(false)
+                                    setScope(ConnectorDirectoryScope.All)
                                     filterFocus.requestFocus()
                                 }
                             else ->
@@ -618,15 +723,40 @@ fun ConnectorCatalogBody(
                         }
                         itemsIndexed(
                             sections.connected,
-                            key = { _, it -> "connector-${it.slug}" },
+                            key = { _, it -> it.target.rowKey },
                         ) { index, entry ->
                             ConnectorDirectoryRow(
                                 entry,
-                                directory.accountsFor(entry.slug),
+                                directory.accountsFor(entry.target),
                                 showDescription = false,
-                                selected == entry.slug,
-                                rowModifier(entry.slug),
+                                selected == entry.target,
+                                rowModifier(entry.target),
                                 segmented = SegmentedRowPosition(index, sections.connected.size),
+                                topOffset = 0.dp,
+                            ) {
+                                open(entry)
+                            }
+                        }
+                    }
+                    if (sections.custom.isNotEmpty()) {
+                        item(key = "section-custom") {
+                            WorkspaceSearchGroupHeading(
+                                stringResource(R.string.connector_custom),
+                                Modifier.padding(horizontal = 16.dp),
+                                topPadding = if (sections.connected.isEmpty()) 8.dp else 12.dp,
+                            )
+                        }
+                        itemsIndexed(
+                            sections.custom,
+                            key = { _, it -> it.target.rowKey },
+                        ) { index, entry ->
+                            ConnectorDirectoryRow(
+                                entry,
+                                directory.accountsFor(entry.target),
+                                showDescription = true,
+                                selected == entry.target,
+                                rowModifier(entry.target),
+                                segmented = SegmentedRowPosition(index, sections.custom.size),
                                 topOffset = 0.dp,
                             ) {
                                 open(entry)
@@ -639,20 +769,26 @@ fun ConnectorCatalogBody(
                                 WorkspaceSearchGroupHeading(
                                     stringResource(sections.discoverHeading),
                                     Modifier.padding(horizontal = 16.dp),
-                                    topPadding = if (sections.connected.isEmpty()) 8.dp else 12.dp,
+                                    topPadding =
+                                        if (
+                                            sections.connected.isEmpty() &&
+                                                sections.custom.isEmpty()
+                                        )
+                                            8.dp
+                                        else 12.dp,
                                 )
                             }
                         }
                         itemsIndexed(
                             sections.discover,
-                            key = { _, it -> "connector-${it.slug}" },
+                            key = { _, it -> it.target.rowKey },
                         ) { index, entry ->
                             ConnectorDirectoryRow(
                                 entry,
-                                directory.accountsFor(entry.slug),
+                                directory.accountsFor(entry.target),
                                 showDescription = true,
-                                selected == entry.slug,
-                                rowModifier(entry.slug),
+                                selected == entry.target,
+                                rowModifier(entry.target),
                                 segmented = SegmentedRowPosition(index, sections.discover.size),
                                 topOffset = if (sections.discoverHeading == null) 8.dp else 0.dp,
                             ) {
@@ -662,7 +798,7 @@ fun ConnectorCatalogBody(
                     }
                 }
             }
-            key(connectedOnly, filter, query) {
+            key(scope, filter, query) {
                 ConnectorReadFeedbackHost(
                     notices,
                     announcements,
@@ -675,13 +811,33 @@ fun ConnectorCatalogBody(
 
 fun connectorDirectorySections(
     state: ConnectorUiState,
-    connectedOnly: Boolean,
+    scope: ConnectorDirectoryScope,
     category: String?,
     filter: ConnectorBrowseFilter?,
     query: String,
 ): ConnectorCatalogSections? {
-    val recommended = !connectedOnly && filter == null
     val connected = state.connected.data
+    val customList = state.userCustomConnectors
+    if (scope == ConnectorDirectoryScope.Custom) {
+        val customWaiting = customList == null && state.customConnectors.failure == null
+        val connectedWaiting = connected == null && state.connected.failure == null
+        if (customWaiting || (connectedWaiting && !customList.isNullOrEmpty())) return null
+        if (customList == null) return null
+        val rows =
+            customList
+                .map(CustomConnectorDefinition::toConnectorEntry)
+                .filter { matchesConnectedConnector(state, it.target, it, query) }
+                .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
+        return ConnectorCatalogSections(
+            connected = emptyList(),
+            custom = emptyList(),
+            discover = rows,
+            discoverHeading = null,
+        )
+    }
+
+    val connectedOnly = scope == ConnectorDirectoryScope.Connected
+    val recommended = scope == ConnectorDirectoryScope.All && filter == null
     val filtered =
         filter
             ?.takeUnless { connectedOnly && connected?.isEmpty() == true }
@@ -692,52 +848,94 @@ fun connectorDirectorySections(
     val serviceEntries = catalogRead.data?.entries
     if (connectedOnly) {
         if (connected == null) return null
+        val needsCustomResolution =
+            connected.keys.any { it is ConnectorTarget.Custom } &&
+                state.customConnectors.data == null &&
+                state.customConnectors.failure == null
+        if (needsCustomResolution) return null
         if (filtered != null && connected.isNotEmpty() && serviceEntries == null) return null
         val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
         val connectedRows =
-            connected
-                .mapNotNull { (slug, service) ->
+            state.visibleConnected
+                .orEmpty()
+                .mapNotNull { (target, service) ->
                     val entry =
-                        bySlug[slug]?.copy(icon = service.entry.icon)
-                            ?: if (filtered != null) return@mapNotNull null else service.entry
-                    if (matchesConnectedConnector(state, slug, entry, query)) entry else null
+                        when (target) {
+                            is ConnectorTarget.Builtin ->
+                                bySlug[target.slug]?.copy(icon = service.entry.icon)
+                                    ?: if (filtered != null) return@mapNotNull null
+                                    else service.entry
+                            is ConnectorTarget.Custom ->
+                                if (category != null) return@mapNotNull null else service.entry
+                        }
+                    if (matchesConnectedConnector(state, target, entry, query)) entry else null
                 }
                 .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
         return ConnectorCatalogSections(connected = connectedRows, discover = emptyList())
     }
     val catalogWaiting = serviceEntries == null && catalogRead.failure == null
     val connectedWaiting = connected == null && state.connected.failure == null
-    if (catalogWaiting || connectedWaiting) return null
-    if (serviceEntries == null && connected == null) return null
+    val customWaiting =
+        category == null && customList == null && state.customConnectors.failure == null
+    if (catalogWaiting || connectedWaiting || customWaiting) return null
+    if (
+        serviceEntries == null &&
+            connected == null &&
+            (category != null || customList.isNullOrEmpty())
+    ) {
+        return null
+    }
 
     val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
     val serverKeywordMatch = filter?.keyword != null
     val connectedRows =
-        connected
-            ?.mapNotNull { (slug, service) ->
+        state.visibleConnected
+            ?.mapNotNull { (target, service) ->
                 val entry =
-                    bySlug[slug]?.copy(icon = service.entry.icon)
-                        ?: if (category != null) return@mapNotNull null else service.entry
-                if (
-                    (serverKeywordMatch && slug in bySlug) ||
-                        matchesConnectedConnector(state, slug, entry, query)
-                ) {
-                    entry
-                } else {
-                    null
-                }
+                    when (target) {
+                        is ConnectorTarget.Builtin ->
+                            bySlug[target.slug]?.copy(icon = service.entry.icon)
+                                ?: if (category != null) return@mapNotNull null else service.entry
+                        is ConnectorTarget.Custom ->
+                            if (category != null) return@mapNotNull null else service.entry
+                    }
+                val matched =
+                    when (target) {
+                        is ConnectorTarget.Builtin ->
+                            (serverKeywordMatch && target.slug in bySlug) ||
+                                matchesConnectedConnector(state, target, entry, query)
+                        is ConnectorTarget.Custom ->
+                            matchesConnectedConnector(state, target, entry, query)
+                    }
+                if (matched) entry else null
             }
             ?.sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
             .orEmpty()
-    val connectedSlugs = connectedRows.mapTo(mutableSetOf()) { it.slug }
+    val connectedTargets = connectedRows.mapTo(mutableSetOf()) { it.target }
+    val unconnectedCustom =
+        if (category != null) emptyList()
+        else
+            customList
+                .orEmpty()
+                .map(CustomConnectorDefinition::toConnectorEntry)
+                .filter {
+                    it.target !in connectedTargets && (query.isBlank() || it.matches(query))
+                }
+                .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
+    val customRows = if (recommended) unconnectedCustom else emptyList()
     val discoverRows =
         when {
-            serviceEntries == null -> emptyList()
             recommended ->
-                recommendedConnectors(serviceEntries).filterNot { it.slug in connectedSlugs }
+                serviceEntries
+                    ?.let(::recommendedConnectors)
+                    ?.filterNot { it.target in connectedTargets }
+                    .orEmpty()
+            category == null ->
+                unconnectedCustom +
+                    serviceEntries.orEmpty().filter { it.target !in connectedTargets }
             else ->
-                serviceEntries.filter {
-                    (category == null || it.matches(query)) && it.slug !in connectedSlugs
+                serviceEntries.orEmpty().filter {
+                    it.matches(query) && it.target !in connectedTargets
                 }
         }
     val discoverHeading =
@@ -748,6 +946,7 @@ fun connectorDirectorySections(
         }
     return ConnectorCatalogSections(
         connected = connectedRows,
+        custom = customRows,
         discover = discoverRows,
         discoverHeading = discoverHeading,
     )
@@ -755,17 +954,17 @@ fun connectorDirectorySections(
 
 private fun matchesConnectedConnector(
     state: ConnectorUiState,
-    slug: String,
+    target: ConnectorTarget,
     entry: ConnectorEntry,
     query: String,
-): Boolean = entry.matches(query) || state.accountsFor(slug).any { it.matches(query) }
+): Boolean = entry.matches(query) || state.accountsFor(target).any { it.matches(query) }
 
 @Composable
 fun ConnectorFilterButton(
-    connectedOnly: Boolean,
+    scope: ConnectorDirectoryScope,
     category: String?,
     categories: Set<String>,
-    setConnectedOnly: (Boolean) -> Unit,
+    setScope: (ConnectorDirectoryScope) -> Unit,
     setCategory: (String?) -> Unit,
     onMenuOpened: () -> Unit,
     focusRequester: FocusRequester = remember { FocusRequester() },
@@ -773,33 +972,42 @@ fun ConnectorFilterButton(
 ) {
     val allLabel = stringResource(UiR.string.chat_search_all)
     val connectedOnlyLabel = stringResource(R.string.connector_connected_only)
+    val customLabel = stringResource(R.string.connector_custom)
     val categoryLabel = category?.let { connectorCategory(it) }
     val filterStateLabel =
         when {
-            connectedOnly && categoryLabel != null ->
+            scope == ConnectorDirectoryScope.Connected && categoryLabel != null ->
                 stringResource(R.string.connector_filter_state, connectedOnlyLabel, categoryLabel)
-            connectedOnly -> connectedOnlyLabel
+            scope == ConnectorDirectoryScope.Connected -> connectedOnlyLabel
+            scope == ConnectorDirectoryScope.Custom -> customLabel
             categoryLabel != null -> categoryLabel
             else -> allLabel
         }
     WorkspaceToolFilterButton(
-        active = connectedOnly || category != null,
+        active = scope != ConnectorDirectoryScope.All || category != null,
         stateDescription = filterStateLabel,
         contentDescription = R.string.connector_filter,
         testTag = "connector_filter",
         onMenuOpened = onMenuOpened,
         focusRequester = focusRequester,
         enabled = enabled,
-        separatorBefore = 2,
+        separatorBefore = 3,
     ) { close ->
         val entries = categories.map { it to connectorCategory(it) }.sortedBy { it.second }
         listOf(
-            WorkspaceMenuItem(allLabel, selected = !connectedOnly) {
-                setConnectedOnly(false)
+            WorkspaceMenuItem(allLabel, selected = scope == ConnectorDirectoryScope.All) {
+                setScope(ConnectorDirectoryScope.All)
                 close()
             },
-            WorkspaceMenuItem(connectedOnlyLabel, selected = connectedOnly) {
-                setConnectedOnly(true)
+            WorkspaceMenuItem(
+                connectedOnlyLabel,
+                selected = scope == ConnectorDirectoryScope.Connected,
+            ) {
+                setScope(ConnectorDirectoryScope.Connected)
+                close()
+            },
+            WorkspaceMenuItem(customLabel, selected = scope == ConnectorDirectoryScope.Custom) {
+                setScope(ConnectorDirectoryScope.Custom)
                 close()
             },
             WorkspaceMenuItem(
@@ -831,7 +1039,13 @@ fun ConnectorDirectoryRow(
     topOffset: Dp = 0.dp,
     open: () -> Unit,
 ) {
-    val hasDescription = (showDescription || accounts.isEmpty()) && entry.description.isNotBlank()
+    val supportingText =
+        when {
+            entry.isCustom -> customConnectorSubtitle(entry).takeIf { accounts.isEmpty() }
+            (showDescription || accounts.isEmpty()) && entry.description.isNotBlank() ->
+                entry.description
+            else -> null
+        }
     WorkspaceToolDirectoryRow(
         title = entry.name,
         selected = selected,
@@ -840,19 +1054,46 @@ fun ConnectorDirectoryRow(
         enabled = enabled,
         segmented = segmented,
         topOffset = topOffset,
-        leading = { ConnectorMark(entry.icon, 20.dp) },
+        leading = { ConnectorVisualMark(entry.visual, 20.dp) },
         supportingContent =
-            if (hasDescription || accounts.isNotEmpty()) {
+            if (supportingText != null || accounts.isNotEmpty()) {
                 {
                     Column {
-                        if (hasDescription)
-                            Text(entry.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (supportingText != null)
+                            Text(supportingText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts, accounts.size)
                     }
                 }
             } else null,
     )
 }
+
+@Composable
+fun customConnectorSubtitle(entry: ConnectorEntry): String? {
+    val kind = entry.customKind ?: return null
+    val kindLabel =
+        stringResource(
+            when (kind) {
+                CustomConnectorKind.Http -> R.string.connector_custom_kind_http
+                CustomConnectorKind.Mcp -> R.string.connector_custom_kind_mcp
+            },
+        )
+    val primary = entry.primaryCustomTarget?.let(::formatCustomTargetDisplay) ?: return kindLabel
+    val targetText =
+        if (entry.additionalCustomTargetCount > 0) {
+            stringResource(
+                R.string.connector_custom_target_more,
+                primary,
+                entry.additionalCustomTargetCount,
+            )
+        } else {
+            primary
+        }
+    return stringResource(R.string.connector_custom_target_summary, kindLabel, targetText)
+}
+
+internal fun formatCustomTargetDisplay(raw: String): String =
+    raw.trim().removePrefix("https://").removePrefix("http://").trimEnd('/').ifEmpty { raw.trim() }
 
 @Composable
 fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, accountCount: Int) {
@@ -1051,6 +1292,8 @@ fun connectorAccountStatus(account: ConnectorSavedAccount): String =
         when (account.status) {
             ConnectorAccountStatus.Reauthorize -> R.string.connector_needs_auth
             ConnectorAccountStatus.UpdatePermissions -> R.string.connector_needs_permissions
+            ConnectorAccountStatus.SetupIncomplete -> R.string.connector_needs_setup
+            ConnectorAccountStatus.SetupUnavailable -> R.string.connector_setup_unavailable
             ConnectorAccountStatus.Connected -> R.string.connector_account_connected
             ConnectorAccountStatus.Unknown -> R.string.connector_account_unknown
         },
@@ -1059,7 +1302,9 @@ fun connectorAccountStatus(account: ConnectorSavedAccount): String =
 val ConnectorAccountStatus.needsAttention: Boolean
     get() =
         this == ConnectorAccountStatus.Reauthorize ||
-            this == ConnectorAccountStatus.UpdatePermissions
+            this == ConnectorAccountStatus.UpdatePermissions ||
+            this == ConnectorAccountStatus.SetupIncomplete ||
+            this == ConnectorAccountStatus.SetupUnavailable
 
 @Composable
 private fun connectorCategory(category: String): String {

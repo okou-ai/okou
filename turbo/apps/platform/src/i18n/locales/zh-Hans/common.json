@@ -2959,7 +2959,7 @@
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "team": "分享给我的设备",
     "teamHint": "在所有者授权的范围内使用分享给你的设备。",
-    "title": "Okou 云电脑",
+    "title": "电脑",
     "usage": "工作区已用 {{active}} / {{limit}} 台",
     "view": "查看 Okou 云电脑",
     "waitHint": "所有 Okou 云电脑都在忙。空闲后，新任务会自动开始。",

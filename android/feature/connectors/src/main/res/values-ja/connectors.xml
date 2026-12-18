@@ -127,4 +127,17 @@
     <string name="connector_access_allow_day">24時間許可</string>
     <string name="connector_access_allow_week">7日間許可</string>
     <string name="connector_field_configured">設定済み</string>
+    <string name="connector_custom">カスタム</string>
+    <string name="connector_empty_custom">カスタムコネクタはまだありません</string>
+    <string name="connector_needs_setup">設定が不完全です</string>
+    <string name="connector_setup_unavailable">設定を利用できません</string>
+    <string name="connector_reconnect">再接続</string>
+    <string name="connector_custom_access_private">自分のみ</string>
+    <string name="connector_custom_access_viewer">ワークスペース · 閲覧可</string>
+    <string name="connector_custom_access_editor">ワークスペース · 編集可</string>
+    <string name="connector_basic_auth_toggle">ユーザー名とパスワードをエンコード</string>
+    <string name="connector_basic_auth_description">認証情報を入力すると、HTTP Basic 認証用に Base64 エンコードされます。</string>
+    <string name="connector_basic_auth_username">ユーザー名</string>
+    <string name="connector_basic_auth_password">パスワード</string>
+    <string name="connector_basic_auth_username_colon_error">ユーザー名にコロン (:) は使用できません。</string>
 </resources>

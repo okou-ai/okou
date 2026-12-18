@@ -432,8 +432,17 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         }
     }
     ConnectorVisibilityLifecycle(connectors, hub.connectorsOpen)
-    LaunchedEffect(connectors, hub.connectorsOpen, hub.connectorsCatalogOpen) {
-        connectors?.setOpen(hub.connectorsOpen, loadBrowse = hub.connectorsCatalogOpen)
+    LaunchedEffect(
+        connectors,
+        hub.connectorsOpen,
+        hub.connectorsCatalogOpen,
+        hub.connectorsAllSearchOpen,
+    ) {
+        connectors?.setOpen(
+            hub.connectorsOpen,
+            loadBrowse = hub.connectorsCatalogOpen,
+            loadCustom = hub.connectorsCatalogOpen || hub.connectorsAllSearchOpen,
+        )
     }
     if (hub.connectorsOpen) {
         DisposableEffect(connectors) { onDispose { connectors?.setOpen(false) } }
@@ -445,16 +454,16 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     LaunchedEffect(connectors, hub.connectorsOpen, activeConnectorFilter) {
         if (hub.connectorsOpen) connectors?.setFilter(activeConnectorFilter)
     }
-    LaunchedEffect(connectors, connectorDirectory.connected, hub.connectorDirectoryVisible) {
+    LaunchedEffect(connectors, connectorDirectory.scope, hub.connectorDirectoryVisible) {
         if (!hub.connectorDirectoryVisible) {
             chrome.enteredConnectorDirectory = false
         } else if (
             !chrome.enteredConnectorDirectory ||
-                chrome.enteredConnectorConnected != connectorDirectory.connected
+                chrome.enteredConnectorScope != connectorDirectory.scope
         ) {
             chrome.enteredConnectorDirectory = true
-            chrome.enteredConnectorConnected = connectorDirectory.connected
-            connectors?.enterDirectoryTab(connectorDirectory.connected)
+            chrome.enteredConnectorScope = connectorDirectory.scope
+            connectors?.enterDirectoryTab(connectorDirectory.scope)
         }
     }
     WorkspaceSearchLifecycleEffect(

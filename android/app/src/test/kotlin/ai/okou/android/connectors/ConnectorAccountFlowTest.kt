@@ -448,8 +448,8 @@ class ConnectorAccountFlowTest {
                 }
             }
             await("Rename")
-            sheetShown("协作日历", "team@example.com")
-            sheet("Rename").assertIsFocused()
+            sheetShown("协作日历", "team@example.com", "Rename")
+            sheet("Reconnect").assertIsDisplayed().assertIsFocused()
             absent("Permission update required")
         }
     }

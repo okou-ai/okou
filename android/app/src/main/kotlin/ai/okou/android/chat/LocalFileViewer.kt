@@ -43,7 +43,6 @@ import ai.okou.android.artifacts.ZipInspectResult
 import ai.okou.android.artifacts.ZipReturnFocus
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactPreviewTransition
-import ai.okou.android.artifacts.canOpenOriginalExternally
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.decodeBoundedUtf8Text
 import ai.okou.android.artifacts.detectArchiveFormat
@@ -54,6 +53,7 @@ import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.prepareArtifactDocumentText
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
+import ai.okou.android.artifacts.requiresPackageInstallConfirmation
 import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.artifacts.usesImageTransition
 import ai.okou.android.core.media.R as MediaR
@@ -434,12 +434,29 @@ internal fun LocalFileViewer(
         }
     }
     val rootViewer: @Composable () -> Unit = {
+        var unsafeArchiveKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+        val openContentType =
+            remember(selectedItem.contentType, selectedMediaType, selectedSafeFilename) {
+                if (
+                    requiresPackageInstallConfirmation(
+                        selectedItem.contentType,
+                        selectedSafeFilename,
+                    )
+                ) {
+                    selectedItem.contentType
+                } else {
+                    selectedMediaType
+                }
+            }
+        val canOpenSelected =
+            activeReadyFile != null && selectedItem.accessKey !in unsafeArchiveKeys
         val export =
             rememberLocalPreviewExport(
                 activeKey = selectedItem.accessKey,
                 pickerTarget = pickerTargetState,
                 feedbackKey = selectedItem.accessKey,
                 canStartExport = ::canExport,
+                openEnabled = canOpenSelected && zipStack.isEmpty(),
                 isCurrentDestination = { zipStack.isEmpty() },
                 acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
                 writeSave = { key, uri ->
@@ -464,7 +481,6 @@ internal fun LocalFileViewer(
             )
         var pdfPagingLocked by
             remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
-        var unsafeArchiveKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
         val handleBack: () -> Unit = {
             export.cancelHandoff()
             onBack()
@@ -481,26 +497,23 @@ internal fun LocalFileViewer(
             return if (targetFileFor(key) == null) ArtifactSaveResult.Failed else copied
         }
         val openSelectedExternally: (() -> Unit)? =
-            activeReadyFile
-                ?.takeIf {
-                    selectedItem.accessKey !in unsafeArchiveKeys &&
-                        canOpenOriginalExternally(selectedMediaType, selectedSafeFilename)
-                }
-                ?.let {
-                    {
-                        val openKey = selectedItem.accessKey
-                        export.openWith(openKey) {
-                            openOriginalFile(
-                                context = context,
-                                filename = selectedSafeFilename,
-                                contentType = selectedMediaType,
-                                canCommit = { canCommitSelected(openKey) },
-                            ) { copy ->
-                                copySelectedForHandoff(openKey, copy)
-                            }
+            if (canOpenSelected) {
+                {
+                    val openKey = selectedItem.accessKey
+                    export.openWith(openKey, selectedSafeFilename, openContentType) {
+                        allowPackageInstall ->
+                        openOriginalFile(
+                            context = context,
+                            filename = selectedSafeFilename,
+                            contentType = openContentType,
+                            canCommit = { canCommitSelected(openKey) },
+                            allowPackageInstall = allowPackageInstall,
+                        ) { copy ->
+                            copySelectedForHandoff(openKey, copy)
                         }
                     }
                 }
+            } else null
         ImageViewerGroup(
             pager = pager,
             wide = wide,
@@ -1192,6 +1205,7 @@ private fun LocalZipPreviewPage(
                                             file = file.file,
                                             format = format,
                                             checkActive = { coroutineContext.ensureActive() },
+                                            archiveFilename = filename,
                                         )
                                 ) {
                                     is ZipInspectResult.Ready ->

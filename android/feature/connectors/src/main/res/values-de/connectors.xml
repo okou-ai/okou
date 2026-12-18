@@ -131,4 +131,17 @@
     <string name="connector_access_allow_day">24 Stunden zulassen</string>
     <string name="connector_access_allow_week">7 Tage zulassen</string>
     <string name="connector_field_configured">Konfiguriert</string>
+    <string name="connector_custom">Benutzerdefiniert</string>
+    <string name="connector_empty_custom">Noch keine benutzerdefinierten Konnektoren</string>
+    <string name="connector_needs_setup">Einrichtung unvollständig</string>
+    <string name="connector_setup_unavailable">Einrichtung nicht verfügbar</string>
+    <string name="connector_reconnect">Neu verbinden</string>
+    <string name="connector_custom_access_private">Nur ich</string>
+    <string name="connector_custom_access_viewer">Arbeitsbereich · Kann ansehen</string>
+    <string name="connector_custom_access_editor">Arbeitsbereich · Kann bearbeiten</string>
+    <string name="connector_basic_auth_toggle">Benutzername und Passwort kodieren</string>
+    <string name="connector_basic_auth_description">Zugangsdaten eingeben, um sie als Base64 für HTTP Basic-Authentifizierung zu kodieren.</string>
+    <string name="connector_basic_auth_username">Benutzername</string>
+    <string name="connector_basic_auth_password">Passwort</string>
+    <string name="connector_basic_auth_username_colon_error">Der Benutzername darf keinen Doppelpunkt (:) enthalten.</string>
 </resources>

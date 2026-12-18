@@ -2959,7 +2959,7 @@
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "team": "與我共享的裝置",
     "teamHint": "在擁有者授權的範圍內使用與你共享的裝置。",
-    "title": "Okou 雲電腦",
+    "title": "電腦",
     "usage": "工作區已用 {{active}} / {{limit}} 台",
     "view": "查看 Okou 雲電腦",
     "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",

@@ -92,7 +92,7 @@ with more pages show `N+` with lower-bound TalkBack wording).
 | Message   | Chat title + highlighted matching excerpt or image description    | Remote authorized query; opening jumps to the exact block and expands only its collapsed turn.                                              |
 | Workflow  | Name + purpose; opens [workflow detail](workflows.md#catalog-and-detail) directly | Matches personal (`Only me`) before workspace-shared workflows; `Workflows` tab hosts the full browsable catalog.                   |
 | Artifact  | Name + type; opens [artifact preview](artifacts-and-viewers.md)   | Queries first page in `All`; `Artifacts` tab hosts the full date-grouped, type-filtered, paginated catalog.                                 |
-| Connector | Service name + account status/description; opens [service detail](connectors.md#service-detail-and-accounts) | Matches connected services (including saved account names/identities) above discovery matches; `Connectors` tab hosts full catalog. |
+| Connector | Service name + account status, description, or custom protocol · target; opens [service detail](connectors.md#service-detail-and-accounts) | Matches connected built-in and user-managed custom services (including saved account names/identities and custom endpoints/prefixes, excluding integration-managed connectors) above discovery matches; `Connectors` tab hosts full catalog. |
 
 - **Cross-tab consistency & partial failures:** When the unfiltered `Artifacts`
   tab refreshes the same keyword, update `All` artifact hits and counts

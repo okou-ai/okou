@@ -2983,7 +2983,7 @@
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "team": "Devices shared with me",
     "teamHint": "Use devices shared with you, within the access granted by their owners.",
-    "title": "Computers and devices",
+    "title": "Computer",
     "usage": "{{active}} / {{limit}} active in workspace",
     "view": "View computers and devices",
     "waitHint": "All cloud computers are busy. New tasks start automatically when a computer is free.",
