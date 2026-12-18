@@ -701,7 +701,12 @@ internal class ConversationInlineCoverRootTest : InlineImageRootTestFixture() {
         val first = currentThumbnail(source)
         fixture.revisedImage = "updated-cover.png"
         resumeArtifactRoute()
-        compose.waitUntil(8_000) { transferFailed.get() && currentThumbnail(source) === first }
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                transferFailed.get() &&
+                    ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source) === first
+            }
+        }
         compose.onNode(loadedImage("Comparison")).assertIsDisplayed()
     }
 
