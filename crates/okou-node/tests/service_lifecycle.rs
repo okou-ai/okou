@@ -29,6 +29,80 @@ fn enrolled(home: &Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn upgrade_moves_enrollment_once_and_logout_clears_the_migrated_credential() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let path = enrolled(home.path());
+    let legacy = path.with_file_name("gateway.json");
+    let original = fs::read(&path).unwrap();
+    fs::rename(&path, &legacy).unwrap();
+
+    let run = |args: &[&str]| {
+        let result = cli(home.path()).args(args).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    assert!(run(&["status"]).contains("local-test"));
+    assert!(legacy.exists());
+    run(&["install", "--no-start"]);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(!legacy.exists());
+
+    run(&["logout"]);
+    // A stale gateway file must never re-enroll a logged-out node.
+    fs::write(&legacy, original).unwrap();
+    run(&["install", "--no-start"]);
+    let result = run(&["status"]);
+    assert!(result.contains("local-test"));
+    assert!(
+        result
+            .lines()
+            .any(|line| line.starts_with("Enrolled:") && line.ends_with("no")),
+        "{result}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn upgrade_keeps_the_runtime_path_while_the_previous_updater_waits_for_reconnect() {
+    let home = tempfile::tempdir().unwrap();
+    let path = enrolled(home.path());
+    let legacy = path.with_file_name("gateway.json");
+    fs::rename(&path, &legacy).unwrap();
+    let updater = okou_node::update::lifecycle_lock(&legacy).unwrap();
+    let api = httpmock::MockServer::start();
+    let register = api.mock(|when, then| {
+        when.path("/api/computer-use/hosts/register")
+            .header("authorization", "Bearer test")
+            .body_includes("local-test");
+        then.status(403);
+    });
+    // Make a mismatched registration terminal too, so it fails the assertion without retrying.
+    api.mock(|_, then| {
+        then.status(403);
+    });
+    let run = || {
+        cli(home.path())
+            .args(["run", "--service", "--api-url", &api.base_url()])
+            .output()
+            .unwrap()
+    };
+    let first = run();
+    register.assert_calls(1);
+    assert!(legacy.with_added_extension("run").exists(), "{first:?}");
+    drop(updater);
+    let second = run();
+    register.assert_calls(2);
+    assert!(path.with_added_extension("run").exists(), "{second:?}");
+    assert!(path.exists());
+}
+
+#[test]
 fn foreground_blocks_install_and_stale_connection_state_does_not_survive_exit() {
     let home = tempfile::tempdir().unwrap();
     let path = enrolled(home.path());
