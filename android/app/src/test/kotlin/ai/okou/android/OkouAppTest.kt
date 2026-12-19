@@ -79,6 +79,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -628,7 +629,7 @@ class OkouAppTest {
         compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
-        compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
+        assertProjectFilterMenu()
         compose.onNodeWithText("Archived").performClick()
         compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
@@ -679,6 +680,7 @@ class OkouAppTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun updateOverflowOpensTheSameFilterMenu() = compose.withKeyboardInput {
         render(
             updateState = { availableUpdate },
@@ -691,11 +693,16 @@ class OkouAppTest {
         val more = compose.onNodeWithContentDescription("More actions")
         more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         more.performClick()
+        compose
+            .onNodeWithTag("workspace_popup")
+            .assertWidthIsEqualTo(244.dp)
+            .assertHeightIsEqualTo(112.dp)
         val filter = compose.onNodeWithText("Filter").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithText("Settings").getUnclippedBoundsInRoot()
         assertTrue(filter.top < settings.top)
         compose.onNodeWithText("New Project").assertDoesNotExist()
         compose.onNodeWithText("Filter").performClick()
+        assertProjectFilterMenu()
         compose.onNodeWithText("New Project").performClick()
         compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
@@ -714,6 +721,35 @@ class OkouAppTest {
         compose.onNode(hasText("Muted").and(isSelected())).assertIsDisplayed()
         compose.onNodeWithText("Inbox").performClick()
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
+    }
+
+    private fun assertProjectFilterMenu() {
+        compose
+            .onNodeWithTag("workspace_popup")
+            .assertWidthIsEqualTo(244.dp)
+            .assertHeightIsEqualTo(326.dp)
+        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
+        val bulk =
+            compose
+                .onNodeWithText("Mark all as read")
+                .assertIsNotEnabled()
+                .getUnclippedBoundsInRoot()
+        val inbox = compose.onNodeWithText("Inbox").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, inbox.top - bulk.bottom)
+        val muted = compose.onNodeWithText("Muted").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, project.top - muted.bottom)
+        val projectIcon =
+            compose
+                .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
+                .assertWidthIsEqualTo(24.dp)
+                .assertHeightIsEqualTo(24.dp)
+        val projectText = compose.onNodeWithText("New Project", useUnmergedTree = true)
+        val labelStart = projectText.getUnclippedBoundsInRoot().left
+        for (label in listOf("Mark all as read", "Inbox", "Unread", "Archived", "Muted")) {
+            val option = compose.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
+        }
+        assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 
     @Test
