@@ -38,6 +38,8 @@ struct ActiveInputEncodeWire<'a> {
     text: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     voice: Option<&'a VoiceInput>,
+    #[serde(rename = "innerVoice", skip_serializing_if = "Option::is_none")]
+    inner_voice: Option<bool>,
 }
 
 impl<'a> ActiveInputEncodeWire<'a> {
@@ -47,6 +49,7 @@ impl<'a> ActiveInputEncodeWire<'a> {
             event_id,
             text,
             voice: None,
+            inner_voice: None,
         }
     }
 }
@@ -59,6 +62,8 @@ struct ActiveInputDecodeWire {
     event_id: String,
     text: String,
     voice: Option<VoiceInput>,
+    #[serde(default, rename = "innerVoice")]
+    inner_voice: bool,
 }
 
 /// Owned active-input fields after shared wire validation.
@@ -67,9 +72,15 @@ pub struct DecodedActiveInput {
     event_id: String,
     text: String,
     voice: Option<VoiceInput>,
+    inner_voice: bool,
 }
 
 impl DecodedActiveInput {
+    /// An Inner Voice reminder still has an event ID for delivery tracking.
+    pub fn is_inner_voice(&self) -> bool {
+        self.inner_voice
+    }
+
     /// Take the optional audio before consuming the text.
     pub fn take_voice(&mut self) -> Option<VoiceInput> {
         self.voice.take()
@@ -136,6 +147,13 @@ pub fn encode_active_input_with_voice(
     serde_json::to_vec(&wire)
 }
 
+/// Encode a run-scoped Inner Voice reminder without user attachments.
+pub fn encode_inner_voice(event_id: &str, text: &str) -> Result<Vec<u8>, serde_json::Error> {
+    let mut wire = ActiveInputEncodeWire::new(event_id, text);
+    wire.inner_voice = Some(true);
+    serde_json::to_vec(&wire)
+}
+
 #[derive(Default)]
 struct CountingWriter {
     len: usize,
@@ -177,6 +195,9 @@ pub fn encoded_active_input_len(event_id: &str, text: &str) -> Result<usize, ser
 pub fn decode_active_input(bytes: &[u8]) -> Result<DecodedActiveInput, ActiveInputDecodeError> {
     let wire = serde_json::from_slice::<ActiveInputDecodeWire>(bytes)
         .map_err(|_| ActiveInputDecodeError::InvalidPayload)?;
+    if wire.inner_voice && wire.voice.is_some() {
+        return Err(ActiveInputDecodeError::InvalidPayload);
+    }
     if wire.payload_type != ACTIVE_INPUT_TYPE {
         return Err(ActiveInputDecodeError::UnsupportedType);
     }
@@ -192,5 +213,6 @@ pub fn decode_active_input(bytes: &[u8]) -> Result<DecodedActiveInput, ActiveInp
         event_id: wire.event_id,
         text: wire.text,
         voice: wire.voice,
+        inner_voice: wire.inner_voice,
     })
 }

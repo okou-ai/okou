@@ -1625,7 +1625,7 @@ export const clientContractImportManifest = [
   {
     module: "runners",
     contracts: [
-      "runSecondaryContextContract",
+      "runInnerVoiceContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",

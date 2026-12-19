@@ -519,7 +519,7 @@ async fn run_codex_app_server(
                         break exit_code;
                     }
                 }
-                CodexRunEvent::ActiveInput(Some(frame)) if frame.secondary_context => {
+                CodexRunEvent::ActiveInput(Some(frame)) if frame.is_ephemeral() => {
                     let input = inputs.prepare(&frame.text, None).await;
                     steer_internal_input(
                         &mut client,
@@ -854,11 +854,7 @@ async fn steer_internal_input(
     input: Value,
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<(), NativeRunError> {
-    let params = json!({
-        "threadId": thread_id,
-        "expectedTurnId": turn_id,
-        "input": input,
-    });
+    let params = turn_steer_params(thread_id, turn_id, None, input);
     app_server_with_heartbeat(
         async {
             match client.request_value("turn/steer", params).await {
@@ -883,7 +879,7 @@ async fn steer_active_input(
 ) -> Result<CodexSteerOutcome, NativeRunError> {
     let thread_id = target.thread_id;
     let turn_id = target.turn_id;
-    let params = turn_steer_params(thread_id, turn_id, &frame, input);
+    let params = turn_steer_params(thread_id, turn_id, frame.client_user_message_id(), input);
     log_info!(
         LOG_TAG,
         "Codex active input steer: target_thread_id={thread_id} captured_active_turn_id={turn_id} expected_turn_id={turn_id} input_uuid={} outcome=attempt",
@@ -1003,15 +999,23 @@ async fn wait_for_rejected_steer_completion(
 fn turn_steer_params(
     thread_id: &str,
     turn_id: &str,
-    frame: &ActiveInputFrame,
+    client_user_message_id: Option<&str>,
     input: Value,
 ) -> Value {
-    json!({
-        "threadId": thread_id,
-        "expectedTurnId": turn_id,
-        "clientUserMessageId": frame.uuid.as_str(),
-        "input": input,
-    })
+    let mut params = Map::new();
+    params.insert("threadId".to_string(), Value::String(thread_id.to_string()));
+    params.insert(
+        "expectedTurnId".to_string(),
+        Value::String(turn_id.to_string()),
+    );
+    params.insert("input".to_string(), input);
+    if let Some(id) = client_user_message_id {
+        params.insert(
+            "clientUserMessageId".to_string(),
+            Value::String(id.to_string()),
+        );
+    }
+    Value::Object(params)
 }
 
 // Keep both futures scoped to this run so startup failure, cancellation or

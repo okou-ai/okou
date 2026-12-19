@@ -676,6 +676,7 @@
     "src/signals/external/runner-ingress.ts",
     "src/signals/services/active-input-delivery.service.ts",
     "src/signals/services/active-input-prompt.service.ts",
+    "src/signals/services/inner-voice.ts",
     "src/signals/services/device-mention.service.ts",
     "src/signals/services/shared-thread-access.service.ts",
     "src/signals/services/execution-package-sources.ts",

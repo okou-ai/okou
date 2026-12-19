@@ -9,7 +9,7 @@ use guest_contracts::active_input::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
-use tokio_util::task::AbortOnDropHandle;
+use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::error::AgentError;
@@ -19,20 +19,35 @@ use crate::steered_inputs::SteeredInputDeclarations;
 const ACTIVE_INPUT_QUEUE_CAPACITY: usize = 8;
 const ACTIVE_INPUT_EVENT_ID_CAPACITY: usize = 1_024;
 
-/// A user follow-up or a one-shot internal hint for the running CLI.
+/// Source identity is independent of delivery. Only a tracked whisper has
+/// a Chat event to acknowledge, but neither kind is a user message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InputOrigin {
+    User,
+    InnerVoice { tracked: bool },
+}
+
+/// A user follow-up or an Inner Voice reminder for the running CLI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveInputFrame {
-    /// A local hint has no source chat event, declaration or delivery obligation.
-    pub(crate) secondary_context: bool,
-    /// Source chat-event ID or a local frame UUID for a secondary hint.
+    pub(crate) origin: InputOrigin,
+    /// Source chat-event ID or a local UUID for an ephemeral whisper.
     pub uuid: String,
-    /// Follow-up user text to deliver to the running CLI process.
+    /// Follow-up text to deliver to the running CLI process.
     pub text: String,
     /// Optional voice clips to deliver with this frame.
     pub voice: Option<guest_contracts::env::VoiceInput>,
 }
 
 impl ActiveInputFrame {
+    pub(crate) fn is_ephemeral(&self) -> bool {
+        self.origin == InputOrigin::InnerVoice { tracked: false }
+    }
+
+    pub(crate) fn client_user_message_id(&self) -> Option<&str> {
+        (self.origin == InputOrigin::User).then_some(self.uuid.as_str())
+    }
+
     /// Return the frame identity. Only tracked inputs have a source chat event.
     pub fn event_id(&self) -> &str {
         &self.uuid
@@ -124,7 +139,7 @@ struct Delivery {
 struct ActiveInputState {
     lifecycle: Lifecycle,
     initial_prompt_replay_seen: bool,
-    secondary_echo: Option<(String, String)>,
+    whisper_echoes: HashMap<String, String>,
     observed_result: bool,
     pending_uuid_order: VecDeque<String>,
     pending_by_uuid: HashMap<String, PendingInput>,
@@ -136,7 +151,7 @@ impl Default for ActiveInputState {
         Self {
             lifecycle: Lifecycle::Open,
             initial_prompt_replay_seen: false,
-            secondary_echo: None,
+            whisper_echoes: HashMap::new(),
             observed_result: false,
             pending_uuid_order: VecDeque::new(),
             pending_by_uuid: HashMap::new(),
@@ -292,7 +307,7 @@ pub struct ActiveInputWriter {
     controller: ActiveInputController,
     rx: mpsc::Receiver<ActiveInputFrame>,
     close_rx: watch::Receiver<bool>,
-    secondary_context: Option<AbortOnDropHandle<Option<String>>>,
+    whispers: JoinSet<Option<String>>,
 }
 
 /// Paired active-input state for one guest-agent run.
@@ -334,9 +349,11 @@ fn active_input_decode_rejection(error: ActiveInputDecodeError) -> ActiveInputCo
 
 fn active_input_text_digest(
     text: &str,
+    inner_voice: bool,
     voice: Option<&guest_contracts::env::VoiceInput>,
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
+    digest.update([u8::from(inner_voice)]);
     digest.update(text.len().to_le_bytes());
     digest.update(text);
     if let Some(voice) = voice {
@@ -452,7 +469,7 @@ impl ActiveInputRuntime {
             controller: controller.clone(),
             rx,
             close_rx,
-            secondary_context: None,
+            whispers: JoinSet::new(),
         };
         Self { controller, writer }
     }
@@ -489,12 +506,12 @@ impl ActiveInputController {
     /// ```
     ///
     /// [`ActiveInputControlOutcome::Accepted`] means a new follow-up frame was
-    /// queued for the paired writer, or a retry matched the text of a known
+    /// queued for the paired writer, or a retry matched the payload of a known
     /// queued, writing, or backend-accepted delivery. Known IDs are checked
     /// before lifecycle state, so such retries remain accepted after closure
     /// without enqueueing another frame. This acknowledgement confirms neither
     /// backend delivery nor that active input is open. Reusing a known ID with
-    /// different text or retrying a failed delivery is rejected.
+    /// different content or origin, or retrying a failed delivery, is rejected.
     ///
     /// Unsupported or invalid payloads are rejected. New valid event IDs are
     /// rejected as closed when active input is closing or closed.
@@ -510,9 +527,10 @@ impl ActiveInputController {
             Ok(payload) => payload,
             Err(error) => return active_input_decode_rejection(error),
         };
+        let inner_voice = payload.is_inner_voice();
         let voice = payload.take_voice();
         let (event_id, text) = payload.into_parts();
-        let text_digest = active_input_text_digest(&text, voice.as_ref());
+        let text_digest = active_input_text_digest(&text, inner_voice, voice.as_ref());
 
         let mut state = self
             .inner
@@ -556,7 +574,11 @@ impl ActiveInputController {
 
         let uuid = event_id.clone();
         let frame = ActiveInputFrame {
-            secondary_context: false,
+            origin: if inner_voice {
+                InputOrigin::InnerVoice { tracked: true }
+            } else {
+                InputOrigin::User
+            },
             uuid: uuid.clone(),
             text: text.clone(),
             voice,
@@ -616,7 +638,7 @@ impl ActiveInputController {
         frame: &ActiveInputFrame,
         expects_replay: bool,
     ) -> Result<(), AgentError> {
-        if frame.secondary_context {
+        if frame.is_ephemeral() {
             return Ok(());
         }
         let event_id = frame.event_id();
@@ -648,7 +670,7 @@ impl ActiveInputController {
     }
 
     fn mark_backend_failed(&self, frame: &ActiveInputFrame) {
-        if frame.secondary_context {
+        if frame.is_ephemeral() {
             return;
         }
         let event_id = frame.event_id();
@@ -872,10 +894,7 @@ impl ActiveInputController {
             }
 
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            if state
-                .secondary_echo
-                .as_ref()
-                .is_some_and(|(id, _)| id == uuid)
+            if state.whisper_echoes.contains_key(uuid)
                 || state.remove_replayable_pending_by_uuid(uuid)
             {
                 return ReplayUserEventAction::InternalActiveInput;
@@ -887,10 +906,7 @@ impl ActiveInputController {
                 let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 if event_uuid == ReplayEventUuid::Missing {
                     if state.remove_replayable_pending_by_text(&text)
-                        || state
-                            .secondary_echo
-                            .as_ref()
-                            .is_some_and(|(_, hint)| hint == &text)
+                        || state.whisper_echoes.values().any(|hint| hint == &text)
                     {
                         return ReplayUserEventAction::InternalActiveInput;
                     }
@@ -915,15 +931,16 @@ impl ActiveInputWriter {
         self.controller.clone()
     }
 
-    // Start concurrently with CLI launch. Dropping the writer cancels the HTTP
-    // task; it never holds open a turn or consumes a user input queue slot.
-    pub(crate) fn start_secondary_context(&mut self, http: HttpClient) {
-        self.secondary_context = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-            http.secondary_context().await.ok().flatten()
-        })));
+    /// Register one background source at launch. Dropping the writer cancels
+    /// unfinished work. Ephemeral whispers never occupy the tracked input queue.
+    pub(crate) fn spawn_whisper(
+        &mut self,
+        source: impl Future<Output = Option<String>> + Send + 'static,
+    ) {
+        self.whispers.spawn(source);
     }
 
-    fn secondary_frame(&self, text: String) -> Option<ActiveInputFrame> {
+    fn whisper_frame(&self, text: String) -> Option<ActiveInputFrame> {
         let mut state = self
             .controller
             .inner
@@ -936,9 +953,9 @@ impl ActiveInputWriter {
         // Claude may echo stdin before the writer observes acceptance.
         // Keep replay filtering separate from tracked user deliveries.
         let uuid = Uuid::new_v4().to_string();
-        state.secondary_echo = Some((uuid.clone(), text.clone()));
+        state.whisper_echoes.insert(uuid.clone(), text.clone());
         Some(ActiveInputFrame {
-            secondary_context: true,
+            origin: InputOrigin::InnerVoice { tracked: false },
             uuid,
             text,
             voice: None,
@@ -972,10 +989,9 @@ impl ActiveInputWriter {
                     }
                 }
                 frame = self.rx.recv() => return frame,
-                hint = async { self.secondary_context.as_mut()?.await.ok().flatten() },
-                    if self.secondary_context.is_some() => {
-                    self.secondary_context = None;
-                    if let Some(frame) = hint.and_then(|text| self.secondary_frame(text)) {
+                hint = self.whispers.join_next(), if !self.whispers.is_empty() => {
+                    if let Some(Ok(Some(text))) = hint
+                        && let Some(frame) = self.whisper_frame(text) {
                         return Some(frame);
                     }
                 }
@@ -1007,7 +1023,7 @@ impl ActiveInputWriter {
     /// After an explicit steer rejection, let the current run finish or close
     /// immediately if its result already reached the controller.
     pub(super) fn mark_steer_rejected(&self, frame: &ActiveInputFrame) {
-        if frame.secondary_context {
+        if frame.is_ephemeral() {
             return;
         }
         self.controller.mark_backend_failed(frame);

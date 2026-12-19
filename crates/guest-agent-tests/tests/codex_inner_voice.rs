@@ -6,11 +6,11 @@ use serde_json::json;
 use std::time::Duration;
 
 #[tokio::test]
-async fn secondary_context_steers_the_started_turn_without_a_user_event()
+async fn connector_whisper_steers_the_started_turn_without_a_user_event()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let home = tempfile::tempdir()?;
-    let run_id = "codex-secondary";
+    let run_id = "codex-inner-voice";
     unsafe {
         common::setup_codex_app_server_env(
             &mock,
@@ -29,7 +29,7 @@ async fn secondary_context_steers_the_started_turn_without_a_user_event()
     let hint = "Connected skills that may help: github.";
     let selector = server.mock(|when, then| {
         when.method(POST)
-            .path("/api/runs/current/secondary-context")
+            .path("/api/runs/current/inner-voice/connectors")
             .header("Authorization", "Bearer test-token")
             .json_body(json!({}));
         then.status(200).json_body(json!({ "prompt": hint }));

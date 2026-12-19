@@ -5618,6 +5618,8 @@ describe("Run credit budget", () => {
     const first = await start("Research a portfolio");
     await expect(first.spend(499)).resolves.toBeNull();
     const warning = await first.spend(1);
+    expect(warning?.innerVoice).toBeTruthy();
+    expect(warning?.prompt).toContain("Okou Inner Voice.");
     expect(warning?.prompt).toContain("Available credits are running low");
     if (!warning) {
       throw new Error("Expected a budget warning");

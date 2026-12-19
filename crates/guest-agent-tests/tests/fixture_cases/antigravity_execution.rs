@@ -905,7 +905,7 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
 }
 
 #[tokio::test]
-async fn antigravity_secondary_context_steers_without_a_chat_event()
+async fn antigravity_connector_whisper_steers_without_a_chat_event()
 -> Result<(), Box<dyn std::error::Error>> {
     use httpmock::prelude::*;
     let root = tempfile::tempdir()?;
@@ -915,7 +915,7 @@ async fn antigravity_secondary_context_steers_without_a_chat_event()
     let server = MockServer::start();
     let selector = server.mock(|when, then| {
         when.method(POST)
-            .path("/api/runs/current/secondary-context");
+            .path("/api/runs/current/inner-voice/connectors");
         then.status(200)
             .json_body(serde_json::json!({"prompt": "Steer to the new answer."}));
     });

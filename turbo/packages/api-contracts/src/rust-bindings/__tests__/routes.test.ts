@@ -34,9 +34,9 @@ const expectedBindings = [
   },
   {
     method: "POST",
-    path: "/api/runs/current/secondary-context",
-    rustModulePath: ["runs", "current", "secondary_context"],
-    rustConstName: "GENERATE",
+    path: "/api/runs/current/inner-voice/connectors",
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "CONNECTORS",
   },
   {
     method: "GET",

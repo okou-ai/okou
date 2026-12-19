@@ -879,9 +879,14 @@ impl HttpClient {
         Ok(())
     }
 
+    /// Connector discovery is best effort and cannot delay or fail a Run.
+    pub(crate) async fn connector_whisper(self) -> Option<String> {
+        self.fetch_connector_whisper().await.ok().flatten()
+    }
+
     /// One bounded request to the Okou API. Only the API contacts the selector.
-    pub(crate) async fn secondary_context(&self) -> Result<Option<String>, AgentError> {
-        let url = urls::secondary_context_url(&self.api_config()?.base_url);
+    async fn fetch_connector_whisper(&self) -> Result<Option<String>, AgentError> {
+        let url = urls::connector_whisper_url(&self.api_config()?.base_url);
         let response = self
             .post_json_bytes_with_timeout(
                 &url,

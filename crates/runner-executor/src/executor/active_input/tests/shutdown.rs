@@ -7,7 +7,8 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::super::{
-    ACTIVE_INPUT_SHUTDOWN_GRACE, ActiveInputForwarder, DeliveryMode, ForwardDisposition, forward,
+    ACTIVE_INPUT_SHUTDOWN_GRACE, ActiveInputForwarder, DeliveryMode, ForwardDisposition,
+    ForwardInput, forward,
 };
 use super::TEST_TIMEOUT;
 use crate::test_fixtures::active_input_shutdown::{
@@ -45,7 +46,7 @@ async fn shutdown_expiry_has_unknown_delivery_and_never_becomes_retryable() {
         let mut operation = Box::pin(forward(
             RunId::new_v4(),
             RunId::new_v4().to_string(),
-            ("input".to_owned(), None),
+            ForwardInput::User("input".to_owned(), None),
             mode,
             &control,
             &job_cancel,

@@ -919,19 +919,24 @@ export const runnerNextSteerableInputResponseSchema = object({
   input: object({
     eventId: uuid(),
     prompt: string().min(1),
+    innerVoice: boolean().optional(),
     voice: voiceInputSchema.optional(),
   }).nullable(),
 });
+
+export type NextSteerableInput = NonNullable<
+  zInfer<typeof runnerNextSteerableInputResponseSchema>["input"]
+>;
 
 export const runnerSteeredInputResponseSchema = object({
   outcome: literal("steered"),
 });
 
 /** The authenticated sandbox identifies the Run and its original task. */
-export const runSecondaryContextContract = c.router({
-  generate: {
+export const runInnerVoiceContract = c.router({
+  connectors: {
     method: "POST",
-    path: "/api/runs/current/secondary-context",
+    path: "/api/runs/current/inner-voice/connectors",
     headers: authHeadersSchema,
     body: object({}).strict(),
     responses: {
@@ -941,7 +946,7 @@ export const runSecondaryContextContract = c.router({
       403: apiErrorSchema,
       500: apiErrorSchema,
     },
-    summary: "Suggest connected skills for the active Run",
+    summary: "Return an Inner Voice reminder about available connectors",
   },
 });
 

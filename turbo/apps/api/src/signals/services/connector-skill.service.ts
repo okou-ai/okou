@@ -95,7 +95,7 @@ export function connectedSkillSlugs(owner$: Computed<ConnectorMember>) {
 
 // Discover MCP and published skills in one read, including MCP servers with
 // no skill. Chat access gates MCP guidance, not member-scoped skill downloads.
-export function secondaryConnectorContext(owner$: Computed<ConnectorMember>) {
+export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
   return computed(async (get) => {
     const db = get(db$);
     const owner = get(owner$);
