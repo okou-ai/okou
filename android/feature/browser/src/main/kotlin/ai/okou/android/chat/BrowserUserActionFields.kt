@@ -467,8 +467,7 @@ private fun BrowserColorControls(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (swatch in browserSwatches) {
-                val description =
-                    stringResource(BrowserR.string.browser_input_color_choice, swatch)
+                val description = stringResource(BrowserR.string.browser_input_color_choice, swatch)
                 IconToggleButton(
                     checked = value == swatch,
                     onCheckedChange = {
