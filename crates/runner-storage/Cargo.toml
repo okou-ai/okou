@@ -20,6 +20,7 @@ aws-sdk-s3 = { workspace = true, features = ["behavior-version-latest", "default
 aws-smithy-mocks = { workspace = true, optional = true }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["now", "serde"] }
+ext4-view = { workspace = true, features = ["std"] }
 flate2 = { workspace = true, features = ["runtime_detection", "rust_backend"] }
 futures-util = { workspace = true, features = ["async-await", "async-await-macro", "sink", "std"] }
 hex = { workspace = true, features = ["std"] }

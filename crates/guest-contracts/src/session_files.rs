@@ -36,6 +36,11 @@ pub struct SessionCopy {
     pub sha256: [u8; 32],
 }
 
+pub use select::{
+    ParsedSessionPath, canonical_session_relative_path, codex_sessions_relative_dir,
+    is_valid_codex_date_segment, parse_canonical_session_path,
+};
+
 /// Parse a Codex rollout filename and return its canonical thread UUID if it matches.
 #[must_use]
 pub fn codex_rollout_thread_id(file_name: &str) -> Option<String> {
