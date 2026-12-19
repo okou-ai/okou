@@ -11,14 +11,20 @@ import {
   clerkLocalizationForLocale,
   clerkLocalizations$,
 } from "../i18n/clerk-localization.ts";
+import {
+  isNativeWebEmbedded,
+  type NativeWebBridge,
+} from "../lib/native-web-bridge.ts";
 import { resolvePlatformRuntimeConfig } from "../lib/platform-host.ts";
 import {
   clerk$,
   getAllowedAuthRedirectOriginsForCurrentPage,
+  nativeWebBridge$,
   resolveAppAuthUrl,
   resolveAppUrl,
 } from "../signals/auth.ts";
 import { locale$ } from "../signals/locale.ts";
+import { rootSignal$ } from "../signals/root-signal.ts";
 import { theme$ } from "../signals/theme.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
 import { getAuthV1ProviderAppearance } from "./auth-v1/provider-appearance.ts";
@@ -39,6 +45,54 @@ import { getAuthV1ProviderAppearance } from "./auth-v1/provider-appearance.ts";
  * bootstrap skeleton from `index.html` covers this gap.
  */
 export function ClerkOptionsProvider({ children }: { children: ReactNode }) {
+  if (isNativeWebEmbedded()) {
+    return <NativeClerkOptionsProvider>{children}</NativeClerkOptionsProvider>;
+  }
+  return <BrowserClerkOptionsProvider>{children}</BrowserClerkOptionsProvider>;
+}
+
+function NativeClerkOptionsProvider({ children }: { children: ReactNode }) {
+  const clerkLoadable = useLoadable(clerk$);
+  const bridgeLoadable = useLoadable(nativeWebBridge$);
+
+  if (
+    clerkLoadable.state === "hasError" ||
+    bridgeLoadable.state === "hasError"
+  ) {
+    return <AuthV1LoadError />;
+  }
+  if (clerkLoadable.state === "loading" || bridgeLoadable.state === "loading") {
+    return null;
+  }
+
+  return (
+    <>
+      {bridgeLoadable.data ? (
+        <NativeReverificationHost bridge={bridgeLoadable.data} />
+      ) : null}
+      {children}
+    </>
+  );
+}
+
+function NativeReverificationHost({ bridge }: { bridge: NativeWebBridge }) {
+  const rootSignal = useGet(rootSignal$);
+  const register = useSet(registerReverification$);
+  const mount = (node: HTMLSpanElement | null) => {
+    if (!node) {
+      return;
+    }
+    register(() => {
+      return bridge.reverify(rootSignal);
+    });
+    return () => {
+      register(null);
+    };
+  };
+  return <span hidden ref={mount} />;
+}
+
+function BrowserClerkOptionsProvider({ children }: { children: ReactNode }) {
   const clerkLoadable = useLoadable(clerk$);
   const clerkLocalizations = useGet(clerkLocalizations$);
   const locale = useGet(locale$);

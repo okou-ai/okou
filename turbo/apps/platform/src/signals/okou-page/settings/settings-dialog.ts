@@ -21,6 +21,10 @@ import {
   updateSearchParams$,
 } from "../../route.ts";
 import { reloadIndexedDbDiagnostics$ } from "../../chat-database/signals.ts";
+import {
+  isNativeWebEmbedded,
+  notifyNativeWebHost,
+} from "../../../lib/native-web-bridge.ts";
 import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
 import { invalidateEmailSubscription$ } from "./email-subscription.ts";
@@ -97,6 +101,7 @@ export function resolveAvailableSettingsSection(
 }
 
 const internalSettingsDialogOpen$ = state(false);
+const internalEmbeddedSettingsEntry$ = state(false);
 const internalSettingsVisit$ = state(0);
 
 export const settingsVisit$ = computed((get) => {
@@ -254,9 +259,12 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
   // dialog must not reopen on the plans page the next time it is opened.
   set(setBillingSubPage$, false);
   set(internalSettingsDialogOpen$, false);
+  set(internalEmbeddedSettingsEntry$, false);
 });
 
 export const closeSettingsModal$ = command(({ get, set }) => {
+  const closeNativeHost = get(internalEmbeddedSettingsEntry$);
+  set(internalEmbeddedSettingsEntry$, false);
   set(finishBillingUpgrade$);
   set(clearBillingEntry$);
   set(resetSettingsActionSignal$);
@@ -271,6 +279,10 @@ export const closeSettingsModal$ = command(({ get, set }) => {
       params.delete("focus");
     }
     set(updateSearchParams$, params);
+  }
+
+  if (closeNativeHost) {
+    notifyNativeWebHost({ type: "close", reason: "settings_dismissed" });
   }
 });
 
@@ -436,6 +448,9 @@ export const checkUnifiedSettingsParam$ = command(
       set(requestBuyCreditsScroll$);
     } else {
       set(clearBillingScrollTarget$);
+    }
+    if (isNativeWebEmbedded()) {
+      set(internalEmbeddedSettingsEntry$, true);
     }
     await set(setSettingsDialogOpen$, true, signal);
   },

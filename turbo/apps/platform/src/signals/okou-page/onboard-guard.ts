@@ -1,6 +1,7 @@
 import { command } from "ccstate";
 import { match } from "path-to-regexp";
 import { clerk$, clerkUser$, resolveAppAuthUrl } from "../auth.ts";
+import { isNativeWebEmbedded } from "../../lib/native-web-bridge.ts";
 import { ROUTES } from "../route-paths.ts";
 import { isLegacyDiscordCallback } from "../integration-continuation.ts";
 import { detachedNavigateTo$, pathname$, searchParams$ } from "../route.ts";
@@ -92,6 +93,9 @@ export const redirectToConfiguredOnboarding$ = command(
  */
 export const bootstrapOnboardingGuard$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    if (isNativeWebEmbedded()) {
+      return;
+    }
     if (!isOnboardingGuardedPath(get(pathname$), get(searchParams$))) {
       return;
     }

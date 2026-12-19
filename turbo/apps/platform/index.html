@@ -507,6 +507,18 @@
     <meta name="okou-clerk-ui-script" content="__OKOU_CLERK_UI_SCRIPT_URL__" />
     <script data-okou-clerk-bootstrap="">
       (function () {
+        var nativeWebHost =
+          window.okouNativeWeb ||
+          (window.webkit &&
+            window.webkit.messageHandlers &&
+            window.webkit.messageHandlers.okouNativeWeb);
+        if (nativeWebHost) {
+          var coreScript = document.getElementById("okou-clerk-core-script");
+          if (coreScript) {
+            coreScript.remove();
+          }
+          return;
+        }
         var hostname = location.hostname.toLowerCase();
         var production =
           hostname === "okou.ai" || hostname.endsWith(".okou.ai");

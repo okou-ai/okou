@@ -41,6 +41,10 @@ import { apiClient$ } from "../../api-client.ts";
 import { clerk$, resolveAppAuthUrl } from "../../auth.ts";
 import { refreshOrgMembers$ } from "../../external/org-members.ts";
 import { accept } from "../../../lib/accept.ts";
+import {
+  isNativeWebEmbedded,
+  notifyNativeWebHost,
+} from "../../../lib/native-web-bridge.ts";
 import { i18n } from "../../../i18n/index.ts";
 import {
   paymentActionRedirectUrl,
@@ -553,6 +557,11 @@ export const saveOrgProfile$ = command(
 const finishWorkspaceExit$ = command(
   async ({ get }, toastMessage: string, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
+    if (isNativeWebEmbedded()) {
+      toast.success(toastMessage);
+      notifyNativeWebHost({ type: "close", reason: "workspace_exited" });
+      return;
+    }
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     await clerk?.setActive({ organization: null });

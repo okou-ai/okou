@@ -332,6 +332,12 @@ const clerkRuntime$ = computed(() => {
   return readClerkBrowserRuntime();
 });
 
+/** Native WebView session bridge for embedded mode, or `null` in browsers. */
+export const nativeWebBridge$ = computed(async (get) => {
+  const runtime = await get(clerkRuntime$);
+  return runtime.nativeBridge ?? null;
+});
+
 /** Loaded Clerk instance for consumers that need authentication state. */
 export const clerk$ = computed(async (get) => {
   const runtime = await get(clerkRuntime$);
