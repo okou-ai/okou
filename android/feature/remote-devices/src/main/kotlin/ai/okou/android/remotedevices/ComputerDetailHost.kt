@@ -621,7 +621,8 @@ private fun ComputerIdentityHeader(
         ) {
             Icon(
                 painterResource(
-                    if (device.sharedWithMe) R.drawable.ic_group else UiR.drawable.okou_ic_computer,
+                    if (device.sharedWithMe) UiR.drawable.okou_ic_group
+                    else UiR.drawable.okou_ic_computer,
                 ),
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),

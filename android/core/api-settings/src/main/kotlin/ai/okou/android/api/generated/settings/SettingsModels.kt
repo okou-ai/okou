@@ -577,10 +577,54 @@ data class RecoveryBilling(
 )
 
 @Serializable
+enum class UsagePackCreditsCreditGrantsItemGrantType {
+    @SerialName("purchased") PURCHASED,
+    @SerialName("bonus") BONUS,
+}
+
+@Serializable
+data class UsagePackCreditsCreditGrantsItem(
+    val `id`: String,
+    val `grantType`: UsagePackCreditsCreditGrantsItemGrantType,
+    val `amount`: Long,
+    val `remaining`: Long,
+    val `createdAt`: String,
+    val `expiresAt`: String,
+)
+
+@Serializable
+enum class UsagePackCreditsMemberCreditsItemCreditGrantsItemGrantType {
+    @SerialName("purchased") PURCHASED,
+    @SerialName("bonus") BONUS,
+}
+
+@Serializable
+data class UsagePackCreditsMemberCreditsItemCreditGrantsItem(
+    val `id`: String,
+    val `grantType`: UsagePackCreditsMemberCreditsItemCreditGrantsItemGrantType,
+    val `amount`: Long,
+    val `remaining`: Long,
+    val `createdAt`: String,
+    val `expiresAt`: String,
+)
+
+@Serializable
+data class UsagePackCreditsMemberCreditsItem(
+    val `totalCredits`: Long,
+    val `purchasedCredits`: Long,
+    val `bonusCredits`: Long,
+    val `creditGrants`: List<UsagePackCreditsMemberCreditsItemCreditGrantsItem>,
+    val `memberId`: String,
+)
+
+@Serializable
 data class UsagePackCredits(
     val `totalCredits`: Long,
     val `purchasedCredits`: Long,
     val `bonusCredits`: Long,
+    val `creditGrants`: List<UsagePackCreditsCreditGrantsItem>,
+    val `hasUsagePack`: Boolean? = null,
+    val `memberCredits`: List<UsagePackCreditsMemberCreditsItem>? = null,
 )
 
 @Serializable
@@ -646,6 +690,128 @@ data class UsageSubscriptionTokens(
     val `totals`: UsageSubscriptionTokensTotals,
     val `models`: List<UsageSubscriptionTokensModelsItem>,
     val `buckets`: List<UsageSubscriptionTokensBucketsItem>,
+)
+
+@Serializable
+data class UsageRecordPeriod(
+    val `start`: String,
+    val `end`: String,
+)
+
+@Serializable
+enum class UsageRecordRowsItemBreakdownItemKind {
+    @SerialName("model") MODEL,
+    @SerialName("image") IMAGE,
+    @SerialName("video") VIDEO,
+    @SerialName("connector") CONNECTOR,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class UsageRecordRowsItemBreakdownItemProvidersItemUsageKindsItem(
+    val `kind`: String,
+    val `credits`: Double,
+)
+
+@Serializable
+data class UsageRecordRowsItemBreakdownItemProvidersItem(
+    val `provider`: String,
+    val `displayName`: String? = null,
+    val `credits`: Double,
+    val `usageKinds`: List<UsageRecordRowsItemBreakdownItemProvidersItemUsageKindsItem>,
+)
+
+@Serializable
+data class UsageRecordRowsItemBreakdownItem(
+    val `kind`: UsageRecordRowsItemBreakdownItemKind,
+    val `credits`: Double,
+    val `providers`: List<UsageRecordRowsItemBreakdownItemProvidersItem>,
+)
+
+@Serializable
+data class UsageRecordRowsItemMember(
+    val `userId`: String,
+    val `email`: String,
+)
+
+@Serializable
+data class UsageRecordRowsItem(
+    val `threadId`: String?,
+    val `title`: String?,
+    val `credits`: Double,
+    val `tokens`: Double,
+    val `breakdown`: List<UsageRecordRowsItemBreakdownItem>,
+    val `member`: UsageRecordRowsItemMember?,
+    val `lastActivityAt`: String,
+)
+
+@Serializable
+data class UsageRecordPagination(
+    val `page`: Double,
+    val `pageSize`: Double,
+    val `total`: Double,
+)
+
+@Serializable
+data class UsageRecord(
+    val `period`: UsageRecordPeriod?,
+    val `rows`: List<UsageRecordRowsItem>,
+    val `totalCredits`: Double,
+    val `pagination`: UsageRecordPagination,
+)
+
+@Serializable
+data class UsageMembersPeriod(
+    val `start`: String,
+    val `end`: String,
+)
+
+@Serializable
+enum class UsageMembersMembersItemBreakdownItemKind {
+    @SerialName("model") MODEL,
+    @SerialName("image") IMAGE,
+    @SerialName("video") VIDEO,
+    @SerialName("connector") CONNECTOR,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class UsageMembersMembersItemBreakdownItemProvidersItemUsageKindsItem(
+    val `kind`: String,
+    val `credits`: Double,
+)
+
+@Serializable
+data class UsageMembersMembersItemBreakdownItemProvidersItem(
+    val `provider`: String,
+    val `displayName`: String? = null,
+    val `credits`: Double,
+    val `usageKinds`: List<UsageMembersMembersItemBreakdownItemProvidersItemUsageKindsItem>,
+)
+
+@Serializable
+data class UsageMembersMembersItemBreakdownItem(
+    val `kind`: UsageMembersMembersItemBreakdownItemKind,
+    val `credits`: Double,
+    val `providers`: List<UsageMembersMembersItemBreakdownItemProvidersItem>,
+)
+
+@Serializable
+data class UsageMembersMembersItem(
+    val `userId`: String,
+    val `email`: String,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadInputTokens`: Double,
+    val `cacheCreationInputTokens`: Double,
+    val `creditsCharged`: Double,
+    val `breakdown`: List<UsageMembersMembersItemBreakdownItem>,
+)
+
+@Serializable
+data class UsageMembers(
+    val `period`: UsageMembersPeriod?,
+    val `members`: List<UsageMembersMembersItem>,
 )
 
 @Serializable data object ActivateModelAccountRequest
@@ -873,5 +1039,44 @@ enum class SubscriptionTokenUsageQueryRange {
 @Serializable
 data class SubscriptionTokenUsageQuery(
     val `range`: SubscriptionTokenUsageQueryRange,
+    val `tz`: String,
+)
+
+@Serializable
+enum class UsageRecordQueryScope {
+    @SerialName("mine") MINE,
+    @SerialName("team") TEAM,
+}
+
+@Serializable
+enum class UsageRecordQueryRange {
+    @SerialName("today") TODAY,
+    @SerialName("yesterday") YESTERDAY,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("billingPeriod") BILLINGPERIOD,
+}
+
+@Serializable
+data class UsageRecordQuery(
+    val `page`: Long,
+    val `pageSize`: Long,
+    val `scope`: UsageRecordQueryScope,
+    val `range`: UsageRecordQueryRange,
+    val `tz`: String,
+)
+
+@Serializable
+enum class UsageMembersQueryRange {
+    @SerialName("today") TODAY,
+    @SerialName("yesterday") YESTERDAY,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("billingPeriod") BILLINGPERIOD,
+}
+
+@Serializable
+data class UsageMembersQuery(
+    val `range`: UsageMembersQueryRange,
     val `tz`: String,
 )

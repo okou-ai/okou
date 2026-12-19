@@ -115,16 +115,100 @@ Settings Overview, hide the row, and focus `Model accounts`).
 
 ## Credit balance
 
-Opened from the Workspace Settings group. Displays separate personal usage-pack
-and authorized administrator workspace cards (removing admin cards on confirmed
-access loss) with `headlineSmall` Medium tabular balance, purchase/reward/
-service-provided breakdown using
-[shared read-only stacking](../shared/components.md#read-only-detail-cards)
-(showing zero only when confirmed), and `View credit details on Web`
-(`TextButton` via [External links](../shared/layout-and-navigation.md#external-links)).
-Restores cached balance immediately, refreshes on open/foreground/Web return,
-and shows `Couldn’t refresh the balance. Showing the last loaded balance.` on
-refresh failure.
+Read-only child Settings page opened from the Workspace Settings group (with no
+Web handoff or purchase actions). Lead with `Okou credits in “<workspace>”`,
+then display separate **Personal usage pack** and authorized administrator
+**Workspace balance** Settings group cards (removing administrator cards on
+confirmed access loss), followed by a navigable `Credit usage` row (`history`
+icon).
+
+- **Balance cards & breakdown:** Each card opens with `headlineSmall` Medium
+  tabular balance and `credits` unit, a proportional `8dp` segmented bar (`3dp`
+  gaps, pill outer caps, omitted at zero balance) using the registered
+  [12-color categorical palette](../shared/foundations.md#color-exceptions), and
+  breakdown rows with `10dp` circular swatches and end-aligned tabular credits
+  using [shared read-only stacking](../shared/components.md#read-only-detail-cards)
+  (showing zero only when confirmed).
+  - *Personal usage pack:* Show `Purchased credits` and `Bonus credits` with the
+    earliest expiration date beneath each category when active grants exist.
+  - *Workspace balance (administrators):* Distinguish `Team plan`, `Pro plan`,
+    `Free plan`, `Promotional`, and `Pay as you go` separately with their
+    category descriptions (distinguishing current-plan vs. previous-plan
+    leftover credits). When auto-recharge is enabled or paused after consecutive
+    payment failures, show a read-only `Auto-recharge` status row beneath a
+    divider (`On` with its configured recharge threshold and amount when
+    present, or `Paused` in `Error` Medium when paused after consecutive payment
+    failures).
+- **Credit additions:** Whenever active credit grants exist, place a `Credit
+  additions` section inside the owning card below a divider. Each row displays
+  the source label and added credits (`+amount`) on the primary line, issue date
+  with expiration date (or `Never expires` for non-expiring top-ups) and
+  `<remaining> left` on the secondary line (stacking cleanly under the shared
+  read-only stacking rule), and an optional supporting note (`<amount> credits
+  covered a previous overdraft.`) when an earlier overdraft was offset.
+- **Member balances (administrators):** In multi-member workspaces (more than
+  one confirmed member), append a navigable `Member balances` row (`group` icon)
+  to the bottom of the Personal usage pack card. Tapping pushes a read-only
+  `Member balances` child page showing one Settings group card per workspace
+  member (including zero-balance members): `40dp` circular monogram avatar
+  (using the registered categorical palette and contrast ink), member name and
+  email (omitting duplicate email), `headlineSmall` Medium tabular balance,
+  proportional segmented bar with `Purchased · Bonus` summary (or `No active
+  usage pack credits` at zero), and—when the member has active grants—a
+  row-owned expandable `Credit additions` disclosure row (`expand_more` rotating
+  in place with smooth height animation). Confirmed loss of administrator access
+  clears cached member balances, exits `Member balances` back to `Credit
+  balance`, and hides administrator cards.
+- **Cache & refresh:** Restore persisted balance snapshots immediately, refresh
+  on open and foreground return, and show `Couldn’t refresh the balance. Showing
+  the last loaded balance.` in a Snackbar on cached refresh failure.
+
+## Credit usage
+
+Read-only child Settings page opened from the Workspace Settings group below
+`Credit balance` or from the `Credit usage` row at the bottom of `Credit
+balance` (Back returns to whichever parent opened it).
+
+- **Scope, tabs & filters:** Lead with `Credit usage in “<workspace>”`. For
+  administrators, show a Material 3 `PrimaryTabRow` switching between `My usage`
+  and `Team usage` (omitting tabs for non-administrators; confirmed loss of
+  administrator access clears team snapshots and returns to `My usage`). Below
+  tabs, show the shared single-select `FilterChip` strip (`Today`, `Yesterday`,
+  `Last 24 hours`, `Last 7 days`, `Billing period`), defaulting independently to
+  `Today` on `My usage` and `Billing period` on `Team usage` and resetting on
+  leaving Settings. Backed by the
+  [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  keyed by tab, range, and confirmed Settings time zone (`Couldn’t refresh
+  credit usage. Showing the last loaded usage.` on refresh failure).
+- **Summary & kind legend:** Inside one Settings group card, lead with
+  `headlineSmall` Medium tabular total credits, thread or member count, and a
+  wrapping legend (stacking vertically under the shared read-only rule) of `8dp`
+  swatches for the five usage categories (`Models`, `Images`, `Videos`,
+  `Connectors`, `Other`) using the registered 12-color categorical palette.
+- **Usage rows & automatic paging:**
+  - *My usage:* Separate rows by `1dp` dividers; each row shows a `40 × 40dp`
+    `chat_bubble` icon tile (`12dp` corners, `SurfaceContainerHigh`), thread
+    title (`(untitled)` when unnamed, `Unavailable thread` in `OnSurfaceVariant`
+    when non-navigable), localized date and tabular credits (stacking via the
+    shared read-only rule), and a `6dp` full-pill relative-magnitude stacked
+    kind bar. Load additional pages automatically near the scroll tail without
+    pagination buttons, showing `Couldn’t load more` at the tail after bounded
+    failure.
+  - *Team usage (administrators):* One row per member showing a `40dp` circular
+    monogram avatar, member name and email, tabular credits, and the same `6dp`
+    relative-magnitude stacked kind bar.
+- **Breakdown detail panel:** Tapping any thread or member row opens the
+  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  displaying `Total credits`, a divider, and grouped category and provider rows
+  using the same formatting rules as
+  [conversation credit usage](conversation.md#credit-usage). Navigable threads
+  include an `Open chat` action that closes Settings into that chat (failing
+  closed with feedback if the chat is no longer accessible).
+- **Empty states:** Show `No usage in this billing period.` or `No usage in this
+  time range.` with `Credits you spend in threads show up here.` (`Credits your
+  team spends in threads show up here.` on `Team usage`), or `No active billing
+  period.` with `Team usage appears once a billing period starts.` when `Team
+  usage` has no active billing period.
 
 ## Verification
 
@@ -134,5 +218,15 @@ refresh failure.
   overall vs. model-scoped weekly quota propagation, `< 24h` reset expiry
   `Error` highlight, and idempotent reset confirmation.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
-  toggle, empty billing-period/zero-usage states, and Credit balance stacking
-  at `320dp` / `200%` font scale in light and dark themes.
+  toggle, and empty billing-period/zero-usage states.
+- Verify Credit balance read-only presentation (no Web link), segmented bars,
+  tier-specific `Team plan` / `Pro plan` breakdown, `Never expires` and
+  overdraft notes, Auto-recharge `On` and `Paused` (`Error`) states, admin
+  `Member balances` child page (zero-balance members, expandable additions,
+  single-member hiding, and revocation exit), and `320dp` / `200%` stacking in
+  light and dark themes.
+- Verify Credit usage admin `PrimaryTabRow` vs. member tabless view, independent
+  range defaults, ten-minute cache and time-zone refresh, automatic scroll-tail
+  paging (`Couldn’t load more`), breakdown adaptive panel with `Open chat`
+  (navigable and unavailable fail-closed), and empty states across light/dark
+  and `320dp` / `200%` font scale.

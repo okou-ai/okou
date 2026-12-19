@@ -450,6 +450,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 target = preservedTarget,
                 settings = null,
                 settingsReturnDirectly = false,
+                creditUsageFromBalance = false,
                 search = SearchRoute.Open,
                 artifacts = null,
             )
@@ -787,6 +788,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 target = destination,
                 settings = null,
                 settingsReturnDirectly = false,
+                creditUsageFromBalance = false,
                 search = search,
                 artifacts = currentNav.artifacts.takeUnless { fromLink },
                 searchMessageAnchor = searchMessageAnchor,
@@ -1192,6 +1194,9 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                         settings = step.next,
                         settingsReturnDirectly =
                             if (step.resetReturnDirectly) false else nav.settingsReturnDirectly,
+                        creditUsageFromBalance =
+                            if (step.resetCreditUsageFromBalance) false
+                            else nav.creditUsageFromBalance,
                     )
             }
             is WorkspaceBackStep.ReturnFromLink -> {
@@ -1380,12 +1385,38 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.navigation.copy(
                 settings = SettingsDestination.Overview,
                 settingsReturnDirectly = false,
+                creditUsageFromBalance = false,
             )
     }
 
     fun openSettingsPage(page: SettingsDestination) {
         chrome.restoreModelAccountsFailureId = null
-        state.navigation = state.navigation.copy(settings = page, settingsReturnDirectly = false)
+        val current = state.navigation
+        val keepReturnDirectly =
+            (current.settings == SettingsDestination.CreditBalance &&
+                (page == SettingsDestination.MemberCreditBalances ||
+                    page == SettingsDestination.CreditUsage)) ||
+                (current.settings == SettingsDestination.MemberCreditBalances &&
+                    page == SettingsDestination.CreditBalance) ||
+                (current.settings == SettingsDestination.OpenSourceLicenses &&
+                    page == SettingsDestination.OpenSourceLicenseDetail)
+        val fromCreditBalance =
+            page == SettingsDestination.CreditUsage &&
+                current.settings == SettingsDestination.CreditBalance
+        state.navigation =
+            current.copy(
+                settings = page,
+                settingsReturnDirectly =
+                    if (keepReturnDirectly) current.settingsReturnDirectly else false,
+                creditUsageFromBalance = fromCreditBalance,
+            )
+    }
+
+    fun openUsageChat(threadId: String): Boolean {
+        val chat = models.threadsState.value.visibleChat(threadId) ?: return false
+        val leftWorkflowChat = leaveWorkflowChat()
+        openChat(chat, leftWorkflowChat = leftWorkflowChat)
+        return true
     }
 
     fun openModelAccountsRecovery(failureId: String, restoreFocus: Boolean) {
@@ -1396,6 +1427,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.navigation.copy(
                 settings = SettingsDestination.ModelAccounts,
                 settingsReturnDirectly = true,
+                creditUsageFromBalance = false,
             )
     }
 
@@ -1406,6 +1438,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.navigation.copy(
                 settings = SettingsDestination.CreditBalance,
                 settingsReturnDirectly = true,
+                creditUsageFromBalance = false,
             )
     }
 

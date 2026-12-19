@@ -80,6 +80,50 @@ internal class WorkspaceNavigationTransitionsTest {
         check(null, SettingsDestination.Overview, clear = true)
         check(SettingsDestination.Overview, SettingsDestination.ModelAccounts)
         check(null, SettingsDestination.ModelAccounts, direct = true)
+        assertEquals(
+            WorkspaceBackStep.NavigateSettings(
+                next = SettingsDestination.CreditBalance,
+                resetReturnDirectly = false,
+                clearModelAccountsFailure = false,
+                resetCreditUsageFromBalance = false,
+            ),
+            resolveWorkspaceBackStep(
+                settings = SettingsDestination.MemberCreditBalances,
+                settingsReturnDirectly = true,
+                hasFind = false,
+                hasFindTarget = false,
+                linkReturnDepth = 0,
+                recoveryNewChatOrigin = null,
+                target = chat,
+                returnsToForYou = false,
+                artifactSource = null,
+                searchOpen = false,
+                chatFromWorkflows = false,
+            ),
+        )
+        assertEquals(
+            WorkspaceBackStep.NavigateSettings(
+                next = SettingsDestination.CreditBalance,
+                resetReturnDirectly = false,
+                clearModelAccountsFailure = false,
+                resetCreditUsageFromBalance = true,
+            ),
+            resolveWorkspaceBackStep(
+                settings = SettingsDestination.CreditUsage,
+                settingsReturnDirectly = true,
+                hasFind = false,
+                hasFindTarget = false,
+                linkReturnDepth = 0,
+                recoveryNewChatOrigin = null,
+                target = chat,
+                returnsToForYou = false,
+                artifactSource = null,
+                searchOpen = false,
+                chatFromWorkflows = false,
+                creditUsageFromBalance = true,
+            ),
+        )
+        check(SettingsDestination.Overview, SettingsDestination.CreditUsage)
     }
 
     @Test

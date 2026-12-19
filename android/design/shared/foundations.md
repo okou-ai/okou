@@ -104,7 +104,8 @@ system bars.
   - `Error` for actionable account or authorization errors, field or upload
     failures, unavailable originals, confirmed email delivery failures
     (`Bounced`), system incompatibility, installation errors, write rejections
-    on action cards, and imminent reset-credit expiration (24 hours or less).
+    on action cards, imminent reset-credit expiration (24 hours or less), and
+    auto-recharge paused after consecutive payment failures.
     Run failures and temporary read/update check failures use ordinary surfaces
     and `OnSurfaceVariant`.
   - Inverse roles for Snackbars (`InverseSurface`, `InverseOnSurface`,
@@ -146,7 +147,7 @@ control not listed here uses its Material 3 default role mapping.
 | [Media playback speed button](../features/artifacts-and-viewers.md#video-and-audio-playback)                        | Playback speed `TextButton` in the shared media control bar uses `OnSurfaceVariant` at `1x` to match the elapsed/total time readout instead of `Primary`, and `Primary` when a non-default speed is active.                                                                          |
 | [Reply action bar controls](../features/conversation.md#reply-actions)                                              | Extra-small icon buttons (`monitoring`, `content_copy`, `share`, `fork_right`) and Credit usage text button use `OnSurfaceVariant` at rest instead of `Primary`.                                                                                                                     |
 | [Empty Inbox Project new-chat row](../features/inbox.md#chat-and-project-rows)                                      | Enabled `ListItem` uses `Primary` for `edit_square`, label, and state layers on the default container; disabled uses `38%` `OnSurface`; focus keeps `OnSurface`.                                                                                                                     |
-| [Model usage chart series](../features/models-and-usage.md#model-usage) & [Custom connector monogram](../features/connectors.md#service-detail-and-accounts) | Shared 12-color categorical palette (≥ 3:1 against light/dark neutral and selected surfaces across all 8 palettes): light `#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`; dark `#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8`. Custom connector monograms pair light swatches with `#FFFFFF` ink and dark swatches with the active theme `Surface` color (≥ 4.5:1 across all 16 schemes). |
+| [Model usage chart series](../features/models-and-usage.md#model-usage), [Credit balance & usage segments](../features/models-and-usage.md#credit-balance), & [Custom connector / member monograms](../features/connectors.md#service-detail-and-accounts) | Shared 12-color categorical palette (≥ 3:1 against light/dark neutral and selected surfaces across all 8 palettes): light `#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`; dark `#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8`. Monograms pair light swatches with `#FFFFFF` ink and dark swatches with the active theme `Surface` color (≥ 4.5:1 across all 16 schemes). |
 
 Sign-in fields inherit theme roles through the sign-in SDK integration; see
 [Workspace](../features/workspace.md#sign-in).
@@ -195,7 +196,7 @@ directional navigation). For vector bundling and license rules, see
 | For You, Send to existing chat, Acknowledge expiring credits                   | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback)      | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
 | Mode, Palette, Language, Time zone                                             | `brightness_6`, `palette`, `translate`, `schedule`                                           |
-| Credits, Model, Accounts, Security, Sign out                                   | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
+| Credits, Credit usage, Model, Accounts, Security, Sign out                     | `paid`, `history`, `memory`, `account_circle`, `verified_user`, `logout`                     |
 | Built-in tools, Proactive, Morning Brief                                       | `home_repair_service`, `auto_awesome`, `wb_twilight`                                         |
 | What’s new, Offers, System updates                                             | `newspaper`, `sell`, `notifications`                                                         |
 | Web search, Web extraction, Company and contacts                               | `search`, `description`, `contacts`                                                          |

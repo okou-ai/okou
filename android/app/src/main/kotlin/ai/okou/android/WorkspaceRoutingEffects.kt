@@ -853,6 +853,7 @@ internal fun WorkspaceNavigationEffects(
                 target = WorkspaceTarget.NewChat(null),
                 settings = null,
                 settingsReturnDirectly = false,
+                creditUsageFromBalance = false,
                 search = SearchRoute.Closed,
                 artifacts = null,
                 searchMessageAnchor = null,
@@ -1160,6 +1161,7 @@ internal fun rememberWorkspaceBackNavigation(
             workflowDepth = workflowDepth,
             workspaceDepth = workspaceDepth,
             searchOpen = navigation.search.isOpen,
+            creditUsageFromBalance = navigation.creditUsageFromBalance,
         )
     val inlineArtifactThreadId = thread?.id ?: session.provisionalId
     val inlineArtifactVisit =
@@ -1285,6 +1287,7 @@ internal fun rememberWorkspaceBackNavigation(
             artifactSource = hub.artifactSource,
             searchOpen = navigation.search.isOpen,
             chatFromWorkflows = chatFromWorkflows,
+            creditUsageFromBalance = navigation.creditUsageFromBalance,
         )
     val backAction: () -> Unit = { actions.back(backStep) }
     val detailBackAction: (() -> Unit)? =
@@ -1337,6 +1340,7 @@ internal fun rememberWorkspaceBackNavigation(
             settingsReturnDirectly = navigation.settingsReturnDirectly,
             chatFromWorkflows = chatFromWorkflows,
             wide = listWidth != null,
+            creditUsageFromBalance = navigation.creditUsageFromBalance,
         )
     val outerBackAction: (() -> Unit)? =
         if (outerBackStack.size <= 1) {

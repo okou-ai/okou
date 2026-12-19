@@ -162,14 +162,14 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         WorkspaceCreditSummary(amount, emptyList()).also {
             save(
                 id,
-                "workspace-credits",
+                "workspace-credits-v2",
                 WorkspaceCreditSummary.serializer(),
                 ConfirmedSetting(it, 0L),
             )
         }
 
     private suspend fun WorkspaceSettingsCache.loadCredits(id: WorkspaceIdentity) =
-        load(id, "workspace-credits", WorkspaceCreditSummary.serializer())
+        load(id, "workspace-credits-v2", WorkspaceCreditSummary.serializer())
 
     @Test
     fun failedRefreshRetainsConfirmedEmptyAccountsAndReportsOnlyForThisVisit() =
@@ -575,8 +575,8 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val writerScope = CoroutineScope(StandardTestDispatcher(testScheduler))
         try {
             val writer = WorkspaceSettingsCache.create(writerScope) { file }
-            writer.save(api.identity, "usage-pack", ser, ConfirmedSetting(saved, 0))
-            assertEquals(saved, writer.load(api.identity, "usage-pack", ser)?.value)
+            writer.save(api.identity, "usage-pack-v2", ser, ConfirmedSetting(saved, 0))
+            assertEquals(saved, writer.load(api.identity, "usage-pack-v2", ser)?.value)
         } finally {
             writerScope.cancel()
         }
@@ -588,7 +588,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 api.identity.copy(workspaceId = "other-workspace"),
                 api.identity.copy(authorizationScope = "other-access"),
             )) {
-            assertNull("identity=$id", cache.load(id, "usage-pack", ser))
+            assertNull("identity=$id", cache.load(id, "usage-pack-v2", ser))
         }
         var time = 600_000L
         val reply = CompletableDeferred<UsagePackCredits>()
@@ -834,4 +834,38 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertNull(m.credits.value)
         assertNull(cache.loadCredits(api.identity))
     }
+
+    @Test
+    fun orgMembersDirectoryUsesTenMinuteCacheAndClearsOnAdminRevocation() =
+        withSettingsApi { api, fixture ->
+            var nowMonotonic = 1_000L
+            var isAdmin = true
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    readWorkspaceAdmin = { isAdmin },
+                    monotonicMillis = { nowMonotonic },
+                )
+            m.visible(Dest.CreditBalance)
+            val loaded = m.await { it.orgMembers.value?.size == 2 && it.usagePack.value != null }
+            assertTrue(loaded.showMemberCreditBalances)
+            assertEquals(1, fixture.orgMembersReads.get())
+
+            // Re-entering MemberCreditBalances within 10 minutes keeps cached members without
+            // blanking.
+            m.visible(Dest.MemberCreditBalances)
+            runCurrent()
+            assertEquals(2, m.ui.orgMembers.value?.size)
+            assertFalse(m.ui.orgMembers.refreshing)
+
+            // Revoking admin clears workspace credits, org members, and hides member balances.
+            isAdmin = false
+            nowMonotonic += 660_000L
+            m.reopen(Dest.MemberCreditBalances)
+            val revoked = m.await { !it.showWorkspaceCredits }
+            assertFalse(revoked.showMemberCreditBalances)
+            assertNull(revoked.orgMembers.value)
+            assertNull(revoked.usagePack.value?.memberCredits)
+        }
 }
