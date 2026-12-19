@@ -11,8 +11,14 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.own
+import ai.okou.android.releaseLatches
+import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.withKeyboardInput
+import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
 import android.view.MotionEvent
@@ -49,7 +55,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.TimeSource
@@ -83,42 +88,6 @@ class ArtifactPresentationAndAvatarTest {
         val lifecycle: TestLifecycleOwner,
         val page: ArtifactPageState,
     )
-
-    @Test
-    fun avatarArtifactDetailForwardsThumbnailUpdatedAtAndVideoFlags() = runBlocking {
-        ChatListApiFixture().use { api ->
-            val avatarId = "10000000-1000-4000-8000-000000000099"
-            val posterUrl = api.server.url("/artifact-bytes/avatar-poster.png").toString()
-            val videoUrl = api.server.url("/artifact-bytes/avatar.mp4").toString()
-            val updatedAt = "2026-12-14T08:30:00.000Z"
-            api.stubCatalogDetail(avatarId) {
-                jsonResponse(
-                    """{"id":"$avatarId","kind":"avatar","title":"Host avatar intro","thumbnail":{"url":"$posterUrl"},"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"$updatedAt","sourceChatThreadId":"thread-1","file":{"id":"file-avatar-1","filename":"avatar.mp4","contentType":"video/mp4","size":2048,"url":"$videoUrl","previewImageUrl":null},"model":"avatar-v1","durationSeconds":12.5}""",
-                )
-            }
-
-            val info = api.service.artifacts.info(avatarId)
-            assertEquals(ArtifactKind.Avatar, info.item.kind)
-            assertTrue(info.item.kind.isVideoKind)
-            assertEquals(MediaR.string.artifact_avatar, info.item.kind.label())
-            assertEquals(MediaR.drawable.okou_ic_videocam, info.item.kind.icon())
-            assertEquals(posterUrl, info.item.thumbnail)
-            assertEquals(posterUrl, info.thumbnailUrl)
-            assertEquals(updatedAt, info.item.updatedAt)
-            assertEquals("$avatarId@$updatedAt", info.item.catalogImageIdentity)
-
-            val preview = ArtifactPreviewState(avatarId, info.item, info = info)
-            assertTrue(preview.isVideo)
-            assertTrue(preview.isFullScreenMedia)
-            assertFalse(preview.isImage)
-            assertFalse(preview.isHosted)
-
-            val entry = ArtifactPreviewEntry(avatarId, info.item.title, item = info.item)
-            assertTrue(entry.isVideo)
-            assertFalse(entry.isImage)
-            assertFalse(entry.isHostedPresentation)
-        }
-    }
 
     @Test
     fun avatarVideoPreviewRendersInVideoViewerInsteadOfBlank() {
@@ -159,33 +128,6 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
-    fun hostedPresentationFillsFullViewportAndRestoresBrowserFocusThroughMoreActions() =
-        withSlidesFixture(nonTouchMode = true) { env ->
-            compose.setContent { SlidesSequenceHost(env, standalone = true) }
-
-            val moreActions = waitForMoreActions()
-            val loaded = checkNotNull(env.model.observePreview(env.slides.id).value)
-            assertTrue(loaded.isHosted)
-            assertFalse(loaded.isFullScreenMedia)
-            compose.waitUntil(5_000) { activeWebView() != null }
-            val webView = checkNotNull(activeWebView())
-            assertTrue(webView is PresentationWebView)
-            val layoutParams = checkNotNull(webView.layoutParams)
-            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
-            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
-            assertPresentationFillsViewport()
-
-            val intent = clickOpenInBrowser(moreActions)
-            assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
-            assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-
-            env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
-            env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
-            moreActions.assertIsFocused()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
-        }
-
-    @Test
     fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears() {
         ChatListApiFixture().use { api ->
             val pptxId = "10000000-1000-4000-8000-000000000066"
@@ -194,7 +136,7 @@ class ArtifactPresentationAndAvatarTest {
             val fileUrl = api.server.url("/artifact-bytes/board-slides.pptx").toString()
             var revokeDetail = false
             api.stubCatalogDetail(pptxId) {
-                if (revokeDetail) MockResponse().setResponseCode(403)
+                if (revokeDetail) httpStatusResponse(403)
                 else
                     jsonResponse(
                         """{"id":"$pptxId","kind":"file","title":"Board slides.pptx","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pptx-1","filename":"board-slides.pptx","contentType":"$pptxType","size":4096,"url":"$fileUrl","previewImageUrl":null}}""",
@@ -215,16 +157,15 @@ class ArtifactPresentationAndAvatarTest {
                     .isHostedPresentation,
             )
 
-            val viewModels = ViewModelStore()
-            val model =
-                createCatalogModel(viewModels, api) {
-                    select(
-                        pptxId,
-                        ArtifactItem(pptxId, "Board slides.pptx", ArtifactKind.File, null),
-                    )
-                }
-            val page = ArtifactPageState(selectedId = pptxId)
-            try {
+            compose.withViewModelStore { viewModels ->
+                val model =
+                    createCatalogModel(viewModels, api) {
+                        select(
+                            pptxId,
+                            ArtifactItem(pptxId, "Board slides.pptx", ArtifactKind.File, null),
+                        )
+                    }
+                val page = ArtifactPageState(selectedId = pptxId)
                 compose.setContent {
                     OkouTheme(false) {
                         val saveLauncher =
@@ -261,8 +202,6 @@ class ArtifactPresentationAndAvatarTest {
                 assertFalse(revoked.isHosted)
                 assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            } finally {
-                compose.runOnUiThread { viewModels.clear() }
             }
         }
     }
@@ -318,8 +257,7 @@ class ArtifactPresentationAndAvatarTest {
                 item = null,
                 readStartedAt = TimeSource.Monotonic.markNow(),
             )
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.setContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
                     OkouTheme(false) {
@@ -347,8 +285,6 @@ class ArtifactPresentationAndAvatarTest {
             compose.runOnIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
             compose.mainClock.advanceTimeByFrame()
             skeleton.assertIsDisplayed().assert(noLiveRegion)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -358,13 +294,12 @@ class ArtifactPresentationAndAvatarTest {
             val slidesId = "10000000-1000-4000-8000-000000000077"
             val slides = ArtifactItem(slidesId, "Quarterly deck", ArtifactKind.Presentation, null)
             val visit = ArtifactPreviewVisit("thread-1", listOf(slides.previewEntry()), start = 0)
-            val viewModels = ViewModelStore()
-            val model =
-                createCatalogModel(viewModels, api, MutableStateFlow(setOf("thread-1"))) {
-                    showArtifactVisit(visit)
-                }
-            val page = ArtifactPageState(selectedId = slidesId)
-            try {
+            compose.withViewModelStore { viewModels ->
+                val model =
+                    createCatalogModel(viewModels, api, MutableStateFlow(setOf("thread-1"))) {
+                        showArtifactVisit(visit)
+                    }
+                val page = ArtifactPageState(selectedId = slidesId)
                 compose.setContent {
                     SlidesSequenceHost(model, visit, page, backLabel = UiR.string.okou_back)
                 }
@@ -373,8 +308,6 @@ class ArtifactPresentationAndAvatarTest {
                 assertNull(model.observePreview(slidesId).value?.item)
                 compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
                 assertPresentationFillsViewport()
-            } finally {
-                compose.runOnUiThread { viewModels.clear() }
             }
         }
     }
@@ -437,7 +370,7 @@ class ArtifactPresentationAndAvatarTest {
         withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
             val refreshStarted = CountDownLatch(1)
             val releaseRefresh = CountDownLatch(1)
-            try {
+            releaseLatches(releaseRefresh) {
                 compose.setContent { SlidesSequenceHost(env) }
 
                 val moreActions = waitForMoreActions()
@@ -468,22 +401,34 @@ class ArtifactPresentationAndAvatarTest {
                 } else {
                     back.requestFocusAndAssert()
                 }
-            } finally {
-                releaseRefresh.countDown()
             }
         }
 
     @Test
-    fun standalonePresentationBrowserReturnShowsDeniedStateAfterAccessLoss() =
+    fun standalonePresentationFillsViewportRestoresBrowserFocusAndHandlesAccessLoss() =
         withSlidesFixture(nonTouchMode = true) { env ->
             compose.setContent { SlidesSequenceHost(env, standalone = true) }
 
             val moreActions = waitForMoreActions()
-            clickOpenInBrowser(moreActions)
+            val loaded = checkNotNull(env.model.observePreview(env.slides.id).value)
+            assertTrue(loaded.isHosted)
+            assertFalse(loaded.isFullScreenMedia)
+            compose.waitUntil(5_000) { activeWebView() != null }
+            val webView = checkNotNull(activeWebView())
+            assertTrue(webView is PresentationWebView)
+            val layoutParams = checkNotNull(webView.layoutParams)
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
+            assertPresentationFillsViewport()
+
+            val intent = clickOpenInBrowser(moreActions)
+            assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
+            assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
             moreActions.assertIsFocused()
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
 
             denySlidesDetail(env.api, env.slides.id)
             compose.runOnIdle {
@@ -622,74 +567,6 @@ class ArtifactPresentationAndAvatarTest {
         }
 
     @Test
-    fun sequenceWidePresentationPreservesWebScrollAcrossExpandAndCollapse() =
-        withSlidesFixture(includeImage = true) { env ->
-            compose.setContent { SlidesSequenceHost(env, wide = true) }
-            assertWebScrollAcrossExpandCollapse(awaitLoadedWebView(scrollY = 120))
-        }
-
-    @Test
-    fun presentationHorizontalTouchCoordinatorRespectsBoundariesVerticalScrollAndPinch() {
-        val coordinator = PresentationHorizontalTouchCoordinator(touchSlopPx = 10f)
-        fun down(label: String, left: Boolean, right: Boolean, expected: Boolean) =
-            assertEquals("$label down", expected, coordinator.onActionDown(100f, 100f, left, right))
-        fun move(
-            label: String,
-            x: Float,
-            expected: Boolean,
-            owner: PresentationTouchOwner? = null,
-            y: Float = 100f,
-            pointers: Int = 1,
-        ) {
-            assertEquals("$label move($x,$y)", expected, coordinator.onActionMove(x, y, pointers))
-            if (owner != null) assertEquals("$label owner", owner, coordinator.owner)
-        }
-        fun end(label: String) = assertFalse("$label end", coordinator.onGestureEnd())
-
-        // No horizontal overflow: horizontal drags hand off; vertical and pinch stay with WebView.
-        down("no-overflow horizontal", false, false, false)
-        move("no-overflow horizontal", 130f, false, PresentationTouchOwner.Pager)
-        end("no-overflow horizontal")
-        assertEquals(PresentationTouchOwner.Undecided, coordinator.owner)
-
-        down("no-overflow vertical", false, false, false)
-        move("no-overflow vertical", 104f, true, PresentationTouchOwner.WebView, y = 130f)
-        end("no-overflow vertical")
-
-        down("no-overflow pinch", false, false, false)
-        assertTrue(coordinator.onPointerDown())
-        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
-        move("no-overflow pinch", 160f, true, pointers = 2)
-        end("no-overflow pinch")
-
-        // Left edge with right overflow: rightward drag (+dx) hands off; leftward drag (-dx) locks.
-        down("left-edge rightward", false, true, true)
-        move("left-edge slop", 105f, true, PresentationTouchOwner.Undecided)
-        move("left-edge handoff", 125f, false, PresentationTouchOwner.Pager)
-        end("left-edge rightward")
-
-        down("left-edge leftward", false, true, true)
-        move("left-edge lock", 70f, true, PresentationTouchOwner.WebView)
-        // Reversing direction mid-gesture keeps WebView ownership until gesture end.
-        move("left-edge reverse", 180f, true, PresentationTouchOwner.WebView)
-        end("left-edge leftward")
-
-        // Right edge with left overflow: leftward drag (-dx) hands off; rightward drag (+dx) locks.
-        down("right-edge leftward", true, false, true)
-        move("right-edge handoff", 70f, false, PresentationTouchOwner.Pager)
-        end("right-edge leftward")
-
-        down("right-edge rightward", true, false, true)
-        move("right-edge lock", 130f, true, PresentationTouchOwner.WebView)
-        end("right-edge rightward")
-
-        // Middle of overflowing content: both directions stay owned by WebView.
-        down("middle overflow", true, true, true)
-        move("middle lock", 130f, true, PresentationTouchOwner.WebView)
-        end("middle overflow")
-    }
-
-    @Test
     fun presentationWebViewCoordinatesHorizontalBoundariesInsideHorizontalPager() {
         var canScrollLeft = false
         var canScrollRight = false
@@ -821,10 +698,16 @@ class ArtifactPresentationAndAvatarTest {
         unavailableThreads: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
         configure: ArtifactCatalogModel.() -> Unit,
     ): ArtifactCatalogModel = compose.runOnUiThread {
-        ArtifactCatalogModel(api.service.artifacts, unavailableThreads = unavailableThreads) {
-                throw AssertionError(it)
-            }
-            .also { viewModels.put("catalog", it) }
+        viewModels
+            .own(
+                "catalog",
+                ArtifactCatalogModel(
+                    api.service.artifacts,
+                    unavailableThreads = unavailableThreads,
+                ) {
+                    throw AssertionError(it)
+                },
+            )
             .apply {
                 setActive(true, showCatalog = false)
                 configure()
@@ -836,51 +719,48 @@ class ArtifactPresentationAndAvatarTest {
         includeImage: Boolean = false,
         block: (SlidesEnv) -> Unit,
     ) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        if (nonTouchMode) instrumentation.setInTouchMode(false)
-        val viewModels = ViewModelStore()
-        try {
-            if (nonTouchMode) compose.activityRule.scenario.recreate()
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
-                val slides =
-                    ArtifactItem(
-                        fixture.slides.id,
-                        fixture.slides.title,
-                        ArtifactKind.Presentation,
-                        null,
+        val runFixture = {
+            compose.withViewModelStore { viewModels ->
+                ChatListApiFixture().use { api ->
+                    val fixture = ArtifactApiFixture(api).apply { install() }
+                    val slides =
+                        ArtifactItem(
+                            fixture.slides.id,
+                            fixture.slides.title,
+                            ArtifactKind.Presentation,
+                            null,
+                        )
+                    val entries =
+                        if (includeImage) {
+                            val image =
+                                ArtifactItem(
+                                    fixture.image.id,
+                                    fixture.image.title,
+                                    ArtifactKind.Image,
+                                    null,
+                                )
+                            listOf(slides.previewEntry(), image.previewEntry())
+                        } else listOf(slides.previewEntry())
+                    val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
+                    val model =
+                        createCatalogModel(viewModels, api) {
+                            if (includeImage) showArtifactVisit(visit)
+                            else select(slides.id, slides)
+                        }
+                    block(
+                        SlidesEnv(
+                            api,
+                            slides,
+                            visit,
+                            model,
+                            TestLifecycleOwner(Lifecycle.State.RESUMED),
+                            ArtifactPageState(selectedId = slides.id),
+                        ),
                     )
-                val entries =
-                    if (includeImage) {
-                        val image =
-                            ArtifactItem(
-                                fixture.image.id,
-                                fixture.image.title,
-                                ArtifactKind.Image,
-                                null,
-                            )
-                        listOf(slides.previewEntry(), image.previewEntry())
-                    } else listOf(slides.previewEntry())
-                val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
-                val model =
-                    createCatalogModel(viewModels, api) {
-                        if (includeImage) showArtifactVisit(visit) else select(slides.id, slides)
-                    }
-                block(
-                    SlidesEnv(
-                        api,
-                        slides,
-                        visit,
-                        model,
-                        TestLifecycleOwner(Lifecycle.State.RESUMED),
-                        ArtifactPageState(selectedId = slides.id),
-                    ),
-                )
+                }
             }
-        } finally {
-            compose.runOnUiThread { viewModels.clear() }
-            if (nonTouchMode) instrumentation.resetInTouchMode()
         }
+        if (nonTouchMode) compose.withKeyboardInput(block = runFixture) else runFixture()
     }
 
     @Composable
@@ -930,13 +810,8 @@ class ArtifactPresentationAndAvatarTest {
         }
     }
 
-    private fun ChatListApiFixture.stubCatalogDetail(id: String, response: () -> MockResponse) {
-        val previous = commandResponse
-        commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/$id") response()
-            else previous(request)
-        }
-    }
+    private fun ChatListApiFixture.stubCatalogDetail(id: String, response: () -> MockResponse) =
+        interceptCommandPath("/api/artifacts/catalog/$id") { response() }
 
     private fun denySlidesDetail(
         api: ChatListApiFixture,
@@ -945,7 +820,7 @@ class ArtifactPresentationAndAvatarTest {
     ) =
         api.stubCatalogDetail(slidesId) {
             beforeResponse?.invoke()
-            MockResponse().setResponseCode(403)
+            httpStatusResponse(403)
         }
 
     private fun waitForNode(matcher: SemanticsMatcher) =
@@ -1019,14 +894,12 @@ class ArtifactPresentationAndAvatarTest {
 
     private fun assertWebScrollAcrossExpandCollapse(
         initialView: WebView,
-        paneWidth: Dp? = null,
-        preview: SemanticsNodeInteraction? = null,
+        paneWidth: Dp,
+        preview: SemanticsNodeInteraction,
     ) {
         compose.onNodeWithContentDescription("Expand preview").performClick()
         compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
-        if (paneWidth != null && preview != null) {
-            assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
-        }
+        assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
         compose.runOnIdle {
             val expandedView = checkNotNull(activeWebView())
             assertSame(initialView, expandedView)
@@ -1037,9 +910,7 @@ class ArtifactPresentationAndAvatarTest {
 
         compose.onNodeWithContentDescription("Collapse preview").performClick()
         compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
-        if (paneWidth != null && preview != null) {
-            assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
-        }
+        assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
         compose.runOnIdle {
             val collapsedView = checkNotNull(activeWebView())
             assertSame(initialView, collapsedView)

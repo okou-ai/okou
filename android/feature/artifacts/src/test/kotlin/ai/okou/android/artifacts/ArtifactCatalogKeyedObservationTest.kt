@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -30,13 +29,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -247,76 +242,62 @@ class ArtifactCatalogKeyedObservationTest {
         gates: List<LatchGate> = emptyList(),
         routes: (ArtifactsTestApi.(HttpUrl, String) -> MockResponse?)? = null,
         block: suspend CatalogHarness.() -> Unit,
-    ) =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
-            val unavailable = MutableStateFlow(initialUnavailable)
-            val catalogRequests = CopyOnWriteArrayList<String>()
-            val detailRequests = CopyOnWriteArrayList<String>()
-            try {
-                ArtifactsTestApi().use { api ->
-                    try {
-                        api.commandResponse = { request ->
-                            val url = checkNotNull(request.requestUrl)
-                            val path = url.encodedPath
-                            if (path == "/api/artifacts/catalog") {
-                                catalogRequests +=
-                                    url.queryParameter(catalogParam) ?: catalogFallback
-                            } else if (path.startsWith("/api/artifacts/catalog/")) {
-                                detailRequests += path.removePrefix("/api/artifacts/catalog/")
-                            }
-                            val custom = if (routes != null) api.routes(url, path) else null
-                            custom
-                                ?: when {
-                                    path == "/api/artifacts/catalog" -> {
-                                        val key = url.queryParameter(catalogParam)
-                                        val status = catalogStatus(key)
-                                        if (status != 200) MockResponse().setResponseCode(status)
-                                        else
-                                            artifactJsonResponse(
-                                                singleCatalog("art-${key ?: catalogFallback}"),
-                                            )
-                                    }
-                                    fileSource != null &&
-                                        path.startsWith("/api/artifacts/catalog/") -> {
-                                        val id = path.removePrefix("/api/artifacts/catalog/")
-                                        api.fileDetailResponse(id, sourceChatId = fileSource(id))
-                                    }
-                                    defaultBytes != null && path.startsWith("/artifact-bytes/") ->
-                                        MockResponse().setBody(defaultBytes)
-                                    else -> null
-                                }
-                        }
-                        val model =
-                            ArtifactCatalogModel(
-                                api.artifacts,
-                                catalogChanges = catalogChanges,
-                                unavailableThreads = unavailable,
-                                snapshotClock = snapshotClock,
-                            ) {
-                                throw AssertionError("Unexpected session failure", it)
-                            }
-                        owners.put("catalog", model)
-                        CatalogHarness(
-                                this,
-                                api,
-                                model,
-                                owners,
-                                unavailable,
-                                catalogRequests,
-                                detailRequests,
-                            )
-                            .block()
-                    } finally {
-                        gates.forEach(LatchGate::release)
+    ) {
+        val unavailable = MutableStateFlow(initialUnavailable)
+        val catalogRequests = CopyOnWriteArrayList<String>()
+        val detailRequests = CopyOnWriteArrayList<String>()
+        withArtifactCatalogModel(
+            catalogChanges = catalogChanges,
+            unavailableThreads = unavailable,
+            snapshotClock = snapshotClock,
+            configureApi = { api ->
+                api.commandResponse = { request ->
+                    val url = checkNotNull(request.requestUrl)
+                    val path = url.encodedPath
+                    if (path == "/api/artifacts/catalog") {
+                        catalogRequests += url.queryParameter(catalogParam) ?: catalogFallback
+                    } else if (path.startsWith("/api/artifacts/catalog/")) {
+                        detailRequests += path.removePrefix("/api/artifacts/catalog/")
                     }
+                    val custom = if (routes != null) api.routes(url, path) else null
+                    custom
+                        ?: when {
+                            path == "/api/artifacts/catalog" -> {
+                                val key = url.queryParameter(catalogParam)
+                                val status = catalogStatus(key)
+                                if (status != 200) MockResponse().setResponseCode(status)
+                                else
+                                    artifactJsonResponse(
+                                        singleArtifactCatalogJson("art-${key ?: catalogFallback}"),
+                                    )
+                            }
+                            fileSource != null && path.startsWith("/api/artifacts/catalog/") -> {
+                                val id = path.removePrefix("/api/artifacts/catalog/")
+                                api.fileDetailResponse(id, sourceChatId = fileSource(id))
+                            }
+                            defaultBytes != null && path.startsWith("/artifact-bytes/") ->
+                                MockResponse().setBody(defaultBytes)
+                            else -> null
+                        }
                 }
+            },
+        ) { api, model, owners ->
+            try {
+                CatalogHarness(
+                        this,
+                        api,
+                        model,
+                        owners,
+                        unavailable,
+                        catalogRequests,
+                        detailRequests,
+                    )
+                    .block()
             } finally {
-                owners.clear()
-                Dispatchers.resetMain()
+                gates.forEach(LatchGate::release)
             }
         }
+    }
 
     private fun ArtifactsTestApi.fileDetailResponse(
         id: String,
@@ -375,8 +356,7 @@ class ArtifactCatalogKeyedObservationTest {
         )
     }
 
-    private fun singleCatalog(id: String) =
-        """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+    private fun singleCatalog(id: String) = singleArtifactCatalogJson(id)
 
     private fun ArtifactCatalogState.itemIds() = page?.items?.map { it.id }
 

@@ -1,34 +1,55 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withKeyboardInput
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -36,10 +57,13 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -52,7 +76,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp", application = TestOkouApplication::class)
 class ConversationMarkdownRichInlineLayoutTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun safeHtmlUsesNativeStylesAndLineBreaks() {
@@ -107,13 +131,8 @@ class ConversationMarkdownRichInlineLayoutTest {
     }
 
     @Test
-    @Config(sdk = [32, 35])
     fun clockSettingAndTimeZoneChangesRefreshTheVisibleTimestamp() {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        if (Build.VERSION.SDK_INT == 32) {
-            shadowOf(context)
-                .grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        }
         val setting = Settings.System.TIME_12_24
         val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
         val previousZone = TimeZone.getDefault()
@@ -151,11 +170,14 @@ class ConversationMarkdownRichInlineLayoutTest {
         val opened = mutableListOf<ConversationLink>()
         setReply(source, onOpen = { opened += it })
         val paragraph = compose.onNodeWithText("Color #ffffff", substring = true)
-        assertEquals(2, paragraph.layout().placeholderRects.filterNotNull().size)
+        assertEquals(2, paragraph.textLayoutResult().placeholderRects.filterNotNull().size)
         assertEquals("#123456", paragraph.singleLinkLabel())
         paragraph.performFirstLinkClick()
         assertEquals("https://example.org/", opened.single().webUrl())
-        assertEquals(emptyList<Any>(), compose.onNodeWithText("#fefefe").layout().placeholderRects)
+        assertEquals(
+            emptyList<Any>(),
+            compose.onNodeWithText("#fefefe").textLayoutResult().placeholderRects,
+        )
     }
 
     @Test
@@ -308,6 +330,160 @@ class ConversationMarkdownRichInlineLayoutTest {
         )
     }
 
+    @Test
+    fun touchFindCompletesTimelinePositioningBeforeScrollingToAnOffscreenCell() {
+        val target = ConversationFindTarget("reply", null)
+        val horizontal = ScrollState(0)
+        val ready = mutableStateOf(false)
+        var offsetAtPositioning = -1
+        val reveal: suspend (LayoutCoordinates) -> Unit = {
+            offsetAtPositioning = horizontal.value
+            target.finishPositioning()
+        }
+        compose.setContent {
+            MaterialTheme {
+                Row(Modifier.width(160.dp).horizontalScroll(horizontal)) {
+                    Spacer(Modifier.width(240.dp))
+                    val hit =
+                        ConversationFindHighlight(
+                            target,
+                            reveal.takeIf { ready.value && !target.positioned },
+                        )
+                    Text("Launch", Modifier.width(120.dp).conversationFindHighlight(hit))
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertEquals(-1, offsetAtPositioning)
+            ready.value = true
+        }
+        compose.onNodeWithText("Launch").assertIsDisplayed().assertIsNotFocused()
+        compose.runOnIdle {
+            assertTrue(target.positioned)
+            assertEquals(0, offsetAtPositioning)
+            assertTrue(horizontal.value > 0)
+        }
+    }
+
+    @Test
+    fun keyboardFindFocusesOnlyTheMatchingNestedParagraph() = compose.withKeyboardInput {
+        val sibling = "Build passed"
+        val match = "Confirm the release owner."
+        val source = "1. Review the rollout\n   - $sibling\n   - $match\n2. Notify the team"
+        val start = source.indexOf(match)
+        val message =
+            HistoryMessage(
+                "reply",
+                null,
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
+            )
+        val target = message.workspaceSearchTarget(start until start + match.length, false)
+        compose.setContent {
+            MaterialTheme {
+                Reply(source, highlight = ConversationFindHighlight(target, reveal = {}))
+            }
+        }
+        val focused = hasTestTag("conversation_find_hit") and isFocused()
+        compose.waitUntilExactlyOneExists(focused, 5_000)
+        compose.onNode(focused).assertIsDisplayed().assertTextEquals(match)
+        compose.onNodeWithText(sibling).assertIsDisplayed()
+    }
+
+    @Test
+    fun conversationMarkdownUsesItsFormattedHeightOnTheFirstLayout() {
+        val source = "# Title\n${"\n".repeat(8)}**Subtitle**"
+        val replyHeights = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(160.dp).onSizeChanged { replyHeights += it.height }) {
+                    Reply(source)
+                }
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasText("Title"), 5_000)
+        compose.runOnIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wrappedConversationLinkShowsOnSurfaceInkOverTheReplyBackground() {
+        val onSurface = Color.Blue
+        val secondaryContainer = Color.Magenta
+        val text = buildAnnotatedString {
+            append("0123456789 ")
+            pushStringAnnotation(ConversationLinkAnnotation, "/chats/$CHAT_IN_PROJECT")
+            append("设计稿对话")
+            pop()
+            append(" · END")
+        }
+        compose.setContent {
+            MaterialTheme(
+                colorScheme =
+                    lightColorScheme(
+                        onSurface = onSurface,
+                        secondaryContainer = secondaryContainer,
+                    ),
+            ) {
+                ConversationLinkText(
+                    text,
+                    TextStyle(
+                        color = Color.Black,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                    ),
+                    "test-link",
+                    linkActions {},
+                    Modifier.width(154.dp)
+                        .background(Color.White)
+                        .testTag("conversation-link-text"),
+                )
+            }
+        }
+
+        val node = compose.onNodeWithTag("conversation-link-text")
+        val layout = node.textLayoutResult()
+        val rendered = layout.layoutInput.text
+        val link = rendered.getLinkAnnotations(0, rendered.length).single()
+        val icon = checkNotNull(layout.placeholderRects.single())
+        assertEquals(20f, icon.width, 0f)
+        assertEquals(16f, icon.height, 0f)
+        assertEquals(0, layout.getLineForOffset(link.start + 1))
+        assertEquals(1, layout.getLineForOffset(link.end - 1))
+
+        val pixels = node.captureToImage().toPixelMap()
+        fun containsColor(color: Color, xs: IntRange, ys: IntRange) = ys.any { y ->
+            xs.any { x -> pixels[x, y] == color }
+        }
+
+        val firstLine = layout.getLineTop(0).toInt() until layout.getLineBottom(0).toInt()
+        val secondLine = layout.getLineTop(1).toInt() until layout.getLineBottom(1).toInt()
+        assertTrue(
+            "Inline icon uses OnSurface",
+            containsColor(onSurface, icon.left.toInt() until icon.right.toInt(), firstLine),
+        )
+        assertEquals(
+            "Spacing after the icon shows the reply background",
+            Color.White,
+            pixels[icon.right.toInt() - 2, icon.center.y.toInt()],
+        )
+        assertTrue(
+            "First line of the label uses OnSurface",
+            containsColor(onSurface, icon.right.toInt() until pixels.width, firstLine),
+        )
+        assertTrue(
+            "Wrapped label uses OnSurface",
+            containsColor(onSurface, 0 until pixels.width, secondLine),
+        )
+        assertFalse(
+            "Resting link has no selected container fill",
+            containsColor(secondaryContainer, 0 until pixels.width, 0 until pixels.height),
+        )
+    }
+
     private fun setLightContent(content: @Composable () -> Unit) = compose.setContent {
         OkouTheme(dark = false) { content() }
     }
@@ -346,13 +522,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         )
     }
 
-    private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-        return layouts.single()
-    }
-
-    private fun SemanticsNodeInteraction.annotatedText() = layout().layoutInput.text
+    private fun SemanticsNodeInteraction.annotatedText() = textLayoutResult().layoutInput.text
 
     private fun SemanticsNodeInteraction.assertNoLinks() =
         annotatedText().let { assertTrue(it.getLinkAnnotations(0, it.length).isEmpty()) }
@@ -364,7 +534,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         }
 
     private fun SemanticsNodeInteraction.assertSwatches(count: Int) {
-        val layout = layout()
+        val layout = textLayoutResult()
         val swatches = layout.placeholderRects.filterNotNull()
         assertEquals(count, swatches.size)
         assertTrue(

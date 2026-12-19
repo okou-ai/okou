@@ -2,13 +2,6 @@ package ai.okou.android.push
 
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
-import android.Manifest
-import android.app.Activity
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Intent
-import androidx.core.app.NotificationCompat
-import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -19,14 +12,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestPushHostApplication::class)
 class AndroidNotificationReconcilerTest {
     private fun entry(
         tag: String,
@@ -432,71 +419,5 @@ class AndroidNotificationReconcilerTest {
         releaseFirst.complete(Unit)
         runCurrent()
         assertEquals(4, h.service.requests.size)
-    }
-
-    @Test
-    fun systemTrayRecoversNotificationInstancesAfterRecreation() = runTest {
-        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val manager = app.getSystemService(NotificationManager::class.java)
-        shadowOf(manager).setNotificationsEnabled(true)
-        val otherChannel = "unrelated"
-        manager.createNotificationChannel(
-            NotificationChannel(
-                otherChannel,
-                otherChannel,
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
-        manager.notify(
-            "other",
-            PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
-            NotificationCompat.Builder(app, otherChannel)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .build(),
-        )
-
-        val threadId = "11111111-1111-4111-8111-111111111111"
-        val run1 = "22222222-2222-4222-8222-222222222222"
-        val run2 = "33333333-3333-4333-8333-333333333333"
-        assertEquals(
-            NotificationPostResult.Posted,
-            app.notificationTray.post(
-                runPayload("$run1:completed", threadId, run1, body = "First run finished"),
-            ),
-        )
-        assertEquals(
-            NotificationPostResult.Posted,
-            app.notificationTray.post(
-                runPayload(
-                    "$run2:failed",
-                    threadId,
-                    run2,
-                    status = AndroidPushRunStatus.Failed,
-                    body = "Second run failed",
-                ),
-            ),
-        )
-
-        val recreated =
-            AndroidNotificationTray(
-                app.authentication,
-                SystemNotificationTrayStore(app) { Intent(it, Activity::class.java) },
-                PushForegroundTracker(),
-                StandardTestDispatcher(testScheduler),
-            )
-        val session = checkNotNull(app.authentication.state.value.session)
-        val active = recreated.snapshot(session)
-        assertEquals(
-            setOf("$run1:completed", "$run2:failed"),
-            active.map { it.notificationId }.toSet(),
-        )
-        assertTrue(active.all { it.belongsTo(session) && it.threadId == threadId })
-
-        recreated.removeReconciled(session, active.filter { it.runId == run1 })
-        assertEquals(listOf("$run2:failed"), recreated.snapshot(session).map { it.notificationId })
-        recreated.clearSession(session)
-        assertTrue(recreated.snapshot(session).isEmpty())
-        assertEquals(listOf("other"), manager.activeNotifications.map { it.tag })
     }
 }

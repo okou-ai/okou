@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -793,6 +795,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         )
 
         val failure = text("Couldn’t load")
+        val retry = text(compose.activity.getString(UiR.string.okou_retry))
         val partial = tag("chat_search_feedback")
         val all = typeTab("All")
         val query = tag("chat_search_query")
@@ -803,7 +806,12 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         compose.runOnIdle {
             chats = ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry)
         }
-        failure.assertIsDisplayed()
+        failure
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+        retry.assertDoesNotExist()
         desc("Loading chats…").assertDoesNotExist()
         partial.assertDoesNotExist()
 

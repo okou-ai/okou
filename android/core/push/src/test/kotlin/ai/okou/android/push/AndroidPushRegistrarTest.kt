@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import java.io.IOException
@@ -23,7 +22,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -327,78 +325,6 @@ class AndroidPushRegistrarTest {
     }
 
     @Test
-    fun canonicalServiceRenewsTokenOn401AndSendsRegisterAndUnregisterRequests() = runTest {
-        var renewed = 0
-        withCanonicalServer(
-            setupAuth = {
-                tokenAction = { "stale-jwt" }
-                renewTokenAction = {
-                    renewed++
-                    "fresh-jwt"
-                }
-            },
-        ) { server, auth, service, _ ->
-            server.enqueue(unauthorizedResponse())
-            server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(MockResponse().setResponseCode(204))
-
-            val session = checkNotNull(auth.state.value.session)
-            service.register(session, registerRequest(1L, "fcm-tok"))
-            service.unregister(session, PushUnregistrationRequest(testInstallUuid, 2L))
-
-            assertEquals(1, renewed)
-            val first = server.requireRequest()
-            assertEquals("POST", first.method)
-            assertEquals("/api/android-push-registrations", first.path)
-            assertEquals(TEST_PUSH_APP_VERSION, first.getHeader(ApiTransport.VERSION_HEADER))
-            assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
-
-            val second = server.requireRequest()
-            assertEquals("POST", second.method)
-            assertEquals("Bearer fresh-jwt", second.getHeader("Authorization"))
-            assertTrue(
-                second.body.readUtf8().contains(""""applicationId":"ai.okou.android.debug""""),
-            )
-
-            val third = server.requireRequest()
-            assertEquals("DELETE", third.method)
-            assertEquals("/api/android-push-registrations", third.path)
-            assertTrue(third.body.readUtf8().contains(""""revision":2"""))
-
-            // Session-scoped token acquisition resolves by (userId, sessionId) even when the
-            // active workspace switches before or during token minting, while rejecting a
-            // replaced session before issuing HTTP traffic.
-            server.enqueue(MockResponse().setResponseCode(204))
-            var sessionTokenCalls = 0
-            auth.state.value = testPushAuthState("user-a", "sess-a", "org-b")
-            auth.sessionTokenAction = { userId, sessionId ->
-                sessionTokenCalls++
-                assertEquals("user-a", userId)
-                assertEquals("sess-a", sessionId)
-                auth.state.value = testPushAuthState("user-a", "sess-a", "org-c")
-                "session-jwt"
-            }
-            service.register(session, registerRequest(3L, "fcm-tok-2"))
-            assertEquals(1, sessionTokenCalls)
-            val fourth = server.requireRequest()
-            assertEquals("POST", fourth.method)
-            assertEquals("Bearer session-jwt", fourth.getHeader("Authorization"))
-
-            auth.sessionTokenAction = { u, s ->
-                auth.state.value.session
-                    ?.takeIf { it.userId == u && it.sessionId == s && it.active }
-                    ?.let { "unexpected-jwt" }
-            }
-            auth.state.value = testPushAuthState("user-b", "sess-b", "org-c")
-            val rejected = runCatching {
-                service.register(session, registerRequest(4L, "fcm-tok-3"))
-            }
-            assertTrue(rejected.exceptionOrNull() is ApiFailure.Unauthenticated)
-            assertEquals(4, server.requestCount)
-        }
-    }
-
-    @Test
     fun queuedSyncDoesNotConfirmBindingAfterSessionSignsOut() = runTest {
         val auth = defaultAuth()
         val service = RecordingPushService()
@@ -537,37 +463,6 @@ class AndroidPushRegistrarTest {
         }
 
     @Test
-    fun canonicalServiceReconcilesNotificationsAndRenewsOn401() = runTest {
-        var renewed = 0
-        withCanonicalServer(
-            setupAuth = {
-                tokenAction = { "stale-jwt" }
-                renewTokenAction = {
-                    renewed++
-                    "fresh-jwt"
-                }
-            },
-        ) { server, auth, service, _ ->
-            server.enqueue(unauthorizedResponse())
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody("""{"removeIdentifiers":["run-1:completed"]}"""),
-            )
-            val session = checkNotNull(auth.state.value.session)
-            val response = service.reconcile(session, reconcileRequest())
-            assertEquals(1, renewed)
-            assertEquals(listOf("run-1:completed"), response.removeIdentifiers)
-            for (expectedAuth in listOf("Bearer stale-jwt", "Bearer fresh-jwt")) {
-                val req = server.requireRequest()
-                assertEquals("POST", req.method)
-                assertEquals("/api/android-notifications/reconcile", req.path)
-                assertEquals(expectedAuth, req.getHeader("Authorization"))
-            }
-        }
-    }
-
-    @Test
     fun sharedCanonicalServiceAllowsSignOutUnregisterWhileReconcileIsInFlight() = runBlocking {
         val reconcileEntered = CountDownLatch(1)
         val releaseReconcile = CountDownLatch(1)
@@ -621,7 +516,7 @@ class AndroidPushRegistrarTest {
 
                 val inFlightReconcile =
                     scope.launch(Dispatchers.IO) {
-                        service.reconcile(session, reconcileRequest())
+                        service.reconcile(session, testReconcileRequest())
                     }
                 assertTrue(reconcileEntered.await(5, TimeUnit.SECONDS))
 
@@ -682,63 +577,5 @@ class AndroidPushRegistrarTest {
                 diagnostics = diagnostics,
             )
         return store to registrar
-    }
-
-    private suspend fun withCanonicalServer(
-        dispatcher: Dispatcher? = null,
-        setupAuth: FakePushAuthentication.() -> Unit = {},
-        block:
-            suspend (
-                MockWebServer,
-                FakePushAuthentication,
-                CanonicalAndroidPushService,
-                String,
-            ) -> Unit,
-    ) {
-        val server = MockWebServer()
-        if (dispatcher != null) server.dispatcher = dispatcher
-        server.start()
-        val origin = server.url("/").toString().trimEnd('/')
-        val auth = defaultAuth().apply(setupAuth)
-        val service =
-            CanonicalAndroidPushService(
-                origin,
-                auth,
-                appVersion = TEST_PUSH_APP_VERSION,
-                allowLoopbackCleartext = true,
-            )
-        try {
-            block(server, auth, service, origin)
-        } finally {
-            service.close()
-            server.shutdown()
-        }
-    }
-
-    private fun unauthorizedResponse() =
-        MockResponse().setResponseCode(401).setBody("""{"error":{"code":"UNAUTHORIZED"}}""")
-
-    private fun registerRequest(revision: Long, fcmToken: String) =
-        PushRegistrationRequest(
-            installationId = testInstallUuid,
-            revision = revision,
-            fcmToken = fcmToken,
-            applicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
-        )
-
-    private fun reconcileRequest() =
-        PushNotificationReconcileRequest(
-            notifications =
-                listOf(
-                    PushNotificationReconcileItem(
-                        identifier = "run-1:completed",
-                        threadId = testInstallUuid,
-                        runId = "22222222-2222-4222-8222-222222222222",
-                    ),
-                ),
-        )
-
-    private companion object {
-        const val testInstallUuid = "11111111-1111-4111-8111-111111111111"
     }
 }

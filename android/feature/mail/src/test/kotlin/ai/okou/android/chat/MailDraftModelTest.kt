@@ -397,10 +397,12 @@ class MailDraftModelTest {
         var switchFailure: ApiFailure? = null
         var onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) }
         var readFailure: ApiFailure? = null
+        var onGet: (suspend (String) -> MailDraft)? = null
         var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
         var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
         var beforeSwitches: suspend () -> Unit = {}
+        var onSwitches: (suspend () -> Set<String>)? = null
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var onSendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = { ids ->
             MailDraftBatchSendResponse(
@@ -416,6 +418,8 @@ class MailDraftModelTest {
         var onDelete: (MailDraft) -> MailDraft = {
             it.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
         }
+        var onPart: (suspend (String, String, Long) -> ByteArray)? = null
+        var onDownloadPart: (suspend (String, String, File, Long) -> Unit)? = null
         private val owner =
             object : ViewModel() {
                     val mailDrafts =
@@ -424,7 +428,8 @@ class MailDraftModelTest {
                             WorkspaceFeatureSwitches({
                                     beforeSwitches()
                                     switchFailure?.let { throw it }
-                                    if (batchEnabled) setOf("mailBatchSend") else emptySet()
+                                    onSwitches?.invoke()
+                                        ?: if (batchEnabled) setOf("mailBatchSend") else emptySet()
                                 })
                                 .also { store.put("switches-$next", it) },
                             {
@@ -444,6 +449,7 @@ class MailDraftModelTest {
 
         override suspend fun get(id: String): MailDraft {
             reads += id
+            onGet?.let { return it(id) }
             val snapshot = drafts.getValue(id)
             beforeRead()
             readFailure?.let { throw it }
@@ -487,10 +493,12 @@ class MailDraftModelTest {
         }
 
         override suspend fun part(id: String, partId: String, maxBytes: Long) =
-            error("Unexpected part read")
+            onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
 
-        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
-            error("Unexpected part download")
+        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+            onDownloadPart?.invoke(id, partId, file, maxBytes)
+                ?: error("Unexpected part download")
+        }
 
         override fun close() = store.clear()
     }
@@ -1056,6 +1064,8 @@ internal class MailTestScope(
 
     fun advanceUntilIdle() = scope.advanceUntilIdle()
 
+    fun advanceTimeBy(delayTimeMillis: Long) = scope.testScheduler.advanceTimeBy(delayTimeMillis)
+
     suspend fun step(action: suspend () -> Unit) {
         action()
         scope.runCurrent()
@@ -1225,7 +1235,7 @@ internal fun httpFailure(
 
 private fun lostResponse() = ApiFailure.Network(IOException("Lost response"))
 
-private fun outlookDraft(subject: String = "Outlook") =
+internal fun outlookDraft(subject: String = "Outlook") =
     mailDraft(subject, MailDraftProvider.OUTLOOK)
 
 private fun MailDraft.bounced() = copy(bounces = listOf(mailBounce))
@@ -1251,6 +1261,28 @@ private fun MailDraftModelTest.Fixture.holdBatch(): CompletableDeferred<Unit> =
 private fun MailDraftModelTest.Fixture.holdRead(): CompletableDeferred<Unit> =
     CompletableDeferred<Unit>().also { gate -> beforeRead = { gate.await() } }
 
+internal fun MailDraftModelTest.Fixture.holdReadGate():
+    Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
+    val started = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    beforeRead = {
+        started.complete(Unit)
+        release.await()
+    }
+    return started to release
+}
+
+internal fun MailDraftModelTest.Fixture.holdBatchGate():
+    Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
+    val started = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    beforeBatch = {
+        started.complete(Unit)
+        release.await()
+    }
+    return started to release
+}
+
 private fun MailDraftModelTest.Fixture.failReadbackAfterDelete(id: String, failure: ApiFailure) {
     var shouldFail = false
     beforeDelete = { if (deletes.lastOrNull() == id) shouldFail = true }
@@ -1273,10 +1305,13 @@ internal suspend fun MailDraftModelTest.Fixture.emitDraftChange(id: String) =
 private suspend fun MailDraftModelTest.Fixture.emitRawChange(event: String) =
     changes.emit(checkNotNull(chatChanges(event)))
 
-private fun sendResult(id: String, outcome: Outcome, draft: MailDraft? = null) =
-    MailDraftBatchSendResult(mailDraftId = id, outcome = outcome, mailDraft = draft)
+internal fun sendResult(
+    id: String,
+    outcome: MailDraftBatchSendOutcome,
+    draft: MailDraft? = null,
+) = MailDraftBatchSendResult(mailDraftId = id, outcome = outcome, mailDraft = draft)
 
-private const val thirdMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23115"
+internal const val thirdMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23115"
 private const val fourthMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23116"
 private const val fifthMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23117"
 

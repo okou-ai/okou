@@ -519,4 +519,75 @@ class RealtimeRoutingTest {
         assertEquals(1, paths.count { it == "/api/chat-threads/$CHAT_IN_PROJECT" })
         assertEquals(CHAT_IN_PROJECT, model.history.uiState.value.thread?.id)
     }
+
+    @Test
+    fun heldHistoryAndFailedIndicatorsDoNotBlockListOrDropTrailingCanonicalChange() =
+        withReadyModel { api, model, realtime ->
+            model.updates.foreground(false)
+            runCurrent()
+            withGate { gate ->
+                api.beforeHistoryResponse = { request ->
+                    if (request.requestUrl?.pathSegments?.last() == "event-rows") gate.hold()
+                }
+                api.indicators = { httpStatusResponse(503) }
+                api.events = { request ->
+                    val fresh =
+                        (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) <
+                            30
+                    jsonResponse(
+                        """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
+                    )
+                }
+                model.updates.foreground(true)
+                model.uiState.first {
+                    it.threads.any { row -> row.title == "External title" } &&
+                        it.indicatorsRetryProgressVisible
+                }
+                assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+                api.events = { request ->
+                    val fresh =
+                        request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
+                            it < 41
+                        } != false
+                    jsonResponse(
+                        """{"events":[${if (fresh) chatEventWire(seq = 41, id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind = "renamed", title = "Trailing title") else ""}],"hasMore":false}""",
+                    )
+                }
+                val added = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+                api.historyRows = { request ->
+                    val fresh =
+                        request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
+                            it < 41
+                        } != false
+                    val input =
+                        historyEventWire(
+                            added,
+                            41,
+                            CHAT_PERSONAL,
+                            "input.prompt",
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"External input"}]}}""",
+                            run = null,
+                        )
+                    jsonResponse(
+                        """{"rows":[${if (fresh) input else ""}],"cursor":{"lastEventId":"$added","lastSeqId":41},"hasMore":false}""",
+                    )
+                }
+                repeat(50) { realtime.invalidate() }
+                model.uiState.first { it.threads.any { row -> row.title == "Trailing title" } }
+                assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+                gate.open()
+                val history =
+                    model.history.uiState.first {
+                        it.phase == HistoryPhase.Ready &&
+                            it.transcript?.messages?.any { row ->
+                                row.blocks.any { block -> block.text == "External input" }
+                            } == true
+                    }
+                assertEquals(1, history.transcript!!.messages.count { it.id == added })
+                assertTrue(model.uiState.value.indicatorsRetryProgressVisible)
+                api.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+                model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
+                assertFalse(model.uiState.value.indicatorsRetryProgressVisible)
+            }
+        }
 }

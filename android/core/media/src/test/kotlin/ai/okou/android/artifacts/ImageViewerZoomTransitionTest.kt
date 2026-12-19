@@ -23,6 +23,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
@@ -56,155 +57,128 @@ class ImageViewerZoomTransitionTest {
             .fetchSemanticsNode()
             .config[SemanticsActions.CustomActions]
 
-    @Test
-    fun zoomInActionSurvivesImmediateImageDimensionsUpgrade() {
-        val thumbnail = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
-        val original = Bitmap.createBitmap(360, 240, Bitmap.Config.ARGB_8888)
-        val originalBitmap = mutableStateOf<Bitmap?>(null)
+    private fun customAction(label: String) = customActions().single { it.label == label }
+
+    private fun hasCustomAction(label: String) = customActions().any { it.label == label }
+
+    private fun renderViewer(
+        thumbnail: Bitmap,
+        width: () -> Dp = { 240.dp },
+        height: Dp = 160.dp,
+        fallbackBitmap: () -> Bitmap? = { null },
+    ): ZoomState {
         lateinit var zoom: ZoomState
-        try {
-            thumbnail.eraseColor(Color.BLUE)
-            original.eraseColor(Color.RED)
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        Surface(Modifier.size(240.dp, 160.dp)) {
-                            zoom = rememberZoomState()
-                            ImageViewerPage(
-                                source =
-                                    MediaImageSource(
-                                        fallbackBitmap = originalBitmap.value,
-                                        thumbnail = thumbnail,
-                                    ),
-                                description = "Photo",
-                                zoom = zoom,
-                                viewer = remember { ArtifactImageViewerState() },
-                                modifier = Modifier,
-                                animationScale = 1f,
-                            )
-                        }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
+                    Surface(Modifier.size(width(), height)) {
+                        zoom = rememberZoomState()
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(
+                                    fallbackBitmap = fallbackBitmap(),
+                                    thumbnail = thumbnail,
+                                ),
+                            description = "Photo",
+                            zoom = zoom,
+                            viewer = remember { ArtifactImageViewerState() },
+                            modifier = Modifier,
+                            animationScale = 1f,
+                        )
                     }
                 }
             }
+        }
+        compose.waitForIdle()
+        return zoom
+    }
 
-            compose.waitForIdle()
-            val expectedRelativeScale = zoom.zoomable.mediumScale / zoom.zoomable.minScale
-            val zoomIn = customActions().single { it.label == "Zoom in" }
-            assertFalse(customActions().any { it.label == "Fit image" })
+    private inline fun withManualClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
-            compose.mainClock.autoAdvance = false
+    @Test
+    fun zoomInActionSurvivesImmediateImageDimensionsUpgrade() = withTestBitmaps {
+        val thumbnail = solid(120, 80, Color.BLUE)
+        val original = solid(360, 240, Color.RED)
+        val originalBitmap = mutableStateOf<Bitmap?>(null)
+        val zoom = renderViewer(thumbnail = thumbnail, fallbackBitmap = { originalBitmap.value })
+
+        val expectedRelativeScale = zoom.zoomable.mediumScale / zoom.zoomable.minScale
+        val zoomIn = customAction("Zoom in")
+        assertFalse(hasCustomAction("Fit image"))
+
+        withManualClock {
             compose.runOnIdle { assertTrue(zoomIn.action()) }
             assertFalse(zoom.zoomable.isZoomed)
 
             compose.runOnIdle { Snapshot.withMutableSnapshot { originalBitmap.value = original } }
             compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.autoAdvance = true
-            compose.waitForIdle()
-
-            assertTrue(zoom.zoomable.isZoomed)
-            assertEquals(
-                expectedRelativeScale,
-                zoom.zoomable.transform.scaleX / zoom.zoomable.minScale,
-                0.05f,
-            )
-            assertTrue(customActions().any { it.label == "Fit image" })
-        } finally {
-            compose.mainClock.autoAdvance = true
-            original.recycle()
-            thumbnail.recycle()
         }
+        compose.waitForIdle()
+
+        assertTrue(zoom.zoomable.isZoomed)
+        assertEquals(
+            expectedRelativeScale,
+            zoom.zoomable.transform.scaleX / zoom.zoomable.minScale,
+            0.05f,
+        )
+        assertTrue(hasCustomAction("Fit image"))
     }
 
     @Test
-    fun fitImageActionSurvivesImmediateViewportResize() {
-        val thumbnail = Bitmap.createBitmap(160, 80, Bitmap.Config.ARGB_8888)
+    fun fitImageActionSurvivesImmediateViewportResize() = withTestBitmaps {
+        val thumbnail = solid(160, 80, Color.BLUE)
         val viewportWidth = mutableStateOf(240.dp)
-        lateinit var zoom: ZoomState
-        try {
-            thumbnail.eraseColor(Color.BLUE)
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        Surface(Modifier.size(viewportWidth.value, 240.dp)) {
-                            zoom = rememberZoomState()
-                            ImageViewerPage(
-                                source = MediaImageSource(thumbnail = thumbnail),
-                                description = "Photo",
-                                zoom = zoom,
-                                viewer = remember { ArtifactImageViewerState() },
-                                modifier = Modifier,
-                                animationScale = 1f,
-                            )
-                        }
-                    }
-                }
-            }
+        val zoom =
+            renderViewer(
+                thumbnail = thumbnail,
+                width = { viewportWidth.value },
+                height = 240.dp,
+            )
 
-            compose.waitForIdle()
-            val zoomIn = customActions().single { it.label == "Zoom in" }
-            compose.runOnIdle { assertTrue(zoomIn.action()) }
-            compose.waitForIdle()
-            assertTrue(zoom.zoomable.isZoomed)
-            val fitImage = customActions().single { it.label == "Fit image" }
+        val zoomIn = customAction("Zoom in")
+        compose.runOnIdle { assertTrue(zoomIn.action()) }
+        compose.waitForIdle()
+        assertTrue(zoom.zoomable.isZoomed)
+        val fitImage = customAction("Fit image")
 
-            compose.mainClock.autoAdvance = false
+        withManualClock {
             compose.runOnIdle { assertTrue(fitImage.action()) }
             assertTrue(zoom.zoomable.isZoomed)
 
             compose.runOnIdle { Snapshot.withMutableSnapshot { viewportWidth.value = 320.dp } }
             compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.autoAdvance = true
-            compose.waitForIdle()
-
-            assertFalse(zoom.zoomable.isZoomed)
-            assertFalse(customActions().any { it.label == "Fit image" })
-            assertTrue(customActions().any { it.label == "Zoom in" })
-        } finally {
-            compose.mainClock.autoAdvance = true
-            thumbnail.recycle()
         }
+        compose.waitForIdle()
+
+        assertFalse(zoom.zoomable.isZoomed)
+        assertFalse(hasCustomAction("Fit image"))
+        assertTrue(hasCustomAction("Zoom in"))
     }
 
     @Test
-    fun keyPlusZoomsAndKeyZeroFitsReadyImage() {
-        val thumbnail = Bitmap.createBitmap(160, 80, Bitmap.Config.ARGB_8888)
-        lateinit var zoom: ZoomState
-        try {
-            thumbnail.eraseColor(Color.BLUE)
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        Surface(Modifier.size(240.dp, 160.dp)) {
-                            zoom = rememberZoomState()
-                            ImageViewerPage(
-                                source = MediaImageSource(thumbnail = thumbnail),
-                                description = "Photo",
-                                zoom = zoom,
-                                viewer = remember { ArtifactImageViewerState() },
-                                modifier = Modifier,
-                                animationScale = 1f,
-                            )
-                        }
-                    }
-                }
-            }
+    fun keyPlusZoomsAndKeyZeroFitsReadyImage() = withTestBitmaps {
+        val thumbnail = solid(160, 80, Color.BLUE)
+        val zoom = renderViewer(thumbnail = thumbnail)
 
-            compose.waitForIdle()
-            val image = compose.onNodeWithTag("artifact_image_transform")
-            image.assertIsFocused()
-            assertTrue(customActions().any { it.label == "Zoom in" })
+        val image = compose.onNodeWithTag("artifact_image_transform")
+        image.assertIsFocused()
+        assertTrue(hasCustomAction("Zoom in"))
 
-            image.performKeyInput { pressKey(Key.Plus) }
-            compose.waitForIdle()
-            assertTrue(zoom.zoomable.isZoomed)
-            assertTrue(customActions().any { it.label == "Fit image" })
+        image.performKeyInput { pressKey(Key.Plus) }
+        compose.waitForIdle()
+        assertTrue(zoom.zoomable.isZoomed)
+        assertTrue(hasCustomAction("Fit image"))
 
-            image.performKeyInput { pressKey(Key.Zero) }
-            compose.waitForIdle()
-            assertFalse(zoom.zoomable.isZoomed)
-            assertFalse(customActions().any { it.label == "Fit image" })
-        } finally {
-            thumbnail.recycle()
-        }
+        image.performKeyInput { pressKey(Key.Zero) }
+        compose.waitForIdle()
+        assertFalse(zoom.zoomable.isZoomed)
+        assertFalse(hasCustomAction("Fit image"))
     }
 }

@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.takeScreenshot
@@ -29,6 +31,8 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.io.File
+import java.nio.file.Files
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -516,6 +520,29 @@ internal class NativeCaseScope(
         return auth
     }
 
+    fun tempCacheDir(prefix: String): File {
+        val directory = Files.createTempDirectory(app.cacheDir.toPath(), prefix).toFile()
+        onCleanup { check(directory.deleteRecursively()) }
+        return directory
+    }
+
+    fun launchMain(awaitChatList: Boolean = true): ActivityScenario<MainActivity> {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        onCleanup { scenario.close() }
+        if (awaitChatList) device.awaitChatList(app)
+        return scenario
+    }
+
+    fun awaitIme(
+        scenario: ActivityScenario<MainActivity>,
+        visible: Boolean,
+        failureMessage: () -> String = { "Expected IME visible=$visible" },
+    ) {
+        if (!device.waitCondition { scenario.isImeVisible() == visible }) {
+            throw AssertionError(failureMessage())
+        }
+    }
+
     internal fun captureFailure(error: Throwable, screenshotName: String, hierarchyName: String?) {
         fun runDiagnostic(capture: () -> Unit) {
             try {
@@ -596,3 +623,13 @@ internal fun UiDevice.waitGone(
     selector: BySelector,
     timeoutMs: Long = NATIVE_WAIT_MS,
 ): Boolean = wait(Until.gone(selector), timeoutMs) == true
+
+internal fun ActivityScenario<MainActivity>.isImeVisible(): Boolean {
+    var visible = false
+    onActivity { activity ->
+        visible =
+            ViewCompat.getRootWindowInsets(activity.window.decorView)
+                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    }
+    return visible
+}

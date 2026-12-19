@@ -5,10 +5,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
-import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
@@ -16,15 +14,12 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchArtifactHit
-import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
-import ai.okou.android.chat.SearchRefresh
 import ai.okou.android.chat.SearchWorkflowHit
 import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.withKeyboardInput
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
@@ -36,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -55,7 +49,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -103,24 +96,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class SavedUiStateTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun workflowRouteRestoresItsAutomationTabAndResourcesReturnRow() {
-        val expected =
-            WorkflowsRoute(
-                mode = WorkflowsMode.Directory,
-                id = "release-workflow",
-                tab = WorkflowTab.Automations,
-                sourceReturnRow = "workflow:release-workflow",
-            )
-        assertEquals(
-            expected,
-            compose.restoreState(WorkflowsRoute(), "Open automation resources", themed = true) {
-                var route by rememberWorkflowsRoute()
-                route to { route = expected }
-            },
-        )
-    }
 
     @Test
     fun searchWaitsForTheImeToCommitTheNewKeyword() {
@@ -191,176 +166,8 @@ class SavedUiStateTest {
     }
 
     @Test
-    fun searchReportsReadFailuresAndShowsConfirmedEmptyResults() {
-        val search = ChatSearchState("Release", uptimeMillis = { 0L })
-        val savedChat = searchResult("release", "Release notes")
-        var chats by mutableStateOf(readyChats(listOf(savedChat)))
-        var remote by
-            mutableStateOf(
-                WorkspaceSearchResults(
-                    keyword = "Release",
-                    messages = SearchRead.Failed,
-                    artifacts = SearchRead.Ready(emptyList()),
-                ),
-            )
-        compose.setContent {
-            TestSearchScreen(state = chats, search = search, remote = remote, openArtifact = true)
-        }
-        compose.onNodeWithText("Release notes").assertIsDisplayed()
-        unavailableNotice.assertIsDisplayed()
-        val retry = compose.onNodeWithText(compose.activity.getString(UiR.string.okou_retry))
-        retry.assertDoesNotExist()
-        compose.onNodeWithTag("search_type_Messages").performClick()
-        val unavailable = compose.onNodeWithText("Couldn’t load")
-        unavailable
-            .assertIsDisplayed()
-            .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-            )
-        compose.onNodeWithText("No matching messages").assertDoesNotExist()
-        retry.assertDoesNotExist()
-
-        idle {
-            search.input.setTextAndPlaceCursorAtEnd("Deployment")
-            search.commitQuery("Deployment")
-            remote = WorkspaceSearchResults(keyword = "Deployment", messages = SearchRead.Retrying)
-        }
-        advanceFeedback()
-        compose
-            .onNodeWithContentDescription("Searching…")
-            .assertIsDisplayed()
-            .assert(!searchProgress)
-        unavailable.assertDoesNotExist()
-
-        idle { remote = remote.copy(messages = SearchRead.Ready(emptyList())) }
-        compose.onNodeWithText("No matching messages").assertIsDisplayed()
-        compose.onNodeWithText("Search all types").assertIsDisplayed()
-        unavailable.assertDoesNotExist()
-        compose.onNodeWithContentDescription("Searching…").assertDoesNotExist()
-
-        idle {
-            remote =
-                remote.copy(
-                    messages = SearchRead.Ready(emptyList(), refresh = SearchRefresh.Reading),
-                )
-        }
-        advanceFeedback()
-        compose.onNodeWithText("No matching messages").assertIsDisplayed()
-        compose.onNodeWithText("Search all types").assertIsDisplayed()
-        compose.onNode(searchProgress).assertIsDisplayed()
-
-        compose.onNodeWithText("Search all types").performClick()
-        compose.mainClock.advanceTimeBy(280)
-        compose.onNodeWithText("No matching results").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Searching…").assertIsDisplayed()
-        idle {
-            remote =
-                remote.copy(
-                    messages = SearchRead.Ready(emptyList()),
-                    artifacts = SearchRead.Ready(emptyList()),
-                )
-        }
-        compose.onNodeWithText("No matching results").assertIsDisplayed()
-
-        idle {
-            search.selectType(WorkspaceSearchType.Chats)
-            chats =
-                ChatListUiState(
-                    listPhase = ChatReadPhase.Failed,
-                    listReadFailure = ChatListReadFailure.Retrying,
-                )
-        }
-        advanceFeedback()
-        compose.onNodeWithContentDescription("Loading chats…").assertIsDisplayed()
-        compose.onNodeWithText("No matching chats").assertDoesNotExist()
-        retry.assertDoesNotExist()
-
-        idle {
-            search.input.setTextAndPlaceCursorAtEnd("Release")
-            search.commitQuery("Release")
-            chats =
-                chats.copy(
-                    confirmedAt = 1L,
-                    threadsByRecency = listOf(savedChat),
-                    listRetryProgressVisible = true,
-                )
-        }
-        compose.onNodeWithText("Release notes").assertIsDisplayed()
-        compose.onNode(searchProgress).assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(320)
-        compose.onNode(searchProgress).assertIsDisplayed()
-        compose.onNodeWithTag("chat_search_feedback").assertDoesNotExist()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h400dp")
-    fun searchOverlaysPartialFailureAndKeepsTheScrolledRowInPlace() {
-        val search = ChatSearchState("Release")
-        var chats by
-            mutableStateOf(List(3) { index -> searchResult("chat-$index", "Release chat $index") })
-        val workflows =
-            List(3) { index ->
-                SearchWorkflowHit(
-                    "workflow-$index",
-                    "team-release-$index",
-                    "Team release workflow $index",
-                    null,
-                    true,
-                )
-            }
-        var remote by
-            mutableStateOf(
-                WorkspaceSearchResults(keyword = "Release", messages = SearchRead.Loading),
-            )
-        compose.setContent {
-            TestSearchScreen(
-                state = readyChats(chats),
-                search = search,
-                remote = remote,
-                workflowResults = SearchRead.Ready(workflows),
-                onOpenWorkflow = {},
-            )
-        }
-        val progress = compose.onNode(searchProgress)
-        val notice = unavailableNotice
-        val first = compose.onNodeWithText("Release chat 0")
-        val scrolled = compose.onNodeWithText("Release chat 1")
-        val results = compose.onNodeWithTag("chat_search_results")
-        compose.mainClock.advanceTimeBy(260)
-        progress.assertIsDisplayed()
-        compose.onNode(hasContentDescription("Searching…") and !searchProgress).assertDoesNotExist()
-        first.assertIsDisplayed()
-        results.performScrollToIndex(2)
-        val top = scrolled.fetchSemanticsNode().boundsInRoot.top
-
-        idle { remote = remote.copy(messages = SearchRead.Retrying) }
-        progress.assertIsDisplayed()
-        idle { remote = remote.copy(messages = SearchRead.Failed) }
-        progress.assertDoesNotExist()
-        notice.assertIsDisplayed()
-        assertEquals(top, scrolled.fetchSemanticsNode().boundsInRoot.top)
-
-        results.performScrollToIndex(0)
-        notice.assertIsDisplayed()
-        idle { remote = remote.copy(messages = SearchRead.Loading) }
-        first.assertIsDisplayed()
-        idle { remote = remote.copy(messages = SearchRead.Failed) }
-        notice.assertIsDisplayed()
-        assertTrue(
-            notice.fetchSemanticsNode().boundsInRoot.top >=
-                first.fetchSemanticsNode().boundsInRoot.bottom,
-        )
-
-        idle { remote = remote.copy(messages = SearchRead.Ready(emptyList())) }
-        idle { search.position.requestScrollToItem(0, 8) }
-        val firstTop = first.fetchSemanticsNode().boundsInRoot.top
-        idle { chats = listOf(searchResult("new", "Release newest")) + chats }
-        assertEquals(firstTop, first.fetchSemanticsNode().boundsInRoot.top)
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w400dp-h300dp")
-    fun searchKeepsItsScrollOffsetWhenTheResultBelowAMovingHeadingDisappears() {
+    fun searchKeepsItsScrollOffsetAcrossMovingHeadingsAndPrepends() {
         val search = ChatSearchState("Release")
         val artifacts =
             List(4) { index ->
@@ -390,28 +197,14 @@ class SavedUiStateTest {
             chats = listOf(searchResult("chat", "Release chat"))
         }
 
-        compose.onNodeWithText("Release chat").assertIsDisplayed()
+        val first = compose.onNodeWithText("Release chat").assertIsDisplayed()
         idle {
             assertEquals(0, search.position.firstVisibleItemIndex)
             assertEquals(8, search.position.firstVisibleItemScrollOffset)
         }
-    }
-
-    @Test
-    fun allSearchShowsConnectorAndArtifactHitsWithoutSeparatePagingState() {
-        val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
-        val first = SearchArtifactHit("first", "Release brief", ArtifactKind.File)
-        val remote =
-            WorkspaceSearchResults(
-                "Release",
-                messages = SearchRead.Ready(emptyList()),
-                artifacts = SearchRead.Ready(listOf(first), "next"),
-            )
-        compose.setContent {
-            TestSearchScreen(search = search, remote = remote, openArtifact = true)
-        }
-        compose.onNodeWithText(first.title).assertIsDisplayed()
-        compose.onNodeWithText("View all").assertIsDisplayed()
+        val firstTop = first.fetchSemanticsNode().boundsInRoot.top
+        idle { chats = listOf(searchResult("new", "Release newest")) + chats }
+        assertEquals(firstTop, first.fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test
@@ -510,12 +303,7 @@ class SavedUiStateTest {
     }
 
     @Test
-    fun searchRestoresTheSameResultWhenCacheAddsAnEarlierMatch() {
-        checkSearchRestoration("Result", "Result 5")
-    }
-
-    @Test
-    fun searchRestoresTheSameOffsetWhenTheSavedResultDisappears() {
+    fun searchRestoresPositionAcrossPrependsAndDisappearingSavedResults() {
         checkSearchRestoration("Result", "Result 5", replacementTitle = "Result 6")
     }
 
@@ -620,15 +408,15 @@ class SavedUiStateTest {
         var source by mutableStateOf(ChatListSource.Network)
         var rows by
             mutableStateOf(List(40) { index -> searchResult(index.toString(), "$query $index") })
+        var dropTarget = false
         lateinit var currentSearch: ChatSearchState
         restoration.setContent {
             DisposableEffect(Unit) {
                 onDispose {
                     source = ChatListSource.Cache
                     rows =
-                        if (replacementTitle == null)
-                            listOf(rows.first().copy(id = "new", title = "$query newest")) + rows
-                        else rows.filterNot { it.title == targetTitle }
+                        if (dropTarget) rows.filterNot { it.title == targetTitle }
+                        else listOf(rows.first().copy(id = "new", title = "$query newest")) + rows
                 }
             }
             val search = rememberChatSearchHost().visit
@@ -644,17 +432,27 @@ class SavedUiStateTest {
         field.performTextInput(query)
         val target = compose.onNodeWithText(targetTitle)
         results.performScrollToIndex(6)
-        if (replacementTitle != null) {
-            idle { currentSearch.position.requestScrollToItem(6, 12) }
-            idle { assertEquals(12, currentSearch.position.firstVisibleItemScrollOffset) }
-        }
         val originalTop = target.fetchSemanticsNode().boundsInRoot.top
         restoration.emulateSavedInstanceStateRestore()
         if (queryIsSaved) {
             field.assert(hasText(query))
-            val restored = replacementTitle?.let { compose.onNodeWithText(it) } ?: target
-            assertEquals(originalTop, restored.fetchSemanticsNode().boundsInRoot.top)
+            assertEquals(originalTop, target.fetchSemanticsNode().boundsInRoot.top)
             if (replacementTitle != null) {
+                val restoredIndex = compose.runOnIdle {
+                    currentSearch.position.firstVisibleItemIndex
+                }
+                idle {
+                    dropTarget = true
+                    currentSearch.position.requestScrollToItem(restoredIndex, 12)
+                }
+                idle { assertEquals(12, currentSearch.position.firstVisibleItemScrollOffset) }
+                val offsetTop = target.fetchSemanticsNode().boundsInRoot.top
+                restoration.emulateSavedInstanceStateRestore()
+                field.assert(hasText(query))
+                assertEquals(
+                    offsetTop,
+                    compose.onNodeWithText(replacementTitle).fetchSemanticsNode().boundsInRoot.top,
+                )
                 idle { assertEquals(12, currentSearch.position.firstVisibleItemScrollOffset) }
             }
         } else {
@@ -700,11 +498,6 @@ class SavedUiStateTest {
     private fun focusSearchWithIme(ime: TestImeController) {
         compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
-    }
-
-    private fun advanceFeedback(millis: Long = 280) {
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(millis)
     }
 
     private fun searchResult(id: String, title: String): ConfirmedChat {
@@ -766,32 +559,6 @@ class SavedUiStateTest {
         assertEquals(
             TextRange(7),
             field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
-    }
-
-    @Test
-    fun workspaceNavigationRestoresThePendingMessageMatch() {
-        val expected =
-            WorkspaceNavigation(
-                target = WorkspaceTarget.Chat("chat"),
-                settings = SettingsDestination.ModelAccounts,
-                search = SearchRoute.ReturnOnBack,
-                artifacts =
-                    ArtifactsDestination(
-                        sourceId = "chat",
-                        searchResultId = "video-1",
-                        searchResultMode = ArtifactPreviewMode.Video,
-                    ),
-                searchMessageAnchor = SearchMessageAnchor(22, 0..3),
-                settingsReturnDirectly = true,
-                creditUsageFromBalance = true,
-            )
-        assertEquals(
-            expected,
-            compose.restoreState(WorkspaceNavigation(), "Open matching message") {
-                var navigation by rememberWorkspaceNavigation()
-                navigation to { navigation = expected }
-            },
         )
     }
 
@@ -1224,7 +991,6 @@ class HubArtifactNavigationTest {
 private fun <T> ComposeContentTestRule.restoreState(
     initial: T,
     actionLabel: String,
-    themed: Boolean = false,
     beforeRestore: () -> Unit = {},
     rememberState: @Composable () -> Pair<T, () -> Unit>,
 ): T {
@@ -1233,8 +999,7 @@ private fun <T> ComposeContentTestRule.restoreState(
     restoration.setContent {
         val (current, mutate) = rememberState()
         SideEffect { observed = current }
-        val button: @Composable () -> Unit = { Button(onClick = mutate) { Text(actionLabel) } }
-        if (themed) OkouTheme(false) { button() } else button()
+        Button(onClick = mutate) { Text(actionLabel) }
     }
     onNodeWithText(actionLabel).performClick()
     beforeRestore()
