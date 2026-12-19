@@ -5,6 +5,14 @@
   "compatibility_date": "2026-09-02",
   "compatibility_flags": ["nodejs_compat"],
   "no_bundle": true,
+  "find_additional_modules": true,
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": ["slack.js", "yjs.js", "archiver.js"],
+      "fallthrough": true,
+    },
+  ],
   "workers_dev": false,
   "preview_urls": false,
   "upload_source_maps": true,
