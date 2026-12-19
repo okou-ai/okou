@@ -967,7 +967,7 @@ describe("connector catalog preparation", () => {
         }),
       };
       const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
-      context.mocks.ably.batchPublish.mockClear();
+      const ablyBatches = captureAblyBatchPublications(context);
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -976,32 +976,30 @@ describe("connector catalog preparation", () => {
         outcome: "accepted",
         failureCode: null,
       });
-      expect(context.mocks.ably.batchPublish).toHaveBeenCalledTimes(1);
-      const [wakeupBatch] = context.mocks.ably.batchPublish.mock.calls[0] ?? [];
-      expect(wakeupBatch?.channels).toStrictEqual([
-        `runner-group:${runnerGroup}`,
+      expect(ablyBatches).toStrictEqual([
+        {
+          channels: [`runner-group:${runnerGroup}`],
+          messages: expect.arrayContaining([
+            {
+              name: "connector-runtime-sync",
+              encoding: "json",
+              data: {
+                runId: thirdExecution.runId,
+                target: { kind: "builtin", connectorSlug: "figma" },
+              },
+            },
+            {
+              name: "connector-runtime-sync",
+              encoding: "json",
+              data: {
+                runId: thirdExecution.runId,
+                target: { kind: "builtin", connectorSlug: "runtime" },
+              },
+            },
+          ]),
+        },
       ]);
-      expect(wakeupBatch?.messages).toHaveLength(2);
-      expect(wakeupBatch?.messages).toStrictEqual(
-        expect.arrayContaining([
-          {
-            name: "connector-runtime-sync",
-            data: JSON.stringify({
-              runId: thirdExecution.runId,
-              target: { kind: "builtin", connectorSlug: "figma" },
-            }),
-            encoding: "json",
-          },
-          {
-            name: "connector-runtime-sync",
-            data: JSON.stringify({
-              runId: thirdExecution.runId,
-              target: { kind: "builtin", connectorSlug: "runtime" },
-            }),
-            encoding: "json",
-          },
-        ]),
-      );
+      expect(ablyBatches[0]?.messages).toHaveLength(2);
       await completeRun(thirdExecution);
       expect(catalogStorage.snapshotUploads).toStrictEqual([
         {
@@ -1170,13 +1168,13 @@ describe("connector catalog preparation", () => {
         context,
         routes: cronConnectorCatalogRoutes,
       })(cronConnectorCatalogContract);
-      context.mocks.ably.batchPublish.mockClear();
+      const ablyBatches = captureAblyBatchPublications(context);
       const initialSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
       );
       expect(initialSync.body.outcome).toBe("accepted");
-      expect(context.mocks.ably.batchPublish).not.toHaveBeenCalled();
+      expect(ablyBatches).toStrictEqual([]);
       await flushWaitUntilForTest();
       expect(catalogStorage.snapshotUploads).toStrictEqual([
         {
