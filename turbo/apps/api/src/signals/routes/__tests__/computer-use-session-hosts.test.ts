@@ -49,8 +49,8 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.36.3";
-const supportedDesktopVersion = "1.36.4";
+const previousDesktopVersion = "1.36.4";
+const supportedDesktopVersion = "1.36.5";
 const previousNodeVersion = "1.32.2";
 const supportedNodeVersion = "1.33.0";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -1963,6 +1963,7 @@ describe("Native Computer Use session authentication", () => {
     const ticket = (auth: { authorization: string } = headers) => {
       return node.connectV3({
         headers: auth,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:fs"] },
       });
     };
@@ -2048,6 +2049,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(
       node.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:exec"] },
       }),
       [403],
@@ -2057,6 +2059,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(
       node.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:resources"] },
       }),
       [200],
@@ -2155,6 +2158,7 @@ describe("Native Computer Use session authentication", () => {
     const snapshot = await accept(
       node.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:resources"] },
       }),
       [200],

@@ -21,7 +21,7 @@ const WELCOME = {
   nodeId: NODE_ID,
   kind: "desktop",
   nodeVersion: "1.8.0",
-  services: ["svc:meta", "svc:fs", "svc:exec"],
+  services: ["svc:control"],
   limits: {
     maxStreams: 128,
   },
@@ -201,7 +201,7 @@ describe("node tunnel session", () => {
         });
       }),
     );
-    await expect(session.openStream("bad")).rejects.toMatchObject({
+    await expect(session.openStream("svc:fs")).rejects.toMatchObject({
       code: "refused",
     });
   });
@@ -275,9 +275,12 @@ describe("node tunnel session", () => {
   );
 
   it("labels OPEN with the stream's reason and thread for the activity log", async () => {
-    const link = fakeNode((stream) => {
-      return stream.accept();
-    });
+    const link = fakeNode(
+      (stream) => {
+        return stream.accept();
+      },
+      { ...WELCOME, services: ["svc:network"] },
+    );
     const session = await start(link);
     await session.openStream("tcp://127.0.0.1:3000", {
       reason: "dev server",
@@ -288,12 +291,14 @@ describe("node tunnel session", () => {
     const opens = link.opens;
     expect(opens).toStrictEqual([
       {
-        target: "tcp://127.0.0.1:3000",
+        target: "svc:network",
+        operation: "tcp",
+        address: "127.0.0.1:3000",
         reason: "dev server",
         threadId: "thread-1",
         threadTitle: "检查日志",
       },
-      { target: "tcp://127.0.0.1:3000" },
+      { target: "svc:network", operation: "tcp", address: "127.0.0.1:3000" },
     ]);
   });
 
@@ -474,7 +479,7 @@ describe("node tunnel session", () => {
     const session = await start(link);
     const controller = new AbortController();
     const pending = [
-      session.openStream("tcp://127.0.0.1:5432", { signal: controller.signal }),
+      session.openStream("svc:meta", { signal: controller.signal }),
       nodeTunnelFetch(session, "svc:fs", {
         method: "GET",
         path: "/v1/fs/list?path=%2Ftmp",
@@ -534,9 +539,9 @@ describe("node tunnel session", () => {
 
   it("fails pending reads, commands, writes and opens on disconnect", async () => {
     const link = fakeNode(async (stream, header) => {
-      if (header.target === "svc:fs") return;
+      if (header.operation === "fs") return;
       await stream.accept();
-      if (header.target === "svc:exec") {
+      if (header.operation === "exec") {
         await stream.body().readable.getReader().read();
         stream.send(
           encoder.encode(
@@ -546,13 +551,13 @@ describe("node tunnel session", () => {
       }
     });
     const session = await start(link);
-    const idle = await session.openStream("tcp://127.0.0.1:5432");
+    const idle = await session.openStream("svc:meta");
     const read = idle.readable.getReader().read();
     const command = await openNodeExec(session, {
       ticket: "ticket",
       argv: ["sleep", "60"],
     });
-    const busy = await session.openStream("tcp://127.0.0.1:5432");
+    const busy = await session.openStream("svc:meta");
     const write = busy.writable.getWriter().write(new Uint8Array(1024 * 1024));
     const opening = session.openStream("svc:fs");
     await expect

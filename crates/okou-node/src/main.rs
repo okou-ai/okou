@@ -39,6 +39,8 @@ enum Command {
     #[command(hide = true)]
     Worker,
     #[command(hide = true)]
+    ProbeUpdate,
+    #[command(hide = true)]
     ApplyUpdate { generation: u64 },
     /// Install the latest verified release
     Update {
@@ -195,6 +197,11 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             .map_err(|e| e.to_string()),
         #[cfg(all(target_os = "macos", bundled_node_app))]
         Command::PrepareApp => mac_bundle::prepare().map(|_| ()).map_err(|e| e.to_string()),
+        // Run through runtime initialization before the updater promotes this binary.
+        Command::ProbeUpdate => {
+            println!("{NODE_VERSION}");
+            Ok(())
+        }
         Command::Worker => okou_node::node::worker::run()
             .await
             .map_err(|e| e.to_string()),
@@ -324,8 +331,6 @@ async fn run_login(
                 // this host and mint a per-host credential; never write OAuth tokens to disk.
                 let enroll_body = HostRegisterBody {
                     installation_id: cfg.installation_id.clone(),
-                    liveness_mode: "presence",
-                    presence_only: true,
                     host_name: cfg.resolved_host_name(None),
                     app_version: NODE_VERSION.to_string(),
                     os_version: os_version_string(),

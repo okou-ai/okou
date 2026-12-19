@@ -192,8 +192,6 @@ pub async fn run_node_service(
             published_transport.clone_from(&iroh_transport);
             HostRegisterBody {
                 installation_id: options.installation_id.clone(),
-                liveness_mode: "presence",
-                presence_only: true,
                 host_name: options.host_name.clone(),
                 app_version: NODE_VERSION.to_string(),
                 os_version: os_version.clone(),

@@ -134,14 +134,13 @@ const authorizeSandbox$ = command(
       },
       issuedAt,
     );
-    const authorization = { ...ticket, nodeId, localPort: null };
     if (!relay) {
       return irohRelayUnavailable;
     }
     return {
       status: 200 as const,
       body: {
-        authorization,
+        authorization: { ...ticket, nodeId },
         v3: {
           target: {
             nodeId,

@@ -63,7 +63,8 @@ pub fn validate_hello(
 pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     match link {
         LinkKind::Sandbox(publication) => {
-            claims.endpoint_id.is_some()
+            claims.service.is_none()
+                && claims.endpoint_id.is_some()
                 && claims.sub == publication.subject()
                 && publication.endpoint_id() == claims.endpoint_id.as_deref()
                 && matches!(
@@ -72,7 +73,7 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
                 )
         }
         LinkKind::Iroh { endpoint_id, .. } => {
-            claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
+            claims.service.is_some() && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
     }
 }
@@ -171,20 +172,6 @@ impl SessionPolicy {
         self.access_deadline
     }
 
-    /// Computes the `services` list advertised in `Control::Welcome`.
-    pub fn advertised_services(&self, catalog: &[&'static str]) -> Vec<String> {
-        if matches!(self.link, LinkKind::Sandbox(_)) {
-            self.claims.scope.clone()
-        } else {
-            catalog
-                .iter()
-                .copied()
-                .filter(|service| self.claims.allows(service))
-                .map(str::to_string)
-                .collect()
-        }
-    }
-
     /// Validates and applies a verified re-authentication ticket.
     ///
     /// On error, the active ticket claims remain unchanged so the session stays usable
@@ -192,8 +179,7 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
-            || ((next.service.is_some() || self.claims.access_version.is_some())
-                && next.scope != self.claims.scope)
+            || next.scope != self.claims.scope
             || !self.claims.same_grant(&next)
         {
             return Err(PolicyError::new(
@@ -270,7 +256,7 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
-            service: None,
+            service: Some(Service::Control),
             owner,
             sub: sub.into(),
             scope: scope.iter().map(|s| (*s).into()).collect(),
@@ -284,8 +270,7 @@ mod tests {
 
     #[test]
     fn interactive_streams_require_browser_control() {
-        let mut owner = claims(true, SUB, &[SCOPE_SCREEN, SCOPE_TERMINAL, SCOPE_FS]);
-        owner.service = Some(Service::Control);
+        let owner = claims(true, SUB, &[SCOPE_SCREEN, SCOPE_TERMINAL, SCOPE_FS]);
         let web = client("web");
         for target in [
             Target::Service(SCOPE_SCREEN),

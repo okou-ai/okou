@@ -80,10 +80,10 @@ on the pairing request.
 ## Computer service sessions
 
 Use `POST /api/node-tunnel/v3/connect` to obtain the signed ticket, endpoint
-ID and routes. For grouped sessions the caller requests `service=control` or
+ID and routes. The caller must request `service=control` or
 `service=network`. The API checks grants and signs one service in `scope`
 with an explicit `operations` allowlist. The welcome advertises that service.
-Target-specific V3 tickets carry the allowed targets directly.
+Sandbox tickets carry the exact allowed target directly.
 
 | Service       | Operations                                                        | Example stream header                                                   |
 | ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -144,7 +144,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "nodeId": "<host id>",
   "kind": "desktop",
   "nodeVersion": "1.8.0",
-  "services": ["svc:meta", "svc:fs", "svc:exec", "tcp"],
+  "services": ["svc:control"],
   "limits": {
     "maxStreams": 128
   },
@@ -153,8 +153,9 @@ opening target streams. On failure the node sends `error` and closes the link.
 }
 ```
 
-`kind` is `desktop`, `standalone` or `sandbox`. `services` lists the targets the session’s
-ticket allows and the node offers.
+`kind` is `desktop`, `standalone` or `sandbox`. The `services` array contains
+one entry. A device advertises `svc:control` or `svc:network`. A Sandbox
+advertises its authorized target.
 
 ```json
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
@@ -167,7 +168,7 @@ Handshake error codes: `unsupported_version`, `ticket_invalid`,
 
 Before `ticketExp`, the client may send
 `{"type":"reauth","ticket":"<new ticket>"}`. The new ticket must have the same
-`aud` and `sub`. For a temporary grant the signed subject includes the absolute
+`aud`, `sub`, service and operations. For a temporary grant the signed subject includes the absolute
 access deadline, since the session keeps its initial deadline on renewal.
 The node answers `{"type":"reauthOk","ticketExp":n}` or an
 `error` (the session stays usable until the old ticket expires). After
@@ -214,13 +215,13 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `sub`        | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
 | `owner`      | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp` | Optional absolute grant deadline in Unix seconds                          |
-| `scope`      | Granted device services or the built-in context stream                    |
+| `scope`      | One device service or one exact Sandbox target                             |
 | `iat`        | Issued-at, Unix seconds                                                   |
 | `exp`        | Expiry, Unix seconds; the API issues 5-minute tickets                     |
 | `jti`        | Unique ticket ID                                                          |
 | `eid` | Authenticated endpoint ID |
 | `access_version` | Registration generation and applicable access counters for a device |
-| `operations` | Explicit allowlist for a grouped service |
+| `operations` | Required operation allowlist for a device service |
 
 - The signing key is derived by the API with HKDF-SHA256 from
   `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.
@@ -240,15 +241,15 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 
 ## Device targets and operation payloads
 
-| Target                | Scope           | Who                                      |
-| --------------------- | --------------- | ---------------------------------------- |
-| `svc:resources`       | `svc:resources` | web, cli                                 |
-| `svc:meta`            | `svc:meta`      | web, cli                                 |
-| `svc:fs`              | `svc:fs`        | web, cli                                 |
-| `svc:terminal`        | `svc:terminal`  | paired web member or exec-authorized run |
-| `svc:screen`          | `svc:screen`    | paired interactive browser session       |
-| `svc:exec`            | `svc:exec`      | cli                                      |
-| `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`)                 |
+| Target                | Service       | Operation   | Who                  |
+| --------------------- | ------------- | ----------- | -------------------- |
+| `svc:resources`       | `svc:control` | `resources` | web, cli             |
+| `svc:meta`            | `svc:control` | `meta`      | web, cli             |
+| `svc:fs`              | `svc:control` | `fs`        | web, cli             |
+| `svc:terminal`        | `svc:control` | `terminal`  | paired web session   |
+| `svc:screen`          | `svc:control` | `desktop`   | paired web session   |
+| `svc:exec`            | `svc:control` | `exec`      | cli                  |
+| `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli                  |
 
 The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
@@ -258,11 +259,10 @@ applies to existing grants once the device upgrades. The CLI listens only on
 asks the device to resolve `printer.local` and connect to port 80. The target
 uses an IPv4 address, a DNS name or a bracketed IPv6 address and a decimal
 port from 1 to 65535. Omitting the host keeps the original `127.0.0.1` target.
-Older devices reject other targets when the stream opens. Sandbox publications
-remain restricted to their registered targets.
+Sandbox publications remain restricted to their registered targets.
 
 Each target stream begins with a request such as
-`{"target":"svc:fs","reason":"Browse files"}`. Optional labels include
+`{"target":"svc:control","operation":"fs","reason":"Browse files"}`. Optional labels include
 `reason`, `threadId` and `threadTitle`. The node answers with
 `{"type":"opened"}` or `{"type":"error","code":"refused","message":"..."}`.
 After acceptance both sides send raw bytes. A QUIC FIN closes one direction.

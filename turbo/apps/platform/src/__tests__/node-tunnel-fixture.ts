@@ -124,7 +124,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             ticket,
             ticketExp,
             nodeId: options.nodeId,
-            localPort: null,
           },
           v3: { target },
         });

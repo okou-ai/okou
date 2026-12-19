@@ -36,6 +36,16 @@ import {
   teamPrice,
 } from "./helpers/stripe-invoice-grants";
 
+function serviceCapabilities(...extra: string[]) {
+  return [
+    NODE_TUNNEL_V3_CAPABILITY,
+    "node.v3.presence.v1",
+    "node.service.v1",
+    "node.resources.v1",
+    ...extra,
+  ];
+}
+
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const app = setupApp({
@@ -66,19 +76,11 @@ describe("node tunnel routes", () => {
     const teammate = { ...member(), orgId: owner.orgId };
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
-      supportedCapabilities: [
-        "node.tunnel.v3",
-        "node.v3.presence.v1",
-        "node.service.v1",
-      ],
+      supportedCapabilities: serviceCapabilities(),
     });
     const teammateHost = await desktops.startComputerUseHost(teammate, {
       hostName: "Teammate Mac",
-      supportedCapabilities: [
-        "node.tunnel.v3",
-        "node.v3.presence.v1",
-        "node.service.v1",
-      ],
+      supportedCapabilities: serviceCapabilities(),
     });
     const requestAccess = async <Status extends 200 | 404 | 409>(
       connectionId: string,
@@ -88,6 +90,7 @@ describe("node tunnel routes", () => {
       const ticket = await accept(
         nodeTunnelApi.connectV3({
           headers,
+          query: { service: "control" },
           body: { connectionId, services: ["svc:fs"] },
         }),
         [status],
@@ -112,13 +115,7 @@ describe("node tunnel routes", () => {
     const { hostId: deviceId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
-      supportedCapabilities: [
-        "node.tunnel.v3",
-        "node.v3.presence.v1",
-        "node.service.v1",
-        "node.screen.v2",
-        "node.resources.v1",
-      ],
+      supportedCapabilities: serviceCapabilities("node.screen.v2"),
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId };
@@ -184,12 +181,7 @@ describe("node tunnel routes", () => {
     ).startComputerUseHost(owner, {
       installationId,
       irohTransport: makeIrohTransport(installationId).transport,
-      supportedCapabilities: [
-        "node.tunnel.v3",
-        "node.v3.presence.v1",
-        "node.service.v1",
-        "node.screen.v2",
-      ],
+      supportedCapabilities: serviceCapabilities("node.screen.v2"),
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };
@@ -223,6 +215,7 @@ describe("node tunnel routes", () => {
     const fileTicket = () => {
       return nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:meta", "svc:fs"] },
       });
     };
@@ -256,7 +249,8 @@ describe("node tunnel routes", () => {
     };
     expect(subject(renewed.body.ticket)).toBe(subject(file.body.ticket));
     expect(decodeSegment(file.body.ticket.split(".")[1])).toMatchObject({
-      scope: ["svc:meta", "svc:fs"],
+      scope: ["svc:control"],
+      operations: ["meta", "fs", "terminal", "desktop"],
     });
     await accept(
       remoteDevicesApi.setServiceAccess({
@@ -351,12 +345,7 @@ describe("node tunnel routes", () => {
       const identity = makeIrohTransport(installationId);
       const { hostId } = await hosts.startComputerUseHost(user, {
         installationId,
-        supportedCapabilities: [
-          NODE_TUNNEL_V3_CAPABILITY,
-          "node.service.v1",
-          "node.resources.v1",
-          "node.v3.presence.v1",
-        ],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: identity.transport,
       });
       const challenge = randomUUID();
@@ -407,13 +396,7 @@ describe("node tunnel routes", () => {
     const installationId = randomUUID();
     const { connection, v3Channel } = await hosts.startComputerUseHost(owner, {
       installationId,
-      supportedCapabilities: [
-        NODE_TUNNEL_V3_CAPABILITY,
-        "node.service.v1",
-        "node.resources.v1",
-        "node.terminal.v1",
-        "node.v3.presence.v1",
-      ],
+      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
       irohTransport: makeIrohTransport(installationId).transport,
     });
     const connectionId = connection.hostId;
@@ -436,6 +419,7 @@ describe("node tunnel routes", () => {
     await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:meta", "svc:fs"] },
       }),
       [200],
@@ -506,11 +490,7 @@ describe("node tunnel routes", () => {
     const v3Host = await computerUse.startComputerUseHost(owner, {
       installationId: v3Install,
       hostName: "Okou V3 Mac",
-      supportedCapabilities: [
-        "node.v3.presence.v1",
-        NODE_TUNNEL_V3_CAPABILITY,
-        "node.resources.v1",
-      ],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: v3Identity.transport,
     });
 
@@ -522,6 +502,7 @@ describe("node tunnel routes", () => {
     await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId: v3Host.hostId, services: ["svc:exec"] },
       }),
       [403],
@@ -530,6 +511,7 @@ describe("node tunnel routes", () => {
     const connected = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: v3Host.hostId,
           services: ["svc:meta", "svc:fs"],
@@ -567,7 +549,8 @@ describe("node tunnel routes", () => {
         network: 0,
       },
       eid: v3Identity.endpointId,
-      scope: ["svc:meta", "svc:fs"],
+      scope: ["svc:control"],
+      operations: ["meta", "fs", "terminal", "desktop"],
     });
 
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
@@ -587,7 +570,7 @@ describe("node tunnel routes", () => {
     // and primes the authenticated Clerk host session for the raw schema checks below.
     const evilRelay = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...base.transport,
         relayUrls: ["https://evil.example.com"],
@@ -600,10 +583,7 @@ describe("node tunnel routes", () => {
       owner,
       {
         installationId: installId,
-        supportedCapabilities: [
-          "node.v3.presence.v1",
-          NODE_TUNNEL_V3_CAPABILITY,
-        ],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: {
           ...base.transport,
           relayUrls: ["https://unlisted.okou.ai"],
@@ -637,10 +617,7 @@ describe("node tunnel routes", () => {
           hostName: "Bad Relay Host",
           appVersion: "1.27.0",
           osVersion: "macOS 15",
-          supportedCapabilities: [
-            "node.v3.presence.v1",
-            NODE_TUNNEL_V3_CAPABILITY,
-          ],
+          supportedCapabilities: serviceCapabilities(),
           permissions: { accessibility: true, screenRecording: true },
           irohTransport: {
             ...base.transport,
@@ -667,10 +644,7 @@ describe("node tunnel routes", () => {
       owner,
       {
         installationId: installId,
-        supportedCapabilities: [
-          "node.v3.presence.v1",
-          NODE_TUNNEL_V3_CAPABILITY,
-        ],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: badProof.transport,
       },
     );
@@ -680,7 +654,7 @@ describe("node tunnel routes", () => {
     const good = makeIrohTransport(installId);
     const staleRes = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...good.transport,
         proofTimestamp: good.transport.proofTimestamp - 600,
@@ -702,7 +676,7 @@ describe("node tunnel routes", () => {
     // return 503 IROH_TRANSPORT_UNAVAILABLE.
     const brokenV3Host = await computerUse.startComputerUseHost(brokenOwner, {
       hostName: "Broken V3 Host",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
     });
     expect(brokenV3Host.irohRelays).toStrictEqual([
       "https://wnam.relay.okou.site",
@@ -727,6 +701,7 @@ describe("node tunnel routes", () => {
     const unavailable = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: brokenV3Host.hostId,
           services: ["svc:meta", "svc:fs"],
@@ -743,7 +718,7 @@ describe("node tunnel routes", () => {
     const healthyV3Host = await computerUse.startComputerUseHost(healthyOwner, {
       installationId: installId,
       hostName: "Okou Relay V3 Mac",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...healthyIdentity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
@@ -772,10 +747,7 @@ describe("node tunnel routes", () => {
         {
           installationId: installId,
           hostName: "Okou Relay V3 Mac",
-          supportedCapabilities: [
-            "node.v3.presence.v1",
-            NODE_TUNNEL_V3_CAPABILITY,
-          ],
+          supportedCapabilities: serviceCapabilities(),
         },
       );
       expect(state.ok).toBeTruthy();
@@ -801,6 +773,7 @@ describe("node tunnel routes", () => {
       const connected = await accept(
         nodeTunnelApi.connectV3({
           headers,
+          query: { service: "control" },
           body: {
             connectionId: healthyV3Host.hostId,
             services: ["svc:meta", "svc:fs"],
@@ -836,7 +809,7 @@ describe("node tunnel routes", () => {
     const host = await computerUse.startComputerUseHost(owner, {
       installationId: installId,
       hostName: "Fail-Closed V3 Mac",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...identity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
@@ -858,10 +831,7 @@ describe("node tunnel routes", () => {
       await computerUse.syncComputerUseHostState(host.connection, {
         installationId: installId,
         hostName: "Fail-Closed V3 Mac",
-        supportedCapabilities: [
-          "node.v3.presence.v1",
-          NODE_TUNNEL_V3_CAPABILITY,
-        ],
+        supportedCapabilities: serviceCapabilities(),
       });
       context.mocks.ably.presenceGet.mockResolvedValue({
         items: [{ clientId: owner.userId }],
@@ -870,6 +840,7 @@ describe("node tunnel routes", () => {
       const expired = await accept(
         nodeTunnelApi.connectV3({
           headers,
+          query: { service: "control" },
           body: { connectionId: host.hostId, services: ["svc:meta"] },
         }),
         [503],
@@ -888,6 +859,7 @@ describe("node tunnel routes", () => {
     const downConnect = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: host.hostId,
           services: ["svc:meta"],
@@ -909,6 +881,7 @@ describe("node tunnel routes", () => {
     const missingKeyConnect = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: host.hostId,
           services: ["svc:meta"],
@@ -944,10 +917,7 @@ describe("node tunnel routes", () => {
       {
         installationId: unentitledInstall,
         hostName: "Unentitled CN Mac",
-        supportedCapabilities: [
-          "node.v3.presence.v1",
-          NODE_TUNNEL_V3_CAPABILITY,
-        ],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: {
           ...unentitledIdentity.transport,
           relayUrls: [AP_CN2_URL, "https://apac.relay.okou.site"],
@@ -975,6 +945,7 @@ describe("node tunnel routes", () => {
     const unentitledConnect = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
         body: {
           connectionId: unentitledHost.hostId,
@@ -1022,7 +993,7 @@ describe("node tunnel routes", () => {
     const overseasHost = await computerUse.startComputerUseHost(entitledOwner, {
       installationId: overseasInstall,
       hostName: "Entitled US Mac",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...overseasIdentity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
@@ -1045,7 +1016,7 @@ describe("node tunnel routes", () => {
     const cnHost = await computerUse.startComputerUseHost(entitledOwner, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...cnIdentity.transport,
         relayUrls: [AP_CN2_URL, US_CN2_URL, "https://apac.relay.okou.site"],
@@ -1080,6 +1051,7 @@ describe("node tunnel routes", () => {
       const connected = await accept(
         nodeTunnelApi.connectV3({
           headers,
+          query: { service: "control" },
           extraHeaders: { "cf-ipcountry": country },
           body: {
             connectionId: cnHost.hostId,
@@ -1104,6 +1076,7 @@ describe("node tunnel routes", () => {
     const standardHome = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: overseasHost.hostId,
           services: ["svc:meta"],
@@ -1129,7 +1102,7 @@ describe("node tunnel routes", () => {
     await computerUse.syncComputerUseHostState(cnHost.connection, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...cnIdentity.transport,
         relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
@@ -1146,6 +1119,7 @@ describe("node tunnel routes", () => {
     const duringSwitch = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
         body: { connectionId: cnHost.hostId, services: ["svc:meta"] },
       }),
@@ -1172,10 +1146,7 @@ describe("node tunnel routes", () => {
       {
         installationId: cnInstall,
         hostName: "Entitled CN DGX",
-        supportedCapabilities: [
-          "node.v3.presence.v1",
-          NODE_TUNNEL_V3_CAPABILITY,
-        ],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: {
           ...cnIdentityUsHome.transport,
           relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
@@ -1201,6 +1172,7 @@ describe("node tunnel routes", () => {
     const usDialUsCn2 = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
         body: {
           connectionId: cnHost.hostId,
@@ -1224,7 +1196,7 @@ describe("node tunnel routes", () => {
     await computerUse.syncComputerUseHostState(cnHost.connection, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...cnIdentityCfFallback.transport,
         relayUrls: ["https://apac.relay.okou.site", US_CN2_URL],
@@ -1241,6 +1213,7 @@ describe("node tunnel routes", () => {
     const usDialCfFallback = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
         body: {
           connectionId: cnHost.hostId,

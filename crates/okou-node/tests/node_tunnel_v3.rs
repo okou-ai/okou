@@ -71,7 +71,8 @@ impl TestSigner {
             "aud": node_id,
             "sub": "org_test:user_test",
             "owner": false,
-            "scope": scopes,
+            "scope": [if scopes == ["tcp"] { "svc:network" } else { "svc:control" }],
+            "operations": scopes.iter().map(|s| s.trim_start_matches("svc:")).collect::<Vec<_>>(),
             "exp": now_unix() + 300,
             "jti": uuid::Uuid::new_v4().to_string(),
         });
@@ -280,7 +281,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     tokio::time::timeout(Duration::from_secs(15), async {
         use okou_node::node::exec_codec::{self, Decoder};
         let mut stream = session.open_target(&OpenPayload {
-            target: "svc:exec".into(), pair_id: None, operation: None,
+            target: "svc:control".into(), pair_id: None, operation: Some("exec".into()),
             address: None, reason: None, thread_id: None, thread_title: None,
         }).await.unwrap();
         let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
@@ -735,9 +736,9 @@ async fn desktop_node_emits_iroh_transport() {
         assert!(session.path_info().is_direct);
         let mut stream = session
             .open_target(&OpenPayload {
-                target: SCOPE_META.into(),
+                target: "svc:control".into(),
                 pair_id: None,
-                operation: None,
+                operation: Some("meta".into()),
                 address: None,
                 reason: None,
                 thread_id: None,
@@ -1064,10 +1065,10 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
         .unwrap();
     let mut tcp_stream = session
         .open_target(&OpenPayload {
-            target: format!("tcp://127.0.0.1:{echo_port}"),
+            target: "svc:network".into(),
             pair_id: None,
-            operation: None,
-            address: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{echo_port}")),
             reason: None,
             thread_id: None,
             thread_title: None,
@@ -2280,29 +2281,38 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let ticket = signer.sign_node_ticket(
         "node-1rtt-errors",
         Some(&server_id.endpoint_id_hex()),
-        &[SCOPE_META, "tcp"],
+        &[SCOPE_META],
     );
     let session = IrohSession::connect(&client_ep, addr.clone(), &ticket, "cli")
         .await
         .unwrap();
 
-    // 1. policy_denied: ticket has only svc:meta + tcp, pipelined request asks for svc:fs.
+    // 1. policy_denied: ticket has only svc:meta, pipelined request asks for svc:fs.
     let denied = session
         .http_request(SCOPE_FS, "GET", "/v1/fs/list", &ticket, None, None)
         .await
         .expect_err("unauthorized scope must be rejected");
     assert!(denied.contains("policy_denied"), "{denied}");
 
+    let network_ticket = signer.sign_node_ticket(
+        "node-1rtt-errors",
+        Some(&server_id.endpoint_id_hex()),
+        &["tcp"],
+    );
+    let network = IrohSession::connect(&client_ep, addr.clone(), &network_ticket, "cli")
+        .await
+        .unwrap();
+
     // 2. refused: pipelined TCP stream to a guaranteed-closed loopback port.
     let closed_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let closed_port = closed_listener.local_addr().unwrap().port();
     drop(closed_listener);
-    let mut pending_tcp = session
+    let mut pending_tcp = network
         .open_target_pipelined(&OpenPayload {
-            target: format!("tcp://127.0.0.1:{closed_port}"),
+            target: "svc:network".into(),
             pair_id: None,
-            operation: None,
-            address: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{closed_port}")),
             reason: None,
             thread_id: None,
             thread_title: None,
@@ -2329,12 +2339,12 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             drop(sock);
         }
     });
-    let active_tcp = session
+    let active_tcp = network
         .open_target(&OpenPayload {
-            target: format!("tcp://127.0.0.1:{hold_port}"),
+            target: "svc:network".into(),
             pair_id: None,
-            operation: None,
-            address: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{hold_port}")),
             reason: None,
             thread_id: None,
             thread_title: None,
@@ -2343,12 +2353,22 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .unwrap();
     ctx.send_goaway("upgrade");
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let draining = session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+    let draining = network
+        .open_target(&OpenPayload {
+            target: "svc:network".into(),
+            pair_id: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{hold_port}")),
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        })
         .await
-        .expect_err("draining session must reject new streams");
+        .err()
+        .expect("draining session must reject new streams");
     assert!(draining.contains("draining"), "{draining}");
     drop(active_tcp);
+    network.close();
     hold_accept.abort();
 
     session.close();
@@ -2395,7 +2415,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         "aud": "node-1rtt-exp",
         "sub": "org_test:user_test",
         "owner": false,
-        "scope": [SCOPE_META],
+        "scope": ["svc:control"], "operations":["meta"],
         "exp": short_exp,
         "jti": uuid::Uuid::new_v4().to_string(),
         "eid": exp_server_id.endpoint_id_hex(),
@@ -2490,9 +2510,9 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         assert_eq!(status, 200);
 
         let open_meta = OpenPayload {
-            target: SCOPE_META.to_string(),
+            target: "svc:control".into(),
             pair_id: None,
-            operation: None,
+            operation: Some("meta".into()),
             address: None,
             reason: None,
             thread_id: None,

@@ -242,9 +242,14 @@ impl IrohSession {
     ) -> Result<Response<Incoming>, String> {
         let pending = self
             .open_target_pipelined(&OpenPayload {
-                target: target.to_string(),
+                target: "svc:control".into(),
                 pair_id: None,
-                operation: None,
+                operation: Some(
+                    target
+                        .strip_prefix("svc:")
+                        .ok_or("Invalid Control operation")?
+                        .to_owned(),
+                ),
                 address: None,
                 reason: None,
                 thread_id: None,

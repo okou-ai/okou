@@ -229,11 +229,9 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
             }
             (Some(group), scopes)
         }
-        (_, None)
-            if !payload
-                .scope
-                .iter()
-                .any(|s| matches!(s.as_str(), "svc:control" | "svc:network")) =>
+        ([target], None)
+            if !payload.owner
+                && (target == "svc:agent" || super::sandbox::published_port(target).is_some()) =>
         {
             (None, payload.scope)
         }
@@ -461,7 +459,8 @@ mod tests {
             "iss": "okou-api",
             "aud": node_id,
             "sub": "org_1:user_1",
-            "scope": ["svc:meta"],
+            "scope": ["svc:control"],
+            "operations": ["meta"],
             "exp": now_unix() + 300,
             "jti": "test-jti",
         });

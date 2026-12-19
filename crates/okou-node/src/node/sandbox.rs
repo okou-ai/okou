@@ -69,6 +69,12 @@ async fn reject(
     Ok(())
 }
 
+pub(super) fn published_port(target: &str) -> Option<u16> {
+    let digits = target.strip_prefix("tcp://127.0.0.1:")?;
+    let port = digits.parse::<u16>().ok()?;
+    (port != 0 && port.to_string() == digits).then_some(port)
+}
+
 impl Publication {
     pub(crate) fn subject(&self) -> &str {
         &self.subject
@@ -123,9 +129,7 @@ impl Publication {
         let port = if open.target == "svc:agent" {
             self.agent_port
         } else {
-            open.target
-                .strip_prefix("tcp://127.0.0.1:")
-                .and_then(|p| p.parse().ok())
+            published_port(&open.target)
         };
         let Some(port) = port else {
             return reject(&mut stream, "refused", "Unknown target").await;

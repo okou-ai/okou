@@ -265,13 +265,9 @@ public actor HostRuntime {
   }
   private func register(generation current: Int) async throws {
     let advertised = await body()
-    var registrationBody = advertised
-    // Outgoing API servers require both fields to return the V3 channel.
-    registrationBody["livenessMode"] = .string("presence")
-    registrationBody["presenceOnly"] = .bool(true)
     try checkGeneration(current)
     let response = try await api.authenticatedRequest(
-      ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
+      ApiRoutes.computerUseHostRegister, body: advertised, timeout: 10,
       tokenProvider: tokenProvider)
     guard running, current == generation else {
       if let lateConnection = parsedConnection(response) {

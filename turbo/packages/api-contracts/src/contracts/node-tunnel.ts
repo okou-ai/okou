@@ -72,7 +72,7 @@ export const sandboxV3ConnectSchema = object({
 
 export const nodeTunnelV3ConnectResponseSchema = object({
   bridgeNonce: uuid().optional(),
-  service: zEnum(["control", "network"]).optional(),
+  service: zEnum(["control", "network"]),
   ticket: string().min(1),
   ticketExp: number().int().positive(),
   target: nodeTunnelV3TargetSchema,
@@ -110,8 +110,6 @@ const sandboxAuthorizationSchema = object({
   ticket: string().min(1),
   ticketExp: number().int().positive(),
   nodeId: string(),
-  /** Older clients require this key. Older servers may still return a port. */
-  localPort: number().int().min(1).max(65_535).nullable(),
 });
 
 /** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
@@ -244,7 +242,7 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/v3/connect",
     query: object({
-      service: zEnum(["control", "network"]).optional(),
+      service: zEnum(["control", "network"]),
     }),
     headers: authHeadersSchema,
     body: object({

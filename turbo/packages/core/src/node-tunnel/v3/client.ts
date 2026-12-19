@@ -26,13 +26,17 @@ export type PureBrowserIrohDialer = (
   readonly link: NativeTunnelLink;
 }>;
 
+export type TunnelV3DialGrant = Pick<
+  NodeTunnelV3ConnectResponse,
+  "ticket" | "ticketExp" | "target" | "bridgeNonce"
+>;
+
 export interface ConnectNodeTunnelV3Options {
-  readonly connect: NodeTunnelV3ConnectResponse;
+  readonly connect: TunnelV3DialGrant;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly loopback?:
-    | { dial(connect: NodeTunnelV3ConnectResponse): Promise<NativeTunnelLink> }
-    | undefined;
+    { dial(connect: TunnelV3DialGrant): Promise<NativeTunnelLink> } | undefined;
   readonly pureBrowserDialer: PureBrowserIrohDialer;
 }
 

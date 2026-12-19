@@ -227,11 +227,8 @@ function hasDisallowedBrowserServices(
 
 function matchesService(
   operations: readonly NodeTunnelService[],
-  service: "control" | "network" | undefined,
+  service: "control" | "network",
 ) {
-  if (!service) {
-    return true;
-  }
   return operations.every((op) => {
     return (op === "tcp") === (service === "network");
   });
@@ -343,7 +340,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (access.status === "denied") {
     return access.response;
   }
-  if (service && !access.serviceSessions) {
+  if (!access.serviceSessions) {
     return hostUnsupported;
   }
   if (!access.irohTransport?.endpointId) {
@@ -394,7 +391,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      ...(service ? { service } : {}),
+      service,
       ticket,
       ticketExp,
       bridgeNonce,

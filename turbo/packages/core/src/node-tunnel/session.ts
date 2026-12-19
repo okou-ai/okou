@@ -100,22 +100,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-// Grouped services select the operation within the advertised target.
-function streamRoute(services: readonly string[], target: string) {
-  const [service] = services;
-  if (
-    services.length !== 1 ||
-    (service !== "svc:control" && service !== "svc:network")
-  )
+function streamRoute(welcome: NodeTunnelWelcome, target: string) {
+  const [service] = welcome.services;
+  if (welcome.kind === "sandbox") {
+    if (target !== service) {
+      throw new NodeTunnelError("policy_denied", "Unexpected Sandbox target");
+    }
     return { target };
-  if (target.startsWith("tcp://"))
+  }
+  if (service === "svc:network") {
+    if (!target.startsWith("tcp://")) {
+      throw new NodeTunnelError("policy_denied", "Expected a TCP target");
+    }
     return {
       target: service,
       operation: "tcp",
       address: target.slice("tcp://".length),
     };
-  const operation =
-    target === "svc:screen" ? "desktop" : target.replace(/^svc:/, "");
+  }
+  if (!target.startsWith("svc:")) {
+    throw new NodeTunnelError("policy_denied", "Expected a Control operation");
+  }
+  const operation = target === "svc:screen" ? "desktop" : target.slice(4);
   return { target: service, operation };
 }
 
@@ -131,6 +137,11 @@ function parseWelcome(
     (kind !== "desktop" && kind !== "standalone" && kind !== "sandbox") ||
     typeof value.nodeVersion !== "string" ||
     !Array.isArray(value.services) ||
+    value.services.length !== 1 ||
+    typeof value.services[0] !== "string" ||
+    (kind !== "sandbox" &&
+      value.services[0] !== "svc:control" &&
+      value.services[0] !== "svc:network") ||
     !isRecord(limits) ||
     typeof limits.maxStreams !== "number" ||
     typeof value.sessionId !== "string" ||
@@ -154,9 +165,7 @@ function parseWelcome(
           return typeof feature === "string";
         })
       : [],
-    services: value.services.filter((service): service is string => {
-      return typeof service === "string";
-    }),
+    services: [value.services[0]],
     limits: {
       maxStreams: Number(limits.maxStreams),
     },
@@ -316,6 +325,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         "too_many_streams",
         `At most ${limit} streams can be open`,
       );
+    const route = streamRoute(this.welcome, target);
     const channel = await this.link.open();
     const abort = () => {
       channel.abort(new NodeTunnelError("cancelled", "Request aborted"));
@@ -329,7 +339,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     try {
       signal?.throwIfAborted();
       await channel.sendHeader({
-        ...streamRoute(this.welcome.services, target),
+        ...route,
         pairId: options.pairId,
         ...definedLabels(options),
       });

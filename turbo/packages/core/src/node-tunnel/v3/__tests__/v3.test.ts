@@ -91,7 +91,7 @@ describe("Tunnel v3 browser connector", () => {
                       nodeId,
                       kind: "standalone",
                       nodeVersion: "1.27.0",
-                      services: ["svc:meta"],
+                      services: ["svc:control"],
                       limits: { maxStreams: 128 },
                       sessionId: "sess-wasm-1",
                       ticketExp: Math.floor(Date.now() / 1000) + 300,
@@ -207,7 +207,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
                     nodeId,
                     kind: "standalone",
                     nodeVersion: "1.27.0",
-                    services: ["svc:meta", "svc:fs"],
+                    services: ["svc:control"],
                     limits: { maxStreams: 128 },
                     sessionId: "sess-1rtt",
                     ticketExp: Math.floor(Date.now() / 1000) + 300,
@@ -264,10 +264,11 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
         const headerLen = all.readUInt32BE(0);
         const openPayload = JSON.parse(
           all.subarray(4, 4 + headerLen).toString("utf8"),
-        ) as { target: string };
+        ) as { target: string; operation: string };
         const httpReq = all.subarray(4 + headerLen).toString("utf8");
         sawRequestBytesBeforeReply =
-          openPayload.target === "svc:meta" &&
+          openPayload.target === "svc:control" &&
+          openPayload.operation === "meta" &&
           httpReq.startsWith("GET /v1/meta HTTP/1.1\r\n");
 
         const body = JSON.stringify({ ok: true });

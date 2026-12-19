@@ -787,7 +787,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     URLProtocolFixture.boundary.set { connection in
       let path = connection.request.url!.path
       if path.hasSuffix("/register") {
-        XCTAssertEqual(connection.body["presenceOnly"], .bool(true))
         connection.reply(registeredHostResponse())
       } else if path.hasSuffix("/state") {
         connection.reply(stateResponse())

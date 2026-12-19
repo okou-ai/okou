@@ -236,7 +236,6 @@ export const hostAvailabilityFields = Object.freeze({
   status: computerUseHosts.status,
   revokedAt: computerUseHosts.revokedAt,
   connectionGeneration: computerUseHosts.connectionGeneration,
-  livenessMode: computerUseHosts.livenessMode,
 });
 
 type AvailabilityHost = Pick<
@@ -252,7 +251,6 @@ function presenceAuthority(
     !host.sessionId ||
     host.status !== "online" ||
     host.revokedAt !== null ||
-    host.livenessMode !== "presence-only" ||
     !supportsTunnelV3(host.supportedCapabilities) ||
     (minimum !== null && !desktopVersionIsSupported(host.appVersion, minimum))
   ) {
@@ -304,7 +302,6 @@ export const computerUseHostAvailability$ = command(
         attributes: {
           "computer_use.host_id": host.id,
           "computer_use.connection_generation": host.connectionGeneration,
-          "computer_use.liveness_mode": host.livenessMode,
         },
       });
     const result = await settleIncludingAbort(async () => {
@@ -328,7 +325,6 @@ export const computerUseHostAvailability$ = command(
       L.debug("Computer-use host availability evaluated", {
         hostId: host.id,
         connectionGeneration: host.connectionGeneration,
-        mode: host.livenessMode,
         source: "ably_presence",
         online: presence.value.online,
       });
@@ -533,7 +529,7 @@ const registerInstallation$ = command(
       INSERT INTO ${hosts} (
         id, org_id, user_id, installation_id, plan_slot, display_name,
         session_id, session_validated_at, gateway_credential_hash, connection_generation,
-        app_version, os_version, supported_capabilities, permissions, liveness_mode,
+        app_version, os_version, supported_capabilities, permissions,
         iroh_transport, status, last_seen_at, created_at, updated_at
       )
       SELECT ${candidateId}, ${params.orgId}, ${params.userId}, ${params.installationId},
@@ -541,7 +537,7 @@ const registerInstallation$ = command(
         ${sql.param(now, hosts.sessionValidatedAt)}, ${node ? params.credentialHash : null},
         ${node ? 0 : 1}, ${appVersion}, ${osVersion},
         ${sql.param(supportedCapabilities, hosts.supportedCapabilities)},
-        ${sql.param(params.permissions, hosts.permissions)}, 'presence-only',
+        ${sql.param(params.permissions, hosts.permissions)},
         ${sql.param(params.verifiedIrohTransport ?? null, hosts.irohTransport)}, ${status},
         ${sql.param(now, hosts.lastSeenAt)}, ${sql.param(now, hosts.createdAt)}, ${sql.param(now, hosts.updatedAt)}
       FROM ${plan}, generate_series(1, ${plan.maxHosts}) AS slots(slot)
@@ -587,7 +583,6 @@ const registerInstallation$ = command(
         osVersion,
         supportedCapabilities,
         permissions: params.permissions,
-        livenessMode: "presence-only",
         ...(params.verifiedIrohTransport !== undefined
           ? { irohTransport: params.verifiedIrohTransport }
           : {}),
@@ -808,7 +803,6 @@ export const startNodeComputerUseHost$ = command(
         osVersion,
         supportedCapabilities,
         permissions: params.permissions,
-        livenessMode: "presence-only",
         ...(verifiedIrohValue !== undefined
           ? { irohTransport: verifiedIrohValue }
           : {}),
@@ -1218,7 +1212,6 @@ export const stopComputerUseHost$ = command(
       .update(computerUseHosts)
       .set({
         status: "offline",
-        localToken: null,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         updatedAt: now,
       })

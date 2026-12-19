@@ -166,8 +166,6 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     let installation_id = Uuid::new_v4().to_string();
     let enroll_body = HostRegisterBody {
         installation_id: installation_id.clone(),
-        liveness_mode: "presence",
-        presence_only: true,
         host_name: "enroll-test".to_string(),
         app_version: "1.5.0".to_string(),
         os_version: "Linux".to_string(),

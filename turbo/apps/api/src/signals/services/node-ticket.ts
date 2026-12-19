@@ -74,11 +74,6 @@ export function signNodeTicket(
     readonly nodeId: string;
     readonly orgId: string;
     readonly userId: string;
-    readonly scope:
-      | readonly NodeTunnelService[]
-      | readonly ["svc:agent"]
-      | readonly [`tcp://127.0.0.1:${number}`];
-    readonly service?: "control" | "network";
     readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
@@ -91,7 +86,17 @@ export function signNodeTicket(
       readonly relayUrls: readonly string[];
       readonly directAddrs: readonly string[];
     };
-  },
+  } & (
+    | {
+        readonly service: "control" | "network";
+        readonly scope: readonly NodeTunnelService[];
+      }
+    | {
+        readonly service?: never;
+        readonly scope:
+          readonly ["svc:agent"] | readonly [`tcp://127.0.0.1:${number}`];
+      }
+  ),
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();

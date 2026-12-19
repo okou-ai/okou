@@ -342,7 +342,6 @@ describe("CLI Tunnel v3 native QUIC", () => {
             ticket: "sandbox-v3-ticket",
             ticketExp,
             nodeId: NODE_ID,
-            localPort: null,
           },
           v3: {
             target: {

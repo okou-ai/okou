@@ -63,7 +63,7 @@ fn remove_expired_jobs(root: &Path) {
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let path = entry.path();
-        // The previous worker can still be writing to this directory.
+        // An earlier script may still be writing to this directory.
         if let Ok(dir) = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)

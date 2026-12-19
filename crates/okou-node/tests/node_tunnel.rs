@@ -44,8 +44,14 @@ fn key_pair() -> Ed25519KeyPair {
 }
 
 fn sign_ticket(aud: &str, scope: &[&str], exp: u64) -> String {
+    let service = if scope == ["tcp"] {
+        "svc:network"
+    } else {
+        "svc:control"
+    };
+    let operations: Vec<_> = scope.iter().map(|s| s.trim_start_matches("svc:")).collect();
     sign_payload(json!({
-        "iss": "okou-api", "aud": aud, "sub": "org_1:user_1", "scope": scope,
+        "iss": "okou-api", "aud": aud, "sub": "org_1:user_1", "scope": [service], "operations": operations,
         "iat": now_unix(), "exp": exp, "jti": uuid::Uuid::new_v4().to_string(),
     }))
 }
@@ -183,7 +189,12 @@ impl Client {
             .is_err()
     }
     async fn open(&mut self, target: &str) -> Control {
-        self.open_with(json!({"target":target})).await
+        let request = if let Some(address) = target.strip_prefix("tcp://") {
+            json!({"target":"svc:network","operation":"tcp","address":address})
+        } else {
+            json!({"target":"svc:control","operation":target.trim_start_matches("svc:")})
+        };
+        self.open_with(request).await
     }
     async fn open_with(&mut self, request: Value) -> Control {
         let (send, recv) = self.conn.open_bi().await.unwrap();
@@ -295,7 +306,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             assert_eq!(node_id, NODE_ID);
             assert_eq!(version, 3);
             assert_eq!(kind, "desktop");
-            assert_eq!(services, vec!["svc:meta", "svc:fs"]);
+            assert_eq!(services, vec!["svc:control"]);
         }
         other => panic!("expected welcome, got {other:?}"),
     }
@@ -332,18 +343,23 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
         rejection_code(&client.open("tcp://printer.invalid:1").await),
         "policy_denied"
     );
-    assert_eq!(rejection_code(&client.open("svc:unknown").await), "refused");
+    assert_eq!(
+        rejection_code(&client.open("svc:unknown").await),
+        "policy_denied"
+    );
 }
 
 #[tokio::test]
-async fn browser_clients_cannot_open_tcp_targets() {
+async fn browser_clients_cannot_open_tcp_or_exec() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
-    client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
+    client.hello(&ticket(&["tcp"]), "web").await;
     assert_eq!(
         rejection_code(&client.open("tcp://192.0.2.1:22").await),
         "policy_denied"
     );
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:exec"]), "web").await;
     assert_eq!(
         rejection_code(&client.open("svc:exec").await),
         "policy_denied"
@@ -858,7 +874,7 @@ async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<
 async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy_log() {
     let node = start_node().await;
     let thread_id = uuid::Uuid::new_v4().to_string();
-    let cli_ticket = ticket(&["svc:exec", "tcp"]);
+    let cli_ticket = ticket(&["svc:exec"]);
     let mut client = Client::connect(&node).await;
     client.hello(&cli_ticket, "cli").await;
 
@@ -891,6 +907,8 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     assert_eq!(done["stderr"].as_str().unwrap().len(), 64 * 1024);
     assert_eq!(done["stderrTruncated"], true);
 
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["tcp"]), "cli").await;
     // Forward: distinct targets on the same port have separate records.
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target_port = target.local_addr().unwrap().port();
@@ -901,7 +919,7 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     });
     for host in ["127.0.0.1", "localhost", "localhost"] {
         let open = json!({
-            "target": format!("tcp://{host}:{target_port}"),
+            "target": "svc:network", "operation": "tcp", "address": format!("{host}:{target_port}"),
             "reason": "dev server",
             "threadId": thread_id,
             "threadTitle": "检查日志",
@@ -1143,7 +1161,7 @@ async fn owner_grant_expiry_closes_the_session_even_after_ticket_renewal() {
     let mut client = Client::connect(&node).await;
     let end = now_unix() + 2;
     let grant = sign_payload(json!({
-        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": ["svc:meta"],
+        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": ["svc:control"], "operations": ["meta"],
         "iat": now_unix(), "exp": end, "access_exp": end, "jti": uuid::Uuid::new_v4().to_string(),
     }));
     client.hello(&grant, "cli").await;
@@ -1180,7 +1198,7 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     let mut agent = Client::connect(&node).await;
     let signed = sign_payload(json!({
         "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
-        "scope":["svc:resources"],"exp":now_unix()+300,"jti":"owner",
+        "scope":["svc:control"],"operations":["resources"],"exp":now_unix()+300,"jti":"owner",
     }));
     owner.hello(&signed, "web").await;
     // The client label is not proof of ownership.
@@ -1578,14 +1596,4 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
         serde_json::from_slice(&messages.last().unwrap().1).unwrap();
     assert_eq!(tunnel_stdout, b"tunnel-ok");
     assert_eq!(tunnel_exit.code, Some(0));
-}
-
-#[tokio::test]
-async fn update_supervisor_verifies_the_candidate_binary() {
-    okou_node::node::worker::check(
-        std::path::Path::new(env!("CARGO_BIN_EXE_okou-node")),
-        env!("CARGO_PKG_VERSION"),
-    )
-    .await
-    .unwrap();
 }

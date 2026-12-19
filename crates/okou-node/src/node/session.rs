@@ -309,7 +309,6 @@ async fn serve_session(
     let Some(node_id) = ctx.node_id() else {
         return reject_session(&mut control, "ticket_invalid", "Node is not registered").await;
     };
-    let services = policy.advertised_services(&ctx.services());
     let interactive = Interactive {
         connection,
         session_id: uuid::Uuid::new_v4(),
@@ -353,17 +352,14 @@ async fn serve_session(
         node_id,
         kind: ctx.kind.as_str().to_string(),
         node_version: ctx.node_version(),
-        screen_features: if services
-            .iter()
-            .any(|service| service == super::ticket::SCOPE_SCREEN)
-        {
+        screen_features: if policy.claims().allows(super::ticket::SCOPE_SCREEN) {
             super::screen::features()
         } else {
             Vec::new()
         },
         services: match policy.claims().service {
             Some(service) => vec![service.name().to_owned()],
-            None => services,
+            None => policy.claims().scope.clone(),
         },
         limits: Limits {
             max_streams: MAX_STREAMS as u32,
@@ -493,10 +489,7 @@ async fn serve_session(
 }
 
 fn operation_target(open: &OpenPayload, service: Option<super::ticket::Service>) -> Option<String> {
-    let Some(group) = service else {
-        return (open.operation.is_none() && open.address.is_none() && open.pair_id.is_none())
-            .then(|| open.target.clone());
-    };
+    let group = service?;
     if group.name() != open.target {
         return None;
     }

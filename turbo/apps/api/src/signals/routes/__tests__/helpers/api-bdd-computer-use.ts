@@ -158,6 +158,7 @@ export function createComputerUseBddApi(
             nodeTunnelContract,
           ).connectV3({
             headers: authenticate(auth),
+            query: { service: "control" },
             body: { connectionId, services: ["svc:fs"] },
           }),
           [403],
