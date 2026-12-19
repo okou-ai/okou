@@ -354,11 +354,12 @@ export function FeatureGuideDialog() {
         }
       }}
       onOpenChangeComplete={(next) => {
-        if (next && snapshot) {
-          detach(persistSeen(snapshot, signal), Reason.DomCallback);
+        if (!snapshot) {
+          return;
         }
-        if (!next && snapshot) {
-          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
+        if (next) {
+          detach(persistSeen(snapshot, signal), Reason.DomCallback);
+        } else {
           closeGuide(snapshot);
         }
       }}

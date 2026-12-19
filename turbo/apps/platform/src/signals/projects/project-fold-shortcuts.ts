@@ -40,7 +40,7 @@ function projectMenuOwns(target: EventTarget | null): boolean {
  * focus, otherwise the Project of the current Project page or chat.
  */
 export const setupProjectFoldShortcuts$ = command(
-  ({ get, set }, projectIds: readonly string[], signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     const threadProjectId = (threadId: string) => {
       return (
         get(eventDrivenChatThreads$).find((thread) => {
@@ -71,7 +71,12 @@ export const setupProjectFoldShortcuts$ = command(
     };
     const listedProjectId = (event: KeyboardEvent): string | null => {
       const projectId = targetProjectId(event.target);
-      return projectId && projectIds.includes(projectId) ? projectId : null;
+      return projectId &&
+        get(projects$).some((project) => {
+          return project.id === projectId;
+        })
+        ? projectId
+        : null;
     };
     const shouldHandle = (event: KeyboardEvent) => {
       return (
@@ -84,21 +89,15 @@ export const setupProjectFoldShortcuts$ = command(
       );
     };
 
-    return setupGlobalShortcut(
+    setupGlobalShortcut(
       {
         [GLOBAL_KEYBOARD_SHORTCUTS.collapseProject.binding]: {
           allowInEditableTarget: true,
           shouldHandle,
           run: async (event) => {
             const projectId = listedProjectId(event);
-            const projects = get(projects$);
             signal.throwIfAborted();
-            if (
-              !projectId ||
-              !projects.some((project) => {
-                return project.id === projectId;
-              })
-            ) {
+            if (!projectId) {
               return;
             }
             await set(setProjectExpandedWithMotion$, projectId, false, signal);
@@ -115,14 +114,8 @@ export const setupProjectFoldShortcuts$ = command(
           shouldHandle,
           run: async (event) => {
             const projectId = listedProjectId(event);
-            const projects = get(projects$);
             signal.throwIfAborted();
-            if (
-              projectId &&
-              projects.some((project) => {
-                return project.id === projectId;
-              })
-            ) {
+            if (projectId) {
               await set(setProjectExpandedWithMotion$, projectId, true, signal);
             }
           },
