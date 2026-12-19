@@ -1,13 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.UsageSubscriptionTokens
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItemByModelItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensGranularity
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensPeriod
-import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,15 +45,15 @@ class ModelUsageLayoutTest {
     @Test
     fun emptyRangeShowsEmDashAndHidesModelSection() {
         val emptyUsage =
-            UsageSubscriptionTokens(
+            ModelUsageSnapshot(
                 period =
-                    UsageSubscriptionTokensPeriod(
+                    ModelUsagePeriod(
                         "2026-12-13T00:00:00Z",
                         "2026-12-13T23:59:59Z",
                     ),
-                granularity = UsageSubscriptionTokensGranularity.HOUR,
+                granularity = ModelUsageGranularity.HOUR,
                 timezone = "UTC",
-                totals = UsageSubscriptionTokensTotals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                totals = ModelUsageTotals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
                 models = emptyList(),
                 buckets = emptyList(),
             )
@@ -217,16 +210,16 @@ class ModelUsageLayoutTest {
     }
 
     private fun sampleUsage(modelLabel: String = "Claude Sonnet 4") =
-        UsageSubscriptionTokens(
+        ModelUsageSnapshot(
             period =
-                UsageSubscriptionTokensPeriod(
+                ModelUsagePeriod(
                     "2026-12-13T00:00:00Z",
                     "2026-12-13T23:59:59Z",
                 ),
-            granularity = UsageSubscriptionTokensGranularity.HOUR,
+            granularity = ModelUsageGranularity.HOUR,
             timezone = "UTC",
             totals =
-                UsageSubscriptionTokensTotals(
+                ModelUsageTotals(
                     totalTokens = 125_000.0,
                     inputTokens = 20_000.0,
                     outputTokens = 15_000.0,
@@ -236,7 +229,7 @@ class ModelUsageLayoutTest {
                 ),
             models =
                 listOf(
-                    UsageSubscriptionTokensModelsItem(
+                    ModelUsageModelSummary(
                         modelKey = "claude-sonnet-4",
                         label = modelLabel,
                         totalTokens = 125_000.0,
@@ -249,7 +242,7 @@ class ModelUsageLayoutTest {
                 ),
             buckets =
                 listOf(
-                    UsageSubscriptionTokensBucketsItem(
+                    ModelUsageBucket(
                         bucketStart = "2026-12-13T09:00:00Z",
                         bucketKey = "b0",
                         label = "09:00",
@@ -257,7 +250,7 @@ class ModelUsageLayoutTest {
                         requests = 7.0,
                         byModel =
                             listOf(
-                                UsageSubscriptionTokensBucketsItemByModelItem(
+                                ModelUsageBucketModel(
                                     modelKey = "claude-sonnet-4",
                                     totalTokens = 75_000.0,
                                     inputTokens = 12_000.0,
@@ -268,7 +261,7 @@ class ModelUsageLayoutTest {
                                 ),
                             ),
                     ),
-                    UsageSubscriptionTokensBucketsItem(
+                    ModelUsageBucket(
                         bucketStart = "2026-12-13T10:00:00Z",
                         bucketKey = "b1",
                         label = "10:00",
@@ -276,7 +269,7 @@ class ModelUsageLayoutTest {
                         requests = 0.0,
                         byModel = emptyList(),
                     ),
-                    UsageSubscriptionTokensBucketsItem(
+                    ModelUsageBucket(
                         bucketStart = "2026-12-13T11:00:00Z",
                         bucketKey = "b2",
                         label = "11:00",
@@ -284,7 +277,7 @@ class ModelUsageLayoutTest {
                         requests = 5.0,
                         byModel =
                             listOf(
-                                UsageSubscriptionTokensBucketsItemByModelItem(
+                                ModelUsageBucketModel(
                                     modelKey = "claude-sonnet-4",
                                     totalTokens = 50_000.0,
                                     inputTokens = 8_000.0,

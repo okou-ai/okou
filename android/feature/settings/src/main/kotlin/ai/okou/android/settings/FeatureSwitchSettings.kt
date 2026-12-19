@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
@@ -27,7 +26,7 @@ sealed interface FeatureSwitchChange {
 }
 
 data class FeatureSwitchState(
-    val catalog: SettingsRead<LabFeatureSwitches> = SettingsRead(),
+    val catalog: SettingsRead<LabFeatureSwitchCatalog> = SettingsRead(),
     val pending: FeatureSwitchChange? = null,
 )
 

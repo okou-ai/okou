@@ -3,9 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
-import ai.okou.android.api.generated.SubscriptionTokenUsageQueryRange
-import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeSource
@@ -20,12 +17,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class ModelUsageRange(val apiRange: SubscriptionTokenUsageQueryRange) {
-    Today(SubscriptionTokenUsageQueryRange.TODAY),
-    Yesterday(SubscriptionTokenUsageQueryRange.YESTERDAY),
-    Last24Hours(SubscriptionTokenUsageQueryRange.VALUE_24H),
-    Last7Days(SubscriptionTokenUsageQueryRange.VALUE_7D),
-    BillingPeriod(SubscriptionTokenUsageQueryRange.BILLINGPERIOD),
+enum class ModelUsageRange {
+    Today,
+    Yesterday,
+    Last24Hours,
+    Last7Days,
+    BillingPeriod,
 }
 
 internal data class ModelUsageQuery(val range: ModelUsageRange, val timezone: String)
@@ -33,7 +30,7 @@ internal data class ModelUsageQuery(val range: ModelUsageRange, val timezone: St
 data class ModelUsageState(
     val selectedRange: ModelUsageRange = ModelUsageRange.Today,
     val timezone: String? = null,
-    val data: SettingsRead<UsageSubscriptionTokens> = SettingsRead(),
+    val data: SettingsRead<ModelUsageSnapshot> = SettingsRead(),
 )
 
 /**
@@ -49,7 +46,7 @@ class ModelUsageSettings(
     private val clock: TimeSource = MemorySnapshotClock,
 ) {
     private val snapshots =
-        TimedLruSnapshots<ModelUsageQuery, UsageSubscriptionTokens>(
+        TimedLruSnapshots<ModelUsageQuery, ModelUsageSnapshot>(
             capacity = SNAPSHOT_CAPACITY,
             clock = clock,
         )
@@ -201,10 +198,8 @@ class ModelUsageSettings(
                             authorized() && revision == token && visible && foreground
                         }) {
                             service.subscriptionTokenUsage(
-                                SubscriptionTokenUsageQuery(
-                                    range = query.range.apiRange,
-                                    tz = query.timezone,
-                                ),
+                                range = query.range,
+                                timezone = query.timezone,
                             )
                         }
                     currentCoroutineContext().ensureActive()

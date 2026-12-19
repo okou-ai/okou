@@ -3,9 +3,9 @@ package ai.okou.android.auth
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.PersonalInstructions
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.instructions.InstructionsPhase
+import ai.okou.android.instructions.PersonalInstructions
+import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.testAuthenticationState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,7 +62,7 @@ class SessionModelPreparationRetryTest : SessionModelTestFixture() {
             // A 401 on an unrelated workspace surface retires the session and evicts the
             // application-scoped PersonalInstructionsDraftStore 10-minute snapshot.
             rejectPreferenceWrite = true
-            ready.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+            ready.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON)
             runCurrent()
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
 

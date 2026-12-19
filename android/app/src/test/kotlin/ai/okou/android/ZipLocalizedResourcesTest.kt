@@ -1,7 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -55,8 +55,8 @@ class ZipLocalizedResourcesTest {
             assertTrue("en-US should omit ZIP wording: $label", "ZIP" !in label)
         }
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for ((id, englishLabel) in expectedEnglish) {
@@ -98,8 +98,8 @@ class ZipLocalizedResourcesTest {
             english.getQuantityString(ArtifactsR.plurals.artifact_zip_encrypted_count, 2, 2),
         )
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for (count in listOf(1, 2)) {
@@ -168,8 +168,8 @@ class ZipLocalizedResourcesTest {
             assertEquals(expected, english.getString(id))
         }
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for ((id, englishTemplate) in expectedEnglish) {

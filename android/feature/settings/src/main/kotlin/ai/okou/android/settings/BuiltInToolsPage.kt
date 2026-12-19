@@ -8,8 +8,8 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
-import ai.okou.android.api.generated.imageToolOptions
-import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.api.generated.settings.imageToolOptions
+import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton

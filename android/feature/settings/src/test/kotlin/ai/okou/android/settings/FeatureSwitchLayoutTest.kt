@@ -1,9 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.LabFeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,15 +43,15 @@ class FeatureSwitchLayoutTest {
     @Test
     fun failedToggleRestoresTheConfirmedValueAndReenablesEditing() {
         val item =
-            LabFeatureSwitchesItemsItem(
+            LabFeatureSwitch(
                 "futureFeature",
                 false,
                 "owner@example.test",
                 "A server feature",
-                LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                FeatureSwitchRolloutStage.BETA,
             )
         val state =
-            mutableStateOf(FeatureSwitchState(SettingsRead(LabFeatureSwitches(listOf(item)))))
+            mutableStateOf(FeatureSwitchState(SettingsRead(LabFeatureSwitchCatalog(listOf(item)))))
         compose.setContent {
             OkouTheme {
                 Column {
@@ -82,14 +79,14 @@ class FeatureSwitchLayoutTest {
         val description =
             "A server-added feature with a complete description that remains readable at large font sizes."
         val catalog =
-            LabFeatureSwitches(
+            LabFeatureSwitchCatalog(
                 listOf(
-                    LabFeatureSwitchesItemsItem(
+                    LabFeatureSwitch(
                         key,
                         true,
                         "owner@example.test",
                         description,
-                        LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                        FeatureSwitchRolloutStage.BETA,
                     ),
                 ),
             )

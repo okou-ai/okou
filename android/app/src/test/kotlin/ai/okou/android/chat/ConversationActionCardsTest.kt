@@ -9,6 +9,10 @@ import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionSta
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.SubscriptionResetResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -582,10 +586,10 @@ class ConversationActionCardsTest {
     private fun codexResetService(onRead: () -> Unit): CodexResetService =
         object : CodexResetService {
             override suspend fun subscription(accountId: String) =
-                RecoverySubscriptionsSubscriptionsItem(
+                ModelAccountSubscription(
                         id = accountId,
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                        framework = ModelAccountFramework.CODEX,
                         accountEmail = "$accountId@example.test",
                         createdAt = "2026-12-07T00:00:00Z",
                         updatedAt = "2026-12-07T00:00:00Z",
@@ -599,6 +603,6 @@ class ConversationActionCardsTest {
             override suspend fun resetSubscription(
                 accountId: String,
                 idempotencyKey: String,
-            ): ResetSubscriptionResult = error("Unexpected reset")
+            ): SubscriptionResetResult = error("Unexpected reset")
         }
 }

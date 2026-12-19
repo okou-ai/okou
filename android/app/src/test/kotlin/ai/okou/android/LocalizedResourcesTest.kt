@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
 import ai.okou.android.connectors.formatConnectorPolicyDuration
@@ -9,6 +8,7 @@ import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -187,8 +187,8 @@ class LocalizedResourcesTest {
             english.getString(R.string.composer_mention_project_item, title),
         )
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for ((id, englishLabel) in englishLabels) {
@@ -280,7 +280,7 @@ class LocalizedResourcesTest {
 
     @Test
     fun shortTitlesAndFullSentenceConnectorFeedbackUseLocalePunctuation() {
-        val locales = UserPreferencesLocale.entries.map { it.languageTag() }
+        val locales = MemberLocale.entries.map { it.languageTag() }
         val punctuation = setOf('.', '。', '।')
         val english = resourcesFor("en-US")
         val englishLicensesUnavailable =
@@ -351,8 +351,8 @@ class LocalizedResourcesTest {
             englishConnectorScope,
         )
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             val toolScope = localized.getString(SettingsR.string.settings_tool_scope, workspace)
@@ -384,8 +384,8 @@ class LocalizedResourcesTest {
         val englishLabel = english.getString(SettingsR.string.settings_model_weekly_quota, model)
         assertEquals("Fable weekly quota", englishLabel)
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val label =
                 resourcesFor(tag).getString(SettingsR.string.settings_model_weekly_quota, model)
@@ -479,8 +479,8 @@ class MailLocalizedResourcesTest {
                 R.plurals.mail_review_result_not_discarded,
                 R.plurals.mail_review_result_skipped,
             )
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for (id in stringIds) {
@@ -538,8 +538,8 @@ class ChatCardLocalizedResourcesTest {
         val englishLabel = english.getString(R.string.conversation_browser_session_loading)
         assertEquals("Loading browser details…", englishLabel)
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val label = resourcesFor(tag).getString(R.string.conversation_browser_session_loading)
             assertTrue(
@@ -566,8 +566,8 @@ class ChatCardLocalizedResourcesTest {
             assertEquals(label, english.getString(id))
         }
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for ((id, englishLabel) in expectedEnglish) {
@@ -615,8 +615,8 @@ class ContractionLocalizedResourcesTest {
             englishResetConfirm,
         )
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for ((id, englishText) in plain) {

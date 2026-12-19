@@ -11,11 +11,11 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.RecoveryBilling
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
+import ai.okou.android.settings.WorkspaceBillingSummary
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -190,13 +190,17 @@ internal class SingleShotChatReadRetryTest {
             }
         val recoveryService =
             object : AssistantRecoveryService by TestAssistantRecoveryService() {
-                override suspend fun recoveryBilling(): RecoveryBilling {
+                override suspend fun recoveryBilling(): WorkspaceBillingSummary {
                     billingAttempts++
                     if (failBillingOnce) {
                         failBillingOnce = false
                         throw ApiFailure.Http(503, null, null, null)
                     }
-                    return json.decodeFromString(RecoveryApiFixture.billing)
+                    return WorkspaceBillingSummary(
+                        credits = 0.0,
+                        tier = "free",
+                        restrictedBuiltInModels = true,
+                    )
                 }
             }
         withHistory(chatService) { history, dispatcher ->

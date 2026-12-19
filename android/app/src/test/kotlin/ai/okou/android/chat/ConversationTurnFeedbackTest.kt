@@ -11,14 +11,14 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.showFeedbackFailure
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -498,10 +498,10 @@ class ConversationTurnFeedbackTest {
                 AssistantFailure.Run("failed", "usage_limit"),
                 FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
                 account =
-                    RecoverySubscriptionsSubscriptionsItem(
+                    ModelAccountSubscription(
                         id = "account",
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                        framework = ModelAccountFramework.CODEX,
                         createdAt = CHAT_DATE,
                         updatedAt = CHAT_DATE,
                         accountEmail = account,

@@ -3,7 +3,7 @@ package ai.okou.android.entry
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesLocale
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.ComponentName
 import android.content.Context
@@ -214,8 +214,8 @@ class AppEntryActionTest {
         for (id in stringIds) {
             assertTrue(english.getString(id).isNotBlank())
         }
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for (id in stringIds) {

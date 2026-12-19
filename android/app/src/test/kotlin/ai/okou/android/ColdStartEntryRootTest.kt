@@ -2,8 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.PersonalInstructions
-import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
@@ -14,7 +12,9 @@ import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.settings.ConfirmedSetting
+import ai.okou.android.settings.UsagePackCredits
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed

@@ -1,7 +1,6 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead

@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.WalletSpendStatusRequest
 import ai.okou.android.api.generated.WalletSpendStatusStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.settings.WorkspaceBillingSummary
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
@@ -55,10 +56,13 @@ internal data class HandoffResult(
     val restrictedModels: Boolean? = null,
 )
 
-internal suspend fun ApiClient.readHandoff(request: ConversationHandoff): HandoffResult =
+internal suspend fun ApiClient.readHandoff(
+    request: ConversationHandoff,
+    readBilling: suspend () -> WorkspaceBillingSummary,
+): HandoffResult =
     when (request) {
         is ConversationHandoff.Plan -> {
-            val billing = recoveryBilling()
+            val billing = readBilling()
             HandoffResult(
                 if (billing.tier == "limited-free-1") HandoffStatus.Unavailable
                 else HandoffStatus.Open,

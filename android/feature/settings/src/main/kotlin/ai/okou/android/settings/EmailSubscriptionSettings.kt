@@ -4,8 +4,6 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
-import ai.okou.android.api.generated.EmailSubscription
-import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -22,7 +20,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 val EmailSubscription.canReceive: Boolean
-    get() = deliveryStatus == EmailSubscriptionDeliveryStatus.AVAILABLE && !email.isNullOrBlank()
+    get() = deliveryStatus == EmailDeliveryStatus.AVAILABLE && !email.isNullOrBlank()
 
 data class EmailSubscriptionState(
     val read: SettingsRead<EmailSubscription> = SettingsRead(),

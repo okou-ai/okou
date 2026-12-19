@@ -225,99 +225,6 @@ interface CanonicalApi {
         @Body body: SaveThreadDraft,
     ): Response<DraftReceipt>
 
-    @GET("/api/v2/models")
-    suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>
-
-    @PUT("/api/user-model-preference")
-    suspend fun `updateDefaultModelPreference`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateDefaultModelPreference,
-    ): Response<DefaultModelPreference>
-
-    @PATCH("/api/user-model-preference")
-    suspend fun `updateImageModelPreference`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateImageModelPreference,
-    ): Response<DefaultModelPreference>
-
-    @GET("/api/paid-tools")
-    suspend fun `paidToolPreferences`(
-        @Header("Authorization") token: String,
-    ): Response<PaidToolPreferences>
-
-    @PATCH("/api/paid-tools/{toolId}")
-    suspend fun `updatePaidTool`(
-        @Header("Authorization") token: String,
-        @Path("toolId") `pathToolId`: String,
-        @Body body: UpdatePaidTool,
-    ): Response<PaidToolUpdate>
-
-    @GET("/api/preferences/email-subscription")
-    suspend fun `emailSubscription`(
-        @Header("Authorization") token: String,
-    ): Response<EmailSubscription>
-
-    @PUT("/api/preferences/email-subscription")
-    suspend fun `updateEmailSubscription`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateEmailSubscriptionRequest,
-    ): Response<EmailSubscriptionUpdate>
-
-    @GET("/api/feature-switches")
-    suspend fun `featureSwitches`(@Header("Authorization") token: String): Response<FeatureSwitches>
-
-    @GET("/api/feature-switches/enabled")
-    suspend fun `enabledFeatureSwitches`(
-        @Header("Authorization") token: String,
-    ): Response<EnabledFeatureSwitches>
-
-    @GET("/api/feature-switches/lab")
-    suspend fun `labFeatureSwitches`(
-        @Header("Authorization") token: String,
-    ): Response<LabFeatureSwitches>
-
-    @POST("/api/feature-switches")
-    suspend fun `updateFeatureSwitches`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateFeatureSwitchesRequest,
-    ): Response<FeatureSwitches>
-
-    @DELETE("/api/feature-switches")
-    suspend fun `resetFeatureSwitches`(
-        @Header("Authorization") token: String,
-    ): Response<DeletedFeatureSwitches>
-
-    @GET("/api/preferences/morning-brief")
-    suspend fun `morningBriefPreference`(
-        @Header("Authorization") token: String,
-    ): Response<MorningBriefPreference>
-
-    @PUT("/api/preferences/morning-brief")
-    suspend fun `updateMorningBriefPreference`(
-        @Header("Authorization") token: String,
-        @Body body: SetMorningBriefPreference,
-    ): Response<MorningBriefPreference>
-
-    @GET("/api/preferences/proactive-suggestions")
-    suspend fun `proactiveSuggestionsPreference`(
-        @Header("Authorization") token: String,
-    ): Response<ProactiveSuggestionsPreference>
-
-    @PUT("/api/preferences/proactive-suggestions/with-feed")
-    suspend fun `updateProactiveSuggestionsWithFeed`(
-        @Header("Authorization") token: String,
-        @Body body: SetProactiveSuggestionsPreference,
-    ): Response<ProactiveSuggestionsPreference>
-
-    @GET("/api/feed/sources")
-    suspend fun `forYouSources`(@Header("Authorization") token: String): Response<ForYouSources>
-
-    @PATCH("/api/feed/sources")
-    suspend fun `updateForYouSources`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateForYouSources,
-    ): Response<ForYouSources>
-
     @GET("/api/feed/summary")
     suspend fun `forYouSummaryWire`(
         @Header("Authorization") token: String,
@@ -362,21 +269,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
     ): Response<ChatThreadMetadata>
 
-    @GET("/api/me/3rd-party-subscriptions")
-    suspend fun `recoverySubscriptions`(
-        @Header("Authorization") token: String,
-        @Query("refresh") `queryRefresh`: String? = null,
-    ): Response<RecoverySubscriptions>
-
-    @GET("/api/me/subscriptions/{id}")
-    suspend fun `personalSubscription`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<RecoverySubscriptionsSubscriptionsItem>
-
-    @GET("/api/billing/status")
-    suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>
-
     @POST("/api/wallet/connect/status")
     suspend fun `walletConnectStatus`(
         @Header("Authorization") token: String,
@@ -388,31 +280,6 @@ interface CanonicalApi {
         @Header("Authorization") token: String,
         @Body body: WalletSpendStatusRequest,
     ): Response<WalletSpendStatus>
-
-    @GET("/api/billing/usage-pack-credits")
-    suspend fun `usagePackCredits`(
-        @Header("Authorization") token: String,
-    ): Response<UsagePackCredits>
-
-    @GET("/api/usage/subscription-tokens")
-    suspend fun `subscriptionTokenUsageWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<UsageSubscriptionTokens>
-
-    @POST("/api/me/model-provider-accounts/{id}/activate")
-    suspend fun `activateModelAccount`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ActivateModelAccountRequest,
-    ): Response<ActivatedModelAccount>
-
-    @POST("/api/me/model-provider-accounts/{id}/subscription-reset")
-    suspend fun `resetSubscription`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ResetSubscriptionRequest,
-    ): Response<ResetSubscriptionResult>
 
     @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
 
@@ -454,17 +321,6 @@ interface CanonicalApi {
         @Header("Authorization") token: String,
     ): Response<OnboardingStatus>
 
-    @GET("/api/instructions")
-    suspend fun `personalInstructions`(
-        @Header("Authorization") token: String,
-    ): Response<PersonalInstructions>
-
-    @PUT("/api/instructions")
-    suspend fun `updatePersonalInstructions`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateInstructionsRequest,
-    ): Response<PersonalInstructions>
-
     @GET("/api/org")
     suspend fun `organization`(@Header("Authorization") token: String): Response<Organization>
 
@@ -475,21 +331,6 @@ interface CanonicalApi {
 
     @GET("/api/realtime/token")
     suspend fun `realtimeJwt`(@Header("Authorization") token: String): Response<RealtimeJwt>
-
-    @GET("/api/user-preferences")
-    suspend fun `preferences`(@Header("Authorization") token: String): Response<UserPreferences>
-
-    @POST("/api/user-preferences/initialize")
-    suspend fun `initializePreferences`(
-        @Header("Authorization") token: String,
-        @Body body: InitializePreferencesRequest,
-    ): Response<UserPreferences>
-
-    @POST("/api/user-preferences")
-    suspend fun `updatePreferences`(
-        @Header("Authorization") token: String,
-        @Body body: UpdatePreferencesRequest,
-    ): Response<UserPreferences>
 
     @GET("/api/chat-threads/snapshot")
     suspend fun `chatSnapshot`(@Header("Authorization") token: String): Response<ChatSnapshot>
@@ -815,33 +656,6 @@ fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ForYouCardsQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
-}
-
-suspend fun CanonicalApi.`subscriptionTokenUsage`(
-    token: String,
-    query: SubscriptionTokenUsageQuery,
-): Response<UsageSubscriptionTokens> =
-    `subscriptionTokenUsageWire`(token, query.toQueryParameters())
-
-fun SubscriptionTokenUsageQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(SubscriptionTokenUsageQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("range", "tz") } &&
-                    value["range"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content in
-                                setOf("today", "yesterday", "24h", "7d", "billingPeriod"))
-                    } &&
-                    value["tz"].let { field -> (field is JsonPrimitive && field.isString) }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid SubscriptionTokenUsageQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

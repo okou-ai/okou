@@ -1,6 +1,5 @@
 package ai.okou.android.instructions
 
-import ai.okou.android.api.generated.PersonalInstructions
 import kotlin.time.TimeMark
 
 enum class InstructionsPhase {

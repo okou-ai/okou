@@ -1,11 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.ResetSubscriptionResult
 import ai.okou.android.chat.CodexResetModel.Phase
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.SubscriptionResetResult
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
@@ -29,13 +29,13 @@ internal class CodexResetModelTest {
     fun keepsUncertainResetAndCancelsOffscreenReadImmediately() = runTest {
         val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
         val readStarted = CompletableDeferred<Unit>()
-        val holdRead = CompletableDeferred<RecoverySubscriptionsSubscriptionsItem>()
+        val holdRead = CompletableDeferred<ModelAccountSubscription>()
         var cancelled = false
         val blockingService =
             object : CodexResetService {
                 override suspend fun subscription(
                     accountId: String,
-                ): RecoverySubscriptionsSubscriptionsItem {
+                ): ModelAccountSubscription {
                     readStarted.complete(Unit)
                     return try {
                         holdRead.await()
@@ -47,7 +47,7 @@ internal class CodexResetModelTest {
                 override suspend fun resetSubscription(
                     accountId: String,
                     idempotencyKey: String,
-                ): ResetSubscriptionResult = error("unused")
+                ): SubscriptionResetResult = error("unused")
             }
         withModel(service = blockingService) { model ->
             model.activate(loading)
@@ -64,10 +64,10 @@ internal class CodexResetModelTest {
         val service =
             object : CodexResetService {
                 override suspend fun subscription(accountId: String) =
-                    RecoverySubscriptionsSubscriptionsItem(
+                    ModelAccountSubscription(
                         id = accountId,
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                        framework = ModelAccountFramework.CODEX,
                         accountEmail = "$accountId@example.test",
                         createdAt = "2026-12-07T00:00:00Z",
                         updatedAt = "2026-12-07T00:00:00Z",
@@ -106,7 +106,7 @@ internal class CodexResetModelTest {
             object : CodexResetService {
                 override suspend fun subscription(
                     accountId: String,
-                ): RecoverySubscriptionsSubscriptionsItem {
+                ): ModelAccountSubscription {
                     if (++calls == 1) {
                         firstStarted.complete(Unit)
                         withContext(NonCancellable) {
@@ -116,10 +116,10 @@ internal class CodexResetModelTest {
                     } else {
                         secondStarted.complete(Unit)
                         releaseSecond.await()
-                        return RecoverySubscriptionsSubscriptionsItem(
+                        return ModelAccountSubscription(
                             id = accountId,
-                            type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                            framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                            framework = ModelAccountFramework.CODEX,
                             accountEmail = "fresh@example.com",
                             createdAt = "2026-12-07T00:00:00Z",
                             updatedAt = "2026-12-07T00:00:00Z",
@@ -134,7 +134,7 @@ internal class CodexResetModelTest {
                 override suspend fun resetSubscription(
                     accountId: String,
                     idempotencyKey: String,
-                ): ResetSubscriptionResult = error("unused")
+                ): SubscriptionResetResult = error("unused")
             }
         withModel(service = service) { model ->
             model.activate(request)

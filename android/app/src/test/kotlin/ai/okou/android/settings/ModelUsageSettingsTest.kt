@@ -2,9 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
-import ai.okou.android.api.generated.SubscriptionTokenUsageQueryRange
-import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.auth.WorkspaceSession
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
@@ -36,13 +33,14 @@ class ModelUsageSettingsTest {
                 val service =
                     object : WorkspaceSession by api.service {
                         override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
+                            range: ModelUsageRange,
+                            timezone: String,
+                        ): ModelUsageSnapshot {
                             if (++reads == 3) {
                                 enteredThirdRead.complete(Unit)
                                 release.await()
                             }
-                            return api.service.subscriptionTokenUsage(query)
+                            return api.service.subscriptionTokenUsage(range, timezone)
                         }
                     }
                 val model =
@@ -94,13 +92,14 @@ class ModelUsageSettingsTest {
                 val service =
                     object : WorkspaceSession by api.service {
                         override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            if (query.range == SubscriptionTokenUsageQueryRange.TODAY) {
+                            range: ModelUsageRange,
+                            timezone: String,
+                        ): ModelUsageSnapshot {
+                            if (range == ModelUsageRange.Today) {
                                 enteredToday.complete(Unit)
                                 releaseToday.await()
                             }
-                            return api.service.subscriptionTokenUsage(query)
+                            return api.service.subscriptionTokenUsage(range, timezone)
                         }
                     }
                 val model =
@@ -172,9 +171,10 @@ class ModelUsageSettingsTest {
                 val service =
                     object : WorkspaceSession by api.service {
                         override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            val response = api.service.subscriptionTokenUsage(query)
+                            range: ModelUsageRange,
+                            timezone: String,
+                        ): ModelUsageSnapshot {
+                            val response = api.service.subscriptionTokenUsage(range, timezone)
                             if (++reads == 2) {
                                 refreshReady.complete(Unit)
                                 withContext(NonCancellable) { release.await() }
@@ -314,9 +314,10 @@ class ModelUsageSettingsTest {
                 val service =
                     object : WorkspaceSession by api.service {
                         override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            val response = api.service.subscriptionTokenUsage(query)
+                            range: ModelUsageRange,
+                            timezone: String,
+                        ): ModelUsageSnapshot {
+                            val response = api.service.subscriptionTokenUsage(range, timezone)
                             entered.complete(Unit)
                             release.await()
                             return response

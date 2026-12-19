@@ -5,7 +5,7 @@ import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
 import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome as ResetOutcome
+import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.io.File

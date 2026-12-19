@@ -9,10 +9,6 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
 import ai.okou.android.SettingsRadioSheet
 import ai.okou.android.SettingsSection
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesLocale
-import ai.okou.android.api.generated.UserPreferencesTheme
-import ai.okou.android.api.initialLocale
 import ai.okou.android.auth.initialTimezone
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
@@ -60,9 +56,8 @@ fun MemberPreferencesSettings(
     cachedPreferences: CachedMemberPreferences? = null,
 ) {
     val state = model?.uiState?.collectAsStateWithLifecycle()?.value
-    val theme = state?.theme ?: cachedPreferences?.theme ?: UserPreferencesTheme.SYSTEM
-    val colorTheme =
-        state?.colorTheme ?: cachedPreferences?.colorTheme ?: UserPreferencesColorTheme.DEFAULT
+    val theme = state?.theme ?: cachedPreferences?.theme ?: MemberTheme.SYSTEM
+    val colorTheme = state?.colorTheme ?: cachedPreferences?.colorTheme ?: MemberColorTheme.DEFAULT
     val systemDark = isSystemInDarkTheme()
     val dark = theme.toUiThemeMode().resolveDark(systemDark)
     SettingsSection(stringResource(R.string.settings_appearance_group)) {
@@ -79,7 +74,7 @@ fun MemberPreferencesSettings(
                 SettingsRadioSheet(
                     appearanceTitle,
                     dismiss,
-                    options = UserPreferencesTheme.entries,
+                    options = MemberTheme.entries,
                     selected = state.theme,
                     label = ::appearanceLabel,
                     onSelect = model::selectTheme,
@@ -112,9 +107,7 @@ fun MemberPreferencesSettings(
                     ?: run {
                         val deviceLocale =
                             LocaleManagerCompat.getSystemLocales(LocalContext.current)[0]
-                        UserPreferencesLocale.valueOf(
-                            initialLocale(deviceLocale ?: Locale.ROOT).name,
-                        )
+                        initialLocale(deviceLocale ?: Locale.ROOT)
                     }
             SettingsPickerRow(
                 languageTitle,
@@ -212,11 +205,11 @@ fun TimezoneScheduleFeedback(
 fun PaletteSelectionSheet(
     title: String,
     dismiss: () -> Unit,
-    selected: UserPreferencesColorTheme,
+    selected: MemberColorTheme,
     dark: Boolean,
-    onSelect: (UserPreferencesColorTheme) -> Unit,
+    onSelect: (MemberColorTheme) -> Unit,
 ) {
-    val palettes = UserPreferencesColorTheme.entries
+    val palettes = MemberColorTheme.entries
     val labels = palettes.map { stringResource(paletteLabel(it)) }
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.bodyLarge
@@ -271,42 +264,42 @@ fun PaletteSelectionSheet(
 }
 
 @Composable
-private fun PaletteSwatch(palette: UserPreferencesColorTheme, dark: Boolean) {
+private fun PaletteSwatch(palette: MemberColorTheme, dark: Boolean) {
     val preview = remember(dark, palette) { resolvePalette(palette.toUiColorPalette(), dark) }
     Box(Modifier.size(24.dp).background(preview.primary, CircleShape))
 }
 
-private fun appearanceLabel(theme: UserPreferencesTheme): Int =
+private fun appearanceLabel(theme: MemberTheme): Int =
     when (theme) {
-        UserPreferencesTheme.SYSTEM -> R.string.appearance_system
-        UserPreferencesTheme.LIGHT -> R.string.appearance_light
-        UserPreferencesTheme.DARK -> R.string.appearance_dark
+        MemberTheme.SYSTEM -> R.string.appearance_system
+        MemberTheme.LIGHT -> R.string.appearance_light
+        MemberTheme.DARK -> R.string.appearance_dark
     }
 
-private fun paletteLabel(palette: UserPreferencesColorTheme): Int =
+private fun paletteLabel(palette: MemberColorTheme): Int =
     when (palette) {
-        UserPreferencesColorTheme.DEFAULT -> R.string.palette_default
-        UserPreferencesColorTheme.GOLDEN_HOUR -> R.string.palette_golden_hour
-        UserPreferencesColorTheme.CITRUS_SPARK -> R.string.palette_citrus_spark
-        UserPreferencesColorTheme.BERRY_BLUSH -> R.string.palette_berry_blush
-        UserPreferencesColorTheme.COTTON_SKY -> R.string.palette_cotton_sky
-        UserPreferencesColorTheme.BLUE_HORIZON -> R.string.palette_blue_horizon
-        UserPreferencesColorTheme.DAYDREAM -> R.string.palette_daydream
-        UserPreferencesColorTheme.DEEP_LAGOON -> R.string.palette_deep_lagoon
+        MemberColorTheme.DEFAULT -> R.string.palette_default
+        MemberColorTheme.GOLDEN_HOUR -> R.string.palette_golden_hour
+        MemberColorTheme.CITRUS_SPARK -> R.string.palette_citrus_spark
+        MemberColorTheme.BERRY_BLUSH -> R.string.palette_berry_blush
+        MemberColorTheme.COTTON_SKY -> R.string.palette_cotton_sky
+        MemberColorTheme.BLUE_HORIZON -> R.string.palette_blue_horizon
+        MemberColorTheme.DAYDREAM -> R.string.palette_daydream
+        MemberColorTheme.DEEP_LAGOON -> R.string.palette_deep_lagoon
     }
 
-private fun languageLabel(locale: UserPreferencesLocale): Int =
+private fun languageLabel(locale: MemberLocale): Int =
     when (locale) {
-        UserPreferencesLocale.EN_US -> R.string.language_en_us
-        UserPreferencesLocale.PT_BR -> R.string.language_pt_br
-        UserPreferencesLocale.JA_JP -> R.string.language_ja_jp
-        UserPreferencesLocale.KO_KR -> R.string.language_ko_kr
-        UserPreferencesLocale.ID_ID -> R.string.language_id_id
-        UserPreferencesLocale.DE_DE -> R.string.language_de_de
-        UserPreferencesLocale.ES_ES -> R.string.language_es_es
-        UserPreferencesLocale.IT_IT -> R.string.language_it_it
-        UserPreferencesLocale.FR_FR -> R.string.language_fr_fr
-        UserPreferencesLocale.HI_IN -> R.string.language_hi_in
-        UserPreferencesLocale.ZH_HANS -> R.string.language_zh_hans
-        UserPreferencesLocale.ZH_HANT -> R.string.language_zh_hant
+        MemberLocale.EN_US -> R.string.language_en_us
+        MemberLocale.PT_BR -> R.string.language_pt_br
+        MemberLocale.JA_JP -> R.string.language_ja_jp
+        MemberLocale.KO_KR -> R.string.language_ko_kr
+        MemberLocale.ID_ID -> R.string.language_id_id
+        MemberLocale.DE_DE -> R.string.language_de_de
+        MemberLocale.ES_ES -> R.string.language_es_es
+        MemberLocale.IT_IT -> R.string.language_it_it
+        MemberLocale.FR_FR -> R.string.language_fr_fr
+        MemberLocale.HI_IN -> R.string.language_hi_in
+        MemberLocale.ZH_HANS -> R.string.language_zh_hans
+        MemberLocale.ZH_HANT -> R.string.language_zh_hant
     }

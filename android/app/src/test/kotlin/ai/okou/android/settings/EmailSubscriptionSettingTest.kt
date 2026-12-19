@@ -3,9 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.EmailSubscription
-import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
-import ai.okou.android.api.generated.EmailSubscriptionUpdate
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.feature.settings.R as SettingsR
 import androidx.activity.ComponentActivity
@@ -189,7 +186,7 @@ class EmailSubscriptionSettingTest {
                     return EmailSubscription(
                         false,
                         "qa@x.test",
-                        EmailSubscriptionDeliveryStatus.AVAILABLE,
+                        EmailDeliveryStatus.AVAILABLE,
                     )
                 }
 

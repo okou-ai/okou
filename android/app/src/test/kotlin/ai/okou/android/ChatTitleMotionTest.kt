@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
@@ -15,6 +14,7 @@ import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.DraftModelSelection
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
 import androidx.activity.ComponentActivity

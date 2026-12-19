@@ -13,7 +13,6 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -229,7 +228,7 @@ fun FeatureSwitchContent(
         )
     }
     val canChange = actionsEnabled && state.pending == null
-    for (stage in LabFeatureSwitchesItemsItemRolloutStage.entries) {
+    for (stage in FeatureSwitchRolloutStage.entries) {
         val items = filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() }
         if (items.isEmpty()) continue
         SettingsSection(stringResource(stage.label())) {
@@ -273,12 +272,10 @@ fun FeatureSwitchContent(
     }
 }
 
-private fun LabFeatureSwitchesItemsItemRolloutStage.label(): Int =
+private fun FeatureSwitchRolloutStage.label(): Int =
     when (this) {
-        LabFeatureSwitchesItemsItemRolloutStage.RELEASED ->
-            R.string.settings_feature_switches_released
-        LabFeatureSwitchesItemsItemRolloutStage.BETA -> R.string.settings_feature_switches_beta
-        LabFeatureSwitchesItemsItemRolloutStage.ALPHA -> R.string.settings_feature_switches_alpha
-        LabFeatureSwitchesItemsItemRolloutStage.INTERNAL ->
-            R.string.settings_feature_switches_internal
+        FeatureSwitchRolloutStage.RELEASED -> R.string.settings_feature_switches_released
+        FeatureSwitchRolloutStage.BETA -> R.string.settings_feature_switches_beta
+        FeatureSwitchRolloutStage.ALPHA -> R.string.settings_feature_switches_alpha
+        FeatureSwitchRolloutStage.INTERNAL -> R.string.settings_feature_switches_internal
     }

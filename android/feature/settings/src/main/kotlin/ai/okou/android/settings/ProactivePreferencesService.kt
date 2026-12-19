@@ -1,13 +1,16 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ForYouSources
-import ai.okou.android.api.generated.MorningBriefPreference
-import ai.okou.android.api.generated.MorningBriefPreferenceStatus
-import ai.okou.android.api.generated.ProactiveSuggestionsPreference
-import ai.okou.android.api.generated.ProactiveSuggestionsPreferenceStatus
-import ai.okou.android.api.generated.UpdateForYouSources
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.settings.ForYouSources
+import ai.okou.android.api.generated.settings.MorningBriefPreference
+import ai.okou.android.api.generated.settings.MorningBriefPreferenceStatus
+import ai.okou.android.api.generated.settings.ProactiveSuggestionsPreference
+import ai.okou.android.api.generated.settings.ProactiveSuggestionsPreferenceStatus
+import ai.okou.android.api.generated.settings.SetMorningBriefPreference
+import ai.okou.android.api.generated.settings.SetProactiveSuggestionsPreference
+import ai.okou.android.api.generated.settings.SettingsApi
+import ai.okou.android.api.generated.settings.UpdateForYouSources
 import ai.okou.android.api.readWithBoundedRetry
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -43,8 +46,14 @@ data class ProactivePreference(
     fun matches(choice: Boolean) = !partial && enabled == choice
 }
 
-class ProactivePreferencesService(private val api: ApiClient) {
-    internal suspend fun readFeedSources() = api.forYouSources()
+class ProactivePreferencesService
+internal constructor(
+    private val transport: ApiTransport,
+    private val api: ApiTransport.Service<SettingsApi>,
+) {
+    constructor(transport: ApiTransport) : this(transport, transport.createService<SettingsApi>())
+
+    internal suspend fun readFeedSources() = transport.read(api) { forYouSources(it) }
 
     internal suspend fun read(
         setting: ProactiveSetting,
@@ -53,7 +62,10 @@ class ProactivePreferencesService(private val api: ApiClient) {
     ): ProactivePreference? =
         when (setting) {
             ProactiveSetting.MorningBrief ->
-                readWithBoundedRetry(authorized) { api.morningBriefPreference() }.toPreference()
+                readWithBoundedRetry(authorized) {
+                        transport.read(api) { morningBriefPreference(it) }
+                    }
+                    .toPreference()
             ProactiveSetting.Suggestions -> readSuggestions(authorized, sources)
             ProactiveSetting.WhatsNew -> sources().whatsNew.toSourcePreference()
             ProactiveSetting.Offers -> sources().offers.toSourcePreference()
@@ -68,7 +80,9 @@ class ProactivePreferencesService(private val api: ApiClient) {
             coroutineScope {
                 val sources = async(start = CoroutineStart.UNDISPATCHED) { readSources() }
                 val schedule =
-                    readWithBoundedRetry(authorized) { api.proactiveSuggestionsPreference() }
+                    readWithBoundedRetry(authorized) {
+                        transport.read(api) { proactiveSuggestionsPreference(it) }
+                    }
                 schedule.toPreference(sources.await().suggestions)
             }
         } catch (error: ApiFailure.Http) {
@@ -78,23 +92,39 @@ class ProactivePreferencesService(private val api: ApiClient) {
 
     internal suspend fun update(setting: ProactiveSetting, enabled: Boolean): ProactivePreference =
         when (setting) {
-            ProactiveSetting.MorningBrief -> api.setMorningBriefPreference(enabled).toPreference()
+            ProactiveSetting.MorningBrief ->
+                transport
+                    .write(api) {
+                        updateMorningBriefPreference(it, SetMorningBriefPreference(enabled))
+                    }
+                    .toPreference()
             ProactiveSetting.Suggestions -> {
-                val saved = api.setProactiveSuggestionsWithFeed(enabled)
+                val saved =
+                    transport.write(api) {
+                        updateProactiveSuggestionsWithFeed(
+                            it,
+                            SetProactiveSuggestionsPreference(enabled),
+                        )
+                    }
                 // The response confirms the automation preference. The same transaction sets
                 // card delivery to the requested value, even if schedule preparation failed.
                 saved.toPreference(enabled)
             }
             ProactiveSetting.WhatsNew ->
-                api.updateForYouSources(UpdateForYouSources(whatsNew = enabled))
+                transport
+                    .write(api) { updateForYouSources(it, UpdateForYouSources(whatsNew = enabled)) }
                     .whatsNew
                     .toSourcePreference()
             ProactiveSetting.Offers ->
-                api.updateForYouSources(UpdateForYouSources(offers = enabled))
+                transport
+                    .write(api) { updateForYouSources(it, UpdateForYouSources(offers = enabled)) }
                     .offers
                     .toSourcePreference()
             ProactiveSetting.SystemUpdates ->
-                api.updateForYouSources(UpdateForYouSources(systemUpdates = enabled))
+                transport
+                    .write(api) {
+                        updateForYouSources(it, UpdateForYouSources(systemUpdates = enabled))
+                    }
                     .systemUpdates
                     .toSourcePreference()
         }

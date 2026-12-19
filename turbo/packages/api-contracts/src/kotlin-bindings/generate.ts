@@ -75,6 +75,8 @@ export const generatedKotlinPushRelativeDirectory =
   "android/core/api-push/src/main/kotlin/ai/okou/android/api/generated/push";
 export const generatedKotlinRemoteDevicesRelativeDirectory =
   "android/core/api-remote-devices/src/main/kotlin/ai/okou/android/api/generated/remotedevices";
+export const generatedKotlinSettingsRelativeDirectory =
+  "android/core/api-settings/src/main/kotlin/ai/okou/android/api/generated/settings";
 export const generatedKotlinWorkflowsRelativeDirectory =
   "android/core/api-workflows/src/main/kotlin/ai/okou/android/api/generated/workflows";
 
@@ -127,6 +129,14 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "RemoteDevicesModels.kt",
     apiFile: "RemoteDevicesApi.kt",
     interfaceName: "RemoteDevicesApi",
+  },
+  {
+    domain: "settings",
+    directory: generatedKotlinSettingsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.settings`,
+    modelsFile: "SettingsModels.kt",
+    apiFile: "SettingsApi.kt",
+    interfaceName: "SettingsApi",
   },
   {
     domain: "workflows",
@@ -605,8 +615,8 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
       renderKotlinRunFailureReasons(),
     ],
     [
-      join(generatedKotlinRelativeDirectory, "BuiltInToolCatalog.kt"),
-      kotlinHeader() +
+      join(generatedKotlinSettingsRelativeDirectory, "BuiltInToolCatalog.kt"),
+      kotlinHeader(`${defaultKotlinPackage}.settings`) +
         [
           "",
           "enum class ImageToolVendor {",

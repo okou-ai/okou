@@ -3,9 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.EmailSubscription
-import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
-import ai.okou.android.api.generated.EmailSubscriptionUpdate
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import kotlinx.coroutines.CompletableDeferred
@@ -34,7 +31,7 @@ class EmailSubscriptionSettingsTest {
         EmailSubscription(
             false,
             SettingsApiFixture.emailAddress,
-            EmailSubscriptionDeliveryStatus.AVAILABLE,
+            EmailDeliveryStatus.AVAILABLE,
         )
 
     @Test
@@ -432,7 +429,7 @@ class EmailSubscriptionSettingsTest {
             active.visible(true)
             val loaded = active.state.first { it.read.value != null }
             assertEquals(
-                EmailSubscriptionDeliveryStatus.SUPPRESSED,
+                EmailDeliveryStatus.SUPPRESSED,
                 loaded.read.value?.deliveryStatus,
             )
             assertFalse(loaded.canChange)

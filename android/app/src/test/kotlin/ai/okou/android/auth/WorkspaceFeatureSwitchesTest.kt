@@ -2,17 +2,17 @@ package ai.okou.android.auth
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.EnabledFeatureSwitches
-import ai.okou.android.api.generated.FeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
 import ai.okou.android.settings.ConversationSwitches
 import ai.okou.android.settings.DefaultModelStore
+import ai.okou.android.settings.EffectiveFeatureSwitches
+import ai.okou.android.settings.EnabledFeatureSwitches
+import ai.okou.android.settings.FeatureSwitchRolloutStage
+import ai.okou.android.settings.LabFeatureSwitch
+import ai.okou.android.settings.LabFeatureSwitchCatalog
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.state.SettingsDestination
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -347,22 +347,22 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     EnabledFeatureSwitches(serverEnabled.toList())
                 }
                 resource.readLabFeatureSwitches = {
-                    LabFeatureSwitches(
+                    LabFeatureSwitchCatalog(
                         items =
                             listOf(
-                                LabFeatureSwitchesItemsItem(
+                                LabFeatureSwitch(
                                     key = "_debug",
                                     enabled = "_debug" in serverEnabled,
                                     maintainer = "okou",
                                     description = "Debug",
-                                    rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.INTERNAL,
+                                    rolloutStage = FeatureSwitchRolloutStage.INTERNAL,
                                 ),
-                                LabFeatureSwitchesItemsItem(
+                                LabFeatureSwitch(
                                     key = "mailBatchSend",
                                     enabled = "mailBatchSend" in serverEnabled,
                                     maintainer = "okou",
                                     description = "Mail batch",
-                                    rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                                    rolloutStage = FeatureSwitchRolloutStage.BETA,
                                 ),
                             ),
                     )
@@ -371,7 +371,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     serverEnabled =
                         serverEnabled + patch.filterValues { it }.keys -
                             patch.filterValues { !it }.keys
-                    FeatureSwitches(
+                    EffectiveFeatureSwitches(
                         effectiveSwitches =
                             mapOf(
                                 "_debug" to ("_debug" in serverEnabled),

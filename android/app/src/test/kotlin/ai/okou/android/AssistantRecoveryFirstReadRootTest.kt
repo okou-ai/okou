@@ -1,10 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserModels
-import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.settings.DefaultModelPreference
+import ai.okou.android.settings.UserModelCatalog
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 class AssistantRecoveryFirstReadApplication : ChatListApplication() {
-    val models = CompletableDeferred<UserModels>()
+    val models = CompletableDeferred<UserModelCatalog>()
 
     override fun onCreate() {
         super.onCreate()
@@ -85,7 +85,7 @@ internal class AssistantRecoveryFirstReadRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText(loadingLabel).assertDoesNotExist()
         } finally {
             app.models.complete(
-                UserModels(UserModelsPreference(null, null, emptyMap()), emptyList()),
+                UserModelCatalog(DefaultModelPreference(null, null, emptyMap()), emptyList()),
             )
             compose.mainClock.autoAdvance = true
         }

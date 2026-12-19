@@ -5,20 +5,6 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
-import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
-import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValueEffort
-import ai.okou.android.api.generated.DefaultModelPreferenceServiceTier
-import ai.okou.android.api.generated.UpdateDefaultModelPreference
-import ai.okou.android.api.generated.UpdateDefaultModelPreferenceModelSettingsPatch
-import ai.okou.android.api.generated.UpdateDefaultModelPreferenceModelSettingsPatchEffort
-import ai.okou.android.api.generated.UpdateDefaultModelPreferenceServiceTier
-import ai.okou.android.api.generated.UserModels
-import ai.okou.android.api.generated.UserModelsModelsItemAvailability
-import ai.okou.android.api.generated.UserModelsModelsItemProvider
-import ai.okou.android.api.generated.UserModelsModelsItemTiersItem
-import ai.okou.android.api.generated.UserModelsPreference
-import ai.okou.android.api.generated.UserModelsPreferenceServiceTier
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.retryBoundedRead
@@ -40,8 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-typealias ModelEffort = UpdateDefaultModelPreferenceModelSettingsPatchEffort
-
 fun isAutoDefaultModel(id: String?): Boolean = id == null || id == "auto" || id == "okou-1.0"
 
 data class DefaultModelChoice(
@@ -53,7 +37,7 @@ data class DefaultModelChoice(
     val fastMultiplier: Double?,
     val supportsUltrafast: Boolean = false,
     val reconnectRequired: Boolean = false,
-    val provider: UserModelsModelsItemProvider = UserModelsModelsItemProvider.BUILT_IN,
+    val provider: ModelProvider = ModelProvider.BUILT_IN,
 )
 
 data class DefaultModelOptions(
@@ -62,51 +46,20 @@ data class DefaultModelOptions(
     fun resolve(id: String?): String? = id?.takeUnless(::isAutoDefaultModel)
 }
 
-fun UserModelsPreference.toDefaultModelPreference(): DefaultModelPreference =
-    DefaultModelPreference(
-        selectedModel = selectedModel,
-        serviceTier =
-            when (serviceTier) {
-                UserModelsPreferenceServiceTier.PRIORITY ->
-                    DefaultModelPreferenceServiceTier.PRIORITY
-                null -> null
-            },
-        modelSettings =
-            modelSettings.mapValues { (_, setting) ->
-                DefaultModelPreferenceModelSettingsValue(
-                    effort =
-                        setting.effort?.let { effort ->
-                            DefaultModelPreferenceModelSettingsValueEffort.entries.find {
-                                it.name == effort.name
-                            }
-                        },
-                )
-            },
-        selectedImageModel = selectedImageModel,
-    )
-
-private fun modelOptions(response: UserModels): DefaultModelOptions {
+private fun modelOptions(response: UserModelCatalog): DefaultModelOptions {
     val choices =
         response.models.mapNotNull { model ->
             if (isAutoDefaultModel(model.id)) {
                 return@mapNotNull null
             }
-            val canSelect = model.availability != UserModelsModelsItemAvailability.PLAN_RESTRICTED
-            val reconnectRequired =
-                model.availability == UserModelsModelsItemAvailability.RECONNECT_REQUIRED
-            val efforts =
-                model.efforts.orEmpty().mapNotNull { wire ->
-                    ModelEffort.entries.find { it.name == wire.name }
-                }
-            val defaultEffort =
-                model.defaultEffort?.let { wire -> efforts.firstOrNull { it.name == wire.name } }
+            val canSelect = model.availability != ModelAvailability.PLAN_RESTRICTED
+            val reconnectRequired = model.availability == ModelAvailability.RECONNECT_REQUIRED
+            val efforts = model.efforts.orEmpty()
+            val defaultEffort = model.defaultEffort?.takeIf { it in efforts }
             val tiers = model.tiers.orEmpty()
             val fastMultiplier =
                 model.fastMultiplier?.takeIf {
-                    canSelect &&
-                        it.isFinite() &&
-                        it > 0 &&
-                        UserModelsModelsItemTiersItem.PRIORITY in tiers
+                    canSelect && it.isFinite() && it > 0 && ModelTier.PRIORITY in tiers
                 }
             DefaultModelChoice(
                 model.id,
@@ -115,7 +68,7 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
                 efforts,
                 defaultEffort,
                 fastMultiplier,
-                supportsUltrafast = UserModelsModelsItemTiersItem.ULTRAFAST in tiers,
+                supportsUltrafast = ModelTier.ULTRAFAST in tiers,
                 reconnectRequired = reconnectRequired,
                 provider = model.provider,
             )
@@ -128,7 +81,7 @@ enum class DefaultModelNotice {
 }
 
 /** The current workspace owner keeps optimistic writes in memory until they are confirmed. */
-class DefaultModelSave(val request: UpdateDefaultModelPreference)
+class DefaultModelSave(val request: DefaultModelPreferenceUpdate)
 
 data class DefaultModelState(
     val record: DefaultModelRecord? = null,
@@ -139,7 +92,7 @@ data class DefaultModelState(
     val settingsCatalogRefreshFailure: SettingsRefreshFailure? = null,
     val saveFeedback: FeedbackReceipt<DefaultModelNotice>? = null,
 ) {
-    val pending: UpdateDefaultModelPreference?
+    val pending: DefaultModelPreferenceUpdate?
         get() = save?.request
 
     val selectedModel: String?
@@ -160,10 +113,10 @@ data class DefaultModelState(
     val effort: ModelEffort?
         get() {
             val choice = selected ?: return null
-            val name =
-                pending?.modelSettingsPatch?.takeIf { it.model == choice.id }?.effort?.name
-                    ?: record?.confirmed?.modelSettings?.get(choice.id)?.effort?.name
-            return choice.efforts.firstOrNull { it.name == name } ?: choice.defaultEffort
+            val current =
+                pending?.modelSettingsPatch?.takeIf { it.model == choice.id }?.effort
+                    ?: record?.confirmed?.modelSettings?.get(choice.id)?.effort
+            return current?.takeIf { it in choice.efforts } ?: choice.defaultEffort
         }
 }
 
@@ -279,7 +232,7 @@ class DefaultModelSettings(
         if (current.record == null || !authorized()) return
         val patch = choice?.let { model ->
             if (effort != null) {
-                UpdateDefaultModelPreferenceModelSettingsPatch(model.id, effort)
+                ModelSettingsPatch(model.id, effort)
             } else {
                 current.pending?.modelSettingsPatch?.takeIf {
                     it.model == model.id && it.effort in model.efforts
@@ -287,9 +240,9 @@ class DefaultModelSettings(
             }
         }
         val request =
-            UpdateDefaultModelPreference(
+            DefaultModelPreferenceUpdate(
                 id,
-                if (fast) UpdateDefaultModelPreferenceServiceTier.PRIORITY else null,
+                if (fast) ModelServiceTier.PRIORITY else null,
                 patch,
             )
         mutable.value =
@@ -388,7 +341,7 @@ class DefaultModelSettings(
                             val current = mutable.value
                             if (current.save != null || current.record?.lastRefreshMillis != last)
                                 return@withLock
-                            val remote = service.userModels().preference.toDefaultModelPreference()
+                            val remote = service.userModels().preference
                             currentCoroutineContext().ensureActive()
                             if (!authorized()) {
                                 synchronizeAfterSessionFailure(callerJob)
@@ -545,7 +498,7 @@ class DefaultModelSettings(
     }
 
     private fun applySaveResponse(
-        request: UpdateDefaultModelPreference,
+        request: DefaultModelPreferenceUpdate,
         response: DefaultModelPreference,
     ) {
         val current = mutable.value
@@ -619,7 +572,7 @@ class DefaultModelSettings(
 }
 
 private fun DefaultModelRecord.confirm(
-    request: UpdateDefaultModelPreference,
+    request: DefaultModelPreferenceUpdate,
     response: DefaultModelPreference,
 ): DefaultModelRecord {
     val model = request.modelSettingsPatch?.model

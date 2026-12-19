@@ -1,13 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.settings.ModelAccountSubscription
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -48,7 +48,7 @@ internal sealed interface ConversationCardOverlay {
 
     class Reset(
         val request: ConversationWorkspaceRequest.Reset,
-        val account: RecoverySubscriptionsSubscriptionsItem,
+        val account: ModelAccountSubscription,
     ) : Review()
 
     class RecoveryReset(

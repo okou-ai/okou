@@ -1,0 +1,464 @@
+package ai.okou.android.settings
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.settings.SettingsApi
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.instructions.InstructionsDraft
+import ai.okou.android.jsonResponse
+import ai.okou.android.preferences.CachedMemberPreferences
+import ai.okou.android.preferences.MemberColorTheme
+import ai.okou.android.preferences.MemberLocale
+import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.MemberTheme
+import ai.okou.android.requireRequest
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsServiceTest {
+    private val identity = WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
+
+    @Test
+    fun canonicalWorkspaceSettingsServiceExercisesModelsToolsEmailSwitchesAndBillingRoutes() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(jsonResponse(USER_MODELS_JSON))
+                server.enqueue(jsonResponse(DEFAULT_MODEL_PREF_JSON))
+                server.enqueue(jsonResponse("""{"disabledTools":["web-search"]}"""))
+                server.enqueue(jsonResponse("""{"toolId":"web-search","disabled":false}"""))
+                server.enqueue(jsonResponse(DEFAULT_MODEL_PREF_JSON))
+                server.enqueue(
+                    jsonResponse(
+                        """{"subscribed":true,"email":"a@okou.ai","deliveryStatus":"available"}""",
+                    ),
+                )
+                server.enqueue(jsonResponse("""{"subscribed":false}"""))
+                server.enqueue(jsonResponse("""{"enabled":["_debug","usageSubscriptionTokens"]}"""))
+                server.enqueue(
+                    jsonResponse(
+                        """{"items":[{"key":"_debug","enabled":true,"maintainer":"dev@okou.ai","description":"Debug mode","rolloutStage":"internal"}]}""",
+                    ),
+                )
+                server.enqueue(jsonResponse("""{"effectiveSwitches":{"_debug":false}}"""))
+                server.enqueue(jsonResponse("""{"deleted":true}"""))
+                server.enqueue(
+                    jsonResponse(
+                        """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100}""",
+                    ),
+                )
+                server.enqueue(jsonResponse(BILLING_JSON))
+                server.enqueue(jsonResponse(BILLING_JSON))
+                server.enqueue(jsonResponse("""{"subscriptions":[$SUBSCRIPTION_JSON]}"""))
+                server.enqueue(jsonResponse(SUBSCRIPTION_JSON))
+                server.enqueue(jsonResponse(USAGE_JSON))
+                server.enqueue(jsonResponse("""{"id":"acct-1","isActive":true}"""))
+                server.enqueue(jsonResponse("""{"outcome":"reset"}"""))
+
+                withService(server) { service ->
+                    val catalog = service.userModels()
+                    assertEquals("gpt-5", catalog.preference.selectedModel)
+                    assertEquals(ModelProvider.CODEX, catalog.models.single().provider)
+                    assertEquals(ModelEffort.HIGH, catalog.models.single().defaultEffort)
+
+                    val savedModel =
+                        service.updateDefaultModelPreference(
+                            DefaultModelPreferenceUpdate(
+                                selectedModel = "gpt-5",
+                                serviceTier = ModelServiceTier.PRIORITY,
+                                modelSettingsPatch = ModelSettingsPatch("gpt-5", ModelEffort.HIGH),
+                            ),
+                        )
+                    assertEquals(ModelServiceTier.PRIORITY, savedModel.serviceTier)
+
+                    val tools = service.builtInTools
+                    assertEquals(setOf("web-search"), tools.disabledTools())
+                    assertTrue(tools.setEnabled("web-search", true))
+                    assertEquals("gpt-image-2", tools.selectImageModel("gpt-image-2"))
+
+                    val email = service.emailSubscription()
+                    assertTrue(email.subscribed)
+                    assertEquals(EmailDeliveryStatus.AVAILABLE, email.deliveryStatus)
+                    assertFalse(service.updateEmailSubscription(false).subscribed)
+
+                    assertEquals(
+                        listOf("_debug", "usageSubscriptionTokens"),
+                        service.featureSwitches().enabled,
+                    )
+                    val lab = service.labFeatureSwitches()
+                    assertEquals(
+                        FeatureSwitchRolloutStage.INTERNAL,
+                        lab.items.single().rolloutStage,
+                    )
+                    assertEquals(
+                        mapOf("_debug" to false),
+                        service.updateFeatureSwitches(mapOf("_debug" to false)).effectiveSwitches,
+                    )
+                    service.resetFeatureSwitches()
+
+                    val pack = service.usagePackCredits()
+                    assertEquals(500L, pack.totalCredits)
+
+                    val billing = service.recoveryBilling()
+                    assertEquals(42.5, billing.credits, 0.001)
+                    assertEquals("pro", billing.planKey)
+                    assertEquals("pro", billing.tier)
+                    assertFalse(billing.restrictedBuiltInModels)
+                    assertEquals(
+                        WorkspaceBillingCategory.PLAN,
+                        billing.creditBreakdown.single().category,
+                    )
+                    assertTrue(tools.paidImageModelsAvailable())
+
+                    val subs = service.recoverySubscriptions()
+                    assertEquals("acct-1", subs.subscriptions.single().id)
+                    assertEquals(
+                        ModelAccountType.CODEX_OAUTH_TOKEN,
+                        subs.subscriptions.single().type,
+                    )
+
+                    val personalSub = service.personalSubscription("acct-1")
+                    assertEquals("acct-1", personalSub.id)
+                    assertTrue(personalSub.subscriptionCredits is CanonicalOptional.Present)
+
+                    val usage = service.subscriptionTokenUsage(ModelUsageRange.Last7Days, "UTC")
+                    assertEquals(ModelUsageGranularity.DAY, usage.granularity)
+                    assertEquals(1000.0, usage.totals.totalTokens, 0.001)
+
+                    val activated = service.activateModelAccount("acct-1")
+                    assertEquals("acct-1", activated.id)
+                    assertEquals(true, activated.isActive)
+
+                    val reset = service.resetSubscription("acct-1", "idem-1")
+                    assertEquals(SubscriptionResetOutcome.RESET, reset.outcome)
+                }
+
+                val requests = List(server.requestCount) { server.requireRequest() }
+                assertEquals(
+                    listOf(
+                        "GET /api/v2/models",
+                        "PUT /api/user-model-preference",
+                        "GET /api/paid-tools",
+                        "PATCH /api/paid-tools/web-search",
+                        "PATCH /api/user-model-preference",
+                        "GET /api/preferences/email-subscription",
+                        "PUT /api/preferences/email-subscription",
+                        "GET /api/feature-switches/enabled",
+                        "GET /api/feature-switches/lab",
+                        "POST /api/feature-switches",
+                        "DELETE /api/feature-switches",
+                        "GET /api/billing/usage-pack-credits",
+                        "GET /api/billing/status",
+                        "GET /api/billing/status",
+                        "GET /api/me/3rd-party-subscriptions",
+                        "GET /api/me/subscriptions/acct-1",
+                        "GET /api/usage/subscription-tokens?range=7d&tz=UTC",
+                        "POST /api/me/model-provider-accounts/acct-1/activate",
+                        "POST /api/me/model-provider-accounts/acct-1/subscription-reset",
+                    ),
+                    requests.map { "${it.method} ${it.path}" },
+                )
+            }
+        }
+
+    @Test
+    fun proactivePreferencesInstructionsAndUserPreferencesRoutesWorkThroughSharedSettingsApi() =
+        runBlocking {
+            MockWebServer().use { server ->
+                server.start()
+                // Proactive routes (6 endpoints)
+                server.enqueue(
+                    jsonResponse(
+                        """{"status":"enabled","enabled":true,"unavailableReason":null}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"status":"paused","enabled":false,"unavailableReason":null}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"suggestions":true,"whatsNew":true,"offers":false,"systemUpdates":true}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"enabled":true,"status":"enabled","unavailableReason":null}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"enabled":false,"status":"paused","unavailableReason":null}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"suggestions":true,"whatsNew":false,"offers":false,"systemUpdates":true}""",
+                    ),
+                )
+                // Feature switches root GET route
+                server.enqueue(jsonResponse("""{"effectiveSwitches":{"beta":true}}"""))
+                // Instructions routes (2 endpoints + ownership mismatch check)
+                server.enqueue(
+                    jsonResponse(
+                        """{"orgId":"org-a","userId":"user-a","content":"Hello","updatedAt":"2026-12-18T00:00:00Z","version":"v1"}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"orgId":"org-a","userId":"user-a","content":"Updated","updatedAt":"2026-12-18T00:01:00Z","version":"v2"}""",
+                    ),
+                )
+                server.enqueue(
+                    jsonResponse(
+                        """{"orgId":"org-other","userId":"user-a","content":"Foreign","updatedAt":"2026-12-18T00:02:00Z","version":"v3"}""",
+                    ),
+                )
+                // User preferences routes (409 -> initialize -> update)
+                server.enqueue(
+                    jsonResponse("""{"error":{"code":"UNINITIALIZED","message":"Init"}}""")
+                        .setResponseCode(409),
+                )
+                server.enqueue(jsonResponse(USER_PREFERENCES_JSON))
+                server.enqueue(jsonResponse(USER_PREFERENCES_DARK_JSON))
+
+                ApiTransport(
+                        server.url("/"),
+                        { "workspace-token" },
+                        version = "0.134.1",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { transport ->
+                        CanonicalWorkspaceSettingsService(transport, server.url("/")).use { service
+                            ->
+                            val proactive = service.proactivePreferences
+                            val brief =
+                                proactive.read(
+                                    ProactiveSetting.MorningBrief,
+                                    authorized = { true },
+                                    sources = proactive::readFeedSources,
+                                )
+                            assertEquals(ProactiveStatus.Enabled, brief?.status)
+                            assertEquals(
+                                ProactiveStatus.Paused,
+                                proactive.update(ProactiveSetting.MorningBrief, false).status,
+                            )
+                            val feedSources = proactive.readFeedSources()
+                            assertTrue(feedSources.suggestions)
+                            val suggestions =
+                                proactive.read(
+                                    ProactiveSetting.Suggestions,
+                                    authorized = { true },
+                                    sources = { feedSources },
+                                )
+                            assertEquals(true, suggestions?.cardsEnabled)
+                            assertEquals(
+                                false,
+                                proactive.update(ProactiveSetting.Suggestions, false).enabled,
+                            )
+                            assertEquals(
+                                false,
+                                proactive.update(ProactiveSetting.WhatsNew, false).enabled,
+                            )
+
+                            val rawApi = transport.createService<SettingsApi>()
+                            assertEquals(
+                                mapOf("beta" to true),
+                                transport.read(rawApi) { featureSwitches(it) }.effectiveSwitches,
+                            )
+
+                            val instructions = service.personalInstructions(identity)
+                            assertEquals("Hello", instructions.personalInstructions().content)
+                            assertEquals(
+                                "v2",
+                                instructions.updatePersonalInstructions("Updated", "v1").version,
+                            )
+                            val mismatch = runCatching {
+                                instructions.personalInstructions()
+                            }
+                                .exceptionOrNull()
+                            assertTrue(mismatch is ApiFailure.IncompatibleResponse)
+
+                            val prefs =
+                                service.memberPreferences(
+                                    locale = MemberLocale.ZH_HANS,
+                                    timezone = "Asia/Shanghai",
+                                )
+                            val initialized = prefs.preferences()
+                            assertEquals(MemberLocale.ZH_HANS, initialized.locale)
+                            assertEquals("Asia/Shanghai", initialized.timezone)
+                            val updated =
+                                prefs.updatePreferences(
+                                    MemberPreferencesUpdate(theme = MemberTheme.DARK),
+                                )
+                            assertEquals(MemberTheme.DARK, updated.theme)
+                        }
+                    }
+
+                val requests = List(server.requestCount) { server.requireRequest() }
+                assertEquals(
+                    listOf(
+                        "GET /api/preferences/morning-brief",
+                        "PUT /api/preferences/morning-brief",
+                        "GET /api/feed/sources",
+                        "GET /api/preferences/proactive-suggestions",
+                        "PUT /api/preferences/proactive-suggestions/with-feed",
+                        "PATCH /api/feed/sources",
+                        "GET /api/feature-switches",
+                        "GET /api/instructions",
+                        "PUT /api/instructions",
+                        "GET /api/instructions",
+                        "GET /api/user-preferences",
+                        "POST /api/user-preferences/initialize",
+                        "POST /api/user-preferences",
+                    ),
+                    requests.map { "${it.method} ${it.path}" },
+                )
+            }
+        }
+
+    @Test
+    fun persistedSettingsJsonFormatsDecodeLosslesslyIntoDomainModels() {
+        // 1. CachedMemberPreferences
+        val cachedPrefs =
+            Json.decodeFromString<CachedMemberPreferences>(
+                """{"theme":"dark","colorTheme":"golden-hour","locale":"zh-Hans","timezone":"Asia/Shanghai"}""",
+            )
+        assertEquals(MemberTheme.DARK, cachedPrefs.theme)
+        assertEquals(MemberColorTheme.GOLDEN_HOUR, cachedPrefs.colorTheme)
+        assertEquals(MemberLocale.ZH_HANS, cachedPrefs.locale)
+
+        // 2. InstructionsDraft
+        val instructionsDraft =
+            Json.decodeFromString<InstructionsDraft>(
+                """{"content":"Edited","base":{"orgId":"org-a","userId":"user-a","content":"Old","updatedAt":"2026-12-18T00:00:00Z","version":"v1"},"attempted":true}""",
+            )
+        assertEquals("v1", instructionsDraft.base.version)
+        assertTrue(instructionsDraft.attempted)
+
+        // 3. DefaultModelRecord
+        val modelRecord =
+            Json.decodeFromString<DefaultModelRecord>(
+                """{"confirmed":{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"xhigh"}},"selectedImageModel":"gpt-image-2"},"lastRefreshMillis":1234,"confirmedLabel":"GPT-5"}""",
+            )
+        assertEquals("gpt-5", modelRecord.confirmed.selectedModel)
+        assertEquals(ModelServiceTier.PRIORITY, modelRecord.confirmed.serviceTier)
+        assertEquals(ModelEffort.XHIGH, modelRecord.confirmed.modelSettings["gpt-5"]?.effort)
+
+        // 4. WorkspaceSettingsCache strict Json entries
+        val email =
+            Json.decodeFromString(
+                ConfirmedSetting.serializer(EmailSubscription.serializer()),
+                """{"value":{"subscribed":true,"email":"a@okou.ai","deliveryStatus":"no-email"},"readAt":10}""",
+            )
+        assertEquals(EmailDeliveryStatus.NO_EMAIL, email.value.deliveryStatus)
+
+        val pack =
+            Json.decodeFromString(
+                ConfirmedSetting.serializer(UsagePackCredits.serializer()),
+                """{"value":{"totalCredits":30,"purchasedCredits":20,"bonusCredits":10},"readAt":20}""",
+            )
+        assertEquals(30L, pack.value.totalCredits)
+
+        val credits =
+            Json.decodeFromString(
+                ConfirmedSetting.serializer(WorkspaceCreditSummary.serializer()),
+                """{"value":{"credits":15.5,"creditBreakdown":[{"category":"payAsYouGo","label":"Top up","credits":15.5,"tier":"pro"}]},"readAt":30}""",
+            )
+        assertEquals(
+            WorkspaceBillingCategory.PAYASYOUGO,
+            credits.value.creditBreakdown.single().category,
+        )
+        assertEquals("pro", credits.value.creditBreakdown.single().tier)
+
+        val accounts =
+            Json.decodeFromString(
+                ConfirmedSetting.serializer(ListSerializer(ModelAccountSubscription.serializer())),
+                """{"value":[$SUBSCRIPTION_JSON,$SUBSCRIPTION_NO_CREDITS_JSON],"readAt":40}""",
+            )
+        assertEquals(2, accounts.value.size)
+        assertEquals(
+            CanonicalOptional.Present(SubscriptionCredits(balance = 12.5, unlimited = false)),
+            accounts.value[0].subscriptionCredits,
+        )
+        assertEquals(CanonicalOptional.Absent, accounts.value[1].subscriptionCredits)
+
+        // 5. SubscriptionResetOutcome wire values
+        assertEquals(
+            SubscriptionResetOutcome.RESET,
+            Json.decodeFromString<SubscriptionResetOutcome>("\"reset\""),
+        )
+        assertEquals(
+            SubscriptionResetOutcome.NOTHINGTORESET,
+            Json.decodeFromString<SubscriptionResetOutcome>("\"nothingToReset\""),
+        )
+        assertEquals(
+            SubscriptionResetOutcome.NOCREDIT,
+            Json.decodeFromString<SubscriptionResetOutcome>("\"noCredit\""),
+        )
+        assertEquals(
+            SubscriptionResetOutcome.ALREADYREDEEMED,
+            Json.decodeFromString<SubscriptionResetOutcome>("\"alreadyRedeemed\""),
+        )
+    }
+
+    @Test
+    fun imageToolTitleResolvesKnownAndUnknownIds() {
+        assertEquals("GPT Image 2", imageToolTitle("gpt-image-2"))
+        assertEquals("Seedream 5.5", imageToolTitle("bytedance-seed/seedream-5-5"))
+        assertNull(imageToolTitle("unknown-image-model"))
+    }
+
+    private suspend fun withService(
+        server: MockWebServer,
+        block: suspend (CanonicalWorkspaceSettingsService) -> Unit,
+    ) {
+        val origin = server.url("/")
+        ApiTransport(
+                origin,
+                { "workspace-token" },
+                version = "0.134.1",
+                allowLoopbackCleartext = true,
+            )
+            .use { transport ->
+                CanonicalWorkspaceSettingsService(transport, origin).use { service ->
+                    block(service)
+                }
+            }
+    }
+
+    companion object {
+        private const val DEFAULT_MODEL_PREF_JSON =
+            """{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"high"}},"selectedImageModel":"gpt-image-2"}"""
+
+        private const val USER_MODELS_JSON =
+            """{"preference":$DEFAULT_MODEL_PREF_JSON,"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0}]}"""
+
+        private const val BILLING_JSON =
+            """{"orgId":"org-a","planKey":"pro","tier":"pro","status":"active","canBuyConcurrency":true,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":true,"showUsagePack":true,"autoRechargeAllowed":true,"restrictedBuiltInModels":false,"workflowWebhookAutomationAllowed":true,"credits":42.5,"onboardingPaymentPending":false,"subscriptionStatus":"active","currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":true,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[{"category":"plan","label":"Plan","credits":42.5,"tier":"pro"}],"creditGrants":[],"proPlanConcurrencyLimit":5,"concurrencyLimit":5,"concurrencySubscriptions":[]}"""
+
+        private const val SUBSCRIPTION_JSON =
+            """{"id":"acct-1","isActive":true,"type":"codex-oauth-token","framework":"codex","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-18T00:00:00Z","accountEmail":"a@okou.ai","subscriptionCredits":{"balance":12.5,"unlimited":false},"subscriptionResetSupported":true,"subscriptionResetCredits":2,"needsReconnect":false,"lastRefreshErrorCode":null}"""
+
+        private const val SUBSCRIPTION_NO_CREDITS_JSON =
+            """{"id":"acct-2","isActive":false,"type":"claude-code-oauth-token","framework":"claude-code","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-18T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null}"""
+
+        private const val USAGE_JSON =
+            """{"period":{"start":"2026-12-11T00:00:00Z","end":"2026-12-18T00:00:00Z"},"granularity":"day","timezone":"UTC","totals":{"totalTokens":1000,"inputTokens":700,"outputTokens":300,"cacheReadTokens":100,"cacheWriteTokens":50,"requests":4},"models":[{"modelKey":"gpt-5","label":"GPT-5","totalTokens":1000,"inputTokens":700,"outputTokens":300,"cacheReadTokens":100,"cacheWriteTokens":50,"requests":4}],"buckets":[{"bucketStart":"2026-12-18T00:00:00Z","bucketKey":"2026-12-18","label":"Dec 18","totalTokens":1000,"requests":4,"byModel":[{"modelKey":"gpt-5","totalTokens":1000,"inputTokens":700,"outputTokens":300,"cacheReadTokens":100,"cacheWriteTokens":50,"requests":4}]}]}"""
+
+        private const val USER_PREFERENCES_JSON =
+            """{"timezone":"Asia/Shanghai","locale":"zh-Hans","supportedLocales":["en-US","zh-Hans"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+
+        private const val USER_PREFERENCES_DARK_JSON =
+            """{"timezone":"Asia/Shanghai","locale":"zh-Hans","supportedLocales":["en-US","zh-Hans"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"dark","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+    }
+}
