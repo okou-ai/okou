@@ -125,6 +125,7 @@ async function connectConfiguredApi(
       "none" | "client_secret_basic" | "client_secret_post";
     readonly authorizationParams?: Readonly<Record<string, string>>;
     readonly refreshToken?: string | null;
+    readonly rotatedRefreshToken?: string;
     readonly refresh?: Refresh;
     readonly identity?: OAuthIdentityFixtureOptions;
     readonly refreshIdentity?: OAuthIdentityFixtureOptions;
@@ -135,6 +136,9 @@ async function connectConfiguredApi(
     initialExpiresIn: 3600,
     ...(options.refreshToken !== undefined
       ? { initialRefreshToken: options.refreshToken }
+      : {}),
+    ...(options.rotatedRefreshToken
+      ? { rotatedRefreshToken: options.rotatedRefreshToken }
       : {}),
     ...(options.refresh ? { refreshResponse: options.refresh } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -771,7 +775,9 @@ test(
   async () => {
     const fixture = await ownedOrganization();
     await fixture.run(async () => {
-      const { connector } = await connectConfiguredApi(fixture, {
+      const { connector, refreshes } = await connectConfiguredApi(fixture, {
+        refreshToken: "stalled-refresh-r1",
+        rotatedRefreshToken: "stalled-refresh-r2",
         identity: identity("stalled-initial"),
         refreshIdentity: identity("stalled-refreshed"),
       });
@@ -780,6 +786,18 @@ test(
       // Hang OIDC discovery until the bounded refresh-identity AbortSignal fires.
       // Own the deferred with context.signal so TimeoutError is observed by the
       // abort listener rather than reported as an unhandled deferred rejection.
+      const deadline = new AbortController();
+      const timeout = new DOMException(
+        "Refresh identity discovery deadline",
+        "TimeoutError",
+      );
+      context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+        if (milliseconds !== 2000) {
+          return undefined;
+        }
+        context.mocks.abortSignal.timeout.mockReset();
+        return deadline.signal;
+      });
       let discoveryAborted = false;
       server.use(
         http.get(
@@ -797,8 +815,10 @@ test(
             } else {
               request.signal.addEventListener("abort", onAbort, { once: true });
             }
+            deadline.abort(timeout);
             return stalled.promise;
           },
+          { once: true },
         ),
       );
 
@@ -807,9 +827,20 @@ test(
         authorizedWith("custom-oauth-refreshed-access-token"),
       );
       expect(discoveryAborted).toBeTruthy();
+      expect(deadline.signal.reason).toBe(timeout);
       await expect(accountOf(fixture, connector.id)).resolves.toMatchObject(
         connectedAs("stalled-initial"),
       );
+
+      const followUp = await run.authorize(true);
+      expect(followUp).toMatchObject(
+        authorizedWith("custom-oauth-refreshed-access-token"),
+      );
+      expect(
+        refreshes().map((form) => {
+          return form.get("refresh_token");
+        }),
+      ).toStrictEqual(["stalled-refresh-r1", "stalled-refresh-r2"]);
     });
   },
 );

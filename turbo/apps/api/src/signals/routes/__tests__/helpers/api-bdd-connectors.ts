@@ -253,6 +253,7 @@ interface CustomConnectorOAuth2ProviderOptions {
   readonly initialExpiresIn?: number;
   readonly authorizationCodeScopes?: readonly string[];
   readonly initialRefreshToken?: string | null;
+  readonly rotatedRefreshToken?: string;
   readonly initialScope?: string;
   readonly exchangeResponse?: (
     body: URLSearchParams,
@@ -352,6 +353,9 @@ export function mockCustomConnectorOAuth2Provider(
           : undefined;
         return HttpResponse.json({
           access_token: "custom-oauth-refreshed-access-token",
+          ...(options.rotatedRefreshToken
+            ? { refresh_token: options.rotatedRefreshToken }
+            : {}),
           token_type: "Bearer",
           expires_in: 3600,
           ...(idToken ? { id_token: idToken } : {}),
