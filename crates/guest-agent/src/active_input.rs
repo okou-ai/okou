@@ -9,7 +9,6 @@ use guest_contracts::active_input::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::error::AgentError;
@@ -307,7 +306,6 @@ pub struct ActiveInputWriter {
     controller: ActiveInputController,
     rx: mpsc::Receiver<ActiveInputFrame>,
     close_rx: watch::Receiver<bool>,
-    whispers: JoinSet<Option<String>>,
 }
 
 /// Paired active-input state for one guest-agent run.
@@ -469,7 +467,6 @@ impl ActiveInputRuntime {
             controller: controller.clone(),
             rx,
             close_rx,
-            whispers: JoinSet::new(),
         };
         Self { controller, writer }
     }
@@ -931,15 +928,6 @@ impl ActiveInputWriter {
         self.controller.clone()
     }
 
-    /// Register one background source at launch. Dropping the writer cancels
-    /// unfinished work. Ephemeral whispers never occupy the tracked input queue.
-    pub(crate) fn spawn_whisper(
-        &mut self,
-        source: impl Future<Output = Option<String>> + Send + 'static,
-    ) {
-        self.whispers.spawn(source);
-    }
-
     pub(crate) fn whisper_frame(&self, text: String) -> Option<ActiveInputFrame> {
         let mut state = self
             .controller
@@ -989,12 +977,6 @@ impl ActiveInputWriter {
                     }
                 }
                 frame = self.rx.recv() => return frame,
-                hint = self.whispers.join_next(), if !self.whispers.is_empty() => {
-                    if let Some(Ok(Some(text))) = hint
-                        && let Some(frame) = self.whisper_frame(text) {
-                        return Some(frame);
-                    }
-                }
             }
         }
     }

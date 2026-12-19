@@ -384,3 +384,28 @@ fn image_reminder_requires_a_saved_image_in_the_active_thread() {
         assert!(state.image_upload == ImageUploadReminder::AwaitingImage);
     }
 }
+
+#[tokio::test]
+async fn initial_connector_hint_is_untrusted_context_consumed_once() {
+    let env = std::collections::HashMap::new();
+    let mut runtime =
+        crate::cli::tests::runtime_for_command_test(crate::env::Framework::Codex, "hi", "", &env);
+    let mut voice =
+        crate::cli::passive_voice::PassiveVoice::start(async { Some("Use GitHub".into()) })
+            .unwrap();
+    voice.finish_lookup().await;
+    runtime.passive_voice = Some(&voice);
+    let input = json!([{"type":"text","text":"hi"}]);
+    let request = turn_start_params("thread", &runtime, input.clone());
+    assert_eq!(request["input"], input);
+    assert_eq!(
+        request["additionalContext"]["okou"],
+        json!({
+            "kind": "untrusted", "name": "inner_voice", "value": "Use GitHub"
+        })
+    );
+    assert_eq!(
+        turn_start_params("thread", &runtime, input)["additionalContext"],
+        json!({})
+    );
+}

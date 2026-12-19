@@ -88,6 +88,7 @@ pub(super) fn runtime_for_command_test<'a>(
     user_env: &'a HashMap<String, String>,
 ) -> CliRuntimeConfig<'a> {
     CliRuntimeConfig {
+        passive_voice: None,
         framework,
         run_id: Cow::Borrowed("run-exec-boundary-test"),
         prompt: Cow::Borrowed(prompt),
