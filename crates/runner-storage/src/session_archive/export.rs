@@ -140,11 +140,19 @@ fn export_validated_session<W: Write>(
     let mut builder = tar::Builder::new(encoder);
 
     let mut hdr = tar::Header::new_ustar();
+    let needs_pax_path = hdr.set_path(&relative_path).is_err();
+    if needs_pax_path {
+        // `tar::Header::set_path` writes `prefix` before failing on >100-byte leaves;
+        // reset to a clean ustar header so the fallback path is strictly `"session"`.
+        hdr = tar::Header::new_ustar();
+        hdr.set_path("session").map_err(|error| {
+            SessionArchiveError::Internal(format!("set fallback ustar path: {error}"))
+        })?;
+    }
     hdr.set_entry_type(tar::EntryType::Regular);
     hdr.set_mode(0o600);
     hdr.set_uid(0);
     hdr.set_gid(0);
-    let needs_pax_path = hdr.set_path(&relative_path).is_err();
     let needs_pax_size = copy.bytes > MAX_USTAR_OCTAL_SIZE;
     let needs_pax_mtime = mtime_secs > MAX_USTAR_OCTAL_MTIME;
     hdr.set_mtime(if needs_pax_mtime { 0 } else { mtime_secs });
@@ -156,9 +164,6 @@ fn export_validated_session<W: Write>(
         let mut pax_items: Vec<(&str, &[u8])> = Vec::with_capacity(3);
         if needs_pax_path {
             pax_items.push(("path", relative_path.as_bytes()));
-            hdr.set_path("session").map_err(|error| {
-                SessionArchiveError::Internal(format!("set fallback ustar path: {error}"))
-            })?;
         }
         if needs_pax_size {
             pax_items.push(("size", size_str.as_bytes()));

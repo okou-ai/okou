@@ -287,6 +287,19 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_from_director
             assert_eq!(exported.decoded_bytes, exported.stored_bytes);
         }
 
+        if matches!(session, SessionSource::Pi { .. }) {
+            // Verify PAX-path fallback ustar header uses a clean `"session"` path with zeroed prefix.
+            let raw_tar = zstd::stream::decode_all(Cursor::new(&archive)).unwrap();
+            let pax_hdr = tar::Header::from_byte_slice(&raw_tar[..512]);
+            assert_eq!(pax_hdr.entry_type(), tar::EntryType::XHeader);
+            let pax_blocks = (pax_hdr.entry_size().unwrap() as usize).div_ceil(512);
+            let entry_offset = (1 + pax_blocks) * 512;
+            let entry_hdr =
+                tar::Header::from_byte_slice(&raw_tar[entry_offset..entry_offset + 512]);
+            assert_eq!(entry_hdr.entry_type(), tar::EntryType::Regular);
+            assert_eq!(entry_hdr.path_bytes().as_ref(), b"session");
+        }
+
         let restored = work.path().join(format!("restored-64m-{idx}.ext4"));
         let imported = import_session_archive_to_ext4_image(
             Cursor::new(&archive),
@@ -399,6 +412,35 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_from_director
     assert_eq!(imp_a, imp_b);
     assert_e2fsck_clean(&dir_restored_a);
     assert_cold_home_defaults(&dir_restored_a);
+
+    // Leading-dash image filenames must be passed after `--` to both `debugfs` and `mkfs.ext4`.
+    let dash_src_img = work.path().join("-dash-source.ext4");
+    build_ext4_image(&src_dir, &dash_src_img, source_size, owner());
+    let mut dash_archive = Vec::new();
+    let dash_exp = export_ext4_session_archive(
+        &dash_src_img,
+        &SessionExportRequest {
+            selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+            encoding: ArchiveEncoding::default(),
+            scratch_dir: work.path().join("scratch"),
+        },
+        &mut dash_archive,
+    )
+    .unwrap();
+    let dash_restored = work.path().join("-dash-restored.ext4");
+    let dash_imp = import_session_archive_to_ext4_image(
+        Cursor::new(&dash_archive),
+        &dash_restored,
+        &SessionImportRequest {
+            target_image_size_bytes: target_48m,
+            owner_policy: owner(),
+            limits: SessionArchiveLimits::default(),
+            scratch_dir: work.path().join("scratch"),
+        },
+    )
+    .unwrap();
+    assert_eq!(dash_imp.session_sha256, dash_exp.session_sha256);
+    assert_e2fsck_clean(&dash_restored);
 }
 
 #[test]

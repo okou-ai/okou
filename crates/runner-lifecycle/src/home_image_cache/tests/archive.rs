@@ -750,3 +750,106 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
             .is_some()
     );
 }
+
+#[test]
+fn cancelled_import_cleans_up_staging_image_in_scratch_dir() {
+    use std::future::Future;
+    use std::io::Read;
+    use std::sync::mpsc;
+
+    struct GatedReader {
+        inner: Cursor<Vec<u8>>,
+        started: Option<mpsc::SyncSender<()>>,
+        release: Option<mpsc::Receiver<()>>,
+    }
+
+    impl Read for GatedReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if let Some(tx) = self.started.take() {
+                let _ = tx.send(());
+            }
+            if let Some(rx) = self.release.take() {
+                let _ = rx.recv();
+            }
+            self.inner.read(buf)
+        }
+    }
+
+    // Single blocking worker lets a follow-up `spawn_blocking` synchronize causally
+    // after the cancelled import's blocking task completes and drops its return value.
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async {
+        let source_fixture = Fixture::new().await;
+        let dest_fixture = Fixture::new().await;
+        let reuse = "thread-cancel-import";
+        let source_run = promote_real_ext4(&source_fixture, reuse, "cancel-import-payload").await;
+
+        let staging_dir = source_fixture.dir.path().join("snap");
+        let scratch_dir = dest_fixture.dir.path().join("scratch");
+        fs::create_dir_all(&staging_dir).unwrap();
+        fs::create_dir_all(&scratch_dir).unwrap();
+
+        let (_exported, archive_bytes) = source_fixture
+            .cache
+            .export_session_archive(
+                &snapshot_target(
+                    reuse,
+                    Some(source_run),
+                    &staging_dir,
+                    HomeSnapshotPolicy::default(),
+                ),
+                SessionExportRequest {
+                    selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+                    encoding: ArchiveEncoding::default(),
+                    scratch_dir: scratch_dir.clone(),
+                },
+                Vec::new(),
+            )
+            .await
+            .unwrap();
+
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let reader = GatedReader {
+            inner: Cursor::new(archive_bytes),
+            started: Some(started_tx),
+            release: Some(release_rx),
+        };
+
+        let mut import_fut = Box::pin(dest_fixture.cache.import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: source_run,
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            reader,
+        ));
+
+        // Poll once to spawn the blocking import task, wait until it enters `read()`, then cancel.
+        let waker = futures_util::task::noop_waker();
+        let mut cx = std::task::Context::from_waker(&waker);
+        assert!(import_fut.as_mut().poll(&mut cx).is_pending());
+        started_rx.recv().unwrap();
+        drop(import_fut);
+
+        // Allow the blocking task to finish building `staging_image_path` after cancellation.
+        release_tx.send(()).unwrap();
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+
+        assert_eq!(
+            fs::read_dir(&scratch_dir).unwrap().count(),
+            0,
+            "cancelled import must not leak staged ext4 image in scratch_dir"
+        );
+    });
+}
