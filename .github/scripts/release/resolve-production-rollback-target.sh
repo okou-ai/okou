@@ -1962,6 +1962,17 @@ if ! git merge-base --is-ancestor "$phone_use_independent_floor" "$TARGET_COMMIT
   fail "Rollback API target predates Phone Use retirement: ${phone_use_independent_floor}."
 fi
 
+# #57793 removed the route and the last chat_instant query in the shared
+# suggestions cron together. Allow rollback to that release after the drop.
+chat_instant_retirement=$(git log -1 --first-parent --diff-filter=D --format=%H \
+  origin/main -- turbo/apps/api/src/signals/routes/chat-threads-instant.ts)
+if [[ ! "$chat_instant_retirement" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged chat_instant retirement on main."
+fi
+if ! git merge-base --is-ancestor "$chat_instant_retirement" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates chat_instant retirement: ${chat_instant_retirement}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \
