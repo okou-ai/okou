@@ -87,6 +87,7 @@ android_workflow = json.loads(subprocess.check_output(
 android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
+assert smoke['env']['OKOU_DROPBOX_APP_KEY'] == publisher['env']['OKOU_DROPBOX_APP_KEY']
 smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
     '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
 assert shlex.split(smoke_opts) == [
@@ -272,6 +273,7 @@ for name in publish['needs']:
     else:
         assert tasks == {':app:compileReleaseKotlin'}
         assert compile_step['env']['SENTRY_DSN_ANDROID'] == smoke['env']['SENTRY_DSN_ANDROID']
+        assert compile_step['env']['OKOU_DROPBOX_APP_KEY'] == smoke['env']['OKOU_DROPBOX_APP_KEY']
 
 lookup, prepare, save, verify, require_hit = publish['steps']
 assert lookup['with']['lookup-only'] and lookup['with']['key'].endswith('-${{ github.run_number }}')
@@ -1165,6 +1167,7 @@ else:
             < manual_steps.index(manual_summary))
 
     assert manual_build['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
+    assert manual_build['env']['OKOU_DROPBOX_APP_KEY'] == publisher['env']['OKOU_DROPBOX_APP_KEY']
     assert manual_sign['env'] == sign['env']
     assert manual_sentry_upload['env'] == {
         'SENTRY_AUTH_TOKEN': '${{ secrets.SENTRY_AUTH_TOKEN }}',

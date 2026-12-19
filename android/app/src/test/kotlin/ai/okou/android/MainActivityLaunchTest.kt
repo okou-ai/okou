@@ -1,11 +1,14 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.connectors.DropboxAuthorizationReturn
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.view.ViewGroup
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.json.Json
@@ -142,6 +145,38 @@ class MainActivityLaunchTest {
             assertTrue(activity.intent.hasCategory(Intent.CATEGORY_LAUNCHER))
             assertSame(initialSession, ViewModelProvider(activity)[SessionModel::class.java])
             assertEquals(1, auth.state.subscriptionCount.value)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun onResumeDrainsDropboxAuthorizationReturnBeforeLifecycleObserversRun() {
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                Intent(app, MainActivity::class.java),
+            )
+        try {
+            controller.create().start()
+            val activity = controller.get()
+            var observedOnResume = false
+            var inboxEmptyAtOnResume = false
+            activity.lifecycle.addObserver(
+                LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        observedOnResume = true
+                        inboxEmptyAtOnResume = app.dropboxAuthorizationReturns.take() == null
+                    }
+                },
+            )
+            app.dropboxAuthorizationReturns.submit(
+                DropboxAuthorizationReturn("oauth2code:challenge:S256:offline", "pkce-code"),
+            )
+            controller.resume()
+            assertTrue(observedOnResume)
+            assertTrue(inboxEmptyAtOnResume)
         } finally {
             controller.pause().stop().destroy()
         }

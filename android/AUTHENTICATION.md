@@ -109,7 +109,8 @@ in `feature/connectors/src/main/AndroidManifest.xml`):
   and legacy implicit `oauth2:` access tokens), strips Dropbox extras immediately, hands the code
   to the process-local `DropboxAuthorizationReturnInbox`, and brings `MainActivity` to the front
   (`FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP`). `MainActivity`
-  drains the inbox synchronously before `foregroundChanged(true)`, verifies the active attempt's
+  drains the inbox synchronously in `onNewIntent` and before `super.onResume()` (ahead of
+  `ON_RESUME` observers and `foregroundChanged(true)`), verifies the active attempt's
   `AUTH_STATE` in constant time, and exchanges the code on the API
   (`GET /api/connectors/dropbox/callback?responseMode=json`, omitting `redirect_uri` on
   `POST https://api.dropboxapi.com/oauth2/token`) before confirming via the authenticated receipt.

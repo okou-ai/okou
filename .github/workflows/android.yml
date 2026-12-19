@@ -445,6 +445,7 @@ jobs:
         env:
           OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          OKOU_DROPBOX_APP_KEY: ${{ vars.OKOU_DROPBOX_APP_KEY }}
           GRADLE_OPTS: >-
             ${{ env.GRADLE_OPTS }}
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false

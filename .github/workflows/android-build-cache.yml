@@ -105,6 +105,7 @@ jobs:
         working-directory: android
         env:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          OKOU_DROPBOX_APP_KEY: ${{ vars.OKOU_DROPBOX_APP_KEY }}
         run: ./gradlew --no-daemon :app:compileReleaseKotlin
       - *upload
 

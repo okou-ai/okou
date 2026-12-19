@@ -401,9 +401,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onResume() {
+        // Drain before super.onResume() so API 28 ReportFragment ON_RESUME observers do not
+        // cancel a returning Dropbox attempt before its authorization code is delivered.
+        drainDropboxAuthorizationReturn(session)
         super.onResume()
         notificationsRevision++
-        drainDropboxAuthorizationReturn(session)
         session.foregroundChanged(true)
     }
 
