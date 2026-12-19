@@ -258,8 +258,9 @@ abstract class MailReviewPanelFixture {
     protected fun waitText(text: String, timeoutMs: Long = 10_000) =
         waitNode(hasText(text), timeoutMs)
 
-    protected fun assertTextNotShown(vararg labels: String) =
-        labels.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    protected fun assertTextNotShown(vararg labels: String) = labels.forEach {
+        compose.onNodeWithText(it).assertDoesNotExist()
+    }
 
     protected fun <T> pauseAndResume(whilePaused: () -> T): T {
         val scenario = compose.activityRule.scenario

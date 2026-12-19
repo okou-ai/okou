@@ -206,7 +206,10 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                                 MailDraftBatchSendOutcome.SENT,
                                 mailDraft().copy(status = MailDraftStatus.SENT),
                             ),
-                            MailDraftBatchSendResult(secondMailId, MailDraftBatchSendOutcome.QUEUED),
+                            MailDraftBatchSendResult(
+                                secondMailId,
+                                MailDraftBatchSendOutcome.QUEUED,
+                            ),
                         ),
                     )
                 }

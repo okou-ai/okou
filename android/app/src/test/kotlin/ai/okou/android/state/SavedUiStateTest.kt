@@ -437,7 +437,9 @@ class SavedUiStateTest {
             field.assert(hasText(query))
             assertEquals(originalTop, target.fetchSemanticsNode().boundsInRoot.top)
             if (replacementTitle != null) {
-                val restoredIndex = compose.runOnIdle { currentSearch.position.firstVisibleItemIndex }
+                val restoredIndex = compose.runOnIdle {
+                    currentSearch.position.firstVisibleItemIndex
+                }
                 idle {
                     dropTarget = true
                     currentSearch.position.requestScrollToItem(restoredIndex, 12)

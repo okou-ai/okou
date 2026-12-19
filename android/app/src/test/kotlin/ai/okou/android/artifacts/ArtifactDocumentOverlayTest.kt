@@ -443,7 +443,11 @@ class ArtifactDocumentOverlayStoreTest {
         selectId: (ArtifactApiFixture) -> String = { it.summary.id },
         configure: (ChatListApiFixture, ArtifactApiFixture) -> Unit = { _, _ -> },
         block:
-            suspend TestScope.(ChatListApiFixture, ArtifactCatalogModel, ArtifactApiFixture) -> Unit,
+            suspend TestScope.(
+                ChatListApiFixture,
+                ArtifactCatalogModel,
+                ArtifactApiFixture,
+            ) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -749,7 +753,9 @@ class ArtifactDocumentOverlayStoreTest {
             },
         ) { _, model, fixture ->
             openChecklistOverlay(model, fixture, awaitLoaded = false)
-            awaitCondition { model.preview(fixture.checklist.id)?.problem == ArtifactProblem.Denied }
+            awaitCondition {
+                model.preview(fixture.checklist.id)?.problem == ArtifactProblem.Denied
+            }
 
             model.previewStore.closeDocumentOverlay()
             assertNull(model.previewStore.documentOverlay)

@@ -449,7 +449,9 @@ class MailDraftModelTest {
 
         override suspend fun get(id: String): MailDraft {
             reads += id
-            onGet?.let { return it(id) }
+            onGet?.let {
+                return it(id)
+            }
             val snapshot = drafts.getValue(id)
             beforeRead()
             readFailure?.let { throw it }
@@ -496,8 +498,7 @@ class MailDraftModelTest {
             onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
 
         override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
-            onDownloadPart?.invoke(id, partId, file, maxBytes)
-                ?: error("Unexpected part download")
+            onDownloadPart?.invoke(id, partId, file, maxBytes) ?: error("Unexpected part download")
         }
 
         override fun close() = store.clear()

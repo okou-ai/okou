@@ -636,10 +636,14 @@ class PendingWorkspaceRootTest {
     }
 
     @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
+    @Config(
+        application = FreshWorkspaceAccessApplication::class,
+        qualifiers = "en-rUS-w1000dp-h800dp",
+    )
     fun clerkDenialRetiresTheLocallyRestoredChatListAndStartupDraft() {
         awaitCachedRow()
         openStartupDraft()
+        text(CACHED_CHAT).assertIsDisplayed()
         tag("message_input").performClick().performTextReplacement("Local draft")
         denyAuth()
         assertMissing(tag("message_input"), text(CACHED_CHAT))

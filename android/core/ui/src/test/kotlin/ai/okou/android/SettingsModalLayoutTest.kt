@@ -161,7 +161,9 @@ class SettingsModalLayoutTest {
         }
 
     private fun dispatchSystemBack(dialog: Dialog = ShadowDialog.getLatestDialog()) =
-        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
 
     private fun setThemedContent(content: @Composable () -> Unit) {
         compose.setContent { OkouTheme(false, content = content) }
@@ -181,8 +183,8 @@ class SettingsModalLayoutTest {
         detail: MutableState<Boolean>,
         rootTitle: String,
         detailTitle: String,
-        rootDepth: Int = 0,
         modifier: Modifier = Modifier,
+        rootDepth: Int = 0,
         pinActions: Boolean = false,
         rootActions: (@Composable () -> Unit)? = null,
         retainedRootScroll: ScrollState? = null,
@@ -250,10 +252,12 @@ class SettingsModalLayoutTest {
         }
 
         fun onBack(): (() -> Unit)? =
-            if (subpage.value) ({
-                backCalls++
-                subpage.value = false
-            }) else null
+            if (subpage.value)
+                ({
+                    backCalls++
+                    subpage.value = false
+                })
+            else null
 
         fun assertCounts(back: Int, dismiss: Int) {
             assertEquals(back, backCalls)
@@ -445,8 +449,12 @@ class SettingsModalLayoutTest {
         val lifecycle = PageLifecycleTracker()
         setThemedContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                TwoPageSheet(detail, "Options", "Details", modifier = Modifier.testTag("options")) {
-                    entryDetail ->
+                TwoPageSheet(
+                    detail,
+                    "Options",
+                    "Details",
+                    modifier = Modifier.testTag("options"),
+                ) { entryDetail ->
                     lifecycle.Track(entryDetail)
                     if (entryDetail) {
                         Text("Detail body", Modifier.height(72.dp))
@@ -1083,6 +1091,38 @@ class SettingsModalLayoutTest {
         dispatchEscape()
         tag("modal-content").assertDoesNotExist()
         modal.assertCounts(back = 1, dismiss = 2)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun compactFullScreenModalRoutesSystemBackToOnBackWithoutDismissing() {
+        val modal = ModalState()
+        setThemedContent {
+            if (modal.open.value) {
+                SettingsModal(
+                    onDismiss = modal.onDismiss,
+                    fullScreen = true,
+                    onBack = modal.onBack(),
+                ) {
+                    Text(
+                        if (modal.subpage.value) "Subpage" else "Parent",
+                        Modifier.height(96.dp).testTag("modal-content"),
+                    )
+                }
+            }
+        }
+
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        text("Subpage").assertIsDisplayed()
+        dispatchSystemBack(dialog)
+        text("Parent").assertIsDisplayed()
+        modal.assertCounts(back = 1, dismiss = 0)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // System Back on the root page dismisses the full-screen modal.
+        dispatchSystemBack(dialog)
+        tag("modal-content").assertDoesNotExist()
+        modal.assertCounts(back = 1, dismiss = 1)
     }
 
     @Test

@@ -23,8 +23,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import org.robolectric.Shadows.shadowOf
 
-internal fun <T : ViewModel> ViewModelStore.own(key: String, model: T): T =
-    model.also { put(key, it) }
+internal fun <T : ViewModel> ViewModelStore.own(key: String, model: T): T = model.also {
+    put(key, it)
+}
 
 internal fun AndroidComposeTestRule<*, *>.withViewModelStore(block: (ViewModelStore) -> Unit) {
     val store = ViewModelStore()

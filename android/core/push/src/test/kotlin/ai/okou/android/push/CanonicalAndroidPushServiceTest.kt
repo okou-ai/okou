@@ -24,29 +24,28 @@ class CanonicalAndroidPushServiceTest {
             service.close()
 
             val session = checkNotNull(auth.state.value.session)
-            val registerError =
-                runCatching { service.register(session, registerRequest(1L, "token-1")) }
-                    .exceptionOrNull()
+            val registerError = runCatching {
+                service.register(session, registerRequest(1L, "token-1"))
+            }
+                .exceptionOrNull()
             assertTrue(registerError is IllegalStateException)
 
-            val unregisterError =
-                runCatching {
-                        service.unregister(
-                            session,
-                            PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L),
-                        )
-                    }
-                    .exceptionOrNull()
+            val unregisterError = runCatching {
+                service.unregister(
+                    session,
+                    PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L),
+                )
+            }
+                .exceptionOrNull()
             assertTrue(unregisterError is IllegalStateException)
 
-            val reconcileError =
-                runCatching {
-                        service.reconcile(
-                            session,
-                            PushNotificationReconcileRequest(notifications = emptyList()),
-                        )
-                    }
-                    .exceptionOrNull()
+            val reconcileError = runCatching {
+                service.reconcile(
+                    session,
+                    PushNotificationReconcileRequest(notifications = emptyList()),
+                )
+            }
+                .exceptionOrNull()
             assertTrue(reconcileError is IllegalStateException)
 
             assertEquals(0, tokenCalls)
@@ -67,14 +66,13 @@ class CanonicalAndroidPushServiceTest {
             service.close()
             service.close()
 
-            val error =
-                runCatching {
-                        service.unregister(
-                            session,
-                            PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L),
-                        )
-                    }
-                    .exceptionOrNull()
+            val error = runCatching {
+                service.unregister(
+                    session,
+                    PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L),
+                )
+            }
+                .exceptionOrNull()
             assertTrue(error is IllegalStateException)
             assertEquals(1, server.requestCount)
         }

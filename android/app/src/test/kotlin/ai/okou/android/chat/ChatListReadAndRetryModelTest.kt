@@ -102,8 +102,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         }
 
         override suspend fun indicators() =
-            if (!readIndicators) super.indicators()
-            else if (unread) unreadIndicators() else read
+            if (!readIndicators) super.indicators() else if (unread) unreadIndicators() else read
 
         override suspend fun threadDetail(threadId: String) =
             if (allowThreadDetail) ThreadDetail(if (unread) null else CHAT_DATE)
@@ -166,7 +165,10 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             val started = testScheduler.currentTime
             perform(model, ChatRowAction.Archive)
             assertTrue(model.uiState.value.threads.single().archived)
-            assertEquals(ChatRowAction.Archive, model.uiState.value.pendingRowActions[CHAT_PERSONAL])
+            assertEquals(
+                ChatRowAction.Archive,
+                model.uiState.value.pendingRowActions[CHAT_PERSONAL],
+            )
             assertNull(model.uiState.value.rowUndo)
             assertBoundary(2_000, 1, 2) { archiveWrites.size }
             assertFalse(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Unarchive))

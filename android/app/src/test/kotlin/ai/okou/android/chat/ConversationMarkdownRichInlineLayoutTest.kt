@@ -336,7 +336,9 @@ class ConversationMarkdownRichInlineLayoutTest {
             )
         val target = message.workspaceSearchTarget(start until start + match.length, false)
         compose.setContent {
-            MaterialTheme { Reply(source, highlight = ConversationFindHighlight(target, reveal = {})) }
+            MaterialTheme {
+                Reply(source, highlight = ConversationFindHighlight(target, reveal = {}))
+            }
         }
         val focused = hasTestTag("conversation_find_hit") and isFocused()
         compose.waitUntilExactlyOneExists(focused, 5_000)

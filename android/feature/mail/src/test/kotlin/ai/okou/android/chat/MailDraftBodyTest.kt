@@ -278,37 +278,36 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             openDraft()
             waitText(initialDraft.body)
 
-            val skeletonHeight =
-                compose.runWithManualClock {
-                    onIdle { fixture.replaceFirstDraft(draftWithImage) }
-                    compose.waitUntil(5_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        compose.mainClock.advanceTimeByFrame()
-                        partStarted.count == 0L &&
-                            compose
-                                .onAllNodes(hasText("Diagram:", substring = true))
-                                .fetchSemanticsNodes()
-                                .isNotEmpty()
-                    }
-                    compose.waitForIdle()
-
-                    compose.mainClock.advanceTimeBy(150L)
-                    compose.waitForIdle()
-                    compose.onNodeWithTag("mail_inline_image_loading").assertDoesNotExist()
-                    assertTextNotShown(loadingLabel)
-
-                    compose.mainClock.advanceTimeBy(150L)
-                    compose.waitForIdle()
-                    val skeletonNode =
+            val skeletonHeight = compose.runWithManualClock {
+                onIdle { fixture.replaceFirstDraft(draftWithImage) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    partStarted.count == 0L &&
                         compose
-                            .onNodeWithTag("mail_inline_image_loading")
-                            .performScrollTo()
-                            .assertIsDisplayed()
-                            .assert(hasContentDescription(loadingLabel))
-                            .assert(politeLiveRegion)
-                    assertTextNotShown(loadingLabel)
-                    skeletonNode.getUnclippedBoundsInRoot().height
+                            .onAllNodes(hasText("Diagram:", substring = true))
+                            .fetchSemanticsNodes()
+                            .isNotEmpty()
                 }
+                compose.waitForIdle()
+
+                compose.mainClock.advanceTimeBy(150L)
+                compose.waitForIdle()
+                compose.onNodeWithTag("mail_inline_image_loading").assertDoesNotExist()
+                assertTextNotShown(loadingLabel)
+
+                compose.mainClock.advanceTimeBy(150L)
+                compose.waitForIdle()
+                val skeletonNode =
+                    compose
+                        .onNodeWithTag("mail_inline_image_loading")
+                        .performScrollTo()
+                        .assertIsDisplayed()
+                        .assert(hasContentDescription(loadingLabel))
+                        .assert(politeLiveRegion)
+                assertTextNotShown(loadingLabel)
+                skeletonNode.getUnclippedBoundsInRoot().height
+            }
 
             pendingPart.completeExceptionally(IOException("part unavailable"))
             waitText(unavailableLabel)

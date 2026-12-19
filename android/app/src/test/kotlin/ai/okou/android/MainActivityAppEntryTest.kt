@@ -729,8 +729,7 @@ class MainActivityAppEntryTest {
         seedSingleWorkspace()
         withMainController { activity, _ ->
             waitUntilIdle {
-                store.threadIds() == listOf(THREAD_A) &&
-                    widgetStore.threadIds() == listOf(THREAD_A)
+                store.threadIds() == listOf(THREAD_A) && widgetStore.threadIds() == listOf(THREAD_A)
             }
             val model = sessionModel(activity)
             val initialReady = requireNotNull(model.uiState.value.ready)

@@ -329,7 +329,7 @@ private val ChatListModel.singleProject
 
 private fun ChatListModel.isUnread(threadId: String = CHAT_PERSONAL) = state.isUnread(threadId)
 
-private fun ChatListModel.restoreAnchor(threadId: String = CHAT_PERSONAL) =
+private suspend fun ChatListModel.restoreAnchor(threadId: String = CHAT_PERSONAL) =
     history.restoreReadingAnchor(threadId)
 
 private fun ChatListModel.assertPhases(
@@ -860,7 +860,7 @@ internal abstract class ChatListModelTestFixture {
 
     protected fun TestScope.runRowAction(
         model: ChatListModel,
-        action: ChatRowAction,
+        action: Action,
         threadId: String = CHAT_PERSONAL,
         settle: Boolean = false,
     ) {
@@ -1134,10 +1134,10 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                 )
                 assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
                 try {
-                if (localRequest) {
-                    runRowAction(model, Action.Delete)
-                    assertNotNull(deletion)
-                } else {
+                    if (localRequest) {
+                        runRowAction(model, Action.Delete)
+                        assertNotNull(deletion)
+                    } else {
                         // A snapshot omits hidden chats without revoking access.
                         snapshot = chatSnapshot()
                         refreshList(model, settle = true)
@@ -1600,7 +1600,8 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             val sync = ConversationHistorySync(source, UnconfinedTestDispatcher(testScheduler))
             fun asyncMissing(undispatched: Boolean = true) =
                 async(
-                    if (undispatched) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
+                    start =
+                        if (undispatched) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
                 ) {
                     model.acceptedChatIsMissing(id)
                 }
@@ -4052,9 +4053,11 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
     @Test
     fun projectRenameIgnoresARejectionFromARetiredWorkspace() {
         var authorized = true
-        refreshedModelTest(HeldProjectRenameService(), authorized = { authorized }, settle = true) {
-            service,
-            model ->
+        refreshedModelTest(
+            HeldProjectRenameService(),
+            authorized = { authorized },
+            settle = true,
+        ) { service, model ->
             renameProject(model, "After")
             assertEquals(1, service.sent.size)
             authorized = false

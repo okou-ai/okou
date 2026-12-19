@@ -90,7 +90,14 @@ class RemoteDeviceBatchOverlayTest {
             compose.onNodeWithText("Review").assertIsDisplayed().assertIsEnabled().performClick()
 
             compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
-            listOf("Build Mac", "Run commands", "Build project", "Access duration", "Cancel", "Allow")
+            listOf(
+                    "Build Mac",
+                    "Run commands",
+                    "Build project",
+                    "Access duration",
+                    "Cancel",
+                    "Allow",
+                )
                 .forEach { sheetText(it).assertIsDisplayed() }
 
             // Single-overlay mutual exclusion prevents opening a second review overlay.
@@ -127,7 +134,9 @@ class RemoteDeviceBatchOverlayTest {
                 val request = batchRequest(followup = "Continue")
                 val service =
                     remoteDeviceService(
-                        directory = { RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction))) },
+                        directory = {
+                            RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction)))
+                        },
                         approveService = { _, _, _, duration ->
                             recordedDurations += duration
                             approveGate.await()
@@ -152,7 +161,11 @@ class RemoteDeviceBatchOverlayTest {
                     RemoteDeviceConversationCard(request)
                 }
 
-                compose.onNodeWithText("Review").assertIsDisplayed().assertIsEnabled().focusAndClick()
+                compose
+                    .onNodeWithText("Review")
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                    .focusAndClick()
 
                 sheetText("Cancel").performClick()
                 compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
@@ -173,7 +186,9 @@ class RemoteDeviceBatchOverlayTest {
                 firstSendGate.complete(Unit)
                 waitForText("Continue")
                 val followupFailed =
-                    compose.activity.getString(UiR.string.conversation_action_access_followup_failed)
+                    compose.activity.getString(
+                        UiR.string.conversation_action_access_followup_failed,
+                    )
                 sheetText(followupFailed).assertIsDisplayed()
                 sheetText("Continue").assertIsEnabled().assertIsFocused().performClick()
                 sheetText("Sending…").assertIsNotEnabled().assertIsFocused()

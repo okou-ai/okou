@@ -32,95 +32,98 @@ import org.junit.Test
 
 class MailDraftBindingsTest {
     @Test
-    fun sentGmailAndOutlookDraftsReadOptionalDeliveryBounces() = withMailService { server, service ->
-        val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-        val timestamp = "2026-12-10T12:00:00.000Z"
-        val recipient = "recipient@example.com"
-        val bounce =
-            MailDraftBounce(
-                bouncedAt = timestamp,
-                reason = MailDraftBounceReason.MAILBOX_FULL,
-                recipient = recipient,
-            )
-        val providerFields =
-            mapOf(
-                MailDraftProvider.GMAIL to
-                    """"provider":"gmail","gmailDraftId":"draft","gmailMessageId":"message","gmailThreadId":"thread"""",
-                MailDraftProvider.OUTLOOK to
-                    """"provider":"outlook","outlookMessageId":"message","outlookConversationId":"conversation"""",
-            )
-        val bouncesJson =
-            """"bounces":[{"recipient":"$recipient","reason":"mailbox_full","bouncedAt":"$timestamp"}]"""
-        for ((provider, providerJson) in providerFields) {
-            val baseDraft =
+    fun sentGmailAndOutlookDraftsReadOptionalDeliveryBounces() =
+        withMailService { server, service ->
+            val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+            val timestamp = "2026-12-10T12:00:00.000Z"
+            val recipient = "recipient@example.com"
+            val bounce =
+                MailDraftBounce(
+                    bouncedAt = timestamp,
+                    reason = MailDraftBounceReason.MAILBOX_FULL,
+                    recipient = recipient,
+                )
+            val providerFields =
+                mapOf(
+                    MailDraftProvider.GMAIL to
+                        """"provider":"gmail","gmailDraftId":"draft","gmailMessageId":"message","gmailThreadId":"thread"""",
+                    MailDraftProvider.OUTLOOK to
+                        """"provider":"outlook","outlookMessageId":"message","outlookConversationId":"conversation"""",
+                )
+            val bouncesJson =
+                """"bounces":[{"recipient":"$recipient","reason":"mailbox_full","bouncedAt":"$timestamp"}]"""
+            for ((provider, providerJson) in providerFields) {
+                val baseDraft =
+                    mailDraftJson(
+                        to = recipient,
+                        subject = "Delivery confirmation",
+                        body = "Hello",
+                        status = "sent",
+                        extra =
+                            """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":3,$providerJson""",
+                    )
+                server.enqueue(
+                    MockResponse()
+                        .setBody(
+                            """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$baseDraft}""",
+                        ),
+                )
+                val sent = service.get(id)
+                assertEquals(provider, sent.provider)
+                assertEquals(MailDraftStatus.SENT, sent.status)
+                assertNull(sent.bounces)
+
+                val bouncedDraft = baseDraft.dropLast(1) + ",$bouncesJson}"
+                server.enqueue(
+                    MockResponse()
+                        .setBody(
+                            """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$bouncedDraft}""",
+                        ),
+                )
+                val bounced = service.get(id)
+                assertEquals(provider, bounced.provider)
+                assertEquals(MailDraftStatus.SENT, bounced.status)
+                assertEquals(listOf(bounce), bounced.bounces)
+            }
+        }
+
+    @Test
+    fun batchSendSerializesMailDraftIdsAndDecodesAllOutcomes() =
+        withMailService { server, service ->
+            val ids = (1..8).map { "aa9b63e4-1b2c-41c3-8b45-3fc523c2310$it" }
+            val timestamp = "2026-12-10T12:00:00.000Z"
+            val meta =
+                """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":2"""
+            val gmailSent =
                 mailDraftJson(
-                    to = recipient,
-                    subject = "Delivery confirmation",
+                    to = "a@example.com",
+                    subject = "Gmail sent",
                     body = "Hello",
                     status = "sent",
                     extra =
-                        """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":3,$providerJson""",
+                        """$meta,"provider":"gmail","gmailDraftId":"d1","gmailMessageId":"m1","gmailThreadId":"t1"""",
                 )
-            server.enqueue(
-                MockResponse()
-                    .setBody(
-                        """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$baseDraft}""",
-                    ),
-            )
-            val sent = service.get(id)
-            assertEquals(provider, sent.provider)
-            assertEquals(MailDraftStatus.SENT, sent.status)
-            assertNull(sent.bounces)
-
-            val bouncedDraft = baseDraft.dropLast(1) + ",$bouncesJson}"
-            server.enqueue(
-                MockResponse()
-                    .setBody(
-                        """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$bouncedDraft}""",
-                    ),
-            )
-            val bounced = service.get(id)
-            assertEquals(provider, bounced.provider)
-            assertEquals(MailDraftStatus.SENT, bounced.status)
-            assertEquals(listOf(bounce), bounced.bounces)
-        }
-    }
-
-    @Test
-    fun batchSendSerializesMailDraftIdsAndDecodesAllOutcomes() = withMailService { server, service ->
-        val ids = (1..8).map { "aa9b63e4-1b2c-41c3-8b45-3fc523c2310$it" }
-        val timestamp = "2026-12-10T12:00:00.000Z"
-        val meta = """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":2"""
-        val gmailSent =
-            mailDraftJson(
-                to = "a@example.com",
-                subject = "Gmail sent",
-                body = "Hello",
-                status = "sent",
-                extra =
-                    """$meta,"provider":"gmail","gmailDraftId":"d1","gmailMessageId":"m1","gmailThreadId":"t1"""",
-            )
-        val outlookSending =
-            mailDraftJson(
-                to = "b@example.com",
-                subject = "Outlook sending",
-                body = "Hi",
-                status = "sending",
-                extra =
-                    """$meta,"provider":"outlook","outlookMessageId":"om1","outlookConversationId":"oc1"""",
-            )
-        val deletedDraft =
-            mailDraftJson(
-                to = "c@example.com",
-                subject = "Already deleted",
-                body = "",
-                status = "deleted",
-                detailAvailable = false,
-                extra =
-                    """$meta,"provider":"gmail","gmailDraftId":"d4","gmailMessageId":"m4","gmailThreadId":"t4"""",
-            )
-        val body =
-            """
+            val outlookSending =
+                mailDraftJson(
+                    to = "b@example.com",
+                    subject = "Outlook sending",
+                    body = "Hi",
+                    status = "sending",
+                    extra =
+                        """$meta,"provider":"outlook","outlookMessageId":"om1","outlookConversationId":"oc1"""",
+                )
+            val deletedDraft =
+                mailDraftJson(
+                    to = "c@example.com",
+                    subject = "Already deleted",
+                    body = "",
+                    status = "deleted",
+                    detailAvailable = false,
+                    extra =
+                        """$meta,"provider":"gmail","gmailDraftId":"d4","gmailMessageId":"m4","gmailThreadId":"t4"""",
+                )
+            val body =
+                """
             {"results":[
               {"mailDraftId":"${ids[0]}","outcome":"sent","mailDraft":$gmailSent},
               {"mailDraftId":"${ids[1]}","outcome":"queued"},
@@ -132,41 +135,41 @@ class MailDraftBindingsTest {
               {"mailDraftId":"${ids[7]}","outcome":"skipped","message":"Already sent"}
             ]}
             """
-                .trimIndent()
-        server.enqueue(MockResponse().setBody(body))
-        val response = service.sendBatch(ids)
-        val request = server.requireRequest()
-        assertEquals("POST", request.method)
-        assertEquals("/api/mail/drafts/send", request.path)
-        val sentIds =
-            Json.parseToJsonElement(request.body.readUtf8())
-                .jsonObject
-                .getValue("mailDraftIds")
-                .jsonArray
-                .map { it.jsonPrimitive.content }
-        assertEquals(ids, sentIds)
+                    .trimIndent()
+            server.enqueue(MockResponse().setBody(body))
+            val response = service.sendBatch(ids)
+            val request = server.requireRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/mail/drafts/send", request.path)
+            val sentIds =
+                Json.parseToJsonElement(request.body.readUtf8())
+                    .jsonObject
+                    .getValue("mailDraftIds")
+                    .jsonArray
+                    .map { it.jsonPrimitive.content }
+            assertEquals(ids, sentIds)
 
-        assertEquals(
-            listOf(
-                MailDraftBatchSendOutcome.SENT,
-                MailDraftBatchSendOutcome.QUEUED,
-                MailDraftBatchSendOutcome.SENDING,
-                MailDraftBatchSendOutcome.DELETED,
-                MailDraftBatchSendOutcome.FAILED,
-                MailDraftBatchSendOutcome.RATE_LIMITED,
-                MailDraftBatchSendOutcome.NOT_STARTED,
-                MailDraftBatchSendOutcome.SKIPPED,
-            ),
-            response.results.map { it.outcome },
-        )
-        assertEquals(MailDraftProvider.GMAIL, response.results[0].mailDraft?.provider)
-        assertEquals(MailDraftStatus.SENT, response.results[0].mailDraft?.status)
-        assertNull(response.results[1].mailDraft)
-        assertEquals(MailDraftProvider.OUTLOOK, response.results[2].mailDraft?.provider)
-        assertEquals(MailDraftStatus.SENDING, response.results[2].mailDraft?.status)
-        assertEquals(MailDraftStatus.DELETED, response.results[3].mailDraft?.status)
-        assertNull(response.results[4].mailDraft)
-    }
+            assertEquals(
+                listOf(
+                    MailDraftBatchSendOutcome.SENT,
+                    MailDraftBatchSendOutcome.QUEUED,
+                    MailDraftBatchSendOutcome.SENDING,
+                    MailDraftBatchSendOutcome.DELETED,
+                    MailDraftBatchSendOutcome.FAILED,
+                    MailDraftBatchSendOutcome.RATE_LIMITED,
+                    MailDraftBatchSendOutcome.NOT_STARTED,
+                    MailDraftBatchSendOutcome.SKIPPED,
+                ),
+                response.results.map { it.outcome },
+            )
+            assertEquals(MailDraftProvider.GMAIL, response.results[0].mailDraft?.provider)
+            assertEquals(MailDraftStatus.SENT, response.results[0].mailDraft?.status)
+            assertNull(response.results[1].mailDraft)
+            assertEquals(MailDraftProvider.OUTLOOK, response.results[2].mailDraft?.provider)
+            assertEquals(MailDraftStatus.SENDING, response.results[2].mailDraft?.status)
+            assertEquals(MailDraftStatus.DELETED, response.results[3].mailDraft?.status)
+            assertNull(response.results[4].mailDraft)
+        }
 
     @Test
     fun batchReviewStreamsNdjsonWithCustomAcceptHeaderAndDrainsValidLinesBeforeError() =
@@ -286,8 +289,7 @@ class MailDraftBindingsTest {
             server.enqueue(MockResponse().setBody(outlookDraft))
             server.enqueue(MockResponse().setBody(gmailDraft))
             server.enqueue(
-                MockResponse()
-                    .setBody(gmailDraft.replace("original-message", "replaced-message")),
+                MockResponse().setBody(gmailDraft.replace("original-message", "replaced-message")),
             )
             server.enqueue(MockResponse().setChunkedBody("part", 2))
             server.enqueue(MockResponse().setChunkedBody("over limit", 2))

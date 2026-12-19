@@ -117,7 +117,8 @@ class NotificationOnboardingAndSettingsTest {
         onRegister: () -> Unit = {},
         tokenProvider: PushTokenProvider? = null,
     ): AndroidPushRegistrar {
-        if (denyPostNotifications) shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        if (denyPostNotifications)
+            shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { pushScope = it }
         val store =
             AndroidPushStore.create(scope, { "install-test" }) {

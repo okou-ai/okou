@@ -532,8 +532,7 @@ class RealtimeRoutingTest {
                 api.indicators = { httpStatusResponse(503) }
                 api.events = { request ->
                     val fresh =
-                        (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) <
-                            30
+                        (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 30
                     jsonResponse(
                         """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
                     )

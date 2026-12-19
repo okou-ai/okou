@@ -619,14 +619,17 @@ private fun inDialog() = hasAnyAncestor(isDialog())
 
 private fun awaitLatch(latch: CountDownLatch) = check(latch.await(10, TimeUnit.SECONDS))
 
-private fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) =
-    nodes.forEach { it.assertIsDisplayed() }
+private fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertIsDisplayed()
+}
 
-private fun assertMissing(vararg nodes: SemanticsNodeInteraction) =
-    nodes.forEach { it.assertDoesNotExist() }
+private fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertDoesNotExist()
+}
 
-private fun assertExists(vararg nodes: SemanticsNodeInteraction) =
-    nodes.forEach { it.assertExists() }
+private fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertExists()
+}
 
 private fun assertMinTouchTarget(bounds: DpRect) =
     assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
@@ -637,18 +640,22 @@ private fun idleForSeconds(seconds: Long) =
 private fun SemanticsNodeInteraction.requestFocusAndAssert(): SemanticsNodeInteraction =
     performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
 
-private fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction =
-    performKeyInput { pressKey(key) }
+private fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction = performKeyInput {
+    pressKey(key)
+}
 
 private fun SemanticsNodeInteraction.secondaryClick(): SemanticsNodeInteraction =
-    performMouseInput { click(button = MouseButton.Secondary) }
+    performMouseInput {
+        click(button = MouseButton.Secondary)
+    }
 
 private fun SemanticsNodeInteraction.replaceAndSelect(
     text: String,
     selection: TextRange,
 ): SemanticsNodeInteraction {
     performTextReplacement(text)
-    return performTextInputSelection(selection)
+    performTextInputSelection(selection)
+    return this
 }
 
 private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {
@@ -785,10 +792,9 @@ internal fun ChatListRootTestFixture.confirmProjectDelete(
 internal fun ChatListRootTestFixture.awaitConfirmedTitle(
     title: String,
     id: String = CHAT_PERSONAL,
-) =
-    waitFor {
-        currentList()?.confirmedThreads?.any { it.id == id && it.title == title } == true
-    }
+) = waitFor {
+    currentList()?.confirmedThreads?.any { it.id == id && it.title == title } == true
+}
 
 internal fun ChatListRootTestFixture.awaitHistoryPhase(phase: HistoryPhase) {
     val history = readySession().chats.history
@@ -859,7 +865,9 @@ internal fun projectJson(
 }
 
 internal fun projectsSnapshotJson(vararg projects: String): MockResponse =
-    jsonResponse("""{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}""")
+    jsonResponse(
+        """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}""",
+    )
 
 internal fun projectEventJson(
     id: String,
@@ -1237,10 +1245,8 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
         val syncRequested = CountDownLatch(1)
         val syncGate = CountDownLatch(1)
         val unread = AtomicBoolean(true)
-        withCachedFixture(setup = { it.configureUnreadReceipt(unread) }) {
-            _,
-            fixture,
-            gateHistory ->
+        withCachedFixture(setup = { it.configureUnreadReceipt(unread) }) { _, fixture, gateHistory
+            ->
             gateHistory(syncGate, syncRequested)
             openFilter("Unread")
             setResearchExpanded(true)
@@ -1402,7 +1408,8 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
                         "00000000-0000-4000-8000-${replySeq.toString().padStart(12, '0')}",
                         replySeq,
                         CHAT_IN_PROJECT,
-                        payload = """{"content":"Detailed answer $turn\n\nLine two for turn $turn"}""",
+                        payload =
+                            """{"content":"Detailed answer $turn\n\nLine two for turn $turn"}""",
                         run = turnRun,
                     ),
                 )
@@ -2524,7 +2531,12 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             CHAT_IN_PROJECT,
             listOf(
                 promptEventWire(HISTORY_RUN, 1, "Start of run", CHAT_IN_PROJECT),
-                historyEventWire(output, 2, CHAT_IN_PROJECT, payload = """{"content":"Selected answer"}"""),
+                historyEventWire(
+                    output,
+                    2,
+                    CHAT_IN_PROJECT,
+                    payload = """{"content":"Selected answer"}""",
+                ),
                 completedEventWire(seq = 3, thread = CHAT_IN_PROJECT),
             ),
         )
@@ -2719,17 +2731,20 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun wideSearchExpandsInTheListPaneAndContractsOnSystemBack() =
-        verifyTransition { pressSystemBack() }
+    fun wideSearchExpandsInTheListPaneAndContractsOnSystemBack() = verifyTransition {
+        pressSystemBack()
+    }
 
     @Test
-    fun closingHidesSearchImmediatelyWhileContractingAndReopenStartsFresh() =
-        verifySearchExit { clickBack() }
+    fun closingHidesSearchImmediatelyWhileContractingAndReopenStartsFresh() = verifySearchExit {
+        clickBack()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun openingAWideChatResultRetainsTheOutgoingQueryAndCategory() =
-        verifySearchExit { node(hasText("Project chat") and inSearchResults()).performClick() }
+    fun openingAWideChatResultRetainsTheOutgoingQueryAndCategory() = verifySearchExit {
+        node(hasText("Project chat") and inSearchResults()).performClick()
+    }
 
     private fun verifySearchExit(closeSearch: () -> Unit) {
         startList()
@@ -3273,7 +3288,11 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                 httpStatusResponse(400)
             } else {
                 historyRowsResponse(
-                    historyEventWire(id = eventId, seq = 41, payload = """{"content":"$hitText"}"""),
+                    historyEventWire(
+                        id = eventId,
+                        seq = 41,
+                        payload = """{"content":"$hitText"}""",
+                    ),
                     eventId,
                     41,
                 )
@@ -3571,7 +3590,12 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             val thread = checkNotNull(request.requestUrl).pathSegments[2]
             val rows =
                 if (after >= 37) ""
-                else historyEventWire(thread = thread, payload = """{"content":"$reply"}""", run = null)
+                else
+                    historyEventWire(
+                        thread = thread,
+                        payload = """{"content":"$reply"}""",
+                        run = null,
+                    )
             historyRowsResponse(rows)
         }
         startList()
@@ -4885,8 +4909,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     private fun assertMoveSettledSilently() {
         waitFor {
             val list = currentList() ?: return@waitFor false
-            CHAT_PERSONAL !in list.pendingRowActions &&
-                confirmedThread()?.projectId == CHAT_PROJECT
+            CHAT_PERSONAL !in list.pendingRowActions && confirmedThread()?.projectId == CHAT_PROJECT
         }
         assertMissing(tag("chat_list_feedback"), tag("conversation_feedback"))
     }

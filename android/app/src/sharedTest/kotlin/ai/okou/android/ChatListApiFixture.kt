@@ -108,6 +108,7 @@ class ChatListApiFixture : Closeable {
             }
         }
     }
+
     @Volatile var beforeHistoryResponse: (RecordedRequest) -> Unit = {}
     @Volatile var historyThreadIds = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
     @Volatile internal var isAdditionalHistoryThread: (String) -> Boolean = { false }

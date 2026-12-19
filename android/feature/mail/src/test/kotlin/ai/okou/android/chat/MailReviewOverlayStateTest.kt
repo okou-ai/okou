@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
 import android.os.Looper
@@ -247,6 +248,27 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         }
 
     @Test
+    fun batchCapabilityFailureUsesSupportingColor() =
+        withMailFixture(
+            batchEnabled = true,
+            mount = false,
+            configure = { it.switchFailure = ApiFailure.IncompatibleResponse() },
+        ) { fixture ->
+            compose.setContent {
+                OkouTheme(dark = true) {
+                    MailReviewPanel(
+                        fixture.model,
+                        MailReviewLink.Batch(mailBatchId),
+                        TestMailAttachmentHost,
+                    ) {}
+                }
+            }
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+            waitText("Couldn’t load this mail batch.")
+            text("Couldn’t load this mail batch.").assertTextColor(colors.onSurfaceVariant)
+        }
+
+    @Test
     fun batchDetailsReadFailureUsesSupportingColor() =
         withMailFixture(
             batchEnabled = true,
@@ -317,7 +339,10 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
 
     private fun waitUnmergedTag(tag: String) {
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            compose
+                .onAllNodesWithTag(tag, useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
     }
 }
