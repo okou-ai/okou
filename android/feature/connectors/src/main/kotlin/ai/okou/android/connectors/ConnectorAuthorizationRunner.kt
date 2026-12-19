@@ -181,6 +181,7 @@ internal class ConnectorAuthorizationRunner(
                 } finally {
                     val currentJob = coroutineContext.job
                     if (actionJob === currentJob) {
+                        actionJob = null
                         onFinish()
                         if (ensureAuthorized()) {
                             setBusy(false)
@@ -196,11 +197,9 @@ internal class ConnectorAuthorizationRunner(
                                     browser.browserOpened &&
                                     browser.attemptId == pendingNativeReturn
                             ) {
-                                actionJob = null
                                 onTriggerCheckAuthorization()
-                            } else {
-                                if (currentJob.isActive) scheduleVerification()
-                                actionJob = null
+                            } else if (currentJob.isActive) {
+                                scheduleVerification(completingAction = currentJob)
                             }
                         }
                     }
@@ -273,7 +272,7 @@ internal class ConnectorAuthorizationRunner(
         if (verified == null) onIncomplete() else onConfirmed(verified)
     }
 
-    fun scheduleVerification(): Boolean {
+    fun scheduleVerification(completingAction: Job? = actionJob): Boolean {
         if (!canScheduleVerification() || !authorized() || !isVerificationEligible()) return false
         if (verificationJob?.isActive == true) return true
         val wait =
@@ -281,7 +280,6 @@ internal class ConnectorAuthorizationRunner(
                 ?: continuousRetryDelayMillis(verificationFailures).milliseconds.also {
                     verificationFailures = nextContinuousRetryIndex(verificationFailures, null)
                 }
-        val completingAction = actionJob
         val job =
             workScope.launch(start = CoroutineStart.LAZY) {
                 delay(wait)
