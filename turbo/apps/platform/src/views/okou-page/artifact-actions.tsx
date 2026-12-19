@@ -45,7 +45,7 @@ import type {
   ChatThreadArtifactFile,
   ChatThreadArtifactGoogleDriveRecovery,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
@@ -68,10 +68,9 @@ import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
   syncArtifactAndRefresh$,
   googleDriveArtifactOperation$,
-  readNoSidebarOwner$,
 } from "../../signals/chat-page/artifact-google-drive-sync.ts";
 import { getOnlyAvailableCatalogBrowserAuthMethodDetail } from "../../signals/okou-page/settings/connectors.ts";
-import { connectBuiltinConnectorOAuthAuthCodeAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
+import { connectArtifactGoogleDrive$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { copyAttachmentLinkToClipboard } from "./attachment-url.ts";
 import type { ZoomableImageControls } from "./zoomable-image-canvas.tsx";
 import type { ArtifactKind } from "../../signals/chat-page/artifact-card-signals.ts";
@@ -426,10 +425,8 @@ function useGoogleDriveMenuAction(
   const actionSignal =
     surface === "dialog" ? lightbox?.ownerSignal : pageSignal;
   const [connectionOperation, connectGoogleDrive] = useLoadableSet(
-    connectBuiltinConnectorOAuthAuthCodeAndContinue$,
+    connectArtifactGoogleDrive$,
   );
-
-  const readOwner = useSet(syncTarget?.readOwner$ ?? readNoSidebarOwner$);
 
   const syncOrConnect = (
     availability: ReturnType<typeof useGoogleDriveAvailability>,
@@ -466,39 +463,35 @@ function useGoogleDriveMenuAction(
     ) {
       return;
     }
-    const authorizationSignal = syncTarget.readOwner$
-      ? readOwner()
-      : actionSignal;
-    if (!authorizationSignal) {
-      return;
-    }
     detach(
-      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       connectGoogleDrive(
         {
-          connectorSlug: GOOGLE_DRIVE_CONNECTOR_SLUG,
-          method: availability.googleDriveAuthMethod,
-          origin: availability.scopeRequired
-            ? {
-                kind: "artifact-drive-reconnect",
-                threadId: syncTarget.threadId,
-                artifactId: syncTarget.artifactId,
-              }
-            : {
-                kind: "artifact-drive-sync",
-                threadId: syncTarget.threadId,
-                artifactId: syncTarget.artifactId,
-                filename: syncTarget.filename,
-                recoveryAtStart: syncTarget.recovery,
-                mode,
-              },
-          options: {
-            account: action.account,
-            connectorIcon: availability.googleDriveConnector.icon,
-            connectorLabel: availability.googleDriveConnector.label,
+          connect: {
+            connectorSlug: GOOGLE_DRIVE_CONNECTOR_SLUG,
+            method: availability.googleDriveAuthMethod,
+            origin: availability.scopeRequired
+              ? {
+                  kind: "artifact-drive-reconnect",
+                  threadId: syncTarget.threadId,
+                  artifactId: syncTarget.artifactId,
+                }
+              : {
+                  kind: "artifact-drive-sync",
+                  threadId: syncTarget.threadId,
+                  artifactId: syncTarget.artifactId,
+                  filename: syncTarget.filename,
+                  recoveryAtStart: syncTarget.recovery,
+                  mode,
+                },
+            options: {
+              account: action.account,
+              connectorIcon: availability.googleDriveConnector.icon,
+              connectorLabel: availability.googleDriveConnector.label,
+            },
           },
+          readOwner$: syncTarget.readOwner$,
         },
-        authorizationSignal,
+        actionSignal,
       ),
       Reason.DomCallback,
       "artifact google drive connect sync",

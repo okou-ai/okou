@@ -417,6 +417,29 @@ export const connectBuiltinConnectorNoAuthAndContinue$ =
   createConnectorContinuation(connectBuiltinConnectorNoAuth$);
 export const connectBuiltinConnectorOAuthAuthCodeAndContinue$ =
   createConnectorContinuation(connectBuiltinConnectorOAuthAuthCode$);
+
+export const connectArtifactGoogleDrive$ = command(
+  async (
+    { set },
+    args: {
+      readonly connect: CommandArgs<
+        typeof connectBuiltinConnectorOAuthAuthCodeAndContinue$
+      >[0];
+      readonly readOwner$?: Command<AbortSignal | undefined, []>;
+    },
+    signal: AbortSignal,
+  ) => {
+    const authorizationSignal = args.readOwner$ ? set(args.readOwner$) : signal;
+    if (!authorizationSignal) {
+      return;
+    }
+    await set(
+      connectBuiltinConnectorOAuthAuthCodeAndContinue$,
+      args.connect,
+      authorizationSignal,
+    );
+  },
+);
 export const connectBuiltinConnectorOAuthDeviceAuthAndContinue$ =
   createConnectorContinuation(connectBuiltinConnectorOAuthDeviceAuth$);
 export const completeBuiltinConnectorExternalCodeAndContinue$ =

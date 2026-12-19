@@ -191,12 +191,6 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(pageCatalog.cancelQuery$);
 });
 
-export const rememberArtifactCatalogTrigger$ = command(
-  ({ set }, trigger: HTMLElement) => {
-    set(internalPreviewTrigger$, trigger);
-  },
-);
-
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
 export const artifactCatalog$ = pageCatalog.catalog$;
@@ -393,3 +387,15 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
 });
 
 export const openArtifact$ = artifactCatalogSidebar.openArtifact$;
+
+export const openArtifactFromTrigger$ = command(
+  async (
+    { set },
+    artifactId: string,
+    trigger: HTMLElement,
+    signal: AbortSignal,
+  ) => {
+    set(internalPreviewTrigger$, trigger);
+    await set(openArtifact$, artifactId, signal);
+  },
+);
