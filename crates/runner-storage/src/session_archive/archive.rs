@@ -272,7 +272,7 @@ pub fn import_session_archive_to_ext4_image<R: Read>(
                 SessionArchiveError::Io(format!("create extract parent dir: {error}"))
             })?;
         }
-        let out_file = OpenOptions::new()
+        let mut out_file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
@@ -281,16 +281,39 @@ pub fn import_session_archive_to_ext4_image<R: Read>(
             .map_err(|error| {
                 SessionArchiveError::Io(format!("create extracted session file: {error}"))
             })?;
-        let mut hashing_out = BoundedHashingWriter::new(out_file, request.max_session_bytes);
-        let copied = io::copy(&mut entry, &mut hashing_out).map_err(|error| {
-            SessionArchiveError::CorruptArchive(format!("extract session archive payload: {error}"))
-        })?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut copied = 0u64;
+        loop {
+            let n = entry.read(&mut buf).map_err(|error| {
+                SessionArchiveError::CorruptArchive(format!(
+                    "extract session archive payload: {error}"
+                ))
+            })?;
+            if n == 0 {
+                break;
+            }
+            let chunk = buf
+                .get(..n)
+                .ok_or_else(|| SessionArchiveError::Io("extract read slice".into()))?;
+            copied = copied.saturating_add(n as u64);
+            if copied > request.max_session_bytes {
+                return Err(SessionArchiveError::LimitExceeded(format!(
+                    "session file exceeded max_session_bytes ({})",
+                    request.max_session_bytes
+                )));
+            }
+            out_file.write_all(chunk).map_err(|error| {
+                SessionArchiveError::Io(format!("write extracted session file: {error}"))
+            })?;
+            hasher.update(chunk);
+        }
         if copied != entry_size {
             return Err(SessionArchiveError::CorruptArchive(
                 "unexpected EOF inside session archive payload".into(),
             ));
         }
-        let (out_file, _, session_sha256) = hashing_out.finish();
+        let session_sha256 = hex::encode(hasher.finalize());
         out_file.set_modified(modified).map_err(|error| {
             SessionArchiveError::Io(format!("restore session file mtime: {error}"))
         })?;

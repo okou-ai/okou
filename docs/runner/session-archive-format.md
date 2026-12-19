@@ -112,16 +112,16 @@ staging files on retry).
 
 ## 5. Failure outcomes
 
-| Error variant                              | Meaning                                                                          | Published state                   |
-| ------------------------------------------ | -------------------------------------------------------------------------------- | --------------------------------- |
-| `SessionArchiveError::InvalidInput`        | Invalid target size, missing parent directory, or relative path argument         | None                              |
-| `SessionArchiveError::CorruptExt4`         | Bad ext4 magic, geometry mismatch, `EXT4_ERROR_FS`, or metadata/checksum failure | None                              |
-| `SessionArchiveError::DirtyExt4Journal`    | Source ext4 superblock has `INCOMPAT_RECOVER` set                                | None                              |
-| `SessionArchiveError::CorruptArchive`      | Bad/truncated zstd or tar framing, non-regular, empty, or extra tar entry        | Temp files removed; target absent |
-| `SessionArchiveError::SessionValidation`   | Non-canonical path, unsafe ext4 target, or source-format validation failure      | Temp files removed; target absent |
-| `SessionArchiveError::LimitExceeded`       | Export exceeded R2 object limit, or Session file exceeded `max_session_bytes`    | Temp files removed; target absent |
-| `SessionArchiveError::ToolError`           | `mkfs.ext4` exited non-zero, timed out, or produced mismatched image size        | Staging removed                   |
-| `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                         | Existing cache entry untouched    |
-| `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                   | Existing cache entry untouched    |
-| `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation      | Existing cache entry preserved    |
-| `HomeArchiveError::IncompatibleFormat`     | Cached `metadata.json` uses a different `formatVersion`                          | Existing cache entry preserved    |
+| Error variant                              | Meaning                                                                                    | Published state                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------------- |
+| `SessionArchiveError::InvalidInput`        | Invalid target size, missing parent directory, relative path, or unprivileged UID mismatch | None                              |
+| `SessionArchiveError::CorruptExt4`         | Bad ext4 magic, geometry mismatch, `EXT4_ERROR_FS`, or metadata/checksum failure           | None                              |
+| `SessionArchiveError::DirtyExt4Journal`    | Source ext4 superblock has `INCOMPAT_RECOVER` set                                          | None                              |
+| `SessionArchiveError::CorruptArchive`      | Bad/truncated zstd or tar framing, non-regular, empty, or extra tar entry                  | Temp files removed; target absent |
+| `SessionArchiveError::SessionValidation`   | Non-canonical path, unsafe ext4 target, or source-format validation failure                | Temp files removed; target absent |
+| `SessionArchiveError::LimitExceeded`       | Export exceeded R2 object limit, or Session file exceeded `max_session_bytes`              | Temp files removed; target absent |
+| `SessionArchiveError::ToolError`           | `mkfs.ext4` exited non-zero, timed out, or produced mismatched image size                  | Staging removed                   |
+| `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                                   | Existing cache entry untouched    |
+| `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                             | Existing cache entry untouched    |
+| `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation                | Existing cache entry preserved    |
+| `HomeArchiveError::IncompatibleFormat`     | Cached `metadata.json` uses a different `formatVersion`                                    | Existing cache entry preserved    |
