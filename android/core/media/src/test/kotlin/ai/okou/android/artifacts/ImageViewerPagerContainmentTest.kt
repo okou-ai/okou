@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.PagerSettlement
 import ai.okou.android.rememberPagerSettlement
 import android.graphics.Bitmap
 import android.view.ViewGroup
@@ -89,10 +90,12 @@ class ImageViewerPagerContainmentTest {
         val pager = PagerState(currentPage = 0) { 2 }
         var page0Bitmap by mutableStateOf<Bitmap?>(null)
         val page1Bitmap = testBitmap()
+        lateinit var latestSettlement: PagerSettlement
 
         compose.setContent {
             MaterialTheme {
                 val settlement = rememberPagerSettlement(pager)
+                latestSettlement = settlement
                 Box(Modifier.size(360.dp, 500.dp)) {
                     ImageViewerGroup(
                         pager = pager,
@@ -129,6 +132,17 @@ class ImageViewerPagerContainmentTest {
             }
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeBy(16L)
+
+            assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
+            assertTrue(
+                "Expected non-zero offset mid-fling",
+                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
+            )
+            assertFalse(
+                "Expected settlement to stay unsettled mid-fling",
+                latestSettlement.isSettled,
+            )
+            assertEquals(0, latestSettlement.settledPage)
 
             // Deliver page 0's image mid-fling so ZoomableArtifactImage mounts on the departing
             // page.

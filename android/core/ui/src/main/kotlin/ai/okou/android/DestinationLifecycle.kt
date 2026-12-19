@@ -27,7 +27,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,6 +61,8 @@ private const val PagerSettledOffsetEpsilon = 0.005f
 
 @Immutable data class PagerSettlement(val settledPage: Int, val isSettled: Boolean)
 
+private class SettledPageHolder(var page: Int)
+
 /**
  * Tracks a pager's truly at-rest page without flipping prematurely during >50% drag-to-snap
  * handoffs and without per-frame recomposition while scrolling.
@@ -76,12 +77,12 @@ fun rememberPagerSettlement(pager: PagerState): PagerSettlement {
                     abs(pager.currentPageOffsetFraction) < PagerSettledOffsetEpsilon
             }
         }
-    var lastSettledPage by remember(pager) { mutableIntStateOf(pager.currentPage) }
+    val lastSettled = remember(pager) { SettledPageHolder(pager.currentPage) }
     val pageCount = pager.pageCount
-    val rawPage = if (isSettled) pager.currentPage else lastSettledPage
+    val rawPage = if (isSettled) pager.currentPage else lastSettled.page
     val settledPage = if (pageCount > 0) rawPage.coerceIn(0, pageCount - 1) else 0
-    if (lastSettledPage != settledPage) {
-        SideEffect { lastSettledPage = settledPage }
+    if (lastSettled.page != settledPage) {
+        SideEffect { lastSettled.page = settledPage }
     }
     return PagerSettlement(settledPage = settledPage, isSettled = isSettled)
 }

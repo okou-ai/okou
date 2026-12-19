@@ -108,6 +108,17 @@ class LivePagerPageTest {
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeBy(16L)
 
+            assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
+            assertTrue(
+                "Expected non-zero offset mid-fling",
+                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
+            )
+            assertFalse(
+                "Expected settlement to stay unsettled mid-fling",
+                latestSettlement.isSettled,
+            )
+            assertEquals(0, latestSettlement.settledPage)
+
             // Mid-fling, trigger both focus acquisition and BringIntoView on the departing page 0.
             compose.runOnUiThread {
                 page0Focus.requestFocus()

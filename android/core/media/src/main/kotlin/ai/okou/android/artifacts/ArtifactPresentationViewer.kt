@@ -297,17 +297,17 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                         it.destroy()
                     },
                     update = { view ->
+                        view.isFocusable = active
+                        view.isFocusableInTouchMode = active
+                        view.descendantFocusability =
+                            if (active) ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                            else ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         if (active) {
                             view.onResume()
                         } else {
                             if (view.hasFocus()) view.clearFocus()
                             view.onPause()
                         }
-                        view.isFocusable = active
-                        view.isFocusableInTouchMode = active
-                        view.descendantFocusability =
-                            if (active) ViewGroup.FOCUS_BEFORE_DESCENDANTS
-                            else ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         view.importantForAccessibility =
                             if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                             else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
