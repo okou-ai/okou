@@ -147,16 +147,21 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                 ),
             )
             .forEach { (from, to, expected) ->
-                assertEquals("$from -> $to", expected, workspacePhoneTransition(from, to))
+                assertEquals(
+                    "$from -> $to",
+                    expected,
+                    workspacePhoneTransition(from, to, expected.direction),
+                )
             }
 
         listOf(
-                compactHubDetail to compactImage,
-                wideStart to compactDetail,
-                compactStart to wideStart,
+                Triple(compactHubDetail, compactImage, null),
+                Triple(compactStart, compactDetail, null),
+                Triple(wideStart, compactDetail, WorkspacePageDirection.Push),
+                Triple(compactStart, wideStart, WorkspacePageDirection.Pop),
             )
-            .forEach { (from, to) ->
-                assertNull("$from -> $to", workspacePhoneTransition(from, to))
+            .forEach { (from, to, direction) ->
+                assertNull("$from -> $to", workspacePhoneTransition(from, to, direction))
             }
     }
 

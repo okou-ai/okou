@@ -201,7 +201,24 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val conversation = compose.onNodeWithTag("conversation")
         val matchBounds = conversation.getUnclippedBoundsInRoot()
         drag(input)
+        val draggedMatch = conversation.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch",
+            draggedMatch.left > matchBounds.left + 5.dp,
+        )
+        assertEquals(matchBounds.width.value, draggedMatch.width.value, 0.5f)
+        val revealedFind =
+            compose
+                .onNodeWithTag("conversation_find", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind",
+            revealedFind.left < matchBounds.left,
+        )
+        compose.runOnIdle { input.backCancelled() }
         assertEquals(matchBounds, conversation.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("conversation_find", useUnmergedTree = true).assertDoesNotExist()
+        drag(input)
         compose.runOnIdle { input.backCompleted() }
         query.assertTextContains("checklist")
 
@@ -313,7 +330,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val input = openFindMatch()
         compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
         drag(input)
-        compose.onNodeWithContentDescription("Chat actions").performClick()
+        // Predictive drag shifts the trailing actions button off-viewport on a 400dp screen;
+        // invoke its semantics action directly to test retiring an in-progress drag mid-gesture.
+        compose
+            .onNodeWithContentDescription("Chat actions")
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText(action).performClick()
         return input
     }

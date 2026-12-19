@@ -241,19 +241,15 @@ internal fun ChatArtifactResources(
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
         onBack = if (showingPreview) ::back else null,
         pauseOnDrag = showingPreview,
-        transition = { from, to ->
-            when {
-                from == ResourcesPage.List && to is ResourcesPage.Preview ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Push,
-                        to.openingMode == ArtifactPreviewMode.Image,
-                    )
-                from is ResourcesPage.Preview && to == ResourcesPage.List ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Pop,
-                        from.openingMode == ArtifactPreviewMode.Image,
-                    )
-                else -> null
+        transition = { from, to, stackDirection ->
+            stackDirection?.let { direction ->
+                val preview =
+                    (if (direction == WorkspacePageDirection.Push) to else from)
+                        as? ResourcesPage.Preview
+                artifactPreviewTransition(
+                    direction,
+                    preview?.openingMode == ArtifactPreviewMode.Image,
+                )
             }
         },
     ) { entry ->

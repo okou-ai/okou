@@ -1284,7 +1284,7 @@ internal class OkouLiveTransitionTest {
                     modifier = Modifier.size(size).testTag("viewport"),
                     pauseOnDrag = pauseOnDrag,
                     onBack = if (showingDetail) ({ showingDetail = false }) else null,
-                    transition = { _, to ->
+                    transition = { _, to, _ ->
                         WorkspacePageTransition(
                             if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
                         )

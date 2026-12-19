@@ -436,7 +436,7 @@ internal class OkouNavDisplayTest {
                         duplicateStack = duplicateStack.dropLast(1)
                     },
                     pauseOnDrag = true,
-                    transition = { _, _ -> null },
+                    transition = { _, _, _ -> null },
                 ) { page ->
                     ObservePageLifecycle(page, duplicateLifecycles)
                     Box(Modifier.fillMaxSize().testTag("dup-page-$page")) {
@@ -643,7 +643,7 @@ internal class OkouNavDisplayTest {
                     modifier = Modifier.fillMaxSize(),
                     contentKey = { route -> route.substringBefore(':') },
                     onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
-                    transition = { from, to ->
+                    transition = { from, to, _ ->
                         if (from == to) null
                         else WorkspacePageTransition(WorkspacePageDirection.Push)
                     },
@@ -832,9 +832,14 @@ internal class OkouNavDisplayTest {
         assertEquals(listOf(0), backStack)
     }
 
-    private fun pushPopTransition(from: Int, to: Int) =
+    private fun pushPopTransition(
+        from: Int,
+        to: Int,
+        stackDirection: WorkspacePageDirection?,
+    ) =
         WorkspacePageTransition(
-            if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+            stackDirection
+                ?: if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
         )
 
     private fun setThemedContent(

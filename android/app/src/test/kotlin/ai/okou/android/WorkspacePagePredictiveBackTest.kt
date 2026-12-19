@@ -300,7 +300,7 @@ internal class WorkspacePagePredictiveBackTest {
                             Modifier.size(hostWidth, 320.dp)
                                 .background(Color.White)
                                 .testTag("host"),
-                        transition = { from, to ->
+                        transition = { from, to, _ ->
                             WorkspacePageTransition(
                                 if (to > from) WorkspacePageDirection.Push
                                 else WorkspacePageDirection.Pop,

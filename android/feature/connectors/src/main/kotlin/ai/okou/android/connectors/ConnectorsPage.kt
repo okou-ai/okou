@@ -14,8 +14,6 @@ import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
@@ -353,11 +351,6 @@ fun ConnectorDetailHost(
                 backStack = backStack,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                 onBack = if (showingPermissions && !guardedBack) ::closePermissions else null,
-                transition = { _, opening ->
-                    WorkspacePageTransition(
-                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                    )
-                },
             ) { permissions ->
                 if (permissions) {
                     val displayedTime = retainLivePageContent(showingPermissions, now)

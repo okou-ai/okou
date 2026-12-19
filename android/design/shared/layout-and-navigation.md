@@ -118,8 +118,9 @@ On phones, the chat list and search hub push to conversations, New Chat, For
 You, or selected tool/artifact details; Settings and its child pages push in
 both single- and two-pane layouts. Within the detail pane, a multi-entry back
 stack supports returning from Conversation Resources, Full Code, inline
-artifacts, Find results, and cross-chat links back to their origin—deduplicating
-cyclic chat routes and failing closed if a source thread becomes unavailable.
+artifacts, Find results, opened Find matches, and cross-chat links back to their
+origin—preserving repeated cyclic routes by stack position and failing closed if
+a source thread becomes unavailable.
 
 - During a physical edge-swipe predictive Back gesture, reveal the **live**
   underlying destination (keeping the revealed underlay non-interactive and
@@ -131,9 +132,8 @@ cyclic chat routes and failing closed if a source thread becomes unavailable.
   drag begins, keeping its surface clipped to the moving pane.
 - **Guarded and non-previewed Back actions:** Dirty workflow editors, pending
   connector-permission edits, active write locks, share-selection mode,
-  same-chat anchor jumps, composer workflow pickers, and Find-match-to-results
-  returns handle Back on release without a page-slide preview. IME insets pause
-  page previews.
+  same-chat anchor jumps, and composer workflow pickers handle Back on release
+  without a page-slide preview. IME insets pause page previews.
 - **Workspace Search:** When Workspace Search owns Back (including wide layouts
   where Conversation Find is also open), dragging Back smoothly contracts the
   shared toolbar to reveal live Home, cancelling back to the intact query and
