@@ -1,11 +1,13 @@
 package ai.okou.android.web
 
 import android.webkit.WebView
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AuthenticatedWebProfileStoreTest {
     private class RecordingProfileBackend : AuthenticatedWebProfileBackend {
         val cleared = mutableListOf<Pair<String, Boolean>>()
