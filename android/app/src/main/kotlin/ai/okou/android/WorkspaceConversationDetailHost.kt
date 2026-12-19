@@ -1073,17 +1073,27 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                         }
                     }
+                val attachmentPickerSharing =
+                    pageContext.pageShareVisit != null || pageContext.pageReplyShare != null
+                val attachmentPicker = frame.attachmentPicker
                 val onPickAttachment =
-                    conversationAttachmentPickerAction(
-                        hasComposer = hasComposer,
-                        confirmedTarget = confirmedTarget,
-                        draftKey = composerDraftKey,
-                        sharing =
-                            pageContext.pageShareVisit != null ||
-                                pageContext.pageReplyShare != null,
-                        attachmentPicker = frame.attachmentPicker,
-                        onLaunch = { state.platform.cancelNotificationRouting() },
-                    )
+                    remember(
+                        hasComposer,
+                        confirmedTarget,
+                        composerDraftKey,
+                        attachmentPickerSharing,
+                        attachmentPicker,
+                        state,
+                    ) {
+                        conversationAttachmentPickerAction(
+                            hasComposer = hasComposer,
+                            confirmedTarget = confirmedTarget,
+                            draftKey = composerDraftKey,
+                            sharing = attachmentPickerSharing,
+                            attachmentPicker = attachmentPicker,
+                            onLaunch = { state.platform.cancelNotificationRouting() },
+                        )
+                    }
                 ConversationRoute(
                     activeListOwner.history,
                     threadId,

@@ -3,12 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 
-internal val LocalConversationAttachmentPicker = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalConversationAttachmentPicker = compositionLocalOf<(() -> Unit)?> { null }
 
 internal fun conversationAttachmentPickerAction(
     hasComposer: Boolean,
