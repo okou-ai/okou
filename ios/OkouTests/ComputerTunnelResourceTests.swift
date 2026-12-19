@@ -30,7 +30,7 @@ final class ComputerTunnelResourceTests: XCTestCase, WKNavigationDelegate {
         entry => entry.kind === "function" && entry.name === "connectIrohTunnel"
       );
       """,
-      arguments: ["tunnel": tunnel], in: nil, contentWorld: .defaultClient
+      arguments: ["tunnel": tunnel], in: nil, in: .defaultClient
     ) { result in
       defer { compiled.fulfill() }
       switch result {
