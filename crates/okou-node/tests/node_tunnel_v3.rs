@@ -257,9 +257,9 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     let fs_path = format!("/v1/fs/read?path={encoded_path}");
 
     let (meta_res, fs_res, exec_res) = tokio::join!(
-        session.http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None),
-        session.http_request(SCOPE_FS, "GET", &fs_path, &ticket, None, None),
-        session.exec_script(&ticket, "echo iroh-v3-ok"),
+        session.http_request(SCOPE_META, "GET", "/v1/meta", None, None),
+        session.http_request(SCOPE_FS, "GET", &fs_path, None, None),
+        session.exec_script("echo iroh-v3-ok"),
     );
 
     let (meta_status, meta_body) = meta_res.unwrap();
@@ -532,7 +532,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
     assert_eq!(session.path_info().transport_path, "relay");
 
     let exec_out = session
-        .exec_script(&ticket, &format!("echo {tap_probe}"))
+        .exec_script(&format!("echo {tap_probe}"))
         .await
         .unwrap();
     assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
@@ -545,7 +545,6 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
             SCOPE_FS,
             "GET",
             &format!("/v1/fs/read?path={encoded_path}"),
-            &ticket,
             None,
             None,
         )
@@ -663,7 +662,7 @@ async fn desktop_node_emits_iroh_transport() {
         .await
         .unwrap();
     let (status, body) = session
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
@@ -807,7 +806,7 @@ async fn desktop_node_emits_iroh_transport() {
         assert_eq!(reconnected.path_info().transport_path, "relay");
         assert_eq!(
             reconnected
-                .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+                .http_request("svc:meta", "GET", "/v1/meta", None, None)
                 .await
                 .unwrap()
                 .0,
@@ -896,7 +895,7 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
         .await
         .unwrap();
     let (status, _) = session
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
@@ -1172,7 +1171,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     assert_eq!(vanilla_session.path_info().transport_path, "relay");
 
     let (meta_status, meta_body) = vanilla_session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+        .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(meta_status, 200);
@@ -1186,7 +1185,6 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
             SCOPE_FS,
             "GET",
             &format!("/v1/fs/read?path={encoded_path}"),
-            &ticket,
             None,
             None,
         )
@@ -1276,7 +1274,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     );
 
     let (status, _) = direct_session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &direct_ticket, None, None)
+        .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
@@ -1876,7 +1874,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                     SCOPE_FS,
                     "GET",
                     &format!("/v1/fs/read?path={encoded_64m}"),
-                    &ticket,
                     None,
                     None,
                 )
@@ -2027,7 +2024,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                     SCOPE_FS,
                     "GET",
                     &format!("/v1/fs/read?path={warm_enc}"),
-                    &ticket,
                     None,
                     None,
                 )
@@ -2047,7 +2043,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                 SCOPE_FS,
                 "GET",
                 &format!("/v1/fs/read?path={encoded_path}"),
-                &ticket,
                 None,
                 None,
             ),
@@ -2289,7 +2284,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
 
     // 1. policy_denied: ticket has only svc:meta, pipelined request asks for svc:fs.
     let denied = session
-        .http_request(SCOPE_FS, "GET", "/v1/fs/list", &ticket, None, None)
+        .http_request(SCOPE_FS, "GET", "/v1/fs/list", None, None)
         .await
         .expect_err("unauthorized scope must be rejected");
     assert!(denied.contains("policy_denied"), "{denied}");
@@ -2432,7 +2427,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .unwrap();
     exp_clock.store(short_exp, std::sync::atomic::Ordering::Release);
     let expired = exp_session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &short_ticket, None, None)
+        .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
         .await
         .expect_err("expired ticket must reject new pipelined stream");
     assert!(expired.contains("unauthorized"), "{expired}");
@@ -2504,7 +2499,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
 
         // Warm-up request.
         let (status, _) = wan_session
-            .http_request(SCOPE_META, "GET", "/v1/meta", &wan_ticket, None, None)
+            .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
             .await
             .unwrap();
         assert_eq!(status, 200);
@@ -2537,7 +2532,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         let t1 = std::time::Instant::now();
         for _ in 0..rounds {
             let (st, _) = wan_session
-                .http_request(SCOPE_META, "GET", "/v1/meta", &wan_ticket, None, None)
+                .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
                 .await
                 .unwrap();
             assert_eq!(st, 200);
@@ -2900,7 +2895,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
         .expect("client1 should connect via token-gated relay");
     assert_eq!(session1.path_info().transport_path, "relay");
     let (status, _) = session1
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
@@ -2924,7 +2919,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     );
     assert!(is_home_relay_connected(&host_ep_v1));
     let (status_after_expiry, _) = session1
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status_after_expiry, 200);
@@ -2993,7 +2988,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
         .expect("client2 should connect to recovered host via token v2");
     assert_eq!(session2.path_info().transport_path, "relay");
     let (status2, _) = session2
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status2, 200);

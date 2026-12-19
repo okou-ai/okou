@@ -357,7 +357,7 @@ async fn run_dial(
 
     let meta_result = if do_meta {
         let (status, body) = session
-            .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+            .http_request("svc:meta", "GET", "/v1/meta", None, None)
             .await?;
         let parsed: serde_json::Value =
             serde_json::from_slice(&body).unwrap_or_else(|_| json!(String::from_utf8_lossy(&body)));
@@ -367,7 +367,7 @@ async fn run_dial(
     };
 
     let exec_result = if let Some(cmd) = exec_cmd {
-        let out = session.exec_script(&ticket, &cmd).await?;
+        let out = session.exec_script(&cmd).await?;
         Some(json!({
             "exitCode": out.exit_code,
             "stdout": out.stdout,
@@ -383,7 +383,7 @@ async fn run_dial(
             url::form_urlencoded::byte_serialize(path_arg.as_bytes()).collect();
         let uri = format!("/v1/fs/read?path={encoded_path}");
         let response = session
-            .http_response("svc:fs", "GET", &uri, &ticket, None, None)
+            .http_response("svc:fs", "GET", &uri, None, None)
             .await?;
         let (bytes, digest) = download_digest(response).await?;
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;

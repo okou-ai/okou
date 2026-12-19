@@ -9,8 +9,6 @@ import { reverify$ } from "./reverification.ts";
 import { command, computed, state, type Command, type State } from "ccstate";
 import { uuid } from "zod";
 
-import { now } from "../lib/time.ts";
-
 import {
   runDesktopClient,
   type CaptureHeight,
@@ -114,8 +112,6 @@ function desktopMount(
           }
           return;
         }
-        // The Node limits each paired interactive stream to 15 minutes.
-        const expiresAt = now() + 15 * 60_000;
         const lifetime = set(resetSession$, signal);
         const preference = get(preference$);
         await runDesktopClient(
@@ -137,9 +133,7 @@ function desktopMount(
               }
             },
           },
-          (phase, client) => {
-            update(now() >= expiresAt ? "expired" : phase, client);
-          },
+          update,
         );
       },
     ),

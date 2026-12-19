@@ -1,20 +1,14 @@
 import type { NodeTunnelSession } from "./session";
 
-export interface ControlSession {
-  readonly session: NodeTunnelSession;
-  readonly ticket: string;
-  readonly ticketExp: number;
-}
 type Open = (
   owner: AbortSignal,
-  existing?: ControlSession,
-) => Promise<ControlSession>;
+  existing?: NodeTunnelSession,
+) => Promise<NodeTunnelSession>;
 interface Entry {
   readonly owner: AbortController;
   users: number;
-  ready: Promise<ControlSession>;
-  active?: ControlSession;
-  refreshing?: boolean;
+  pending?: Promise<NodeTunnelSession>;
+  active?: NodeTunnelSession;
 }
 
 // A caller owns a stream, never the dial. The last lease cancels even an
@@ -27,44 +21,37 @@ export function createControlPool(now: () => number) {
     }
     entries.delete(id);
     entry.owner.abort();
-    entry.active?.session.close();
-  }
-  async function connect(
-    id: string,
-    entry: Entry,
-    opening: Promise<ControlSession>,
-  ) {
-    const [result] = await Promise.allSettled([opening]);
-    if (result.status === "rejected") {
-      drop(id, entry);
-      throw result.reason;
-    }
-    const control = result.value;
-    if (entry.owner.signal.aborted) {
-      control.session.close();
-      entry.owner.signal.throwIfAborted();
-    }
-    if (!entry.active) {
-      const closed = () => {
-        drop(id, entry);
-      };
-      control.session.closed.then(closed, closed);
-    }
-    entry.active = control;
-    entry.refreshing = false;
-    return control;
+    entry.active?.close();
   }
   function refresh(id: string, entry: Entry, open: Open) {
+    if (entry.pending) return entry.pending;
     if (
-      !entry.refreshing &&
       entry.active &&
-      entry.active.ticketExp * 1000 - now() <= 30_000
+      entry.active.welcome.ticketExp * 1000 - now() > 30_000
     ) {
-      const active = entry.active;
-      entry.refreshing = true;
-      entry.ready = connect(id, entry, open(entry.owner.signal, active));
+      return Promise.resolve(entry.active);
     }
-    return entry.ready;
+    // A failed renewal rejects this operation. Other leases still own their
+    // admitted streams, and the next operation must get fresh authorization.
+    entry.pending = open(entry.owner.signal, entry.active)
+      .then((session) => {
+        if (entry.owner.signal.aborted) {
+          session.close();
+          entry.owner.signal.throwIfAborted();
+        }
+        if (!entry.active) {
+          entry.active = session;
+          const closed = () => {
+            drop(id, entry);
+          };
+          session.closed.then(closed, closed);
+        }
+        return session;
+      })
+      .finally(() => {
+        entry.pending = undefined;
+      });
+    return entry.pending;
   }
   return {
     close() {
@@ -77,9 +64,8 @@ export function createControlPool(now: () => number) {
       let current = entries.get(id);
       if (!current) {
         const owner = new AbortController();
-        current = { owner, users: 0, ready: open(owner.signal) };
+        current = { owner, users: 0 };
         entries.set(id, current);
-        current.ready = connect(id, current, current.ready);
       }
       const entry = current;
       entry.users++;
@@ -103,7 +89,7 @@ export function createControlPool(now: () => number) {
       signal.throwIfAborted();
       entry.owner.signal.throwIfAborted();
       return {
-        ...ready.value,
+        session: ready.value,
         release,
         // A long-running desktop may open a new clipboard stream after
         // its original admission ticket expires. Never redial for a side stream.

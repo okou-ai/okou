@@ -154,7 +154,6 @@ export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
   const response = await nodeTunnelFetch(tunnel.session, "svc:resources", {
     method: "GET",
     path: "/v1/resources",
-    ticket: tunnel.ticket(),
     reason,
     ...tunnel.thread,
     signal: AbortSignal.timeout(15000),

@@ -80,13 +80,12 @@ const readResources$ = command(
     const control = await set(acquireControl$, id, signal);
     signal.throwIfAborted();
     const authenticatedMs = Math.round(monotonicNow() - started);
-    const { session, ticket, release } = control;
+    const { session, release } = control;
     const consume = async () => {
       signal.throwIfAborted();
       const result = await nodeTunnelFetch(session, "svc:resources", {
         method: "GET",
         path: "/v1/resources",
-        ticket,
         headers: { Accept: "text/event-stream" },
         signal,
       });

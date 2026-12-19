@@ -29,10 +29,7 @@ import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
 import { waitLoopUntil } from "./utils.ts";
 
-import {
-  createControlPool,
-  type ControlSession,
-} from "@okouai/core/node-tunnel/control-pool";
+import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
 const NODE_REQUEST_TIMEOUT_MS = 16_000;
 const TIMED_OUT = Symbol("timed out");
@@ -115,9 +112,9 @@ async function acquireControlV3(params: {
   readonly connectionId: string;
   readonly started: number;
   readonly owner: AbortSignal;
-  readonly existing: ControlSession | undefined;
+  readonly existing: NodeTunnelSession | undefined;
   readonly pureBrowserDialer: PureBrowserIrohDialer;
-}): Promise<ControlSession> {
+}): Promise<NodeTunnelSession> {
   const { api, connectionId, started, owner, existing, pureBrowserDialer } =
     params;
   using loopback = existing ? undefined : await probeLoopback(owner);
@@ -128,7 +125,10 @@ async function acquireControlV3(params: {
         ...(loopback ? { bridge: loopback.proof } : {}),
         services: ["svc:meta", "svc:fs", "svc:resources"],
       },
-      query: { service: "control" },
+      query: {
+        service: "control",
+        renewEndpoint: existing?.welcome.endpointId,
+      },
       fetchOptions: { signal: owner },
     }),
     [200, 400, 403, 404, 409, 503],
@@ -140,14 +140,13 @@ async function acquireControlV3(params: {
     throw new ControlRefused(v3Response);
   }
   if (existing) {
-    const { ticket, ticketExp, target } = v3Response.body;
-    const endpointMismatch =
-      existing.session.welcome.endpointId !== target.endpointId;
-    if (existing.session.welcome.nodeId !== target.nodeId || endpointMismatch) {
+    const { ticket, target } = v3Response.body;
+    const endpointMismatch = existing.welcome.endpointId !== target.endpointId;
+    if (existing.welcome.nodeId !== target.nodeId || endpointMismatch) {
       throw new Error("Control host changed");
     }
-    await existing.session.reauth(ticket);
-    return { ...existing, ticket, ticketExp };
+    await existing.reauth(ticket);
+    return existing;
   }
   const connected = await connectNodeTunnelV3({
     connect: v3Response.body,
@@ -165,11 +164,7 @@ async function acquireControlV3(params: {
   }
   const direct = connected.session.welcome.transportPath === "direct";
   captureNodeSession(direct, Math.round(monotonicNow() - started));
-  return {
-    session: connected.session,
-    ticket: v3Response.body.ticket,
-    ticketExp: v3Response.body.ticketExp,
-  };
+  return connected.session;
 }
 
 export const acquireControl$ = command(
@@ -220,13 +215,10 @@ const requestNodeFs$ = command(
       }
       return { kind: "transport-error" };
     }
-    const { session, ticket, release } = control.value;
-    const fetched = await fetchNodeJsonWithin(
-      session,
-      path,
-      ticket,
-      signal,
-    ).finally(release);
+    const { session, release } = control.value;
+    const fetched = await fetchNodeJsonWithin(session, path, signal).finally(
+      release,
+    );
     signal.throwIfAborted();
     if (fetched === TIMED_OUT) {
       return { kind: "timeout" };
@@ -249,14 +241,13 @@ const requestNodeFs$ = command(
 async function fetchNodeJsonWithin(
   session: NodeTunnelSession,
   path: string,
-  ticket: string,
   signal: AbortSignal,
 ): Promise<PromiseSettledResult<NodeJsonResponse> | typeof TIMED_OUT> {
   const until = monotonicNow() + NODE_REQUEST_TIMEOUT_MS;
   let answered = false;
   async function request() {
     const [result] = await Promise.allSettled([
-      fetchNodeJson(session, path, ticket, signal),
+      fetchNodeJson(session, path, signal),
     ]);
     answered = true;
     return result;
@@ -283,13 +274,11 @@ interface NodeJsonResponse {
 async function fetchNodeJson(
   session: NodeTunnelSession,
   path: string,
-  ticket: string,
   signal: AbortSignal,
 ): Promise<NodeJsonResponse> {
   const response = await nodeTunnelFetch(session, "svc:fs", {
     method: "GET",
     path,
-    ticket,
     signal,
   });
   return { status: response.status, body: await response.json() };

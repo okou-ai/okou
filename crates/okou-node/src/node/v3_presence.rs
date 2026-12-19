@@ -7,11 +7,15 @@ use futures_util::{Stream, StreamExt, stream};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use tokio::time::Instant;
+use tokio_util::task::AbortOnDropHandle;
 
 pub(crate) struct Request {
     pub route: &'static str,
@@ -21,12 +25,17 @@ pub(crate) struct Request {
 
 pub(crate) struct Client {
     requests: mpsc::Sender<Request>,
-    active: Mutex<Option<CancellationToken>>,
-    versions: watch::Sender<Option<Versions>>,
+    attached: AtomicBool,
+    versions: watch::Sender<Option<Snapshot>>,
     refresh: tokio::sync::Mutex<()>,
 }
 
-#[derive(Deserialize, PartialEq)]
+struct Snapshot {
+    versions: Versions,
+    checked: Instant,
+}
+
+#[derive(Deserialize)]
 struct Versions {
     generation: u64,
     control: u64,
@@ -35,7 +44,7 @@ struct Versions {
     members: Vec<Member>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Member {
     member_id: String,
@@ -44,7 +53,7 @@ struct Member {
 }
 
 pub(super) struct Access {
-    versions: watch::Receiver<Option<Versions>>,
+    versions: watch::Receiver<Option<Snapshot>>,
     expected: AccessVersion,
     control: bool,
     network: bool,
@@ -71,23 +80,28 @@ impl Access {
             && (!self.network || self.expected.network == network)
     }
 
-    fn current(&self) -> bool {
-        self.versions
-            .borrow()
-            .as_ref()
-            .is_some_and(|v| self.valid(v))
+    fn valid_until(&self) -> Option<Instant> {
+        let snapshot = self.versions.borrow();
+        let current = snapshot.as_ref()?;
+        self.valid(&current.versions)
+            .then_some(current.checked + MAX_AGE)
     }
 
     pub(super) async fn revoked(mut self) {
-        loop {
-            if !self.current() || self.versions.changed().await.is_err() {
-                return;
+        while let Some(end) = self.valid_until() {
+            if !matches!(
+                tokio::time::timeout_at(end, self.versions.changed()).await,
+                Ok(Ok(()))
+            ) {
+                break;
             }
         }
     }
 }
 
-const RECHECK: Duration = Duration::from_secs(60);
+// Bound missed notifications even while Ably reconnects. Only active hosts
+// refresh, halfway through the existing one-minute revocation window.
+const MAX_AGE: Duration = Duration::from_secs(60);
 
 impl Client {
     pub fn start(channel: String) -> (Arc<Self>, mpsc::Receiver<Request>, AbortOnDropHandle<()>) {
@@ -105,20 +119,16 @@ impl Client {
         let (requests, rx) = mpsc::channel(64);
         let client = Arc::new(Self {
             requests,
-            active: Mutex::new(None),
+            attached: AtomicBool::new(false),
             versions: watch::channel(None).0,
             refresh: tokio::sync::Mutex::new(()),
         });
         (client, rx)
     }
 
-    pub fn session(&self) -> Option<CancellationToken> {
-        self.active.lock().ok()?.clone()
-    }
     pub fn disconnect(&self) {
-        if let Some(token) = self.active.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            token.cancel();
-        }
+        self.attached.store(false, Ordering::Release);
+        self.versions.send_replace(None);
     }
 
     async fn request(&self, route: &'static str, ticket: Option<String>) -> Option<Value> {
@@ -168,81 +178,76 @@ impl Client {
 
     async fn listen_events(&self, events: impl Stream<Item = Event>) -> Option<()> {
         tokio::pin!(events);
-        let mut attached = false;
-        let mut periodic = tokio::time::interval_at(tokio::time::Instant::now() + RECHECK, RECHECK);
-        periodic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut checks = tokio::time::interval(MAX_AGE / 2);
+        checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        checks.tick().await;
         loop {
             tokio::select! {
                 event = events.next() => match event? {
                     Event::Disconnected { .. } => {
-                        attached = false;
-                        self.disconnect();
+                        self.attached.store(false, Ordering::Release);
                         self.notify("v3Offline");
                     }
                     Event::Error { .. } => return None,
                     Event::Connected => {
-                        attached = true;
-                        self.check_access(true).await;
+                        self.attached.store(true, Ordering::Release);
+                        self.notify("v3Ready");
+                        self.notify("accessChanged");
+                        self.check_access().await;
                     }
-                    Event::Message(message) if attached => match message.name.as_deref() {
-                        Some("accessChanged") => self.check_access(true).await,
-                        _ if self.session().is_none() => {}
+                    Event::Message(message) => match message.name.as_deref() {
+                        Some("accessChanged") => {
+                            self.notify("accessChanged");
+                            self.check_access().await;
+                        }
                         Some("workspacesChanged") => self.notify("workspacesChanged"),
                         Some("updateRequested") => self.notify("updateRequested"),
                         _ => {}
                     },
-                    Event::Message(_) => {}
                 },
-                _ = periodic.tick(), if attached => self.check_access(false).await,
+                _ = checks.tick() => self.check_access().await,
             }
         }
     }
 
-    async fn check_access(&self, notified: bool) {
-        let ready = self.session().is_some();
-        if !notified && ready && self.versions.receiver_count() == 0 {
-            return;
+    async fn check_access(&self) {
+        if self.versions.receiver_count() > 0 {
+            self.refresh_versions().await;
         }
-        // Fail closed without losing the subscription. A later attached check
-        // can create a fresh token, never revive the cancelled sessions.
-        if self.synchronize().await.is_none() {
-            self.disconnect();
-            self.notify("v3Offline");
-            return;
-        }
-        if !ready {
-            self.notify("v3Ready");
-        }
-        if notified || !ready {
-            self.notify("accessChanged");
-        }
-    }
-
-    async fn synchronize(&self) -> Option<()> {
-        self.refresh_versions().await?;
-        self.active
-            .lock()
-            .ok()?
-            .get_or_insert_with(CancellationToken::new);
-        Some(())
     }
 
     async fn refresh_versions(&self) -> Option<()> {
-        // Never let a slower admission read overwrite a later revocation.
+        // A read already started before admission could miss a revocation.
+        // Concurrent waiters can share a read started after they arrived.
+        let requested = Instant::now();
         let _guard = self.refresh.lock().await;
-        let current: Versions =
-            serde_json::from_value(self.request("v3-access", None).await?).ok()?;
-        self.versions.send_if_modified(|versions| {
-            if versions.as_ref() == Some(&current) {
-                return false;
-            }
-            *versions = Some(current);
-            true
-        });
-        Some(())
+        if self
+            .versions
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.checked > requested)
+        {
+            return Some(());
+        }
+        let checked = Instant::now();
+        let versions = serde_json::from_value(self.request("v3-access", None).await?).ok()?;
+        self.versions
+            .send_if_modified(|current| {
+                // A retired generation clears its snapshot. A late response
+                // must not restore it while a session is waiting for updates.
+                if current.is_none() && !self.attached.load(Ordering::Acquire) {
+                    return false;
+                }
+                *current = Some(Snapshot { versions, checked });
+                true
+            })
+            .then_some(())
     }
 
     pub(super) async fn admit(&self, claims: &TicketClaims) -> Option<Access> {
+        if !self.attached.load(Ordering::Acquire) {
+            return None;
+        }
         let expected = claims.access_version.clone()?;
         let access = Access {
             versions: self.versions.subscribe(),
@@ -252,7 +257,8 @@ impl Client {
         };
         // A missed notification can leave even a matching snapshot stale.
         self.refresh_versions().await?;
-        access.current().then_some(access)
+        (self.attached.load(Ordering::Acquire) && access.valid_until()? > Instant::now())
+            .then_some(access)
     }
 
     fn notify(&self, route: &'static str) {
@@ -269,74 +275,56 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[tokio::test]
-    async fn admission_waits_for_access_and_disconnect_fences_existing_sessions() {
+    #[tokio::test(start_paused = true)]
+    async fn transient_access_read_failure_cannot_extend_the_last_grant() {
         let (client, mut requests) = Client::new();
-        assert!(client.session().is_none());
-        let serve = async {
+        client.attached.store(true, Ordering::Release);
+        let access = Access {
+            versions: client.versions.subscribe(),
+            expected: AccessVersion {
+                generation: 1,
+                member_id: None,
+                control: 0,
+                network: 0,
+            },
+            control: true,
+            network: false,
+        };
+        let (_, ()) = tokio::join!(client.check_access(), async {
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .reply
+                .send(json!({"generation":1,"control":0,"network":0}))
+                .unwrap();
+        });
+        let active = tokio::spawn(access.revoked());
+        tokio::time::advance(MAX_AGE / 2).await;
+        tokio::join!(client.check_access(), async {
+            drop(requests.recv().await.unwrap().reply);
+        });
+        tokio::task::yield_now().await;
+        assert!(!active.is_finished());
+        tokio::time::advance(MAX_AGE / 2).await;
+        tokio::task::yield_now().await;
+        assert!(active.is_finished());
+    }
+
+    #[tokio::test]
+    async fn replacing_a_registration_during_an_access_read_retires_the_result() {
+        let (client, mut requests) = Client::new();
+        client.attached.store(true, Ordering::Release);
+        let (result, ()) = tokio::join!(client.refresh_versions(), async {
             let request = requests.recv().await.unwrap();
-            assert_eq!(request.route, "v3-access");
+            client.disconnect();
             request
                 .reply
                 .send(json!({"generation":1,"control":0,"network":0}))
                 .unwrap();
-        };
-        let (synced, ()) = tokio::join!(client.synchronize(), serve);
-        assert!(synced.is_some());
-        let active = client.session().unwrap();
-        client.disconnect();
-        assert!(active.is_cancelled());
-        assert!(client.session().is_none());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn failed_check_fences_sessions_and_only_recovers_while_attached() {
-        let (client, mut requests) = Client::new();
-        let (events, mut rx) = mpsc::channel(4);
-        let listener = client.clone();
-        let task = tokio::spawn(async move {
-            listener
-                .listen_events(stream::poll_fn(move |cx| rx.poll_recv(cx)))
-                .await
         });
-        let snapshot = json!({"generation":1,"control":0,"network":0});
-        events.send(Event::Connected).await.unwrap();
-        let request = requests.recv().await.unwrap();
-        assert_eq!(request.route, "v3-access");
-        request.reply.send(snapshot.clone()).unwrap();
-        assert_eq!(requests.recv().await.unwrap().route, "v3Ready");
-        assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
-        let old = client.session().unwrap();
-        let active = client.versions.subscribe();
-        tokio::time::advance(RECHECK).await;
-        let failed = requests.recv().await.unwrap();
-        assert_eq!(failed.route, "v3-access");
-        drop(failed.reply);
-        assert_eq!(requests.recv().await.unwrap().route, "v3Offline");
-        assert!(old.is_cancelled());
-        assert!(client.session().is_none());
-        drop(active);
-
-        tokio::time::advance(RECHECK).await;
-        let recovery = requests.recv().await.unwrap();
-        assert_eq!(recovery.route, "v3-access");
-        assert!(client.session().is_none());
-        recovery.reply.send(snapshot).unwrap();
-        assert_eq!(requests.recv().await.unwrap().route, "v3Ready");
-        assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
-        assert!(!client.session().unwrap().is_cancelled());
-        assert!(old.is_cancelled());
-
-        events
-            .send(Event::Disconnected { reason: None })
-            .await
-            .unwrap();
-        assert_eq!(requests.recv().await.unwrap().route, "v3Offline");
-        tokio::time::advance(RECHECK).await;
-        drop(events);
-        task.await.unwrap();
-        assert!(requests.try_recv().is_err());
-        assert!(client.session().is_none());
+        assert!(result.is_none());
+        assert!(client.versions.borrow().is_none());
     }
 
     #[tokio::test]

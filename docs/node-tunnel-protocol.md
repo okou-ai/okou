@@ -39,8 +39,9 @@ nonce with its registered iroh key. The existing connect request verifies
 the proof against the user's non-revoked host in the current organization.
 The browser waits for that nonce in the API response before sending credentials.
 The node verifies the ticket and nonce and dials only the signed endpoint and
-routes. The local process is trusted with the ticket and unwrapped stream
-contents. Interactive pairing and the remote service policies remain in force.
+routes. QUIC terminates at the local process, which sees the ticket and
+unwrapped service traffic. Interactive records stay encrypted between the
+browser and the remote host. Only those two peers receive the pairing key.
 
 The initial socket owns the QUIC connection, carries cancellation IDs and
 answers `stats` requests with the selected path, RTT and relay hostnames.
@@ -53,14 +54,17 @@ A reset interrupts both halves even when the data socket is blocked.
 
 Registration returns a generation-specific `v3Channel`. The host authenticates
 with the API to attach and publish presence.
-Ably owns reconnects. A disconnect closes V3 sessions and blocks admission
-until attach and a successful generation-bound access read. Notifications
-carry no grants, credentials or operation payloads. The host reads revocation
-versions on attach, on `accessChanged`, at each session admission and every
-60 seconds while sessions are active. A failed synchronization closes the
-generation's sessions and blocks admission. While attached, the host can
-regain readiness when a notification or the next periodic check triggers a
-successful read.
+Ably owns online status and reconnects. Notifications carry no grants,
+credentials or operation payloads. Each new session requires an attached
+host and a fresh generation-bound access check with the API.
+
+While sessions are active, the host reads access versions on `accessChanged`,
+on reattach and every 30 seconds to catch missed notifications. A temporary
+Ably disconnect blocks admission while existing sessions continue under
+API checks. A failed read cannot extend the last successful check past
+60 seconds. A changed grant ends affected sessions immediately when read.
+Loss of host authority or termination of the subscription ends all sessions
+for that generation.
 
 The API signs `access_version` into V3 host tickets before handing them to the
 caller. It includes the registration generation, Control and Network counters
@@ -84,6 +88,13 @@ ID and routes. The caller must request `service=control` or
 `service=network`. The API checks grants and signs one service in `scope`
 with an explicit `operations` allowlist. The welcome advertises that service.
 Sandbox tickets carry the exact allowed target directly.
+
+For a new dial, native agents and verified loopback adapters can use registered
+direct addresses if the relay directory is unavailable. Browser WASM needs a
+current relay grant. Renew on the same connection with the original service
+and `renewEndpoint=<endpoint ID>`. The API verifies current access and the
+endpoint again and returns a ticket without fetching new routes or relay
+credentials.
 
 | Service       | Operations                                                        | Example stream header                                                   |
 | ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -149,6 +160,7 @@ opening target streams. On failure the node sends `error` and closes the link.
     "maxStreams": 128
   },
   "sessionId": "<uuid>",
+  "sessionHttp": true,
   "ticketExp": 1767225600
 }
 ```
@@ -208,20 +220,20 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - Header: `{"alg":"EdDSA","typ":"okou-node-ticket","kid":"<key id>"}`.
 - Payload:
 
-| Field        | Meaning                                                                   |
-| ------------ | ------------------------------------------------------------------------- |
-| `iss`        | Always `okou-api`                                                         |
-| `aud`        | Host ID or audience bound to a Sandbox publication |
-| `sub`        | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
-| `owner`      | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
-| `access_exp` | Optional absolute grant deadline in Unix seconds                          |
-| `scope`      | One device service or one exact Sandbox target                             |
-| `iat`        | Issued-at, Unix seconds                                                   |
-| `exp`        | Expiry, Unix seconds; the API issues 5-minute tickets                     |
-| `jti`        | Unique ticket ID                                                          |
-| `eid` | Authenticated endpoint ID |
-| `access_version` | Registration generation and applicable access counters for a device |
-| `operations` | Required operation allowlist for a device service |
+| Field            | Meaning                                                                   |
+| ---------------- | ------------------------------------------------------------------------- |
+| `iss`            | Always `okou-api`                                                         |
+| `aud`            | Host ID or audience bound to a Sandbox publication                        |
+| `sub`            | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
+| `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
+| `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
+| `scope`          | One device service or one exact Sandbox target                            |
+| `iat`            | Issued-at, Unix seconds                                                   |
+| `exp`            | Expiry, Unix seconds; the API issues 5-minute tickets                     |
+| `jti`            | Unique ticket ID                                                          |
+| `eid`            | Authenticated endpoint ID                                                 |
+| `access_version` | Registration generation and applicable access counters for a device       |
+| `operations`     | Required operation allowlist for a device service                         |
 
 - The signing key is derived by the API with HKDF-SHA256 from
   `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.
@@ -241,15 +253,15 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 
 ## Device targets and operation payloads
 
-| Target                | Service       | Operation   | Who                  |
-| --------------------- | ------------- | ----------- | -------------------- |
-| `svc:resources`       | `svc:control` | `resources` | web, cli             |
-| `svc:meta`            | `svc:control` | `meta`      | web, cli             |
-| `svc:fs`              | `svc:control` | `fs`        | web, cli             |
-| `svc:terminal`        | `svc:control` | `terminal`  | paired web session   |
-| `svc:screen`          | `svc:control` | `desktop`   | paired web session   |
-| `svc:exec`            | `svc:control` | `exec`      | cli                  |
-| `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli                  |
+| Target                | Service       | Operation   | Who                |
+| --------------------- | ------------- | ----------- | ------------------ |
+| `svc:resources`       | `svc:control` | `resources` | web, cli           |
+| `svc:meta`            | `svc:control` | `meta`      | web, cli           |
+| `svc:fs`              | `svc:control` | `fs`        | web, cli           |
+| `svc:terminal`        | `svc:control` | `terminal`  | paired web session |
+| `svc:screen`          | `svc:control` | `desktop`   | paired web session |
+| `svc:exec`            | `svc:control` | `exec`      | cli                |
+| `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli                |
 
 The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
@@ -265,7 +277,10 @@ Each target stream begins with a request such as
 `{"target":"svc:control","operation":"fs","reason":"Browse files"}`. Optional labels include
 `reason`, `threadId` and `threadTitle`. The node answers with
 `{"type":"opened"}` or `{"type":"error","code":"refused","message":"..."}`.
-After acceptance both sides send raw bytes. A QUIC FIN closes one direction.
+HTTP and Exec clients can send the request immediately after the stream
+header. The client reads the acceptance or error before exposing response
+bytes. Interactive clients wait for acceptance before pairing. TCP clients
+wait for the result of the target connection. A QUIC FIN closes one direction.
 A reset terminates the stream. The client and node use these error codes.
 
 | Code               | Meaning                                               |
@@ -410,8 +425,11 @@ and excludes file transfers.
 
 ## HTTP services
 
-Every request needs `Authorization: Bearer <ticket>` whose scope covers the
-service, also on tunnel streams. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+With `sessionHttp: true`, a stream carries one request under the session's
+signed operation. The host checks that the route matches that operation and
+the ticket is still valid when the request arrives. A request header cannot
+grant a different operation. Clients send `Authorization: Bearer <ticket>`
+only to older V3 hosts that omit this capability. `X-Okou-Reason`, `X-Okou-Thread-Id` and
 `X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
@@ -472,7 +490,8 @@ per-terminal permissions. Sharing gives full access to every local shell.
 
 Terminal streams use the single-use pairing and encrypted
 records described for screen sharing, with HKDF label `okou-terminal-v1`. One stream
-represents one viewer. It expires with its ticket (at most 15 minutes).
+represents one viewer. Established terminal and desktop streams have no
+fixed lifetime. Revocation and explicit grant deadlines still end them.
 Reconnect with a fresh pairing. Never resend input or repeat an operation
 after an uncertain outcome.
 

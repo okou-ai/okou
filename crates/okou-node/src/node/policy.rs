@@ -1,8 +1,8 @@
 //! Pure, I/O-free session admission, target authorization, link binding, and
 //! revocation reactivity policy for Okou Node tunnel and HTTP services.
 
-use crate::node::frame::ClientInfo;
-use crate::node::registry::{self, Target, parse_target};
+use crate::node::frame::{ClientInfo, OpenPayload};
+use crate::node::registry::{self, Target, parse_tcp};
 use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, Service, TicketClaims};
 
@@ -24,24 +24,8 @@ impl PolicyError {
     }
 }
 
-/// Revocation events delivered to a running node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RevocationEvent {
-    /// Broad revocation (`accessRevoked` without `"agents"` payload) — closes every session.
-    AccessRevoked,
-    /// Agent-only revocation (`accessRevoked` with data `"agents"`).
-    AgentAccessRevoked,
-}
-
-/// Parsed and policy-authorized target for a tunnel stream `OpenPayload`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum AuthorizedTarget<'a> {
-    Device(Target<'a>),
-    Sandbox(&'a str),
-}
-
-/// Validates protocol version negotiation and client kind before async ticket verification.
-pub fn validate_hello(
+/// Validate the negotiated version and client kind at admission.
+fn validate_hello(
     versions: [u32; 2],
     client: &ClientInfo,
     version: u32,
@@ -100,27 +84,6 @@ pub(super) fn authorize_device_target(
     }
     if client.kind == "web" && !browser_allowed {
         return Err("Browser clients cannot open this target".to_string());
-    }
-    Ok(())
-}
-
-/// Authorizes an HTTP service request's bearer ticket scope and transport binding.
-pub fn authorize_http_scope(
-    link: &LinkKind,
-    claims: &TicketClaims,
-    scope: &str,
-) -> Result<(), PolicyError> {
-    if !claims.allows(scope) {
-        return Err(PolicyError::new(
-            "policy_denied",
-            "Ticket scope does not allow this service",
-        ));
-    }
-    if !link_accepts(link, claims) {
-        return Err(PolicyError::new(
-            "policy_denied",
-            "Ticket belongs to another link",
-        ));
     }
     Ok(())
 }
@@ -198,24 +161,7 @@ impl SessionPolicy {
         Ok(ticket_exp)
     }
 
-    /// Returns whether this session must close on the given revocation event.
-    ///
-    /// - `AccessRevoked` closes every session.
-    /// - `AgentAccessRevoked` leaves owner sessions active.
-    pub fn should_close_on(&self, event: RevocationEvent) -> bool {
-        match event {
-            RevocationEvent::AccessRevoked => true,
-            RevocationEvent::AgentAccessRevoked => !self.claims.owner,
-        }
-    }
-
-    /// Authorizes opening a target stream at `now` (Unix seconds).
-    pub(super) fn authorize_stream<'a>(
-        &self,
-        raw_target: &'a str,
-        draining: bool,
-        now: u64,
-    ) -> Result<AuthorizedTarget<'a>, PolicyError> {
+    pub(super) fn check_open(&self, draining: bool, now: u64) -> Result<(), PolicyError> {
         if draining {
             return Err(PolicyError::new("going_away", "Session is draining"));
         }
@@ -225,25 +171,47 @@ impl SessionPolicy {
                 "Ticket expired; re-authenticate",
             ));
         }
-        if let LinkKind::Sandbox(publication) = &self.link {
-            if !self.claims.allows(raw_target) || !publication.allows_target(raw_target) {
-                return Err(PolicyError::new("policy_denied", "Target not authorized"));
-            }
-            return Ok(AuthorizedTarget::Sandbox(raw_target));
+        Ok(())
+    }
+
+    /// Resolve the signed operation once, directly from the stream header.
+    pub(super) fn authorize_stream<'a>(
+        &self,
+        open: &'a OpenPayload,
+        draining: bool,
+        now: u64,
+    ) -> Result<Target<'a>, PolicyError> {
+        self.check_open(draining, now)?;
+        let invalid = || PolicyError::new("policy_denied", "Invalid service operation");
+        let service = self
+            .claims
+            .service
+            .filter(|s| s.name() == open.target)
+            .ok_or_else(invalid)?;
+        let scope = open
+            .operation
+            .as_deref()
+            .and_then(|op| service.operation(op))
+            .ok_or_else(invalid)?;
+        if open.pair_id.is_some() && !matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL) {
+            return Err(invalid());
         }
-        let Some(target) = parse_target(raw_target) else {
-            return Err(PolicyError::new("refused", "Unknown target"));
+        let target = match (scope, open.address.as_deref()) {
+            (SCOPE_TCP, Some(address)) => parse_tcp(address)
+                .ok_or_else(|| PolicyError::new("refused", "Invalid TCP address"))?,
+            (SCOPE_TCP, None) | (_, Some(_)) => return Err(invalid()),
+            (_, None) => Target::Service(scope),
         };
         authorize_device_target(target, &self.claims, &self.client)
             .map_err(|message| PolicyError::new("policy_denied", message))?;
-        Ok(AuthorizedTarget::Device(target))
+        Ok(target)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META};
+    use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS};
 
     const SUB: &str = "org_1:user_1";
     const OTHER_SUB: &str = "org_1:user_2";
@@ -294,18 +262,33 @@ mod tests {
         };
         let original = claims(false, SUB, &[SCOPE_EXEC, SCOPE_FS]);
         let mut session = SessionPolicy::admit(
-            link.clone(),
+            link,
             [super::super::iroh::CONTROL_VERSION; 2],
             original.clone(),
             client("cli"),
         )
         .unwrap();
-        assert!(session.should_close_on(RevocationEvent::AgentAccessRevoked));
-        assert!(session.authorize_stream("svc:exec", false, 1000).is_ok());
-        assert!(session.authorize_stream("svc:exec", true, 1000).is_err());
-        assert!(session.authorize_stream("svc:exec", false, 2000).is_err());
-        assert!(authorize_http_scope(&link, &original, SCOPE_FS).is_ok());
-        assert!(authorize_http_scope(&link, &original, SCOPE_META).is_err());
+        let open = |op: &str| OpenPayload {
+            target: "svc:control".into(),
+            operation: Some(op.into()),
+            address: None,
+            pair_id: None,
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        };
+        assert!(session.authorize_stream(&open("exec"), false, 1000).is_ok());
+        assert!(session.authorize_stream(&open("exec"), true, 1000).is_err());
+        assert!(
+            session
+                .authorize_stream(&open("exec"), false, 2000)
+                .is_err()
+        );
+        assert!(
+            session
+                .authorize_stream(&open("meta"), false, 1000)
+                .is_err()
+        );
         let mut next = original.clone();
         next.exp = 3000;
         next.sub = OTHER_SUB.into();
@@ -315,6 +298,6 @@ mod tests {
         assert!(session.apply_reauth(next.clone()).is_err());
         next.endpoint_id = original.endpoint_id;
         assert_eq!(session.apply_reauth(next), Ok(3000));
-        assert!(session.authorize_stream("svc:fs", false, 2000).is_ok());
+        assert!(session.authorize_stream(&open("fs"), false, 2000).is_ok());
     }
 }

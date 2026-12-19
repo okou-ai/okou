@@ -25,8 +25,6 @@ const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
 
 export interface CliTunnel {
   readonly session: NodeTunnelSession;
-  /** Ticket for service request headers; renewed while the tunnel is open. */
-  ticket(): string;
   /** Stop issuing new credentials while the daemon drains admitted work. */
   stopRenewal?(): void;
   /** The calling run's chat thread, for the Desktop activity log. */
@@ -56,9 +54,6 @@ export async function openSandboxTunnel(
   });
   return {
     session,
-    ticket: () => {
-      return authorization.ticket;
-    },
     thread: {},
     close(reason) {
       session.close(reason);
@@ -81,8 +76,12 @@ export async function openCliTunnel(options: {
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
 
-  const issue = async () => {
-    const grant = await connectNodeTunnelV3(body, options.service);
+  const issue = async (renewEndpoint?: string) => {
+    const grant = await connectNodeTunnelV3(
+      body,
+      options.service,
+      renewEndpoint,
+    );
     if (grant.service !== options.service) {
       throw new Error("Service session negotiation failed");
     }
@@ -114,7 +113,14 @@ export async function openCliTunnel(options: {
   if (runId && session.welcome.kind !== "sandbox") {
     await recordComputer(runId, options.connectionId);
   }
-  return manageTunnel(session, issued, issue, options.log);
+  return manageTunnel(
+    session,
+    issued,
+    () => {
+      return issue(session.welcome.endpointId);
+    },
+    options.log,
+  );
 }
 
 function manageTunnel(
@@ -123,14 +129,13 @@ function manageTunnel(
   renew: () => Promise<NodeTunnelV3ConnectResponse>,
   log?: (message: string) => void,
 ): CliTunnel {
-  let ticket = issued.ticket;
   let renewal: ReturnType<typeof setTimeout> | null = null;
   let renewing = true;
-  function scheduleFromExpiry(ticketExp: number) {
+  function scheduleFromExpiry() {
     if (!renewing) return;
     const delayMs = Math.max(
       MIN_RENEW_DELAY_MS,
-      ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
+      opened.welcome.ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
     );
     renewal = setTimeout(renewTicket, delayMs);
     renewal.unref();
@@ -140,9 +145,7 @@ function manageTunnel(
       .then(async (next) => {
         if (!renewing) return;
         await opened.reauth(next.ticket);
-        if (!renewing) return;
-        ticket = next.ticket;
-        scheduleFromExpiry(next.ticketExp);
+        scheduleFromExpiry();
       })
       .catch((error: unknown) => {
         if (!renewing) return;
@@ -151,7 +154,7 @@ function manageTunnel(
         );
       });
   }
-  scheduleFromExpiry(issued.ticketExp);
+  scheduleFromExpiry();
   const stopRenewal = () => {
     renewing = false;
     if (renewal) clearTimeout(renewal);
@@ -161,9 +164,6 @@ function manageTunnel(
   return {
     session: opened,
     stopRenewal,
-    ticket: () => {
-      return ticket;
-    },
     managed: issued.managed,
     thread: issued.managed
       ? {}

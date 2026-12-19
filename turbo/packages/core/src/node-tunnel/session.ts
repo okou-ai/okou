@@ -74,6 +74,8 @@ export interface IrohSessionStats extends IrohNetworkStats {
 }
 
 export interface NodeTunnelSession {
+  /** Only installed V3 hosts predating session HTTP auth require a bearer. */
+  readonly httpTicket?: string;
   readonly networkStats?: () => IrohSessionStats;
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
@@ -196,14 +198,9 @@ export interface StreamChannel {
   readControl(): Promise<Record<string, unknown> | null>;
   readHeader(): Promise<Record<string, unknown>>;
   sendHeader(value: unknown): Promise<void>;
-  body(): NodeTunnelStream;
+  body(opened?: Promise<void>): NodeTunnelStream;
   abort(error: Error): void;
   onClose(callback: () => void): void;
-  /**
-   * Optional write-only body handle safe to use immediately after `sendHeader`
-   * while `readHeader` is still awaiting the server's `opened` / `error` reply.
-   */
-  pipelinedWritable?(): WritableStream<Uint8Array>;
 }
 
 export interface NativeTunnelLink {
@@ -216,10 +213,11 @@ export interface NativeTunnelLink {
 
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
+  httpTicket?: string;
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
-  private readonly pendingControls: PendingControl[] = [];
+  private pending?: PendingControl;
   private draining = false;
   private closeReason: string | null = null;
   private control!: StreamChannel;
@@ -257,14 +255,23 @@ class TunnelSessionImpl implements NodeTunnelSession {
           typeof host === "string" && /^[a-z0-9.:[\]-]{1,253}$/iu.test(host)
             ? host
             : undefined;
-      } else this.pendingControls.shift()?.resolve(message);
+      } else {
+        const pending = this.pending;
+        this.pending = undefined;
+        pending?.resolve(message);
+      }
     }
   }
 
   private request(value: unknown): Promise<Record<string, unknown>> {
     if (this.closeReason !== null)
       throw new NodeTunnelError("internal", this.closeReason);
-    const reply = this.nextControl(HANDSHAKE_TIMEOUT_MS);
+    if (this.pending)
+      throw new NodeTunnelError(
+        "protocol_error",
+        "Control request already in progress",
+      );
+    const reply = this.nextControl();
     void this.control.sendHeader(value).catch(() => {
       this.close("Control write failed", "abort");
     });
@@ -303,6 +310,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = welcome;
+    if (message.sessionHttp !== true && welcome.kind !== "sandbox")
+      this.httpTicket = ticket;
   }
 
   async openStream(
@@ -343,105 +352,14 @@ class TunnelSessionImpl implements NodeTunnelSession {
         pairId: options.pairId,
         ...definedLabels(options),
       });
-      if (options.pipelined && channel.pipelinedWritable) {
-        const openAck = channel
-          .readHeader()
-          .then((reply) => {
-            if (reply.type === "error") throw controlError(reply);
-            if (reply.type !== "opened") {
-              throw new NodeTunnelError("protocol_error", "Expected opened");
-            }
-          })
-          .catch((error: unknown) => {
-            cleanup();
-            channel.abort(new Error("Open failed"));
-            throw error;
-          });
-        // Avoid unhandled rejection warnings when the caller cancels early.
-        openAck.catch(() => {
-          return undefined;
-        });
-
-        const rawWriter = channel.pipelinedWritable().getWriter();
-        let bodyReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-        let failed: unknown = null;
-
-        const rethrowOpenOrFallback = async (
-          fallback: unknown,
-        ): Promise<never> => {
-          await openAck;
-          throw fallback;
-        };
-
-        const readable = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            try {
-              if (!bodyReader) {
-                await openAck;
-                bodyReader = channel.body().readable.getReader();
-              }
-              const next = await bodyReader.read();
-              if (next.done) {
-                controller.close();
-              } else {
-                controller.enqueue(next.value);
-              }
-            } catch (error) {
-              failed = error;
-              controller.error(error);
-            }
-          },
-          async cancel(reason) {
-            if (bodyReader) {
-              await bodyReader.cancel(reason).catch(() => {
-                return undefined;
-              });
-            } else {
-              channel.abort(
-                new NodeTunnelError("cancelled", "Stream cancelled"),
-              );
-            }
-          },
-        });
-
-        const writable = new WritableStream<Uint8Array>({
-          async write(chunk) {
-            if (failed !== null) throw failed;
-            try {
-              await rawWriter.write(chunk);
-            } catch (writeError) {
-              await rethrowOpenOrFallback(writeError);
-            }
-          },
-          async close() {
-            if (failed !== null) throw failed;
-            try {
-              await rawWriter.close();
-            } catch (closeError) {
-              await rethrowOpenOrFallback(closeError);
-            }
-          },
-          async abort(reason) {
-            await rawWriter.abort(reason).catch(() => {
-              return undefined;
-            });
-            channel.abort(new NodeTunnelError("cancelled", "Stream aborted"));
-          },
-        });
-
-        return {
-          readable,
-          writable,
-          reset(code: string, message: string) {
-            channel.abort(new NodeTunnelError(code, message));
-          },
-        };
-      }
-      const reply = await channel.readHeader();
-      if (reply.type === "error") throw controlError(reply);
-      if (reply.type !== "opened")
-        throw new NodeTunnelError("protocol_error", "Expected opened");
-      return channel.body();
+      const opened = channel.readHeader().then((reply) => {
+        if (reply.type === "error") throw controlError(reply);
+        if (reply.type !== "opened") {
+          throw new NodeTunnelError("protocol_error", "Expected opened");
+        }
+      });
+      if (!options.pipelined) await opened;
+      return channel.body(opened);
     } catch (error) {
       cleanup();
       channel.abort(new Error("Open failed"));
@@ -459,26 +377,25 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
+    if (this.httpTicket !== undefined) this.httpTicket = ticket;
   }
 
   close(reason = "closed by client", mode?: "normal" | "abort"): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
-    const pending = this.pendingControls.splice(0);
-    for (const request of pending)
-      request.reject(new NodeTunnelError("internal", reason));
-    this.link.close(reason, pending.length ? "abort" : mode);
+    const pending = this.pending;
+    this.pending = undefined;
+    pending?.reject(new NodeTunnelError("internal", reason));
+    this.link.close(reason, pending ? "abort" : mode);
   }
 
-  private nextControl(timeoutMs: number): Promise<Record<string, unknown>> {
+  private nextControl(): Promise<Record<string, unknown>> {
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
-        const index = this.pendingControls.indexOf(entry);
-        if (index !== -1) this.pendingControls.splice(index, 1);
         reject(new NodeTunnelError("timeout", "Node did not answer in time"));
         this.close("Control timed out", "abort");
-      }, timeoutMs);
-      const entry: PendingControl = {
+      }, HANDSHAKE_TIMEOUT_MS);
+      this.pending = {
         resolve: (value) => {
           clearTimeout(timer);
           resolve(value);
@@ -488,7 +405,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
           reject(error);
         },
       };
-      this.pendingControls.push(entry);
     });
   }
 }

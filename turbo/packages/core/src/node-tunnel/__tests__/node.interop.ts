@@ -141,7 +141,6 @@ it.each(["guest", "process"])(
       endpointId: target.endpointId,
     });
     const stalled = await openNodeExec(session, {
-      ticket: signed,
       argv: ["sh", "-c", "echo $$; exec sleep 60"],
     });
     const reader = stalled.stdout.getReader();
@@ -154,7 +153,6 @@ it.each(["guest", "process"])(
     const upload = stalled.writeStdin(new Uint8Array(32 * 1024 * 1024));
     const interrupted = expect(upload).rejects.toThrow();
     const command = await openNodeExec(session, {
-      ticket: signed,
       argv: ["wc", "-c"],
     });
     await command.writeStdin(new Uint8Array(4 * 1024 * 1024));
@@ -181,7 +179,6 @@ it.each(["guest", "process"])(
     const source = randomBytes(32 * 1024 * 1024);
     writeFileSync(file, source);
     const download = await openNodeExec(session, {
-      ticket: signed,
       argv: ["cat", file],
     });
     await download.closeStdin();

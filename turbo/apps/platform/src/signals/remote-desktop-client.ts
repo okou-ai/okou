@@ -18,7 +18,6 @@ export type DesktopPhase =
   | "controlling"
   | "denied"
   | "offline"
-  | "expired"
   | "unsupported"
   | "nativeUnavailable"
   | "disconnected";

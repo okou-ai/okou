@@ -99,7 +99,9 @@ function startExecNode(
             maxStreams: 128,
           },
           sessionId: "session",
-          ticketExp: Math.floor(Date.now() / 1000) + 300,
+          ticketExp:
+            Math.floor(Date.now() / 1000) +
+            (request.ticket === "first-ticket" ? 61 : 300),
         };
       },
       async open(stream, route) {
@@ -416,8 +418,10 @@ describe("okou remote exec over the node tunnel", () => {
       { ticket: "first-ticket", ttlSeconds: 61 },
       { ticket: "renewed-ticket", ttlSeconds: 300 },
     ];
+    const endpoints: (string | null)[] = [];
     cli.use(
-      http.post(tickets, () => {
+      http.post(tickets, ({ request }) => {
+        endpoints.push(new URL(request.url).searchParams.get("renewEndpoint"));
         const next = issued.shift() ?? { ticket: "later", ttlSeconds: 300 };
         return HttpResponse.json({
           service: "control",
@@ -437,11 +441,11 @@ describe("okou remote exec over the node tunnel", () => {
 
     await vi.waitFor(
       () => {
-        expect(tunnel?.ticket()).toBe("renewed-ticket");
+        expect(reauths).toEqual(["renewed-ticket"]);
       },
       { timeout: 3000 },
     );
-    expect(reauths).toStrictEqual(["renewed-ticket"]);
+    expect(endpoints).toStrictEqual([null, endpointId]);
 
     vi.spyOn(process.stdout, "write").mockImplementation(() => {
       return true;

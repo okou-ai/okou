@@ -1198,6 +1198,46 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.stop()
   }
 
+  func testAccessCheckKeepsTheHostThrough503AndRevokesItOn403() async throws {
+    let online = expectation(description: "Host joined presence")
+    let denied = expectation(description: "API revoked host access")
+    let transitions = StateTransitions()
+    let checks = RequestCount()
+    let (recorder, _) = makeV3ProofRecorder()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse())
+      } else if path.hasSuffix("/v3-access") {
+        connection.reply(.object([:]), status: checks.next() == 1 ? 503 : 403)
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, recorder: recorder,
+      onChange: { state in
+        if state.status == "online" {
+          transitions.notify("online", expectation: online)
+        } else if state.authorityFailure == .permissionDenied {
+          transitions.notify("denied", expectation: denied)
+        }
+      })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    await fulfillment(of: [online], timeout: 3)
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.output(#"{"type":"v3Request","id":"first","route":"v3-access"}"#)
+    await waitForNode("temporary access failure") {
+      node.messages.contains { $0["type"].string == "v3Response" && $0["id"].string == "first" }
+    }
+    node.output(#"{"type":"v3Request","id":"second","route":"v3-access"}"#)
+    await fulfillment(of: [denied], timeout: 3)
+    XCTAssertTrue(node.messageTypes.contains("accessRevoked"))
+  }
+
   func testOther403StillStopsHostDuringStateSync() async throws {
     let online = expectation(description: "Host comes online before state sync 403")
     let rejected = expectation(description: "Non-iroh 403 stops the host via rejectAuthority")

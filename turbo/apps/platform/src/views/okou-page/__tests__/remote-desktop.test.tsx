@@ -1271,7 +1271,7 @@ test.each([false, true])(
       shared ? crypto.randomUUID() : undefined,
     );
     if (shared) {
-      mockNow(now() + 310_000, context.signal);
+      mockNow(now() + 16 * 60_000, context.signal);
     }
     await send(clipPacket(99));
     const notice = await screen.findByText("Clipboard disconnected");

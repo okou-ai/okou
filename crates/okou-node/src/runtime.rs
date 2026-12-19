@@ -247,6 +247,9 @@ pub async fn run_node_service(
         node.set_v3(client);
         let api = api.clone();
         let host = host_id.clone();
+        let cancel = runtime_cancel.clone();
+        let fatal = fatal_tx.clone();
+        let ctx = node.clone();
         let api_task = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
             while let Some(request) = requests.recv().await {
                 match request.route {
@@ -257,7 +260,18 @@ pub async fn run_node_service(
                     "v3Offline" => {
                         ready.send_replace(false);
                     }
-                    _ => api.v3_request(&host, generation, request).await,
+                    _ => {
+                        let checking = request.route == "v3-access";
+                        if let Err(err) = api.v3_request(&host, generation, request).await
+                            && checking
+                            && is_fatal_authority(&err)
+                        {
+                            ctx.revoke_all();
+                            *fatal.lock().await = Some(err.to_string());
+                            cancel.cancel();
+                            break;
+                        }
+                    }
                 }
             }
         }));

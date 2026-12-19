@@ -389,6 +389,55 @@ describe("node tunnel routes", () => {
     });
   });
 
+  it("gives a verified native bridge only direct routes while relay credentials are unavailable", async () => {
+    setupOkouRelayEnv();
+    const hosts = createComputerUseBddApi(context);
+    const owner = member();
+    const installationId = randomUUID();
+    const identity = makeIrohTransport(installationId);
+    const { hostId } = await hosts.startComputerUseHost(owner, {
+      installationId,
+      supportedCapabilities: serviceCapabilities(),
+      irohTransport: identity.transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", undefined);
+    const challenge = randomUUID();
+    const nonce = randomUUID();
+    const signature = identity.sign(
+      `okou-loopback-v3\n${hostId}\n${challenge}\n${nonce}`,
+    );
+    const { body } = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: hostId,
+          services: ["svc:meta"],
+          bridge: { hostId, challenge, nonce, signature },
+        },
+      }),
+      [200],
+    );
+    expect(body.target).toStrictEqual({
+      nodeId: hostId,
+      endpointId: identity.endpointId,
+      relayUrls: [],
+      directAddrs: identity.transport.directAddrs,
+    });
+    expect(decodeSegment(body.ticket.split(".")[1])).toMatchObject({
+      eid: identity.endpointId,
+      bridge: {
+        nonce,
+        relayUrls: [],
+        directAddrs: identity.transport.directAddrs,
+      },
+    });
+  });
+
   it("uses independent presence and a generation-bound single-use pairing on a V3-only host", async () => {
     setupOkouRelayEnv();
     const owner = member();
@@ -799,7 +848,7 @@ describe("node tunnel routes", () => {
     });
   });
 
-  it("refuses new connections without a current relay directory or signing key", async () => {
+  it("requires relays for browser WASM but renews the connected peer independently", async () => {
     const owner = member();
     const computerUse = createComputerUseBddApi(context);
     const installId = randomUUID();
@@ -890,6 +939,26 @@ describe("node tunnel routes", () => {
       [503],
     );
     expect(missingKeyConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
+    const renew = (renewEndpoint: string) => {
+      return nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control", renewEndpoint },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      });
+    };
+    await accept(renew("ab".repeat(32)), [403]);
+    const renewed = await accept(renew(identity.endpointId), [200]);
+    expect(renewed.body.target).toStrictEqual({
+      nodeId: host.hostId,
+      endpointId: identity.endpointId,
+      relayUrls: [],
+      directAddrs: [],
+    });
+    expect(decodeSegment(renewed.body.ticket.split(".")[1])).toMatchObject({
+      aud: host.hostId,
+      eid: identity.endpointId,
+      scope: ["svc:control"],
+    });
   });
 
   it("grants configured CN2 relays and signed scopes by org entitlement regardless of country or target home", async () => {

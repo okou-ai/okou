@@ -95,7 +95,7 @@ describe("Control session ownership", () => {
           return stream.accept();
         }),
       );
-      return { session, ticket: "ticket", ticketExp: 1000 };
+      return session;
     };
     const terminal = new AbortController();
     const desktop = new AbortController();
@@ -124,6 +124,46 @@ describe("Control session ownership", () => {
     expect(dials).toBe(2);
     next.release();
   });
+  it("keeps an admitted desktop alive when a sibling cannot renew", async () => {
+    let time = 0;
+    const pool = createControlPool(() => {
+      return time;
+    });
+    const { signal } = new AbortController();
+    const session = await start(
+      fakeNode(
+        async (peer) => {
+          await peer.accept();
+          for await (const bytes of peer.body().readable) peer.send(bytes);
+        },
+        { ...WELCOME, ticketExp: 40 },
+      ),
+    );
+    const desktop = await pool.acquire(NODE_ID, signal, async () => {
+      return session;
+    });
+    const stream = await desktop.session.openStream("svc:screen");
+    time = 15_000;
+    const unavailable = async () => {
+      throw new Error("503");
+    };
+    await expect(pool.acquire(NODE_ID, signal, unavailable)).rejects.toThrow(
+      "503",
+    );
+    const reader = stream.readable.getReader();
+    const frame = encoder.encode("frame");
+    await stream.writable.getWriter().write(frame);
+    expect((await reader.read()).value).toEqual(frame);
+    const resumed = await pool.acquire(NODE_ID, signal, async (_, current) => {
+      if (!current) throw new Error("Lost session");
+      await current.reauth("next");
+      return current;
+    });
+    expect(resumed.session).toBe(desktop.session);
+    resumed.release();
+    desktop.release();
+    await expect(reader.read()).rejects.toThrow();
+  });
   it("evicts failed negotiations and coalesces reauthorization without redialing", async () => {
     let time = 0;
     const pool = createControlPool(() => {
@@ -135,15 +175,17 @@ describe("Control session ownership", () => {
         return Promise.reject(new Error("denied"));
       }),
     ).rejects.toThrow("denied");
-    const session = await start(fakeNode());
+    const session = await start(
+      fakeNode(undefined, { ...WELCOME, ticketExp: 100 }),
+    );
     let refreshes = 0;
     const first = await pool.acquire(NODE_ID, signal, async (_, active) => {
       if (active) {
         refreshes++;
-        await active.session.reauth("second");
-        return { ...active, ticket: "second", ticketExp: 500 };
+        await active.reauth("second");
+        return active;
       }
-      return { session, ticket: "first", ticketExp: 100 };
+      return session;
     });
     time = 75000;
     const [, sibling] = await Promise.all([
@@ -154,7 +196,7 @@ describe("Control session ownership", () => {
     ]);
     expect(refreshes).toBe(1);
     first.release();
-    expect(sibling.ticket).toBe("second");
+    expect(sibling.session.welcome.ticketExp).toBe(42);
     sibling.release();
     await session.closed;
   });
@@ -253,7 +295,6 @@ describe("node tunnel session", () => {
       const response = await nodeTunnelFetch(session, "svc:fs", {
         method: "GET",
         path: "/v1/fs/list?path=%2Ftmp",
-        ticket: "ticket",
         reason: "Browse\r\nfolders",
         threadId: "thread-1",
         threadTitle: "检查日志",
@@ -331,7 +372,6 @@ describe("node tunnel session", () => {
     });
     const session = await start(link);
     const channel = await openNodeExec(session, {
-      ticket: "ticket",
       argv: ["cat"],
     });
     await channel.writeStdin(encoder.encode("hello"));
@@ -371,7 +411,6 @@ describe("node tunnel session", () => {
     });
     const session = await start(link);
     const channel = await openNodeExec(session, {
-      ticket: "ticket",
       script: "exit 3",
     });
     await expect(channel.exit).resolves.toStrictEqual({
@@ -426,7 +465,6 @@ describe("node tunnel session", () => {
     const session = await start(link);
     const events: unknown[] = [];
     const channel = await openNodeExec(session, {
-      ticket: "ticket",
       script: "yes | head -c 10",
       maxTransferBytes: 3,
       onStarted: (started) => {
@@ -469,7 +507,7 @@ describe("node tunnel session", () => {
     });
     const session = await start(link);
     await expect(
-      openNodeExec(session, { ticket: "ticket", argv: ["true"] }),
+      openNodeExec(session, { argv: ["true"] }),
     ).rejects.toMatchObject({ code: "policy_denied" });
   });
 
@@ -483,11 +521,9 @@ describe("node tunnel session", () => {
       nodeTunnelFetch(session, "svc:fs", {
         method: "GET",
         path: "/v1/fs/list?path=%2Ftmp",
-        ticket: "ticket",
         signal: controller.signal,
       }),
       openNodeExec(session, {
-        ticket: "ticket",
         argv: ["true"],
         signal: controller.signal,
       }),
@@ -524,7 +560,6 @@ describe("node tunnel session", () => {
     });
     const session = await start(link);
     const channel = await openNodeExec(session, {
-      ticket: "ticket",
       argv: ["cat"],
     });
     // Consume one frame, then leave the remaining output backpressured.
@@ -554,7 +589,6 @@ describe("node tunnel session", () => {
     const idle = await session.openStream("svc:meta");
     const read = idle.readable.getReader().read();
     const command = await openNodeExec(session, {
-      ticket: "ticket",
       argv: ["sleep", "60"],
     });
     const busy = await session.openStream("svc:meta");

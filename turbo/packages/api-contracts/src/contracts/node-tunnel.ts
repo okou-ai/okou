@@ -243,6 +243,8 @@ export const nodeTunnelContract = initContract().router({
     path: "/api/node-tunnel/v3/connect",
     query: object({
       service: zEnum(["control", "network"]),
+      /** The already connected peer. Renew the grant without requesting dial routes. */
+      renewEndpoint: irohEndpointIdSchema.optional(),
     }),
     headers: authHeadersSchema,
     body: object({

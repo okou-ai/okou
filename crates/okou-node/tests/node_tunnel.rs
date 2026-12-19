@@ -1085,18 +1085,19 @@ async fn service_http(node: &Node, target: &str, request: &str) -> String {
 }
 
 #[tokio::test]
-async fn service_requests_need_a_ticket() {
+async fn service_requests_use_only_the_authorized_stream() {
     let node = start_node().await;
-    let missing = service_http(&node, "svc:meta", "GET /v1/meta HTTP/1.1\r\n\r\n").await;
-    assert!(missing.starts_with("HTTP/1.1 401"), "{missing}");
-    let meta_ticket = ticket(&["svc:fs"]);
-    let wrong_scope = service_http(
+    let meta = service_http(&node, "svc:meta", "GET /v1/meta HTTP/1.1\r\n\r\n").await;
+    assert!(meta.starts_with("HTTP/1.1 200"), "{meta}");
+    // An HTTP header cannot widen the stream's admitted scope.
+    let fs_ticket = ticket(&["svc:fs"]);
+    let cross_service = service_http(
         &node,
         "svc:meta",
-        &format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"),
+        &format!("GET /v1/fs/list HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n"),
     )
     .await;
-    assert!(wrong_scope.starts_with("HTTP/1.1 403"), "{wrong_scope}");
+    assert!(cross_service.starts_with("HTTP/1.1 404"), "{cross_service}");
 }
 
 #[tokio::test]
@@ -1142,7 +1143,14 @@ async fn expired_session_tickets_reject_new_streams_until_reauth() {
         .hello(&sign_ticket(NODE_ID, &["svc:meta"], short_exp), "web")
         .await;
     assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+    assert_eq!(client.open("svc:meta").await, Control::Opened);
     clock.store(short_exp, Ordering::Release);
+    client
+        .stream()
+        .write_all(b"GET /v1/meta HTTP/1.1\r\n\r\n")
+        .await
+        .unwrap();
+    assert!(client.read().await.starts_with(b"HTTP/1.1 401"));
     assert_eq!(
         rejection_code(&client.open("svc:meta").await),
         "unauthorized"

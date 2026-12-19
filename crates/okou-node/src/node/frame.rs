@@ -96,6 +96,8 @@ pub enum Control {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         screen_features: Vec<String>,
         services: Vec<String>,
+        #[serde(default)]
+        session_http: bool,
         limits: Limits,
         session_id: String,
         ticket_exp: u64,

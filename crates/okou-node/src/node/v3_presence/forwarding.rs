@@ -18,6 +18,7 @@ use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 fn ticket(key: &Ed25519KeyPair, eid: &str, member: &str) -> String {
     let header = json!({"alg":"EdDSA","typ":TICKET_TYPE,"kid":"key"});
@@ -82,7 +83,6 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
             .await
     });
     events.send(Event::Connected).await.unwrap();
-    respond(&mut requests, 0, 0, true).await;
     assert_eq!(requests.recv().await.unwrap().route, "v3Ready");
     assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
     let config = IrohEndpointConfig {
@@ -132,6 +132,20 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         tokio::join!(connect("alice"), respond(&mut requests, 0, 0, true));
     let ((bob, mut second_link, mut second), ()) =
         tokio::join!(connect("bob"), respond(&mut requests, 0, 0, true));
+    events
+        .send(Event::Disconnected { reason: None })
+        .await
+        .unwrap();
+    assert_eq!(requests.recv().await.unwrap().route, "v3Offline");
+    first_link.write_all(b"d").await.unwrap();
+    assert_eq!(first.read_u8().await.unwrap(), b'd');
+    let waiting = ticket(&key, &id.endpoint_id_hex(), "bob");
+    let result = IrohSession::connect(&dialer, addr.clone(), &waiting, "cli").await;
+    assert!(result.is_err_and(|message| message.contains("unauthorized")));
+    events.send(Event::Connected).await.unwrap();
+    assert_eq!(requests.recv().await.unwrap().route, "v3Ready");
+    assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
+    respond(&mut requests, 0, 0, true).await;
     // Neither the owner's Network nor Alice's Control affects her forwarding.
     events
         .send(Event::Message(ably_subscriber::Message {
@@ -143,14 +157,11 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         }))
         .await
         .unwrap();
-    respond(&mut requests, 1, 0, true).await;
     assert_eq!(requests.recv().await.unwrap().route, "accessChanged");
+    respond(&mut requests, 1, 0, true).await;
     first_link.write_all(b"z").await.unwrap();
     assert_eq!(first.read_u8().await.unwrap(), b'z');
-    tokio::join!(
-        client.check_access(false),
-        respond(&mut requests, 1, 1, true)
-    );
+    tokio::join!(client.check_access(), respond(&mut requests, 1, 1, true));
     timeout(Duration::from_secs(5), alice.connection().closed())
         .await
         .unwrap();

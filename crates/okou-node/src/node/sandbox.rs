@@ -111,8 +111,16 @@ impl Publication {
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
         let open: OpenPayload = timeout(Duration::from_secs(10), read_json(&mut stream)).await??;
-        if let Err(err) = policy.authorize_stream(&open.target, draining, now()) {
+        if let Err(err) = policy.check_open(draining, now()) {
             return reject(&mut stream, err.code, &err.message).await;
+        }
+        if !policy.claims().allows(&open.target)
+            || !self.allows_target(&open.target)
+            || open.operation.is_some()
+            || open.address.is_some()
+            || open.pair_id.is_some()
+        {
+            return reject(&mut stream, "policy_denied", "Target not authorized").await;
         }
         if open.target == "svc:agent"
             && let Some(path) = &self.context

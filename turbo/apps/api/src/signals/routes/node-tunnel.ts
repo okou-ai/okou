@@ -298,13 +298,40 @@ const verifiedBridgeNonce$ = computed(async (get) => {
   return valid ? bridge.nonce : null;
 });
 
-function loopbackGrant(
-  nonce: string | undefined,
-  relayUrls: readonly string[],
-  directAddrs: readonly string[],
-) {
-  return nonce ? { bridge: { nonce, relayUrls, directAddrs } } : {};
-}
+// An established connection already has a path. Only new dials need routes.
+const deviceRoutes$ = command(
+  async (
+    { get, set },
+    transport: ComputerUseIrohTransport,
+    bridgeNonce: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    const { renewEndpoint } = get(queryOf(nodeTunnelContract.connectV3));
+    if (renewEndpoint) {
+      if (renewEndpoint !== transport.endpointId || bridgeNonce) {
+        return deviceAccessRequired;
+      }
+      return { relayUrls: [], directAddrs: [] };
+    }
+    const { userId, orgId, tokenType } = get(organizationAuthContext$);
+    const relay = await set(
+      resolveIrohRelaySession$,
+      { userId, orgId, targetRelayUrls: transport.relayUrls },
+      signal,
+    );
+    signal.throwIfAborted();
+    const directAddrs = [...transport.directAddrs];
+    const native = tokenType === "agent" || bridgeNonce !== undefined;
+    if (!relay && (!native || directAddrs.length === 0)) {
+      return v3IrohRelayUnavailable();
+    }
+    return {
+      relayUrls: [...(relay?.relayUrls ?? [])],
+      relayToken: relay?.relayToken,
+      directAddrs,
+    };
+  },
+);
 
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -315,7 +342,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const auth = get(organizationAuthContext$);
-  const { service } = get(queryOf(nodeTunnelContract.connectV3));
+  const { service, renewEndpoint } = get(queryOf(nodeTunnelContract.connectV3));
   if (!matchesService(body.data.services, service)) {
     return deviceAccessRequired;
   }
@@ -348,24 +375,19 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const targetEndpointId = access.irohTransport.endpointId;
-  const relaySession = await set(
-    resolveIrohRelaySession$,
-    {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      targetRelayUrls: access.irohTransport.relayUrls,
-    },
+  const routes = await set(
+    deviceRoutes$,
+    access.irohTransport,
+    bridgeNonce,
     signal,
   );
   signal.throwIfAborted();
-  if (!relaySession) {
-    return v3IrohRelayUnavailable();
+  if ("status" in routes) {
+    return routes;
   }
-  const { relayUrls, relayToken } = relaySession;
-  const directAddrs = [...access.irohTransport.directAddrs];
   const managed = access.managed === true;
   const thread =
-    access.runId && !managed
+    access.runId && !managed && !renewEndpoint
       ? await set(
           resolveRunThreadContext$,
           { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
@@ -385,7 +407,13 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     accessDeadline: access.accessDeadline,
     accessVersion: access.accessVersion,
     endpointId: targetEndpointId,
-    ...loopbackGrant(bridgeNonce, relayUrls, directAddrs),
+    bridge: bridgeNonce
+      ? {
+          nonce: bridgeNonce,
+          relayUrls: routes.relayUrls,
+          directAddrs: routes.directAddrs,
+        }
+      : undefined,
   });
 
   return {
@@ -398,9 +426,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       target: {
         nodeId: access.hostId,
         endpointId: targetEndpointId,
-        relayUrls: [...relayUrls],
-        relayToken,
-        directAddrs,
+        ...routes,
       },
       ...(managed ? { managed: true as const } : {}),
       ...(thread ? { threadId: thread.threadId } : {}),

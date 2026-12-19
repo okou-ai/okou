@@ -450,9 +450,9 @@ impl ApiClient {
         id: &str,
         generation: i64,
         request: crate::node::v3_presence::Request,
-    ) {
+    ) -> Result<(), ApiError> {
         if !matches!(request.route, "realtime-token" | "v3-access" | "v3-pair") {
-            return;
+            return Ok(());
         }
         let url = format!(
             "{}/api/computer-use/hosts/{id}/{}",
@@ -464,12 +464,11 @@ impl ApiClient {
             }
             None => serde_json::json!({"connectionGeneration":generation}),
         };
-        if let Ok(response) = self
+        let response = self
             .authed_post_json(&url, &body, Duration::from_secs(10))
-            .await
-        {
-            let _ = request.reply.send(response);
-        }
+            .await?;
+        let _ = request.reply.send(response);
+        Ok(())
     }
 
     pub async fn stop_host(

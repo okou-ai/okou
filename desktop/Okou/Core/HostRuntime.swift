@@ -543,6 +543,7 @@ public actor HostRuntime {
     let result = try? await request(
       route, connection: connection, body: body, timeout: 10, generation: current)
     guard generation == current, acceptingCommands, !Task.isCancelled else { return }
+    if message["route"].string == "v3-access", let result, await rejectAuthority(result) { return }
     await executor.node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)
   }
 

@@ -39,11 +39,12 @@ export async function connectNodeTunnelV3(
     readonly services: NodeTunnelService[];
   },
   service: "control" | "network",
+  renewEndpoint?: string,
 ): Promise<NodeTunnelV3ConnectResponse> {
   const client = await getNodeTunnelClient();
   const result = await client.connectV3({
     body,
-    query: { service },
+    query: { service, renewEndpoint },
   });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device v3 tunnel");
