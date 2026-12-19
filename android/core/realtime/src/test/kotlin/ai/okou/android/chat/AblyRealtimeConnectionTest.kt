@@ -32,6 +32,7 @@ class AblyRealtimeConnectionTest {
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val runId = "99999999-9999-4999-8999-999999999999"
     private val memberChannel = "user-org:user-a:org-a:member"
+    private val orgChannel = "org:org-a"
     private val userOrgChannel = "user-org:user-a:org-a"
     private val outputTarget = RunOutputTarget(threadId, runId, 1)
     private val outputChannel = "run-output:user-a:org-a:$runId"
@@ -171,12 +172,20 @@ class AblyRealtimeConnectionTest {
     @Test
     fun realSdkTracksBothAttachmentsInvalidationsRenewalAndOwnedClose() =
         withAblyConnection(attachInitial = false, awaitClosed = true) { remote, sdk ->
-            val channels = setOf(remote.attachments.receive(), remote.attachments.receive())
-            assertEquals(setOf(memberChannel, userOrgChannel), channels)
+            val channels =
+                setOf(
+                    remote.attachments.receive(),
+                    remote.attachments.receive(),
+                    remote.attachments.receive(),
+                )
+            assertEquals(setOf(memberChannel, orgChannel, userOrgChannel), channels)
             val connection = sdk.state.first { it.revision > 0 }
             remote.attach(memberChannel)
             val partial = sdk.state.first { it.revision > connection.revision }
             assertEquals(RealtimePhase.Connecting, partial.phase)
+            remote.attach(orgChannel)
+            val secondPartial = sdk.state.first { it.revision > partial.revision }
+            assertEquals(RealtimePhase.Connecting, secondPartial.phase)
             remote.attach(userOrgChannel)
             val ready = sdk.state.first { it.phase == RealtimePhase.Connected }
             assertEquals(ChatChanges(resync = true), sdk.takeObservation().changes)
@@ -193,8 +202,14 @@ class AblyRealtimeConnectionTest {
                 ChatChanges(browserUserActionThreads = setOf(threadId)),
                 sdk.takeObservation().changes,
             )
+            remote.message(orgChannel, "runQueueChanged")
+            val queueChange = sdk.state.first { it.revision > browserChange.revision }
+            assertEquals(ChatChanges(runQueue = true), sdk.takeObservation().changes)
+            remote.message(orgChannel, "computerAccessLimitChanged")
+            val limitChange = sdk.state.first { it.revision > queueChange.revision }
+            assertEquals(ChatChanges(remoteDevices = true), sdk.takeObservation().changes)
             remote.attach(userOrgChannel) // ATTACHED without resumed means a continuity gap.
-            val gap = sdk.state.first { it.revision > browserChange.revision }
+            val gap = sdk.state.first { it.revision > limitChange.revision }
             assertEquals(RealtimePhase.Connected, gap.phase)
             assertEquals(ChatChanges(resync = true), sdk.takeObservation().changes)
             remote.renew()
@@ -364,7 +379,7 @@ class AblyRealtimeConnectionTest {
                     )
                     .use { sdk ->
                         if (attachInitial) {
-                            repeat(2) { remote.attach(remote.attachments.receive()) }
+                            repeat(3) { remote.attach(remote.attachments.receive()) }
                             sdk.state.first { it.phase == RealtimePhase.Connected }
                         }
                         block(remote, sdk)

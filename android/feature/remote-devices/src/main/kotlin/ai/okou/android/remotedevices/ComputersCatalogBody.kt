@@ -524,7 +524,9 @@ private fun CloudComputersSection(
     val typography = MaterialTheme.typography
     val mine = usage?.activeFor(currentUserId) ?: 0
     val others = usage?.othersActiveFor(currentUserId) ?: 0
-    val available = usage?.available ?: 0
+    val hasFiniteLimit = usage != null && usage.limit > 0
+    val available = usage?.available?.takeIf { it >= 0 }
+    val showManageLimit = isWorkspaceAdmin && !failed && usage?.limit != 0
 
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp).testTag("cloud-computers-section"),
@@ -568,7 +570,7 @@ private fun CloudComputersSection(
                                 color = colors.onSurface,
                             )
                         }
-                        if (isWorkspaceAdmin) {
+                        if (showManageLimit) {
                             TextButton(
                                 onClick = onManageLimit,
                                 modifier =
@@ -605,17 +607,19 @@ private fun CloudComputersSection(
                             others = others,
                             available = available,
                         )
-                        CloudConcurrencyBar(
-                            mine = mine,
-                            others = others,
-                            available = available,
-                        )
+                        if (hasFiniteLimit) {
+                            CloudConcurrencyBar(
+                                mine = mine,
+                                others = others,
+                                available = usage.available.coerceAtLeast(0),
+                            )
+                        }
                         Text(
                             stringResource(R.string.computers_cloud_isolation_note),
                             style = typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
-                        if (available == 0) {
+                        if (hasFiniteLimit && usage.available == 0) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().testTag("cloud-busy-callout"),
                                 shape = RoundedCornerShape(12.dp),
@@ -713,31 +717,38 @@ private fun CloudComputersSection(
 private fun CloudConcurrencyKpis(
     mine: Int,
     others: Int,
-    available: Int,
+    available: Int?,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stacked = maxWidth < 260.dp || fontScale > 1.3f
-        val metrics =
-            listOf(
+        val metrics = buildList {
+            add(
                 Triple(
                     stringResource(R.string.computers_cloud_working_for_you),
                     mine,
                     colors.primary,
                 ),
+            )
+            add(
                 Triple(
                     stringResource(R.string.computers_cloud_other_members),
                     others,
                     colors.secondary,
                 ),
-                Triple(
-                    stringResource(R.string.computers_cloud_available_now),
-                    available,
-                    colors.onSurface,
-                ),
             )
+            if (available != null) {
+                add(
+                    Triple(
+                        stringResource(R.string.computers_cloud_available_now),
+                        available,
+                        colors.onSurface,
+                    ),
+                )
+            }
+        }
         if (stacked) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((label, count, accent) in metrics) {

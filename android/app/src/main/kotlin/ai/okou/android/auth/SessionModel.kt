@@ -1753,7 +1753,7 @@ class SessionModel(
                                 if (
                                     !changes.resync &&
                                         !changes.remoteDevices &&
-                                        !changes.computerUseHosts &&
+                                        !changes.runQueue &&
                                         !changes.indicators &&
                                         !changes.list
                                 ) {
@@ -1761,8 +1761,8 @@ class SessionModel(
                                 } else {
                                     RemoteDeviceRealtimeInvalidation(
                                         remoteDevices = changes.remoteDevices,
-                                        computerUseHosts = changes.computerUseHosts,
-                                        chatActivity = changes.indicators || changes.list,
+                                        cloudUsage =
+                                            changes.runQueue || changes.indicators || changes.list,
                                         resync = changes.resync,
                                     )
                                 }

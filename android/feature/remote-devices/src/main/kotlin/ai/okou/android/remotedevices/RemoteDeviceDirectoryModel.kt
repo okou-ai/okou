@@ -43,8 +43,7 @@ enum class RemoteDeviceFeedbackKind {
 
 data class RemoteDeviceRealtimeInvalidation(
     val remoteDevices: Boolean = false,
-    val computerUseHosts: Boolean = false,
-    val chatActivity: Boolean = false,
+    val cloudUsage: Boolean = false,
     val resync: Boolean = false,
 )
 
@@ -549,15 +548,8 @@ class RemoteDeviceDirectoryModel(
                 refreshDirectory()
             }
         }
-        if (invalidation.resync || invalidation.computerUseHosts) {
-            if (canLoad()) {
-                refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
-            }
-        }
-        if (invalidation.resync || invalidation.chatActivity) {
-            if (invalidation.resync) {
-                mutableState.update { it.copy(cloudConfirmedAt = null) }
-            }
+        if (invalidation.resync || invalidation.cloudUsage) {
+            mutableState.update { it.copy(cloudConfirmedAt = null) }
             if (canLoad() && catalogOpen) {
                 refreshCloudUsage()
             }

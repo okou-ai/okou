@@ -122,22 +122,32 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(1, h.service.cloudUsageCalls)
         assertEquals(1, h.service.hostCalls.size)
 
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(chatActivity = true))
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
         runCurrent()
         assertEquals(1, h.service.listCalls)
         assertEquals(2, h.service.cloudUsageCalls)
-
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(computerUseHosts = true))
-        runCurrent()
-        assertEquals(1, h.service.listCalls)
-        assertEquals(2, h.service.hostCalls.size)
+        assertEquals(1, h.service.hostCalls.size)
 
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
         runCurrent()
         assertEquals(2, h.service.listCalls)
+        assertEquals(2, h.service.hostCalls.size)
+        assertEquals(2, h.service.cloudUsageCalls)
 
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true))
         runCurrent()
+        assertEquals(3, h.service.listCalls)
+        assertEquals(3, h.service.cloudUsageCalls)
+        assertEquals(3, h.service.hostCalls.size)
+
+        // When closed, invalidations clear memory snapshot timestamps without background reads.
+        h.model.setOpen(open = false)
+        h.invalidations.emit(
+            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
+        )
+        runCurrent()
+        assertNull(h.model.uiState.value.directoryConfirmedAt)
+        assertNull(h.model.uiState.value.cloudConfirmedAt)
         assertEquals(3, h.service.listCalls)
         assertEquals(3, h.service.cloudUsageCalls)
     }

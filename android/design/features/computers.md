@@ -46,18 +46,21 @@ unfiltered `Computers` tab when the search query is empty:
 
 - **Header:** `Okou Cloud Computers` with supporting explanation
   `Each running chat uses one cloud computer from your workspace.` Workspace
-  admins see a trailing `Manage limit` `TextButton` with an `open_in_new` icon
-  that opens the workspace Computers web page via
+  admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
+  an `open_in_new` icon (hidden while failed or when workspace concurrency is
+  unlimited) that opens the workspace Computers web page via
   [External links](../shared/layout-and-navigation.md#external-links) (showing
   `Couldn’t open a browser.` on launch failure).
-- **Concurrency summary:** Three top-aligned tabular-digit KPIs (`Working for
-  you`, `Other members`, `Available now`), followed by a `8dp` rounded
-  3-segment activity bar using `Primary` (working for you), `Secondary` (other
-  members), and `SurfaceVariant` (available capacity), plus workspace isolation
-  copy (`Each cloud computer runs in an isolated environment.`). When
-  `Available now` is `0`, display a `SurfaceContainerHigh` callout with
-  `schedule` icon: `All cloud computers are busy. New messages wait until a
-  slot opens.`
+- **Concurrency summary:** Top-aligned tabular-digit KPIs (`Working for you`,
+  `Other members`, and `Available now` when a finite limit applies), followed on
+  finite-limit plans by an `8dp` rounded 3-segment activity bar using `Primary`
+  (working for you), `Secondary` (other members), and `SurfaceVariant`
+  (available capacity), plus workspace isolation copy (`Each cloud computer runs
+  in an isolated environment.`). On unlimited workspaces (`limit = 0`,
+  `available < 0`), omit `Available now`, the activity bar, and the busy
+  callout. When a finite limit is full (`Available now` is `0`), display a
+  `SurfaceContainerHigh` callout with `schedule` icon: `All cloud computers are
+  busy. New messages wait until a slot opens.`
 - **My active chats:** List the current member’s locally synchronized running
   chats directly below the concurrency summary with the count beside the
   heading. Each clickable row reuses the `16dp` breathing hollow `Primary`
@@ -69,10 +72,10 @@ unfiltered `Computers` tab when the search query is empty:
   archived chats.`
 - **Independent degradation:** Load cloud concurrency independently from the
   remote devices directory, refreshing on tab entry, foreground return, resync,
-  and chat-activity updates. If the concurrency read fails without a cached
-  snapshot, show `Couldn’t load cloud computer status` inside the Cloud
-  Computers card while keeping linked computers fully usable (no manual retry
-  button).
+  workspace run-queue changes, and chat-activity updates. If the concurrency
+  read fails without a cached snapshot, show `Couldn’t load cloud computer
+  status` inside the Cloud Computers card while keeping linked computers fully
+  usable (no manual retry button).
 
 ## Computer detail
 

@@ -322,6 +322,47 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
+    fun unlimitedCloudConcurrencyHidesAvailableBarBusyCalloutAndManageLimit() {
+        val model =
+            buildModel(
+                StubDirectoryService(
+                    devices = listOf(ownedDevice()),
+                    usage =
+                        CloudComputersUsage(
+                            limit = 0,
+                            active = 2,
+                            available = -1,
+                            memberUsage =
+                                listOf(
+                                    CloudComputersMemberUsage("user-1", "You", 1),
+                                    CloudComputersMemberUsage("user-2", "Teammate", 1),
+                                ),
+                        ),
+                ),
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("cloud-computers-section").assertIsDisplayed()
+        compose.onNodeWithText("Working for you").assertIsDisplayed()
+        compose.onNodeWithText("Other members").assertIsDisplayed()
+        compose.onNodeWithText("Available now").assertDoesNotExist()
+        compose.onNodeWithText("-1").assertDoesNotExist()
+        compose.onNodeWithTag("cloud-concurrency-bar").assertDoesNotExist()
+        compose.onNodeWithTag("cloud-busy-callout").assertDoesNotExist()
+        compose.onNodeWithTag("cloud-manage-limit").assertDoesNotExist()
+    }
+
+    @Test
     fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
         assertEquals("1 minute", formatRemoteDeviceDuration(Locale.US, 10.seconds))
         assertEquals("45 minutes", formatRemoteDeviceDuration(Locale.US, 45.minutes))
