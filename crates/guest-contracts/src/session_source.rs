@@ -25,7 +25,7 @@ pub enum SessionSource {
 }
 
 impl SessionSource {
-    /// Stable framework name for diagnostics and proof metadata without leaking IDs.
+    /// Stable framework name for diagnostics without leaking Session IDs.
     #[must_use]
     pub const fn framework_name(&self) -> &'static str {
         match self {

@@ -19,7 +19,7 @@ pub const HOME_MOUNT_PATH: &str = "/sbin/guest-home-mount";
 /// Public initial shell defaults written to a pristine Home drive.
 ///
 /// Shared between `guest-home-mount` (fresh empty ext4 mount) and offline
-/// `session`-only Home archive export so both yield the same initial Home.
+/// Session archive restore so both yield the same initial Home.
 /// No used rootfs home, framework tree, credentials, environment, instructions,
 /// or history may be added here.
 pub const HOME_DEFAULTS: [(&str, &[u8]); 3] = [

@@ -1,5 +1,5 @@
-//! Isolated point-in-time ext4 snapshot capture and offline Home archive export/import
-//! for [`HomeImageCache`] (`#57037`).
+//! Isolated point-in-time ext4 snapshot capture and offline versionless Session archive
+//! export/import for [`HomeImageCache`].
 //!
 //! A pinned file descriptor alone cannot protect offline archive export against
 //! [`super::HomeImageLease::home_drive_config`]'s `Move` handoff and subsequent
@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use runner_host::lock::TryLock;
-use runner_storage::home_archive::{
-    HomeArchiveError, HomeArchiveExport, HomeArchiveHeader, HomeExportRequest, HomeImportRequest,
-    export_ext4_home_archive, import_home_archive_to_ext4_image,
+use runner_storage::session_archive::{
+    HomeOwnerPolicy, SessionArchiveError, SessionArchiveExport, SessionArchiveImport,
+    SessionArchiveLimits, SessionExportRequest, SessionImportRequest, export_ext4_session_archive,
+    import_session_archive_to_ext4_image,
 };
 use runner_types::ids::RunId;
 use thiserror::Error;
@@ -120,9 +121,9 @@ pub enum HomeSnapshotError {
         /// Configured timeout duration.
         timeout: Duration,
     },
-    /// Archive format, verification, or offline ext4 error.
+    /// Archive format, Session validation, or offline ext4 error.
     #[error(transparent)]
-    Archive(#[from] HomeArchiveError),
+    Archive(#[from] SessionArchiveError),
     /// Underlying lifecycle/cache storage error.
     #[error(transparent)]
     Lifecycle(#[from] LifecycleError),
@@ -206,19 +207,26 @@ pub struct HomeCacheSnapshotTarget {
     pub policy: HomeSnapshotPolicy,
 }
 
-/// Parameters identifying the target [`HomeImageCache`] entry for an archive import.
+/// Parameters identifying the target [`HomeImageCache`] entry for a Session archive import.
 #[derive(Clone, Debug)]
 pub struct HomeCacheImportTarget {
     /// Runner profile name for cache key scoping.
     pub profile_name: String,
     /// Thread/session reuse key for cache key scoping.
     pub reuse_key: String,
-    /// Required logical ext4 image size in bytes (must be a non-zero multiple of 1 MiB).
+    /// Verified predecessor Run UUID committed as `imageGeneration` (bound externally by R2 metadata).
+    pub source_run_id: RunId,
+    /// Required logical ext4 image size in bytes (must be a non-zero multiple of 1 MiB;
+    /// independent of the source Home's original disk size).
     pub image_size_bytes: u64,
     /// RFC 3339 completion timestamp stored in committed cache metadata.
     pub completed_at: String,
+    /// POSIX UID/GID applied inside the freshly formatted ext4 Home (`1000:1000` in production).
+    pub owner_policy: HomeOwnerPolicy,
+    /// Resource limits enforced while decoding an untrusted `.tar.zst` stream.
+    pub limits: SessionArchiveLimits,
     /// Private local scratch directory (outside `cache_dir`) where the archive is
-    /// unpacked and verified before acquiring the entry lock.
+    /// unpacked, validated, and formatted before acquiring the entry lock.
     pub scratch_dir: PathBuf,
 }
 
@@ -338,64 +346,67 @@ impl HomeImageCache {
         })?
     }
 
-    /// Capture an isolated snapshot of an inactive cached Home and stream a compact sparse-ext4
-    /// offline archive (`Full` or `Session`) to `writer`.
+    /// Capture an isolated snapshot of an inactive cached Home and stream a versionless
+    /// single-Session `.tar.zst` archive to `writer`.
     ///
     /// The entry lock is held only during snapshot isolation (`FICLONE` or bounded sparse
-    /// copy) and released before archive compression starts.
-    pub async fn export_home_archive<W>(
+    /// copy) and released before Session extraction and compression start.
+    pub async fn export_session_archive<W>(
         &self,
         target: &HomeCacheSnapshotTarget,
-        mut export_request: HomeExportRequest,
+        export_request: SessionExportRequest,
         writer: W,
-    ) -> Result<(HomeArchiveExport, W), HomeSnapshotError>
+    ) -> Result<(SessionArchiveExport, W), HomeSnapshotError>
     where
         W: Write + Send + 'static,
     {
         let snapshot = self.capture_isolated_snapshot(target).await?;
 
-        // Always embed the snapshot's verified cached generation as `sourceRunId`.
-        export_request.source_run_id = snapshot.source_run_id();
-
         tokio::task::spawn_blocking(move || {
             let mut writer = writer;
-            let exported = export_ext4_home_archive(snapshot.path(), &export_request, &mut writer)?;
+            let exported =
+                export_ext4_session_archive(snapshot.path(), &export_request, &mut writer)?;
             drop(snapshot);
             Ok((exported, writer))
         })
         .await
         .map_err(|error| {
             HomeSnapshotError::Lifecycle(LifecycleError::Internal(format!(
-                "home archive export task failed: {error}"
+                "session archive export task failed: {error}"
             )))
         })?
     }
 
-    /// Validate an untrusted sparse-ext4 Home archive (`full` or `session`) and publish it
-    /// atomically into [`HomeImageCache`] for direct reuse.
+    /// Validate an untrusted versionless single-Session `.tar.zst` archive, format a fresh
+    /// cold-equivalent ext4 Home image at `target.image_size_bytes`, and publish it atomically
+    /// into [`HomeImageCache`] for direct reuse.
     ///
-    /// Decompression, digest verification, and superblock validation run completely outside
-    /// the entry lock inside `target.scratch_dir`. Any failure removes all staging artifacts
-    /// and leaves no partial Home visible for reuse.
-    pub async fn import_home_archive<R>(
+    /// Decompression, Session validation, `mkfs.ext4 -d`, and `fsync` run completely
+    /// outside the entry lock inside `target.scratch_dir`. Any failure removes all staging
+    /// artifacts and leaves no partial Home visible for reuse.
+    pub async fn import_session_archive<R>(
         &self,
         target: HomeCacheImportTarget,
         reader: R,
-        mut import_request: HomeImportRequest,
-    ) -> Result<HomeArchiveHeader, HomeSnapshotError>
+    ) -> Result<SessionArchiveImport, HomeSnapshotError>
     where
         R: Read + Send + 'static,
     {
         if target.image_size_bytes == 0 || !target.image_size_bytes.is_multiple_of(1024 * 1024) {
-            return Err(HomeSnapshotError::Archive(HomeArchiveError::InvalidInput(
-                format!(
+            return Err(HomeSnapshotError::Archive(
+                SessionArchiveError::InvalidInput(format!(
                     "target image_size_bytes ({}) must be a non-zero multiple of 1 MiB",
                     target.image_size_bytes
-                ),
-            )));
+                )),
+            ));
         }
 
-        import_request.expected_image_size_bytes = target.image_size_bytes;
+        let import_request = SessionImportRequest {
+            target_image_size_bytes: target.image_size_bytes,
+            owner_policy: target.owner_policy,
+            limits: target.limits,
+            scratch_dir: target.scratch_dir.clone(),
+        };
 
         let cache_key = self.scoped_cache_key(
             &target.profile_name,
@@ -404,25 +415,25 @@ impl HomeImageCache {
         );
         let paths = self.entry_paths(&cache_key);
 
-        // Unpack and verify the sparse ext4 image offline inside `target.scratch_dir`
+        // Unpack, validate, and format the fresh ext4 image offline inside `target.scratch_dir`
         // (outside `cache_dir` so background GC cannot race unlocked staging work).
         let staging_image_path = target
             .scratch_dir
-            .join(format!(".home-import-{}.ext4", uuid::Uuid::new_v4()));
+            .join(format!(".session-import-{}.ext4", uuid::Uuid::new_v4()));
         let staging_image_for_task = staging_image_path.clone();
 
         let build_result = tokio::task::spawn_blocking(move || {
-            import_home_archive_to_ext4_image(reader, &staging_image_for_task, &import_request)
+            import_session_archive_to_ext4_image(reader, &staging_image_for_task, &import_request)
         })
         .await
         .map_err(|error| {
             HomeSnapshotError::Lifecycle(LifecycleError::Internal(format!(
-                "home archive import task failed: {error}"
+                "session archive import task failed: {error}"
             )))
         })?;
 
-        let header = match build_result {
-            Ok(hdr) => hdr,
+        let imported = match build_result {
+            Ok(summary) => summary,
             Err(error) => {
                 let _ = tokio::fs::remove_file(&staging_image_path).await;
                 return Err(HomeSnapshotError::Archive(error));
@@ -441,7 +452,7 @@ impl HomeImageCache {
                 TryLock::Busy => return Err(HomeSnapshotError::EntryBusy),
             };
 
-        let source_run_id = header.source_run_id;
+        let source_run_id = target.source_run_id;
         let generation = source_run_id.to_string();
         let candidate_path = paths.image(&generation).ok_or_else(|| {
             HomeSnapshotError::Lifecycle(LifecycleError::Internal(
@@ -502,7 +513,7 @@ impl HomeImageCache {
         if let Some(prev) = &previous {
             // Exact same generation already validly committed on disk: treat import as idempotent.
             if prev.image_generation == generation {
-                return Ok(header);
+                return Ok(imported);
             }
             // Mirror `promote_locked`: never overwrite a newer (or equal-timestamp) local Home.
             if prev.last_completed_at.as_str() >= target.completed_at.as_str() {
@@ -654,7 +665,7 @@ impl HomeImageCache {
             let _ = sync_directory(paths.entry_dir()).await;
         }
 
-        Ok(header)
+        Ok(imported)
     }
 }
 
