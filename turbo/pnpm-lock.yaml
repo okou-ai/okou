@@ -1542,8 +1542,8 @@ importers:
         specifier: workspace:*
         version: link:../api-contracts
       typebox:
-        specifier: 1.3.27
-        version: 1.3.27
+        specifier: 1.4.9
+        version: 1.4.9
     devDependencies:
       '@okouai/core':
         specifier: workspace:*
@@ -9323,6 +9323,9 @@ packages:
 
   typebox@1.3.27:
     resolution: {integrity: sha512-zu+jc1pcy4UiNThxikUr36f0Rybk9PEeCg/NE6adeWr/SKsdNO4EzZHYRDlv2YCVAfj3Odq3dESSo/jNyoBXzA==}
+
+  typebox@1.4.9:
+    resolution: {integrity: sha512-ZGAzjd4RT7qn4w1XmZ/J9tp8xM3rhBUcdJICsFcDhuGIaptSNJ8wbkvWDmi/1Q5Tt7ci41J2Zo4TWibq5F+tsw==}
 
   typed-array-buffer@1.0.3:
     resolution: {integrity: sha512-nAYYwfY3qnzX30IkA6AQZjVbtK6duGontcQm1WSG1MD94YLqK0515GNApXkoxKOWMusVssAHWLh9SeaoefYFGw==}
@@ -17577,6 +17580,8 @@ snapshots:
       tagged-tag: 1.0.0
 
   typebox@1.3.27: {}
+
+  typebox@1.4.9: {}
 
   typed-array-buffer@1.0.3:
     dependencies:
