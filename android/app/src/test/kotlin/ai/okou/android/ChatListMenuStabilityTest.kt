@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
@@ -38,6 +39,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -58,6 +60,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -77,12 +80,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
-private const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
-private const val MENU_CHAT_B = "22222222-2222-4222-8222-222222222222"
-private const val MENU_CHAT_C = "44444444-4444-4444-8444-444444444444"
-private const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
-private const val NEW_IN_PROJECT = "New chat in this Project"
+internal const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
+internal const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
+internal const val MENU_CHAT_B = "22222222-2222-4222-8222-222222222222"
+internal const val MENU_CHAT_C = "44444444-4444-4444-8444-444444444444"
+internal const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
+internal const val NEW_IN_PROJECT = "New chat in this Project"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
@@ -1830,6 +1833,15 @@ internal abstract class ChatListInteractionFixture {
         else swipe(center, end)
     }
 
+    protected fun SemanticsNodeInteraction.swipeRight(
+        distance: Dp = 96.dp,
+        durationMillis: Long? = null,
+    ) = performTouchInput {
+        val end = center + Offset(distance.toPx(), 0f)
+        if (durationMillis != null) swipe(center, end, durationMillis = durationMillis)
+        else swipe(center, end)
+    }
+
     protected fun <T> MutableState<T>.setOnIdle(newValue: T) {
         compose.runOnIdle { value = newValue }
     }
@@ -2016,11 +2028,28 @@ internal abstract class ChatListInteractionFixture {
     }
 
     @Composable
-    private fun ChatListTestTheme(fontScale: Float, content: @Composable () -> Unit) {
-        CompositionLocalProvider(
-            LocalDensity provides Density(LocalDensity.current.density, fontScale),
-        ) {
-            OkouTheme(content = content)
+    private fun ChatListTestTheme(
+        fontScale: Float,
+        layoutDirection: LayoutDirection? = null,
+        animationScale: Float? = null,
+        content: @Composable () -> Unit,
+    ) {
+        val platformScale = remember(animationScale) { animationScale?.let(::mutableFloatStateOf) }
+        val outer = buildList {
+            add(LocalDensity provides Density(LocalDensity.current.density, fontScale))
+            if (layoutDirection != null) add(LocalLayoutDirection provides layoutDirection)
+        }
+        CompositionLocalProvider(*outer.toTypedArray()) {
+            OkouTheme {
+                if (platformScale != null) {
+                    CompositionLocalProvider(
+                        LocalPlatformAnimationScale provides platformScale,
+                        content = content,
+                    )
+                } else {
+                    content()
+                }
+            }
         }
     }
 
@@ -2032,10 +2061,12 @@ internal abstract class ChatListInteractionFixture {
         expandProjects: Set<String> = emptySet(),
         newChat: (String?) -> Unit = {},
         fontScale: Float = 1f,
+        layoutDirection: LayoutDirection? = null,
+        animationScale: Float? = null,
         open: (ConfirmedChat) -> Unit = {},
     ) {
         compose.setContent {
-            ChatListTestTheme(fontScale) {
+            ChatListTestTheme(fontScale, layoutDirection, animationScale) {
                 val listState = rememberLazyListState()
                 chatListState = listState
                 val undoReturnFocus = remember { DirectoryReturnFocus() }

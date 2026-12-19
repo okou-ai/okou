@@ -218,10 +218,14 @@ internal fun ChatListScreen(
         }
     }
     val unreadAt = state.displayUnreadAt
+    val archivedProjectIds =
+        remember(state.projects) {
+            state.projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
+        }
     val pendingByProject =
         remember(
             state.threads,
-            state.projects,
+            archivedProjectIds,
             state.projectList.deletingProjectIds,
             state.filter,
             provisionalChats,
@@ -233,12 +237,10 @@ internal fun ChatListScreen(
                         state.threads,
                         provisionalChats.mapTo(hashSetOf()) { it.threadId },
                     )
-                val archivedIds =
-                    state.projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
                 val deletingIds = state.projectList.deletingProjectIds
                 provisionalChats
                     .filterNot {
-                        it.threadId in confirmedIds || it.projectId in archivedIds
+                        it.threadId in confirmedIds || it.projectId in archivedProjectIds
                     }
                     .groupBy { it.projectId?.takeUnless { id -> id in deletingIds } }
             }
@@ -260,7 +262,7 @@ internal fun ChatListScreen(
         }
     val activeSwipes =
         remember(listState, projectExpansion, state.filter) {
-            mutableStateMapOf<String, ChatArchiveSwipe>()
+            mutableStateMapOf<String, ChatSwipeTransition>()
         }
     val reducedMotion = rememberReducedMotion()
     val currentGroups =
@@ -299,8 +301,22 @@ internal fun ChatListScreen(
         }
     }
     val swipingRows = findChatsByIds(state.threads, swipes.keys)
-    fun ChatArchiveSwipe.currentRow() =
-        swipingRows[thread.id]?.takeIf { it.hidden != true && it.projectId == thread.projectId }
+    fun ChatSwipeTransition.currentRow(): ConfirmedChat? =
+        swipingRows[thread.id]?.takeIf { row ->
+            row.hidden != true &&
+                row.projectId == thread.projectId &&
+                (!leavesFilter ||
+                    action != ChatRowAction.MarkRead ||
+                    (row.muted != true && row.projectId !in archivedProjectIds))
+        }
+
+    fun ChatSwipeTransition.hasLeftFilter(row: ConfirmedChat): Boolean =
+        when (action) {
+            ChatRowAction.Archive,
+            ChatRowAction.Unarchive -> row.archived != thread.archived
+            ChatRowAction.MarkRead -> row.id !in projectUnreadChatIds
+            else -> false
+        }
 
     var retained = swipes
     var exiting = swipes
@@ -314,7 +330,7 @@ internal fun ChatListScreen(
             else null
         // Archived includes every child if sync archives the Project during a restore.
         val canExit = swipe.leavesFilter && projectGroup?.project?.archived != true
-        val exit = canExit && current != null && current.archived != swipe.thread.archived
+        val exit = canExit && current != null && swipe.hasLeftFilter(current)
         val waitingForProjection =
             canExit && current != null && !exit && state.pendingRowActions[id] == swipe.action
         val project = projectGroup.takeIf { exit }
@@ -329,7 +345,7 @@ internal fun ChatListScreen(
                 swipes.values.firstOrNull {
                     it.wasLastProjectChild &&
                         it.thread.projectId == projectId &&
-                        it.currentRow()?.let { row -> row.archived != it.thread.archived } == true
+                        it.currentRow()?.let { row -> it.hasLeftFilter(row) } == true
                 }
         val superseded =
             when {
@@ -373,13 +389,13 @@ internal fun ChatListScreen(
         }
     }
     // Lazy items must see the same swipe membership as the retained groups during cleanup.
-    val archiveSwipes = retained
+    val rowSwipes = retained
     // Size exiting rows first. A returning row and then its divider account for
     // the pixels already used, even if the first row is the scroll anchor.
     val overlaps =
-        if (archiveSwipes.size < 2) emptyMap()
+        if (rowSwipes.size < 2) emptyMap()
         else
-            archiveSwipes.values
+            rowSwipes.values
                 .filter { it.leavesFilter }
                 .groupBy { it.thread.projectId }
                 .mapValues { (_, group) ->
@@ -388,23 +404,36 @@ internal fun ChatListScreen(
                     else leaving + returning
                 }
     // Keep the original filter membership for the moving slot, but use the latest row content.
+    val exitingUnreadIds =
+        if (exiting.isNotEmpty() && state.filter == ChatListFilter.Unread) {
+            exiting.values
+                .filter { it.action == ChatRowAction.MarkRead }
+                .mapTo(hashSetOf()) { it.thread.id }
+        } else emptySet()
     val listThreads =
-        if (exiting.isEmpty()) state.threads
+        if (exiting.isEmpty() || exitingUnreadIds.size == exiting.size) state.threads
         else
             remember(state.threads, exiting) {
                 state.threads.map { row ->
                     val swipe = exiting[row.id]
-                    if (swipe == null) row else row.copy(archived = swipe.thread.archived)
+                    if (swipe == null || swipe.action == ChatRowAction.MarkRead) row
+                    else row.copy(archived = swipe.thread.archived)
                 }
             }
+    val listUnreadIds =
+        if (exitingUnreadIds.isEmpty()) projectUnreadChatIds
+        else
+            remember(projectUnreadChatIds, exitingUnreadIds) {
+                projectUnreadChatIds + exitingUnreadIds
+            }
     val groups =
-        if (listThreads === state.threads) currentGroups
+        if (listThreads === state.threads && listUnreadIds === projectUnreadChatIds) currentGroups
         else
             rememberChatListGroups(
                 listThreads,
                 state.projects,
                 state.filter,
-                projectUnreadChatIds,
+                listUnreadIds,
                 pendingByProject.keys,
             )
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
@@ -571,7 +600,7 @@ internal fun ChatListScreen(
             // Retarget that request before measuring the updated sections.
             SideEffect { swipeAnchor.retarget(sections, hasReturningSwipe) }
         }
-        if (swipes.size != archiveSwipes.size) {
+        if (swipes.size != rowSwipes.size) {
             SideEffect { listState.keepInterruptedSwipeAnchor(sections) }
         }
         if (moveFocus != null) {
@@ -759,8 +788,11 @@ internal fun ChatListScreen(
                     val overlap = overlaps[group.projectId].orEmpty()
                     // A header that started closing reverses with its children on sync.
                     val closingChildren =
-                        if (state.filter == ChatListFilter.Archived && project != null)
-                            group.threads.closingSwipes(archiveSwipes)
+                        if (
+                            (state.filter == ChatListFilter.Archived ||
+                                state.filter == ChatListFilter.Unread) && project != null
+                        )
+                            group.threads.closingSwipes(rowSwipes)
                         else null
                     if (project != null) {
                         val key = projectRowKey(project.id)
@@ -941,7 +973,7 @@ internal fun ChatListScreen(
                                         .pinnedDividerSlot(
                                             swipeAnchor,
                                             section,
-                                            archiveSwipes,
+                                            rowSwipes,
                                             overlap,
                                         )
                                         .padding(
@@ -957,15 +989,15 @@ internal fun ChatListScreen(
                             val thread =
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
-                            val archiveSwipe = archiveSwipes[id]
-                            val replacing = archiveSwipe?.replacesProjectChat == true
-                            val child = childModifier(swiping = archiveSwipe != null)
+                            val activeSwipe = rowSwipes[id]
+                            val replacing = activeSwipe?.replacesProjectChat == true
+                            val child = childModifier(swiping = activeSwipe != null)
                             Column(
                                 if (replacing)
                                     child.archiveSlot(
                                         swipeAnchor,
                                         id,
-                                        archiveSwipe::handoffFraction,
+                                        activeSwipe::handoffFraction,
                                         sharingSpace = overlap,
                                     )
                                 else child,
@@ -989,7 +1021,7 @@ internal fun ChatListScreen(
                                     row = section.firstChatRow + index,
                                     actions =
                                         thread
-                                            ?.takeIf { chatActionsEnabled && archiveSwipe == null }
+                                            ?.takeIf { chatActionsEnabled && activeSwipe == null }
                                             ?.let {
                                                 val indexInActionGroup =
                                                     if (actionGroup === group) threadIndex
@@ -1003,28 +1035,28 @@ internal fun ChatListScreen(
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],
                                     enabled =
-                                        archiveSwipe?.leavesFilter != true &&
+                                        activeSwipe?.leavesFilter != true &&
                                             (chatActionsEnabled ||
                                                 cachedRowsOpen && thread != null),
                                     modifier =
-                                        if (archiveSwipe == null) Modifier
+                                        if (activeSwipe == null) Modifier
                                         else
                                             Modifier.archiveSlot(
                                                     swipeAnchor,
                                                     // The action already holds this entire slot.
                                                     id.takeUnless { replacing },
-                                                    archiveSwipe::slotFraction,
-                                                    archiveSwipe::alpha,
+                                                    activeSwipe::slotFraction,
+                                                    activeSwipe::alpha,
                                                     sharingSpace =
                                                         if (replacing) emptyList() else overlap,
                                                 )
                                                 .then(
-                                                    if (archiveSwipe.leavesFilter)
+                                                    if (activeSwipe.leavesFilter)
                                                         Modifier.clearAndSetSemantics {}
                                                     else Modifier,
                                                 ),
-                                    archiveSwipe = archiveSwipe,
-                                    commitArchive = { action, offset, size ->
+                                    activeSwipe = activeSwipe,
+                                    commitSwipe = { action, offset, size ->
                                         val accepted = performRowAction(id, action)
                                         if (thread != null && !reducedMotion) {
                                             val leavesFilter =
@@ -1032,14 +1064,15 @@ internal fun ChatListScreen(
                                                     when (state.filter) {
                                                         ChatListFilter.Inbox ->
                                                             action == ChatRowAction.Archive
+                                                        ChatListFilter.Unread ->
+                                                            action == ChatRowAction.MarkRead
                                                         ChatListFilter.Archived ->
                                                             action == ChatRowAction.Unarchive &&
                                                                 project?.archived != true
-                                                        ChatListFilter.Unread,
                                                         ChatListFilter.Muted -> false
                                                     }
                                             activeSwipes[id] =
-                                                ChatArchiveSwipe(
+                                                ChatSwipeTransition(
                                                     thread,
                                                     action,
                                                     leavesFilter,
@@ -1075,8 +1108,7 @@ internal fun ChatListScreen(
                                 }
                                 if (replacing) {
                                     Column(
-                                        Modifier.replacingChat(archiveSwipe)
-                                            .clearAndSetSemantics {},
+                                        Modifier.replacingChat(activeSwipe).clearAndSetSemantics {},
                                     ) {
                                         NewProjectChatRow(newChatEnabled)
                                     }
@@ -1260,7 +1292,7 @@ private fun Modifier.archiveSlot(
     key: String?,
     fraction: () -> Float,
     opacity: () -> Float = fraction,
-    sharingSpace: List<ChatArchiveSwipe> = emptyList(),
+    sharingSpace: List<ChatSwipeTransition> = emptyList(),
 ): Modifier {
     // Scale the clipped portion of the first lazy item alongside its visible part
     // so shrinking and rolling back stay continuous even across the list end.
@@ -1301,10 +1333,10 @@ private fun Modifier.archiveSlot(
         .graphicsLayer { alpha = opacity() }
 }
 
-private class ClosingChats(private val swipes: List<ChatArchiveSwipe>) {
+private class ClosingChats(private val swipes: List<ChatSwipeTransition>) {
     // A returning chat can take the place of a departing one. Their boundary
     // stays full size while they still occupy a whole row between them.
-    private inline fun combined(fraction: (ChatArchiveSwipe) -> Float) =
+    private inline fun combined(fraction: (ChatSwipeTransition) -> Float) =
         swipes.fold(0f) { total, swipe -> total + fraction(swipe) }.coerceAtMost(1f)
 
     fun slotFraction() = combined { it.slotFraction }
@@ -1317,12 +1349,12 @@ private fun Modifier.closingGroupSlot(
     anchor: SwipeAnchor,
     key: String?,
     chats: ClosingChats,
-    overlap: List<ChatArchiveSwipe>,
+    overlap: List<ChatSwipeTransition>,
 ) = archiveSlot(anchor, key, chats::slotFraction, chats::alpha, sharingSpace = overlap)
 
 // A single stationary child keeps its group's boundary at full size.
 private fun List<ConfirmedChat>.closingSwipes(
-    swipes: Map<String, ChatArchiveSwipe>,
+    swipes: Map<String, ChatSwipeTransition>,
     range: IntRange = indices,
 ): ClosingChats? {
     if (range.isEmpty() || range.last - range.first + 1 > swipes.size) return null
@@ -1337,8 +1369,8 @@ private fun List<ConfirmedChat>.closingSwipes(
 private fun Modifier.pinnedDividerSlot(
     anchor: SwipeAnchor,
     section: ChatListSection,
-    swipes: Map<String, ChatArchiveSwipe>,
-    overlap: List<ChatArchiveSwipe>,
+    swipes: Map<String, ChatSwipeTransition>,
+    overlap: List<ChatSwipeTransition>,
 ): Modifier {
     if (swipes.isEmpty()) return this
     val threads = section.group.threads
@@ -1363,7 +1395,7 @@ private fun Modifier.pinnedDividerSlot(
 }
 
 // Reveal the action from the bottom in the space vacated by the last closing child.
-private fun Modifier.replacingChat(swipe: ChatArchiveSwipe): Modifier =
+private fun Modifier.replacingChat(swipe: ChatSwipeTransition): Modifier =
     clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
@@ -1996,8 +2028,8 @@ private fun ChatRow(
     pendingAction: ChatRowAction?,
     enabled: Boolean,
     modifier: Modifier,
-    archiveSwipe: ChatArchiveSwipe?,
-    commitArchive: (ChatRowAction, Float, IntSize) -> Unit,
+    activeSwipe: ChatSwipeTransition?,
+    commitSwipe: (ChatRowAction, Float, IntSize) -> Unit,
     deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
     rename: (Boolean) -> Unit,
@@ -2056,8 +2088,8 @@ private fun ChatRow(
         archiveAction = archiveAction.takeIf { openMenu != null },
         performAction = performAction,
         modifier = modifier,
-        archiveSwipe = archiveSwipe,
-        commitArchive = commitArchive,
+        activeSwipe = activeSwipe,
+        commitSwipe = commitSwipe,
     ) { swipeModifier ->
         WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
             ListItem(

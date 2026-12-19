@@ -76,7 +76,7 @@ private val swipeReturn = tween<Float>(OkouMotion.Short4, easing = OkouMotion.St
 private val swipeFeedback = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Standard)
 private val swipeExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
 
-internal class ChatArchiveSwipe(
+internal class ChatSwipeTransition(
     val thread: ConfirmedChat,
     val action: ChatRowAction,
     val leavesFilter: Boolean,
@@ -84,6 +84,7 @@ internal class ChatArchiveSwipe(
     val size: IntSize,
     val wasLastProjectChild: Boolean,
 ) {
+    private val fromStart = action == ChatRowAction.MarkRead || action == ChatRowAction.MarkUnread
     val replacesProjectChat = wasLastProjectChild && action == ChatRowAction.Archive
 
     var offset by mutableFloatStateOf(initialOffset)
@@ -114,9 +115,10 @@ internal class ChatArchiveSwipe(
     suspend fun settle(exit: Boolean, keepAction: Boolean, onStep: (Boolean) -> Unit) =
         coroutineScope {
             launch {
+                val exitOffset = if (fromStart) size.width.toFloat() else -size.width.toFloat()
                 animate(
                     offset,
-                    if (exit) -size.width.toFloat() else 0f,
+                    if (exit) exitOffset else 0f,
                     animationSpec = if (exit) swipeExit else swipeReturn,
                 ) { value, _ ->
                     offset = value
@@ -191,8 +193,8 @@ internal fun ChatRowSwipe(
     archiveAction: ChatRowAction?,
     performAction: (ChatRowAction) -> Unit,
     modifier: Modifier = Modifier,
-    archiveSwipe: ChatArchiveSwipe? = null,
-    commitArchive: ((ChatRowAction, Float, IntSize) -> Unit)? = null,
+    activeSwipe: ChatSwipeTransition? = null,
+    commitSwipe: ((ChatRowAction, Float, IntSize) -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) =
     ListRowSwipe(
@@ -202,16 +204,9 @@ internal fun ChatRowSwipe(
         modifier = modifier,
         label = { it.label(short = true) },
         icon = ChatRowAction::icon,
-        committedAction = archiveSwipe?.action,
-        committedReveal = archiveSwipe?.let { SwipeReveal(it.offset, ready = true) },
-        onCommit = { action, offset, size ->
-            if (
-                commitArchive != null &&
-                    (action == ChatRowAction.Archive || action == ChatRowAction.Unarchive)
-            ) {
-                commitArchive(action, offset, size)
-            } else performAction(action)
-        },
+        committedAction = activeSwipe?.action,
+        committedReveal = activeSwipe?.let { SwipeReveal(it.offset, ready = true) },
+        onCommit = commitSwipe,
         content = content,
     )
 
@@ -232,6 +227,7 @@ internal fun <T : Any> ListRowSwipe(
     val commit by rememberUpdatedState(onCommit)
     val hapticFeedback by rememberUpdatedState(LocalHapticFeedback.current)
     var reveal by remember { mutableStateOf(SwipeReveal()) }
+    var settledAction by remember { mutableStateOf<T?>(null) }
     var returning by remember { mutableStateOf(false) }
     var windowX by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
@@ -245,10 +241,17 @@ internal fun <T : Any> ListRowSwipe(
     LaunchedEffect(returning, reducedMotion) {
         if (returning) {
             if (reducedMotion) {
+                settledAction = null
                 reveal = SwipeReveal()
             } else {
-                animate(reveal.offset, 0f, animationSpec = swipeReturn) { value, _ ->
-                    reveal = SwipeReveal(offset = value)
+                val keepReady = settledAction != null
+                try {
+                    animate(reveal.offset, 0f, animationSpec = swipeReturn) { value, _ ->
+                        reveal = SwipeReveal(offset = value, ready = keepReady)
+                    }
+                } finally {
+                    settledAction = null
+                    reveal = SwipeReveal()
                 }
             }
             returning = false
@@ -308,10 +311,15 @@ internal fun <T : Any> ListRowSwipe(
                                         delta.reachesSwipeThreshold(threshold)
                                 ) {
                                     val offset = reveal.offset
-                                    reveal = SwipeReveal()
                                     val onRelease = commit
-                                    if (onRelease == null) action(releasedAction)
-                                    else onRelease(releasedAction, offset, size)
+                                    if (onRelease == null) {
+                                        if (reducedMotionState) reveal = SwipeReveal()
+                                        else settledAction = releasedAction
+                                        action(releasedAction)
+                                    } else {
+                                        reveal = SwipeReveal()
+                                        onRelease(releasedAction, offset, size)
+                                    }
                                 }
                                 break
                             }
@@ -321,10 +329,11 @@ internal fun <T : Any> ListRowSwipe(
                         }
                     } finally {
                         if (reducedMotionState) {
+                            settledAction = null
                             reveal = SwipeReveal()
                             returning = false
                         } else {
-                            reveal = reveal.copy(ready = false)
+                            if (settledAction == null) reveal = reveal.copy(ready = false)
                             returning = reveal.offset != 0f
                         }
                     }
@@ -341,7 +350,10 @@ internal fun <T : Any> ListRowSwipe(
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
-        val revealed = committedAction ?: if (currentReveal.fromStart) startAction else endAction
+        val revealed =
+            committedAction
+                ?: settledAction
+                ?: if (currentReveal.fromStart) startAction else endAction
         if (displaced && revealed != null) {
             key(currentReveal.fromStart) {
                 SwipeActionReveal(

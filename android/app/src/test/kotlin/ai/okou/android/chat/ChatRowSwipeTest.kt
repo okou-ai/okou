@@ -18,6 +18,7 @@ import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -383,13 +385,175 @@ class ChatRowSwipeTest {
                 moveTo(center + Offset(56.dp.toPx(), 0f))
                 // Only the finger travel clears the 1.5:1 direction check on release.
                 moveTo(center + Offset(112.dp.toPx(), 72.dp.toPx()))
-                up()
             }
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(32)
+            val releaseLeft = foreground.getUnclippedBoundsInRoot().left
+            assertTrue("Expected displaced row: $releaseLeft", releaseLeft > restingLeft)
+            row.performTouchInput { up() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(32)
             compose.runOnIdle {
                 assertEquals(List(3) { thresholdHaptic }, haptics)
                 assertEquals(listOf(ChatRowAction.MarkRead), actions)
+            }
+            compose.mainClock.advanceTimeBy(64)
+            val returningLeft = foreground.getUnclippedBoundsInRoot().left
+            assertTrue(
+                "Expected return: $releaseLeft -> $returningLeft -> $restingLeft",
+                returningLeft > restingLeft && returningLeft < releaseLeft,
+            )
+            compose.mainClock.advanceTimeBy(200)
+            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun committedLocalSwipeKeepsArmedColorDuringReturnAndSnapsAtReducedMotion() {
+        val scale = mutableFloatStateOf(1f)
+        val startAction = mutableStateOf<ChatRowAction?>(ChatRowAction.MarkRead)
+        val actions = mutableListOf<ChatRowAction>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    val bg = MaterialTheme.colorScheme.surface
+                    Box(Modifier.width(300.dp).background(bg).testTag("swipe")) {
+                        ChatRowSwipe(
+                            startAction.value,
+                            ChatRowAction.Archive,
+                            { action ->
+                                actions.add(action)
+                                startAction.value = null
+                            },
+                        ) { modifier ->
+                            Box(
+                                modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .background(bg)
+                                    .testTag("swipe_foreground"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("swipe")
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
+        val unrevealed = revealedColor(row, 1)
+
+        compose.waitForIdle()
+        compose.runWithManualClock {
+            row.performTouchInput { down(center) }
+            row.performTouchInput { moveTo(center + Offset(88.dp.toPx(), 0f)) }
+            firstVisibleColor(row, unrevealed, 1)
+            compose.mainClock.advanceTimeBy(180)
+            assertEquals(armed, revealedColor(row, 1))
+            val releaseLeft = foreground.getUnclippedBoundsInRoot().left
+            assertTrue(releaseLeft > restingLeft)
+            row.performTouchInput { up() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(64)
+            val duringLeft = foreground.getUnclippedBoundsInRoot().left
+            assertTrue(
+                "Expected smooth return: $releaseLeft -> $duringLeft -> $restingLeft",
+                duringLeft > restingLeft && duringLeft < releaseLeft,
+            )
+            assertEquals(armed, row.captureToImage().toPixelMap()[24, 5].toArgb())
+            compose.mainClock.advanceTimeBy(220)
+            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+
+            compose.runOnIdle {
+                startAction.value = ChatRowAction.MarkRead
+                scale.floatValue = 0f
+            }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(32)
+            row.performTouchInput { down(center) }
+            row.performTouchInput { moveTo(center + Offset(88.dp.toPx(), 0f)) }
+            firstVisibleColor(row, unrevealed, 1)
+            row.performTouchInput { up() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(32)
+            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+            compose.runOnIdle {
+                assertEquals(listOf(ChatRowAction.MarkRead, ChatRowAction.MarkRead), actions)
+            }
+        }
+    }
+
+    @Test
+    fun chatSwipeTransitionSlidesStartActionOutInLogicalEndDirection() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val transition = mutableStateOf<ChatSwipeTransition?>(null)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                val active = transition.value
+                LaunchedEffect(active) { active?.settle(exit = true, keepAction = false) {} }
+                Box(Modifier.width(300.dp).testTag("swipe")) {
+                    ChatRowSwipe(
+                        readAction = ChatRowAction.MarkRead,
+                        archiveAction = ChatRowAction.Archive,
+                        performAction = {},
+                        activeSwipe = active,
+                    ) { modifier ->
+                        Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
+                    }
+                }
+            }
+        }
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val thread =
+            ConfirmedChat(
+                id = "chat-1",
+                projectId = null,
+                title = "Chat",
+                createdAt = "2026-12-06T00:00:00.000Z",
+                updatedAt = "2026-12-06T00:00:00.000Z",
+                sortAt = "2026-12-06T00:00:00.000Z",
+                pinnedAt = null,
+                archived = false,
+                muted = false,
+                renamedAt = null,
+                pinOrder = null,
+            )
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle {
+                transition.value = null
+                direction.value = layout
+            }
+            val restingLeft = foreground.getUnclippedBoundsInRoot().left
+            compose.runWithManualClock {
+                compose.runOnIdle {
+                    transition.value =
+                        ChatSwipeTransition(
+                            thread = thread,
+                            action = ChatRowAction.MarkRead,
+                            leavesFilter = true,
+                            initialOffset = 75f,
+                            size = IntSize(300, 56),
+                            wasLastProjectChild = false,
+                        )
+                }
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(32)
+                val releaseLeft = foreground.getUnclippedBoundsInRoot().left
+                compose.mainClock.advanceTimeBy(80)
+                val midLeft = foreground.getUnclippedBoundsInRoot().left
+                if (layout == LayoutDirection.Ltr) {
+                    assertTrue(
+                        "Expected LTR right exit: rest=$restingLeft, release=$releaseLeft, mid=$midLeft",
+                        releaseLeft > restingLeft && midLeft > releaseLeft,
+                    )
+                } else {
+                    assertTrue(
+                        "Expected RTL left exit: rest=$restingLeft, release=$releaseLeft, mid=$midLeft",
+                        releaseLeft < restingLeft && midLeft < releaseLeft,
+                    )
+                }
             }
         }
     }

@@ -122,14 +122,18 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
     transitioning from `SecondaryContainer` to `Primary` accent, scaling the
     icon to `112%` over `150ms`, and playing threshold haptics. Commit only on
     release while ready.
-  - Cancelled or in-filter swipes spring back over `200ms` standard easing.
-    Accepted swipes leaving the filter exit over `150ms` accelerating and close
-    their list slot over `200ms` standard easing (revealing the empty-Project
-    new-chat row in place when the last Inbox child leaves, closing empty
-    pinned separators or Archived Project headers cleanly with their last
-    child, reversing smoothly if interrupted or undone, and updating directly
-    at reduced motion). Menu actions and background sync never trigger swipe
-    exit motion.
+  - Cancelled or in-filter swipes (including active Project `New chat` swipes)
+    spring back over `200ms` standard easing, keeping the committed action's
+    armed accent and label while returning. Accepted swipes leaving the filter
+    (`Inbox` archive, `Archived` restore outside archived Projects, and
+    `Unread` mark read) exit in the swipe direction over `150ms` accelerating
+    and close their list slot over `200ms` standard easing (clearing the row's
+    unread dot and bold title immediately on release for `Unread` mark read,
+    revealing the empty-Project new-chat row in place when the last Inbox child
+    leaves, closing empty pinned separators and `Unread` or `Archived` Project
+    headers cleanly with their last child, reversing smoothly if interrupted or
+    undone, and updating directly at reduced motion). Menu actions and
+    background sync never trigger swipe exit motion.
 
 ## New chat action and list bottom
 
