@@ -6,10 +6,10 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun <T : Any> AccessDurationRow(
@@ -17,7 +17,7 @@ fun <T : Any> AccessDurationRow(
     value: T,
     enabled: Boolean,
     label: (T) -> Int,
-    compact: Boolean = false,
+    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
     onSelect: (T) -> Unit,
 ) {
     val selected = value.takeIf { it in options }
@@ -25,7 +25,6 @@ fun <T : Any> AccessDurationRow(
     val selectable = enabled && hasChoices
     val title = stringResource(R.string.access_duration)
     val current = selected?.let { stringResource(label(it)) }
-    val valueOnly = compact && current != null
     Box {
         SettingsMenuTrigger(
             enabled = selectable,
@@ -51,14 +50,14 @@ fun <T : Any> AccessDurationRow(
             },
         ) { trigger, open ->
             SettingsRow(
-                title = if (valueOnly) current else title,
+                title = title,
                 leading = {},
-                value = if (valueOnly) null else current,
-                modifier =
-                    if (valueOnly) trigger.semantics { contentDescription = title } else trigger,
+                value = current,
+                modifier = trigger,
                 enabled = selectable,
                 showChevron = hasChoices,
                 trailingIcon = R.drawable.okou_ic_expand_more,
+                contentPadding = contentPadding,
                 onClick = open,
             )
         }

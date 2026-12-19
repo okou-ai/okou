@@ -157,9 +157,9 @@ Transparent Material 3 `ListItem` labeled `Access policy` opening the anchored
 Supporting text shows `Allow always`, `Deny`, `Access expired` (server-confirmed
 expiry, still allowing menu changes without reconnecting), or localized time
 remaining (`Allowed · 7 days remaining`, rounding up to the next minute).
-Choices: `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`,
-`Deny` (workspace-wide for this member; check-mark permanent choices only,
-leaving menu items unchecked for active/expired timed grants).
+Choices: `Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`,
+`Allow always`, `Deny` (workspace-wide for this member; check-mark permanent
+choices only, leaving menu items unchecked for active/expired timed grants).
 
 ## Firewall permissions
 

@@ -14,15 +14,15 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,8 +44,8 @@ internal fun ConnectorPolicyApprovalCard(
         ConversationActionWithoutModel(modifier)
         return
     }
-    var memberDuration by remember(request) { mutableStateOf(PermissionDuration.Hour) }
     val entry = model.activeEntry(id, request)
+    val memberDuration = entry?.chosenDuration ?: PermissionDuration.Hour
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -89,8 +89,9 @@ internal fun ConnectorPolicyApprovalCard(
                         DurationRow(
                             memberDuration,
                             phase == Phase.Ready || phase == Phase.ApplyFailed,
+                            inline = true,
                         ) {
-                            memberDuration = it
+                            model.selectDuration(id, it)
                         }
                     }
                     if (member.reconnectRequired) {
@@ -312,7 +313,7 @@ internal fun PermissionReviewSheet(
             DurationRow(
                 duration,
                 !busy && !reading && !readFailed && entry.selectedDuration == null,
-                onSelectDuration,
+                onSelectDuration = onSelectDuration,
             )
         }
     }
@@ -345,6 +346,7 @@ private fun permissionName(name: String): String =
 private fun DurationRow(
     duration: PermissionDuration,
     enabled: Boolean,
+    inline: Boolean = false,
     onSelectDuration: (PermissionDuration) -> Unit,
 ) {
     AccessDurationRow(
@@ -352,6 +354,8 @@ private fun DurationRow(
         value = duration,
         enabled = enabled,
         label = PermissionDuration::label,
+        contentPadding =
+            if (inline) PaddingValues(vertical = 10.dp) else ListItemDefaults.ContentPadding,
         onSelect = onSelectDuration,
     )
 }

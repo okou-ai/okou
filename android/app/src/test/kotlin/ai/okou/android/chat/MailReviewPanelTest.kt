@@ -341,7 +341,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             text("Release campaign").performClick()
             waitText("Quarterly follow-up")
             text("Quarterly follow-up").performClick()
-            text(REVIEW_BODY).assertIsDisplayed()
+            scrollDisplayedText(REVIEW_BODY)
             onIdle {
                 assertEquals(listOf(firstMailId, secondMailId), fixture.reads)
                 fixture.makeFirstBatchMemberUnavailable()
@@ -349,7 +349,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             compose.waitUntil(10_000) {
                 fixture.model.batches.value[mailBatchId]?.batch?.drafts?.first()?.status == null
             }
-            text(REVIEW_BODY).assertIsDisplayed()
+            scrollDisplayedText(REVIEW_BODY)
             onIdle { assertEquals(1, fixture.reads.count { it == secondMailId }) }
         }
 

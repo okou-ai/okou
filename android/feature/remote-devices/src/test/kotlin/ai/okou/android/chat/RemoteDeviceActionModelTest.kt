@@ -683,6 +683,7 @@ internal abstract class RemoteDeviceActionFixture {
             )
         }
         var batchesEnabled = true
+        var readBatchesEnabled: suspend () -> Boolean = { batchesEnabled }
         var directoryReads = 0
         val model = newOwner()
 
@@ -696,7 +697,7 @@ internal abstract class RemoteDeviceActionFixture {
                     ownerScope,
                     { refreshedChats += it },
                     { onSessionFailure(it) },
-                    batchEnabled = { batchesEnabled },
+                    batchEnabled = { readBatchesEnabled() },
                     clock = clock,
                 )
             ownerScope.launch { directoryChanges.collect { created.onDirectoryInvalidated() } }

@@ -219,6 +219,103 @@ class ConversationActionCardsTest {
         }
 
     @Test
+    fun remoteBatchOverlayEnforcesExclusivityAndClearsChosenDurationOnClose() =
+        runCardsTest(timeout = 5.seconds) { harness ->
+            val deviceId = "22222222-2222-4222-8222-222222222222"
+            val item =
+                RemoteBatchItem(
+                    deviceId = deviceId,
+                    service = RemoteDeviceService.CONTROL,
+                    reason = "Build project",
+                    operations = listOf(RemoteDeviceService.EXEC),
+                )
+            val batchRequest =
+                RemoteDeviceRequest(
+                    threadId = threadId,
+                    deviceId = deviceId,
+                    actionId = "batch-1",
+                    reason = item.reason,
+                    callbackPrompt = "Continue",
+                    service = item.service,
+                    batch = RemoteBatch("[]", listOf(item)),
+                )
+            val service =
+                object : RemoteDeviceActionService {
+                    override suspend fun remoteDeviceDirectory() =
+                        RemoteDeviceDirectorySnapshot(
+                            listOf(
+                                RemoteDeviceDirectoryEntry(
+                                    id = deviceId,
+                                    displayName = "Build Mac",
+                                    accessAllowed = false,
+                                    batchAccess = true,
+                                    services =
+                                        listOf(
+                                            RemoteDeviceServicePolicy(
+                                                RemoteDevicePolicyService.EXEC,
+                                                RemoteDevicePolicyAction.ASK,
+                                                null,
+                                            ),
+                                        ),
+                                ),
+                            ),
+                        )
+
+                    override suspend fun approveRemoteConnection(
+                        threadId: String,
+                        deviceId: String,
+                    ) = error("Unexpected connection approval")
+
+                    override suspend fun approveRemoteDeviceService(
+                        deviceId: String,
+                        target: RemoteDeviceAccessTarget,
+                        threadId: String,
+                        duration: String,
+                        batch: RemoteDeviceRequest?,
+                    ) = error("Unexpected service approval")
+                }
+            val overlays = ConversationCardOverlaySlot()
+            val cards =
+                harness.cards(overlays = overlays) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                ChatActionContinuation(TestChatComposerService()),
+                                scope,
+                                {},
+                                { throw it },
+                                batchEnabled = { true },
+                            ),
+                    )
+                }
+            val remote = checkNotNull(cards.remoteDeviceActions)
+            remote.activate(batchRequest)
+            runCurrent()
+
+            val target = ConversationCardOverlay.RemoteBatch(batchRequest)
+            assertTrue(cards.showOverlay(target))
+            assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(batchRequest)))
+            assertFalse(
+                cards.showMailReview(
+                    ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId)),
+                ),
+            )
+
+            remote.selectDuration(batchRequest, "24h")
+            assertEquals("24h", remote.currentState(batchRequest).selectedDuration)
+
+            assertTrue(cards.closeOverlay(target))
+            assertEquals("1h", remote.currentState(batchRequest).selectedDuration)
+
+            assertTrue(cards.showOverlay(target))
+            remote.selectDuration(batchRequest, "7d")
+            cards.dismissOverlays()
+            assertNull(cards.activeOverlay)
+            assertEquals("1h", remote.currentState(batchRequest).selectedDuration)
+        }
+
+    @Test
     fun dismissOverlaysHidesConnectorAuthorizationAndMailReconnect() =
         runCardsTest(timeout = 5.seconds) { harness ->
             ConnectorApiFixture().use { connectorApi ->

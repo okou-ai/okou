@@ -8,8 +8,10 @@ import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.Form
 import ai.okou.android.chat.ConversationCardOverlay.Permissions
 import ai.okou.android.chat.ConversationCardOverlay.RecoveryReset
+import ai.okou.android.chat.ConversationCardOverlay.RemoteBatch
 import ai.okou.android.chat.ConversationCardOverlay.Reset
 import ai.okou.android.chat.ConversationCardOverlay.Review
+import ai.okou.android.chat.RemoteDeviceActionModel.Status as RemoteStatus
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,6 +20,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -79,6 +82,7 @@ internal fun ConversationCardOverlayHost(
                 }
             }
             is Permissions -> PermissionReview(cards, target)
+            is RemoteBatch -> RemoteBatchReview(cards, target)
             is Reset -> ResetConfirmation(cards, target)
             is RecoveryReset -> RecoveryResetConfirmation(cards, target)
         }
@@ -99,6 +103,72 @@ private fun PermissionReview(cards: ConversationActionCards, target: Permissions
             if (cards.activeOverlay === target) model.confirmPolicy(target.id, entry, duration)
         },
         onSelectDuration = { duration -> model.selectDuration(target.id, duration) },
+    )
+}
+
+@Composable
+private fun RemoteBatchReview(cards: ConversationActionCards, target: RemoteBatch) {
+    val model = cards.remoteDeviceActions ?: return
+    if (target.request.batch == null) return
+    val state = rememberRemoteDeviceCardState(model, target.request)
+    if (!state.isValidRemoteBatchOverlay(target.request)) return
+    RemoteDeviceBatchSheet(
+        request = target.request,
+        cardState = state,
+        model = model,
+        onDismiss = {
+            if (state.status != RemoteStatus.Approving && state.followup != FollowupState.Sending) {
+                cards.closeOverlay(target)
+            }
+        },
+    )
+}
+
+internal fun RemoteDeviceActionModel.CardState.isValidRemoteBatchOverlay(
+    request: RemoteDeviceRequest,
+): Boolean =
+    request.batch != null &&
+        status != RemoteStatus.Unavailable &&
+        status != RemoteStatus.Cancelled &&
+        !followup.isReceipt &&
+        (status != RemoteStatus.Allowed || request.callbackPrompt != null)
+
+@Composable
+internal fun RemoteDeviceConversationCard(
+    request: RemoteDeviceRequest,
+    modifier: Modifier = Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.remoteDeviceActions
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val reviewFocus =
+        if (request.batch != null) {
+            val state =
+                remember(model, request) { model.observe(request) }
+                    .collectAsStateWithLifecycle(
+                        initialValue = remember(model, request) { model.currentState(request) },
+                    )
+                    .value
+            rememberCardOverlayFocus(
+                cards,
+                request.key,
+                busy =
+                    state.status == RemoteStatus.Approving ||
+                        state.followup == FollowupState.Sending,
+                enabled = state.status.canRequestGrant && state.hasLoadedDirectory,
+            )
+        } else {
+            null
+        }
+    RemoteDeviceApprovalCard(
+        request = request,
+        model = model,
+        modifier = modifier,
+        reviewFocusRequester = reviewFocus?.requester,
+        onReviewBatch = reviewFocus?.let { focus -> { focus.open(RemoteBatch(request)) } },
     )
 }
 

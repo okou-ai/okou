@@ -46,6 +46,8 @@ internal sealed interface ConversationCardOverlay {
 
     class Permissions(val id: String, val request: ConnectorConversationRequest) : Review()
 
+    class RemoteBatch(val request: RemoteDeviceRequest) : Review()
+
     class Reset(
         val request: ConversationWorkspaceRequest.Reset,
         val account: ModelAccountSubscription,
@@ -347,6 +349,17 @@ private constructor(
                 }
                 closeOverlay(target)
             }
+            is ConversationCardOverlay.RemoteBatch -> {
+                val model = remoteDeviceActions ?: return
+                if (target.request.batch == null) {
+                    closeOverlay(target)
+                    return
+                }
+                model.observe(target.request).first { state ->
+                    !state.isValidRemoteBatchOverlay(target.request)
+                }
+                closeOverlay(target)
+            }
             is ConversationCardOverlay.Reset -> {
                 val model = codexResets ?: return
                 model.observe(target.request).first {
@@ -401,6 +414,8 @@ private constructor(
                 is ConversationCardOverlay.Banking ->
                     bankingActions?.openEditor(target.key, target.request) == true
                 is ConversationCardOverlay.Permissions -> connectors != null
+                is ConversationCardOverlay.RemoteBatch ->
+                    remoteDeviceActions != null && target.request.batch != null
                 is ConversationCardOverlay.Reset -> codexResets != null
                 is ConversationCardOverlay.RecoveryReset ->
                     if (target.target == null) true
@@ -433,8 +448,14 @@ private constructor(
     internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
         validatedOverlay.update { if (it === target) null else it }
         val closed = overlays.close(target, returnFocus = true)
-        if (closed && target is ConversationCardOverlay.Permissions) {
-            connectors?.policy?.clearChosenDuration(target.id)
+        if (closed) {
+            when (target) {
+                is ConversationCardOverlay.Permissions ->
+                    connectors?.policy?.clearChosenDuration(target.id)
+                is ConversationCardOverlay.RemoteBatch ->
+                    remoteDeviceActions?.clearChosenDuration(target.request)
+                else -> Unit
+            }
         }
         return closed
     }
@@ -490,6 +511,8 @@ private constructor(
             is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
             is ConversationCardOverlay.Permissions ->
                 connectors?.policy?.clearChosenDuration(target.id)
+            is ConversationCardOverlay.RemoteBatch ->
+                remoteDeviceActions?.clearChosenDuration(target.request)
             else -> Unit
         }
         validatedOverlay.update { null }
