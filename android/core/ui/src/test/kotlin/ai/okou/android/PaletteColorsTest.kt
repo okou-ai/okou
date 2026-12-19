@@ -95,6 +95,7 @@ class PaletteColorsTest {
             assertEquals(8, primaries.toSet().size)
         }
     }
+
     @Test
     fun categoricalPaletteAndDisabledFocusContainersMeetWcagContrastFloorsAcrossAllPalettes() {
         fun contrast(foreground: Color, background: Color): Float {

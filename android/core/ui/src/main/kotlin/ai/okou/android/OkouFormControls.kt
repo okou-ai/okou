@@ -487,7 +487,11 @@ fun OkouActionButton(
         else themeColors.onSurface
     val availability =
         modifier
-            .pendingFocusOutline(shape, focusOutlineColor, active = pending)
+            .actionButtonFocusOutline(
+                shape,
+                focusOutlineColor,
+                insetForTouchTarget = treatment == OkouActionTreatment.Primary,
+            )
             .then(
                 if (pending)
                     Modifier.semantics {
@@ -513,7 +517,7 @@ fun OkouActionButton(
                 Text(label, style = style, textAlign = TextAlign.Center)
             }
     }
-    WithButtonFocusOutlineOrSuppressedRipple(focusOutlineColor, suppressRipple = pending) {
+    WithActionButtonRipple(suppressRipple = pending) {
         when (treatment) {
             OkouActionTreatment.Text -> {
                 val colors =

@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -441,10 +440,15 @@ class OkouSharedPrimitivesTest {
         val primaryBefore = primaryHost.captureToImage().toPixelMap()
         val primaryButton = compose.onNodeWithTag("primary_action_btn")
         primaryButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val enabledPrimaryPixels = primaryHost.captureToImage().toPixelMap()
+        val enabledPrimaryImage = primaryHost.captureToImage()
+        val enabledPrimaryBitmap = enabledPrimaryImage.asAndroidBitmap()
         assertTrue(
             "Enabled Primary OkouActionButton should draw an onPrimary keyboard focus outline",
-            hasAddedColorPixels(primaryBefore, enabledPrimaryPixels, colors.onPrimary.toArgb()),
+            hasAddedColorPixels(
+                primaryBefore,
+                enabledPrimaryImage.toPixelMap(),
+                colors.onPrimary.toArgb(),
+            ),
         )
 
         primaryButton.performSemanticsAction(SemanticsActions.OnClick)
@@ -472,7 +476,7 @@ class OkouSharedPrimitivesTest {
         )
         primaryButton.performMouseInput {
             release()
-            moveTo(Offset(-4f, center.y))
+            exit()
         }
         primaryButton.performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
@@ -480,6 +484,10 @@ class OkouSharedPrimitivesTest {
             pending.value = false
         }
         primaryButton.assertIsEnabled().assertIsFocused()
+        assertTrue(
+            "Returning from pending to enabled should restore the onPrimary focus outline",
+            enabledPrimaryBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
+        )
     }
 
     @Test
