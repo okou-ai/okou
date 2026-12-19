@@ -40,8 +40,6 @@ tempfile = { workspace = true, features = ["getrandom"] }
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 cli-test-support = { workspace = true, features = ["test-support"] }
 nix = { workspace = true, features = ["resource"] }
-rusqlite = { workspace = true, features = ["bundled"] }
-zstd.workspace = true
 
 [lints]
 workspace = true

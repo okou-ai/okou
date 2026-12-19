@@ -323,7 +323,7 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
         "unexpected corrupt-block error: {bad_block_err:?}"
     );
 
-    // 2. Dirty journal (`INCOMPAT_RECOVER`)
+    // 2. Dirty journal (`INCOMPAT_RECOVER`) and filesystem error flag (`EXT4_ERROR_FS`)
     let dirty = work.path().join("dirty.ext4");
     fs::copy(&base_img, &dirty).unwrap();
     {
@@ -340,6 +340,28 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
     assert!(
         matches!(&dirty_err, SessionArchiveError::Invalid(msg) if msg.contains("INCOMPAT_RECOVER")),
         "unexpected dirty journal error: {dirty_err:?}"
+    );
+
+    let err_fs = work.path().join("error-fs.ext4");
+    fs::copy(&base_img, &err_fs).unwrap();
+    {
+        let mut f = File::options()
+            .read(true)
+            .write(true)
+            .open(&err_fs)
+            .unwrap();
+        let mut sb = [0u8; 1024];
+        f.read_exact_at(&mut sb, 1024).unwrap();
+        let state = u16::from_le_bytes(sb[0x3A..0x3C].try_into().unwrap()) | 0x0002;
+        sb[0x3A..0x3C].copy_from_slice(&state.to_le_bytes());
+        f.seek(SeekFrom::Start(1024)).unwrap();
+        f.write_all(&sb).unwrap();
+    }
+    let err_fs_err =
+        export_ext4_session_archive(&err_fs, &claude, &scratch, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(&err_fs_err, SessionArchiveError::Invalid(msg) if msg.contains("EXT4_ERROR_FS")),
+        "unexpected EXT4_ERROR_FS error: {err_fs_err:?}"
     );
 
     // 3. Symlink session file inside ext4
