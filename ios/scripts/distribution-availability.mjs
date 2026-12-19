@@ -134,7 +134,8 @@ async function publicVersion(
   );
   let published;
   for (const country of regions) {
-    const id = codes.get(country);
+    // Kosovo's Apple codes are outside ISO 3166-1.
+    const id = country === "XK" ? "XKS" : codes.get(country);
     const status =
       id &&
       territories.find((item) => item.relationships?.territory?.data?.id === id)
