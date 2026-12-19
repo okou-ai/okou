@@ -89,14 +89,16 @@ class CaptureScenario {
                     nav.await(text("Run now"))
                     shot("wide")
                 } catch (failure: Throwable) {
-                    runCatching { shot("failure") }
+                    runCatching { shot("failure") }.exceptionOrNull()?.let(failure::addSuppressed)
                     runCatching {
-                        val tree = ByteArrayOutputStream()
-                        device.dumpWindowHierarchy(tree)
-                        tree.toString().chunked(3000).forEach { line ->
-                            android.util.Log.i("ChatRules", line)
+                            val tree = ByteArrayOutputStream()
+                            device.dumpWindowHierarchy(tree)
+                            tree.toString().chunked(3000).forEach { line ->
+                                android.util.Log.i("ChatRules", line)
+                            }
                         }
-                    }
+                        .exceptionOrNull()
+                        ?.let(failure::addSuppressed)
                     throw failure
                 }
             }

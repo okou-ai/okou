@@ -595,7 +595,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         runCurrent()
         model.runChatAutomation("one", rule.id)
         assertEquals(setOf(rule.id), model.chatAutomations.value.pending)
-        receipt.complete(WorkflowRunResponse("one", null))
+        assertTrue(receipt.complete(WorkflowRunResponse("one", null)))
         runCurrent()
         assertEquals(listOf(rule.id), submitted)
         val result = model.chatAutomations.value
