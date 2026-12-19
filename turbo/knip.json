@@ -38,7 +38,7 @@
         "src/scripts/**/*.ts",
         "src/**/*.{test,spec}.ts"
       ],
-      "project": ["src/**/*.ts"],
+      "project": ["src/**/*.ts", "scripts/worker-*.mjs"],
       "ignoreDependencies": ["clerk", "cloudflare", "@sentry/cloudflare"],
       "ignoreBinaries": ["openssl"]
     },

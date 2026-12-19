@@ -93,6 +93,9 @@ importers:
       knip:
         specifier: ^6.35.1
         version: 6.35.1
+      magic-string:
+        specifier: 0.30.21
+        version: 0.30.21
       miniflare:
         specifier: 5.20261012.0-beta
         version: 5.20261012.0-beta(@types/node@24.13.4)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
