@@ -5241,6 +5241,8 @@
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",
     "authorizedCount": "{{value}}대 허용됨",
+    "batchDevices": "기기 {{count}}대",
+    "batchScope": "모든 채팅에 적용됩니다. 기존 권한의 만료일은 변경되지 않습니다.",
     "blockAccess": "접근 차단",
     "blocked": "차단됨",
     "cancel": "취소",

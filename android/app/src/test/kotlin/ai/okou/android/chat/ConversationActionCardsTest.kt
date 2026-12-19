@@ -68,6 +68,8 @@ class ConversationActionCardsTest {
                     deviceId: String,
                     target: RemoteDeviceAccessTarget,
                     threadId: String,
+                    duration: String,
+                    batch: ai.okou.android.chat.RemoteDeviceRequest?,
                 ) = error("Unexpected service grant")
             }
         val codexService = codexResetService { codexReads++ }

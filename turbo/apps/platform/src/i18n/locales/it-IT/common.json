@@ -5330,6 +5330,8 @@
     "approved": "Accesso al dispositivo concesso",
     "ask": "Chiedi ogni volta",
     "authorizedCount": "{{value}} con accesso",
+    "batchDevices": "Dispositivi: {{count}}",
+    "batchScope": "Vale per tutte le chat. Le autorizzazioni esistenti mantengono la scadenza.",
     "blockAccess": "Blocca accesso",
     "blocked": "Bloccato",
     "cancel": "Annulla",

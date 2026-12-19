@@ -849,6 +849,8 @@ class RemoteDeviceActionLayoutTest {
                 deviceId: String,
                 target: RemoteDeviceAccessTarget,
                 threadId: String,
+                duration: String,
+                batch: ai.okou.android.chat.RemoteDeviceRequest?,
             ) = approveService(deviceId, target, threadId)
         }
 

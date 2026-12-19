@@ -83,12 +83,6 @@ export function useAccessPolicyOptions(): readonly (readonly [
   const { t } = useTranslation();
   return [
     [
-      "allow-always",
-      t(($) => {
-        return $.connectors.permissions.allowDuration.always;
-      }),
-    ],
-    [
       "allow-1h",
       t(($) => {
         return $.connectors.permissions.allowDuration.oneHour;
@@ -104,6 +98,12 @@ export function useAccessPolicyOptions(): readonly (readonly [
       "allow-7d",
       t(($) => {
         return $.connectors.permissions.allowDuration.sevenDays;
+      }),
+    ],
+    [
+      "allow-always",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.always;
       }),
     ],
   ];

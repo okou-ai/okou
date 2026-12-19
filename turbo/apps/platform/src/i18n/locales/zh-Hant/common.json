@@ -5241,6 +5241,8 @@
     "approved": "已授權",
     "ask": "每次先詢問我",
     "authorizedCount": "{{value}} 台已授權",
+    "batchDevices": "{{count}} 部裝置",
+    "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",

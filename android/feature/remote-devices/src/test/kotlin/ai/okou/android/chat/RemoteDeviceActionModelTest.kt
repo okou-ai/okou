@@ -812,6 +812,8 @@ internal abstract class RemoteDeviceActionFixture {
             deviceId: String,
             target: RemoteDeviceAccessTarget,
             threadId: String,
+            duration: String,
+            batch: ai.okou.android.chat.RemoteDeviceRequest?,
         ) {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)

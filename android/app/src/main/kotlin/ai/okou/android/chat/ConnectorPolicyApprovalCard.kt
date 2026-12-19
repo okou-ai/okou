@@ -22,7 +22,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +46,7 @@ internal fun ConnectorPolicyApprovalCard(
         ConversationActionWithoutModel(modifier)
         return
     }
+    var memberDuration by remember(request) { mutableStateOf(PermissionDuration.Hour) }
     val entry = model.activeEntry(id, request)
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
         ConversationUnavailableActionCard(modifier)
@@ -85,6 +88,12 @@ internal fun ConnectorPolicyApprovalCard(
                     member.identity?.let { ConversationActionText(it) }
                     if (!member.enabled && !followup.isReceipt) {
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
+                        DurationRow(
+                            memberDuration,
+                            phase == Phase.Ready || phase == Phase.ApplyFailed,
+                        ) {
+                            memberDuration = it
+                        }
                     }
                     if (member.reconnectRequired) {
                         ConversationActionNote(
@@ -165,7 +174,7 @@ internal fun ConnectorPolicyApprovalCard(
                 model.retryFollowup(id)
             } else {
                 when (action) {
-                    is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
+                    is MemberApproval -> entry?.let { model.confirmPolicy(id, it, memberDuration) }
                     is Permissions ->
                         permissionsFocus?.open(ConversationCardOverlay.Permissions(id, request))
                 }
@@ -301,24 +310,11 @@ internal fun PermissionReviewSheet(
             .takeIf { it.isNotEmpty() }
             ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
-            ConnectorPolicyMenuRow(
-                enabled = !busy && !reading && !readFailed && entry.selectedDuration == null,
-                supportingContent = { Text(stringResource(duration.label())) },
-                items = { close ->
-                    PermissionDuration.entries.map { option ->
-                        WorkspaceMenuItem(
-                            stringResource(option.label()),
-                            selected = option == duration,
-                            key = option,
-                        ) {
-                            close()
-                            onSelectDuration(option)
-                        }
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.chat_connector_access_duration))
-            }
+            DurationRow(
+                duration,
+                !busy && !reading && !readFailed && entry.selectedDuration == null,
+                onSelectDuration,
+            )
         }
     }
 }
@@ -345,3 +341,29 @@ private fun permissionName(name: String): String =
     if (name == "__unknown__") {
         stringResource(ConnectorsR.string.connector_permissions_other_endpoints)
     } else name
+
+@Composable
+private fun DurationRow(
+    duration: PermissionDuration,
+    enabled: Boolean,
+    onSelectDuration: (PermissionDuration) -> Unit,
+) {
+    ConnectorPolicyMenuRow(
+        enabled = enabled,
+        supportingContent = { Text(stringResource(duration.label())) },
+        items = { close ->
+            PermissionDuration.entries.map { option ->
+                WorkspaceMenuItem(
+                    stringResource(option.label()),
+                    selected = option == duration,
+                    key = option,
+                ) {
+                    close()
+                    onSelectDuration(option)
+                }
+            }
+        },
+    ) {
+        Text(stringResource(R.string.chat_connector_access_duration))
+    }
+}

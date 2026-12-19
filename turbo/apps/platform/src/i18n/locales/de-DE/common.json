@@ -5271,6 +5271,8 @@
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",
     "authorizedCount": "{{value}} freigegeben",
+    "batchDevices": "Geräte: {{count}}",
+    "batchScope": "Gilt für alle Chats. Bestehende Berechtigungen behalten ihr Ablaufdatum.",
     "blockAccess": "Zugriff blockieren",
     "blocked": "Blockiert",
     "cancel": "Abbrechen",

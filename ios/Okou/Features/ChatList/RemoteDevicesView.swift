@@ -130,6 +130,8 @@ private struct RemoteDevicePolicyMenu: View {
     case .oneHour: "Allow for 1 hour"
     case .twentyFourHours: "Allow for 24 hours"
     case .sevenDays: "Allow for 7 days"
+    case .fourteenDays: "Allow for 14 days"
+    case .thirtyDays: "Allow for 30 days"
     case .denied: "Deny"
     }
   }

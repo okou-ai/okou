@@ -5330,6 +5330,8 @@
     "approved": "Accès à l’appareil accordé",
     "ask": "Toujours demander",
     "authorizedCount": "{{value}} avec accès",
+    "batchDevices": "Appareils : {{count}}",
+    "batchScope": "Valable dans toutes vos discussions. Les autorisations existantes restent inchangées.",
     "blockAccess": "Bloquer l’accès",
     "blocked": "Accès bloqué",
     "cancel": "Annuler",

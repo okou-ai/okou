@@ -1,3 +1,7 @@
+import {
+  requestRemoteBatch$,
+  approveRemoteBatch$,
+} from "../services/remote-batch-approval";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { isTunnelV3Enabled } from "../services/iroh-transport";
 import {
@@ -411,6 +415,68 @@ const applyServiceChange$ = command(
   },
 );
 
+const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const owner = get(organizationAuthContext$);
+  const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
+  signal.throwIfAborted();
+  if (!body.ok) return body.response;
+  if (
+    owner.tokenType !== "agent" ||
+    !owner.capabilities?.includes("computer-use:write")
+  )
+    return missing;
+  const saved = await set(
+    requestRemoteBatch$,
+    owner,
+    owner.runId,
+    body.data,
+    signal,
+  );
+  signal.throwIfAborted();
+  return saved
+    ? { status: 204 as const, body: undefined }
+    : badRequestMessage("Invalid remote approval request");
+});
+
+const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const owner = get(organizationAuthContext$);
+  const body = await get(bodyResultOf(remoteDevicesContract.approveBatch));
+  signal.throwIfAborted();
+  if (!body.ok) return body.response;
+  const denied = await set(checkReverification$, "serviceAccess");
+  signal.throwIfAborted();
+  if (denied) return denied;
+  const { durations } = await get(computerAccessPolicy$);
+  signal.throwIfAborted();
+  if (!durations.includes(body.data.expiresIn))
+    return conflict("Review the current computer access duration limit.");
+  const devices = await set(approveRemoteBatch$, owner, body.data, signal);
+  signal.throwIfAborted();
+  if (!devices)
+    return conflict("Refresh the remote device permissions before approving.");
+  for (const device of devices) {
+    await set(
+      notifyDesktopHostsAccessChanged$,
+      {
+        owner: { orgId: owner.orgId, userId: device.ownerId },
+        deviceId: device.id,
+        revoked: false,
+        services: device.items.flatMap((item) => {
+          return item.operations;
+        }),
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+  }
+  signal.throwIfAborted();
+  await publishRemoteDevicesChangedSafely(owner);
+  signal.throwIfAborted();
+  await publishChatThreadDetailChangedSafely(owner.userId, body.data.threadId);
+  signal.throwIfAborted();
+  return { status: 204 as const, body: undefined };
+});
+
 const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(
@@ -428,8 +494,11 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       return denied;
     }
   }
-  if (body.data.action === "allow") {
-    const { expiresIn } = body.data;
+  if (
+    body.data.action === "allow" ||
+    (body.data.action === "approve" && body.data.expiresIn)
+  ) {
+    const { expiresIn = "1h" } = body.data;
     const { durations, hours } = await get(computerAccessPolicy$);
     signal.throwIfAborted();
     if (expiresIn === "2h" ? hours === 1 : !durations.includes(expiresIn)) {
@@ -690,6 +759,14 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.setSharing,
     handler: authRoute(ownerAuth, setSharing$),
+  },
+  {
+    route: remoteDevicesContract.requestBatch,
+    handler: authRoute(runAuth, requestBatch$),
+  },
+  {
+    route: remoteDevicesContract.approveBatch,
+    handler: authRoute(ownerAuth, approveBatch$),
   },
   {
     route: remoteDevicesContract.setServiceAccess,

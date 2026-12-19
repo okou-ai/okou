@@ -1,4 +1,5 @@
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import {
   Select,
   SelectContent,
@@ -7,61 +8,73 @@ import {
   SelectValue,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import {
-  parseUserPermissionGrantExpiresIn,
-  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
-} from "../../signals/permission-allow/permission-grant-expiration.ts";
+import { USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS } from "../../signals/permission-allow/permission-grant-expiration.ts";
+import { computerDurationLabel } from "../computer-access-duration.ts";
 
-export function PermissionGrantDurationSelect({
+type Props<T extends ComputerAccessDuration> = {
+  value: T;
+  onValueChange: (value: T) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+};
+
+export function PermissionGrantDurationSelect(
+  props: Props<UserPermissionGrantExpiresIn>,
+) {
+  return (
+    <GrantDurationSelect
+      {...props}
+      options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
+    />
+  );
+}
+
+export function GrantDurationSelect<T extends ComputerAccessDuration>({
+  options,
   value,
   onValueChange,
   disabled,
   ariaLabel,
-}: {
-  value: UserPermissionGrantExpiresIn;
-  onValueChange: (value: UserPermissionGrantExpiresIn) => void;
-  disabled?: boolean;
-  ariaLabel: string;
-}) {
+}: Props<T> & { options: readonly T[] }) {
   const { t } = useTranslation();
-  const items = USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS.map((value) => {
-    const label =
-      value === "1h"
-        ? t(($) => {
-            return $.authorization.permission.durationOptions.oneHour;
-          })
-        : value === "24h"
+  const items = options.map((option) => {
+    return {
+      value: option,
+      label:
+        option === "always"
           ? t(($) => {
-              return $.authorization.permission.durationOptions.twentyFourHours;
+              return $.authorization.permission.durationOptions.always;
             })
-          : value === "7d"
-            ? t(($) => {
-                return $.authorization.permission.durationOptions.sevenDays;
-              })
-            : t(($) => {
-                return $.authorization.permission.durationOptions.always;
-              });
-    return { value, label };
+          : computerDurationLabel(option),
+    };
   });
+  if (items.length === 1 && items[0]?.value === value)
+    return <span aria-label={ariaLabel}>{items[0].label}</span>;
   return (
     <Select
       items={items}
-      value={value}
-      onValueChange={(nextValue, details) => {
-        const parsed = parseUserPermissionGrantExpiresIn(nextValue);
-        if (!parsed) {
+      value={options.includes(value) ? value : null}
+      disabled={disabled}
+      onValueChange={(next, details) => {
+        const selected = options.find((option) => {
+          return option === next;
+        });
+        if (!selected) {
           details.cancel();
           return;
         }
-        onValueChange(parsed);
+        onValueChange(selected);
       }}
-      disabled={disabled}
     >
       <SelectTrigger
         aria-label={ariaLabel}
         className="h-8 w-[116px] rounded-lg text-xs"
       >
-        <SelectValue />
+        <SelectValue
+          placeholder={t(($) => {
+            return $.authorization.permission.duration;
+          })}
+        />
       </SelectTrigger>
       <SelectContent>
         {items.map((item) => {

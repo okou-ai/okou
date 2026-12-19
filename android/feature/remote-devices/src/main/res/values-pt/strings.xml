@@ -12,4 +12,14 @@
     <string name="chat_remote_service_forward">Encaminhar qualquer porta TCP acessível</string>
     <string name="chat_remote_service_desktop">Área de trabalho remota</string>
     <string name="chat_remote_service_resources">Recursos</string>
+    <string name="chat_remote_review">Revisar</string>
+    <string name="chat_remote_allow">Permitir</string>
+    <string name="chat_remote_hour">1 hora</string>
+    <string name="chat_remote_day">24 horas</string>
+    <string name="chat_remote_week">7 dias</string>
+    <string name="chat_remote_always">Sempre</string>
+    <string name="chat_remote_duration">Duração do acesso</string>
+    <string name="chat_remote_fortnight">14 dias</string>
+    <string name="chat_remote_month">30 dias</string>
+    <string name="chat_remote_batch">%1$d dispositivos · %2$d permissões</string>
 </resources>

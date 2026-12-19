@@ -1,3 +1,4 @@
+import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { reverify$ } from "../reverification.ts";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import {
@@ -62,6 +63,7 @@ export type ConnectorAccountActionStatus =
     };
 
 export interface ConnectorAccountActionSignals {
+  readonly duration$: ReturnType<typeof state<UserPermissionGrantExpiresIn>>;
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
   readonly followup$: Computed<CardReceipt | null>;
@@ -186,6 +188,7 @@ export function createConnectorAccountActionSignals(
           };
         });
   const receipt = createCardReceipt(threadId, requestId, receipts$);
+  const duration$ = state<UserPermissionGrantExpiresIn>("1h");
   const localContinued$ = state(false);
   const followup$ = computed((get) => {
     return get(receipt.status$) ?? (get(localContinued$) ? "sent" : null);
@@ -220,13 +223,14 @@ export function createConnectorAccountActionSignals(
         if (!grantConfirmed) {
           return;
         }
+        const expiresIn = get(duration$);
         if (!(await set(reverify$, signal))) {
           return;
         }
         await accept(
           get(apiClient$)(chatConnectorAccessContract).approveAccount({
             params: { connectionId },
-            body: { target },
+            body: { target, ...(expiresIn === "1h" ? {} : { expiresIn }) },
             fetchOptions: { signal },
           }),
           [200],
@@ -252,6 +256,7 @@ export function createConnectorAccountActionSignals(
     },
   );
   return {
+    duration$,
     status$,
     connector$,
     confirm$,

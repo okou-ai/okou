@@ -1,3 +1,4 @@
+import { userPermissionGrantExpiresInSchema } from "../validators/user-permission-grants";
 import {
   array,
   boolean,
@@ -142,10 +143,12 @@ export const chatConnectorAccessContract = c.router({
     path: "/api/connector-account-access/:connectionId/approve",
     headers: authHeadersSchema,
     pathParams: object({ connectionId: uuid() }),
-    body: targetBody,
+    body: targetBody.extend({
+      expiresIn: userPermissionGrantExpiresInSchema.optional(),
+    }),
     responses: { 200: connectorAccountPolicySchema, ...errors },
     summary:
-      "Grant at least one hour of member-wide access to a saved connector account",
+      "Grant the selected duration of member-wide access to a saved connector account",
   },
   accountPolicies: {
     method: "GET",

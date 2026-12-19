@@ -5330,6 +5330,8 @@
     "approved": "Acesso ao dispositivo concedido",
     "ask": "Perguntar sempre",
     "authorizedCount": "{{value}} com acesso",
+    "batchDevices": "Dispositivos: {{count}}",
+    "batchScope": "Vale para todas as conversas. As permissões existentes mantêm a validade.",
     "blockAccess": "Bloquear acesso",
     "blocked": "Bloqueado",
     "cancel": "Cancelar",

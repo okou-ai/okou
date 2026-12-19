@@ -98,7 +98,9 @@ function servicePolicyChange(
   const approval = change.action === "approve";
   const action = approval ? "allow" : change.action;
   const duration = approval
-    ? 1
+    ? "expiresIn" in change && change.expiresIn
+      ? computerAccessHours[change.expiresIn]
+      : 1
     : change.action === "allow"
       ? computerAccessHours[change.expiresIn]
       : null;
@@ -173,8 +175,11 @@ function servicePolicyChange(
     targets,
     mayApprove,
     legacyNode,
-    // A group confirmation gives an hour without shortening longer grants.
-    replaceThrough: legacyNode || control ? expiry : timestamp,
+    // Existing clients grant one hour. Never shorten a longer grant.
+    replaceThrough:
+      legacyNode || (control && approval && !("expiresIn" in change))
+        ? expiry
+        : timestamp,
     memberMayApprove:
       control && approval
         ? sql`NOT EXISTS (

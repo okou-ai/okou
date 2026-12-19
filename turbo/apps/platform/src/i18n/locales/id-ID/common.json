@@ -5241,6 +5241,8 @@
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
     "authorizedCount": "{{value}} diizinkan",
+    "batchDevices": "Perangkat: {{count}}",
+    "batchScope": "Berlaku untuk semua obrolan. Masa berlaku izin yang ada tidak berubah.",
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",

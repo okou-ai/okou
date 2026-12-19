@@ -5241,6 +5241,8 @@
     "approved": "已授权",
     "ask": "每次先问我",
     "authorizedCount": "{{value}} 台已授权",
+    "batchDevices": "{{count}} 台设备",
+    "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",
     "cancel": "取消",

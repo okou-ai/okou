@@ -5241,6 +5241,8 @@
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",
     "authorizedCount": "{{value}} 台を許可済み",
+    "batchDevices": "デバイス {{count}} 台",
+    "batchScope": "すべてのチャットに適用されます。既存の権限の有効期限は変わりません。",
     "blockAccess": "アクセスをブロック",
     "blocked": "ブロック中",
     "cancel": "キャンセル",

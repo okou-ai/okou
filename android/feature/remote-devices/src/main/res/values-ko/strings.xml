@@ -12,4 +12,14 @@
     <string name="chat_remote_service_forward">연결 가능한 모든 TCP 포트 전달</string>
     <string name="chat_remote_service_desktop">원격 데스크톱</string>
     <string name="chat_remote_service_resources">리소스</string>
+    <string name="chat_remote_review">검토</string>
+    <string name="chat_remote_allow">허용</string>
+    <string name="chat_remote_hour">1시간</string>
+    <string name="chat_remote_day">24시간</string>
+    <string name="chat_remote_week">7일</string>
+    <string name="chat_remote_always">항상</string>
+    <string name="chat_remote_duration">액세스 기간</string>
+    <string name="chat_remote_fortnight">14 일</string>
+    <string name="chat_remote_month">30 일</string>
+    <string name="chat_remote_batch">기기 %1$d대 · 권한 %2$d개</string>
 </resources>

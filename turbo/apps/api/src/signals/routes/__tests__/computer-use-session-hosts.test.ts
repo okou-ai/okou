@@ -1437,6 +1437,130 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
+  it(
+    "approves one remote batch atomically across devices without replaying or overriding policy",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owner, oauthHeaders } = standaloneOwner();
+      const chat = await publicChatActor(context, {
+        actor: owner,
+        skipPersonalModel: true,
+      });
+      const first = await registerShareableNode(oauthHeaders);
+      const second = await registerShareableNode(oauthHeaders);
+      await chat.requestSendEvent(
+        owner,
+        {
+          prompt: "Check both nodes",
+          model: null,
+          clientEventId: randomUUID(),
+        },
+        [201],
+      );
+      const execution = await createRunsApi(context).nextReceivedExecution(
+        chat.runnerGroup,
+      );
+      chat.rememberExecution(execution.runId, execution.sandboxToken);
+      const headers = {
+        authorization: "Bearer " + okouTokenFromExecution(execution),
+      };
+      signInDesktop(owner);
+      const client = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      const {
+        body: { chatThreadId },
+      } = await accept(client.listForRun({ headers, query: {} }), [200]);
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [
+          {
+            clientId: owner.userId,
+            timestamp: nowDate().getTime(),
+            data: { ablyLatencyMs: 37 },
+          },
+        ],
+      });
+      const request = {
+        actionId: randomUUID(),
+        threadId: chatThreadId,
+        callbackPrompt: "Check both",
+        items: JSON.stringify([
+          {
+            deviceId: first,
+            service: "control",
+            operations: ["exec", "fs", "desktop", "resources"],
+            reason: "Check build",
+          },
+          ...[first, second].map((deviceId) => {
+            return {
+              deviceId,
+              service: "network",
+              operations: ["forward"],
+              reason: "Transfer",
+            };
+          }),
+        ]),
+      };
+      await accept(client.requestBatch({ headers, body: request }), [204]);
+      const approve = () => {
+        return client.approveBatch({
+          headers: sessionHeaders,
+          body: { ...request, expiresIn: "24h" },
+        });
+      };
+      const change = (action: "ask" | "deny") => {
+        return client.setServiceAccess({
+          headers: sessionHeaders,
+          params: { deviceId: second },
+          body: { service: "forward", action },
+        });
+      };
+      const read = async () => {
+        return (await accept(client.list({ headers: sessionHeaders }), [200]))
+          .body.devices;
+      };
+      await accept(change("deny"), [204]);
+      await accept(approve(), [409]);
+      expect(
+        (await read()).find((d) => {
+          return d.id === first;
+        })?.accessAllowed,
+      ).toBe(false);
+      await accept(change("ask"), [204]);
+      await accept(
+        client.approveBatch({
+          headers: sessionHeaders,
+          body: { ...request, callbackPrompt: "Changed", expiresIn: "always" },
+        }),
+        [409],
+      );
+      await accept(approve(), [204]);
+      const devices = await read();
+      const deadline = devices.find((d) => {
+        return d.id === first;
+      })?.resourcePolicy?.expiresAt;
+      expect(Date.parse(deadline ?? "") - nowDate().getTime()).toBeGreaterThan(
+        23 * 3600000,
+      );
+      expect(
+        devices.find((d) => {
+          return d.id === second;
+        })?.services,
+      ).toEqual([
+        { service: "exec", action: "ask", expiresAt: null },
+        { service: "fs", action: "ask", expiresAt: null },
+        { service: "forward", action: "allow", expiresAt: deadline },
+        { service: "desktop", action: "ask", expiresAt: null },
+      ]);
+      await accept(change("ask"), [204]);
+      await accept(approve(), [409]);
+      expect(
+        (await read()).find((d) => {
+          return d.id === second;
+        })?.accessAllowed,
+      ).toBe(false);
+    },
+  );
   it("approves Control without modifying Network, shortening a grant or bypassing a denial", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);

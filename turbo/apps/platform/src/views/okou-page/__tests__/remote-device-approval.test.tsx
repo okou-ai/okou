@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import cardStyles from "./remote-device-approval-fixture.css?inline";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -2581,4 +2582,170 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
   await waitFor(() => {
     expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
   });
+});
+
+function installRemoteBatch() {
+  const url = new URL("/remote/permissions/batch", "https://app.okou.ai");
+  const request = {
+    threadId: context.resourceId,
+    actionId: runId,
+    callbackPrompt: "Resume the build",
+    items: JSON.stringify([
+      {
+        deviceId,
+        service: "control",
+        reason: "Run the build",
+        operations: ["exec"],
+      },
+      {
+        deviceId,
+        service: "network",
+        reason: "Check the preview",
+        operations: ["forward"],
+      },
+    ]),
+  };
+  url.search = new URLSearchParams(request).toString();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+          accessDurations: ["1h", "24h"],
+        },
+      ],
+    });
+  });
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "unavailable",
+      input: null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  return { url, request };
+}
+
+test("one remote card reviews both services and submits a single selected duration", async () => {
+  const { url, request } = installRemoteBatch();
+  const submissions: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.approveBatch, ({ body, respond }) => {
+    submissions.push(body);
+    return respond(409, {
+      error: { code: "CONFLICT", message: "Scope changed" },
+    });
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "remote-batch",
+        role: "assistant",
+        content: url.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  click(await findFastControl("button", "Review permissions"));
+  const review = await screen.findByRole("dialog");
+  expect(within(review).getByText("Run the build")).toBeVisible();
+  expect(within(review).getByText("Check the preview")).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(
+    within(review).getByRole("combobox", { name: "Permission duration" }),
+  );
+  await user.click(await screen.findByRole("option", { name: "24 hours" }));
+  click(await findFastControl("button", "Allow all 2 permissions", review));
+  await waitFor(() => {
+    expect(submissions).toEqual([{ ...request, expiresIn: "24h" }]);
+  });
+  expect(await within(review).findByRole("alert")).toBeVisible();
+});
+
+test("the standalone remote review groups services under one computer", async () => {
+  const { url } = installRemoteBatch();
+  await setupPage({ context, path: url.pathname + url.search });
+  expect(await screen.findByText("Build Mac")).toBeVisible();
+  expect(screen.getByText("Check the preview")).toBeVisible();
+  expect(
+    await findFastControl("button", "Allow all 2 permissions"),
+  ).toBeEnabled();
+});
+
+test("an existing remote follow-up receipt prevents grants from a stale standalone page", async () => {
+  const { url } = installRemoteBatch();
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "revoked",
+      input: {
+        eventId: params.eventId,
+        seqId: 3,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  await setupPage({ context, path: url.pathname + url.search });
+  click(await findFastControl("button", "Allow all 2 permissions"));
+  expect(await screen.findByText("Follow-up revoked")).toBeVisible();
+  expect(screen.queryByText("Allow all 2 permissions")).toBeNull();
+});
+
+test("a confirmed batch resumes the original chat once using its approval id", async () => {
+  const { url, request } = installRemoteBatch();
+  const approvals: unknown[] = [];
+  const sends: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.approveBatch, ({ body, respond }) => {
+    approvals.push(body);
+    return respond(204, undefined);
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    onSendRequest(body) {
+      sends.push(body);
+    },
+    chatEvents: [
+      {
+        id: "batch-allow",
+        role: "assistant",
+        content: url.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  click(await findFastControl("button", "Review permissions"));
+  const dialog = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Allow all 2 permissions", dialog));
+  await waitFor(() => {
+    expect(sends).toMatchObject([
+      {
+        threadId: request.threadId,
+        prompt: request.callbackPrompt,
+        clientEventId: request.actionId,
+      },
+    ]);
+  });
+  expect(approvals).toEqual([{ ...request, expiresIn: "1h" }]);
 });

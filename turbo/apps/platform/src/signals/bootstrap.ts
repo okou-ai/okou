@@ -360,6 +360,10 @@ const ROUTE_CONFIG = [
     setup: setupAuthPageWrapper(setupPermissionAllowPage$),
   },
   {
+    path: ROUTES.remoteBatch,
+    setup: setupAuthPageWrapper(setupPermissionBatchPage$),
+  },
+  {
     path: ROUTES.connectorPermissionsBatch,
     setup: setupAuthPageWrapper(setupPermissionBatchPage$),
   },

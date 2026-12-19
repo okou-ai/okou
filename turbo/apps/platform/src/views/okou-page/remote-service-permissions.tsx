@@ -1,4 +1,4 @@
-import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
+import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { computerDurationLabel } from "../computer-access-duration.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
@@ -135,12 +135,7 @@ export function ServiceChoices({
       );
     }
   }
-  const durations = computerAccessDurationSchema.options.filter((option) => {
-    return (
-      device.accessDurations?.includes(option) ??
-      (option !== "14d" && option !== "30d")
-    );
-  });
+  const durations = accessDurations(device.accessDurations);
   const choices = ["ask", ...durations, "deny"] as const;
   return (
     <>

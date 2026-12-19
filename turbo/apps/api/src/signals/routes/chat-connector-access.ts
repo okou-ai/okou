@@ -58,6 +58,7 @@ const approveAccountHandler$ = command(
       grantMemberConnectorAccount$,
       { ...owner, target: body.data.target },
       get(pathParamsOf(route)).connectionId,
+      body.data.expiresIn ?? "1h",
       signal,
     );
     signal.throwIfAborted();

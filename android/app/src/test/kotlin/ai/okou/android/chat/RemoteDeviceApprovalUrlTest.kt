@@ -15,6 +15,39 @@ class RemoteDeviceApprovalUrlTest {
     private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
     @Test
+    fun batchBindsBothServicesToThisThreadAndRejectsDuplicateOrWidenedScopes() {
+        val control =
+            """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
+        val network =
+            """{"deviceId":"$deviceId","service":"network","reason":"Preview","operations":["forward"]}"""
+        fun url(items: String, thread: String = threadId) =
+            "https://app.okou.ai/remote/permissions/batch"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("threadId", thread)
+                .addQueryParameter("actionId", actionId)
+                .addQueryParameter("callbackPrompt", "Resume")
+                .addQueryParameter("items", items)
+                .build()
+                .toString()
+        val link = url("[$control,$network]")
+        val card =
+            classifyConversationActionUrl(link, context) as ConversationActionBlock.RemoteDevice
+        assertEquals(listOf("Build", "Preview"), card.request.batch?.items?.map { it.reason })
+        for (invalid in
+            listOf(
+                url("[$control,$control]"),
+                url("[$network]", otherThreadId),
+                url("[$network]".replace("forward", "exec")),
+            )) {
+            assertEquals(
+                ConversationActionBlock.Unavailable(invalid),
+                classifyConversationActionUrl(invalid, context),
+            )
+        }
+    }
+
+    @Test
     fun connectionApprovalSupportsScopedAndLegacyServicesAndNormalizesIds() {
         val cases =
             listOf(

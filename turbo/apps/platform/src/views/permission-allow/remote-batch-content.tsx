@@ -1,0 +1,273 @@
+import { useCardReceiptLabel } from "../okou-page/use-card-receipt.ts";
+import { numericDateTimeFormat$ } from "../../signals/locale-formatters.ts";
+import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { useTranslation } from "react-i18next";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogClose,
+} from "@okouai/ui";
+import { Laptop } from "lucide-react";
+import { type RemoteBatchSignals } from "../../signals/chat-page/remote-batch.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
+import { ChatCard } from "../okou-page/components/chat-card.tsx";
+import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
+
+export function RemoteBatchContent({
+  signals,
+  href,
+}: {
+  signals: RemoteBatchSignals;
+  href?: string;
+}) {
+  const { t } = useTranslation();
+  const dateTime = useGet(numericDateTimeFormat$);
+  const preview = useGet(signals.preview$);
+  function deadline(time: number) {
+    return t(
+      ($) => {
+        return $.auditHistory.detail.expiresAt;
+      },
+      { date: dateTime.format(time) },
+    );
+  }
+  const status = useLoadable(signals.status$);
+  const value = useGet(signals.duration$);
+  const choose = useSet(signals.duration$);
+  const continued = useGet(signals.continued$);
+  const receipt = useCardReceiptLabel(useGet(signals.receipt.status$));
+  const saved = useGet(signals.saved$);
+  const signal = useGet(pageSignal$);
+  const [submission, confirm] = useLoadableSet(signals.confirm$);
+  const busy = submission.state === "loading";
+  const data = status.state === "hasData" ? status.data : null;
+  const ids = [
+    ...new Set(
+      signals.batch.rows.map((row) => {
+        return row.deviceId;
+      }),
+    ),
+  ];
+  const title = t(($) => {
+    return $.remoteDevices.approval;
+  });
+  const summary =
+    receipt ??
+    (status.state === "loading"
+      ? t(($) => {
+          return $.authorization.permissionBatch.loading;
+        })
+      : !data?.valid
+        ? t(($) => {
+            return $.remoteDevices.unavailable;
+          })
+        : continued
+          ? t(($) => {
+              return $.authorization.permissionBatch.continuedShort;
+            })
+          : data.pending
+            ? t(
+                ($) => {
+                  return $.authorization.permissionBatch.pending;
+                },
+                {
+                  count: data.pending,
+                },
+              )
+            : t(($) => {
+                return $.authorization.permissionBatch.allowed;
+              }));
+  const ready =
+    !receipt && !continued && data?.valid && data.pending > 0 && !saved;
+  const resume =
+    !receipt && saved && data?.valid && !data.pending && !continued;
+  const eligible = data?.durations.includes(value);
+  const details = (
+    <div className="flex min-w-0 w-full flex-col gap-4 text-sm">
+      {data &&
+        ids.map((id) => {
+          const entries = data.rows.filter((row) => {
+            return row.item.deviceId === id;
+          });
+          const device = entries[0]?.device;
+          return (
+            <section key={id} className="rounded-xl border border-border">
+              <h3 className="flex items-center gap-2 rounded-t-xl bg-muted/30 px-4 py-3 font-medium">
+                <Laptop size={18} />
+                <span className="truncate">
+                  {device?.displayName ??
+                    t(($) => {
+                      return $.remoteDevices.unavailable;
+                    })}
+                </span>
+              </h3>
+              {entries.map(({ item, valid, allowed, expiresAt }) => {
+                return (
+                  <div
+                    key={item.service}
+                    className="border-t border-border px-4 py-3"
+                  >
+                    <div className="font-medium">
+                      {item.operations.map(serviceLabel).join(" · ")}
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+                      {item.reason}
+                    </p>
+                    {!valid ? (
+                      <p role="alert" className="text-destructive">
+                        {t(($) => {
+                          return $.remoteDevices.unavailable;
+                        })}
+                      </p>
+                    ) : allowed ? (
+                      <p>
+                        {t(($) => {
+                          return $.authorization.permissionBatch.allowed;
+                        })}
+                        {expiresAt && " · " + deadline(expiresAt)}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
+      {ready && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span>
+              {t(($) => {
+                return $.authorization.permission.duration;
+              })}
+            </span>
+            <GrantDurationSelect
+              value={value}
+              options={data.durations}
+              onValueChange={choose}
+              disabled={busy}
+              ariaLabel={t(($) => {
+                return $.authorization.permission.durationLabel;
+              })}
+            />
+          </div>
+          <p aria-live="polite" className="text-xs text-muted-foreground">
+            {eligible && preview !== null && deadline(preview) + " · "}
+            {t(($) => {
+              return $.remoteDevices.batchScope;
+            })}
+          </p>
+          {!eligible && (
+            <p role="alert">
+              {t(($) => {
+                return $.authorization.permission.errors.updateFailed;
+              })}
+            </p>
+          )}
+        </>
+      )}
+      {!receipt && submission.state === "hasError" && (
+        <p role="alert" className="text-destructive">
+          {saved
+            ? t(($) => {
+                return $.remoteDevices.continuationFailed;
+              })
+            : t(($) => {
+                return $.remoteDevices.saveFailed;
+              })}
+        </p>
+      )}
+      {!ready && !resume && <p role="status">{summary}</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {href && (
+          <>
+            <a
+              className="mr-auto underline"
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t(($) => {
+                return $.authorization.permissionBatch.details;
+              })}
+            </a>
+            <DialogClose render={<Button variant="quiet" disabled={busy} />}>
+              {t(($) => {
+                return $.settings.shared.close;
+              })}
+            </DialogClose>
+          </>
+        )}
+        {(ready || resume) && (
+          <Button
+            disabled={busy || (!resume && !eligible)}
+            pending={busy}
+            onClick={() => {
+              detach(confirm(signal), Reason.DomCallback);
+            }}
+          >
+            {resume
+              ? t(($) => {
+                  return $.remoteDevices.continueTask;
+                })
+              : t(
+                  ($) => {
+                    return $.authorization.permissionBatch.allowAll;
+                  },
+                  {
+                    count: data.pending,
+                  },
+                )}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  if (!href)
+    return (
+      <>
+        <h1 className="text-lg font-medium">{title}</h1>
+        {details}
+      </>
+    );
+  return (
+    <ChatCard className="flex h-[184px] flex-col justify-center gap-3 px-4 py-3 @[640px]:h-[112px] @[640px]:flex-row @[640px]:items-center">
+      <div className="min-w-0 @[640px]:flex-1">
+        <div className="font-medium">{title}</div>
+        <div className="truncate text-sm text-muted-foreground">
+          {t(
+            ($) => {
+              return $.remoteDevices.batchDevices;
+            },
+            { count: ids.length },
+          )}{" "}
+          · {summary}
+        </div>
+      </div>
+      <Dialog>
+        <DialogTrigger render={<Button size="sm" variant="neutral" />}>
+          {ready
+            ? t(($) => {
+                return $.authorization.permissionBatch.review;
+              })
+            : t(($) => {
+                return $.authorization.permissionBatch.details;
+              })}
+        </DialogTrigger>
+        <DialogContent maxWidth={640}>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+          </DialogHeader>
+          {details}
+        </DialogContent>
+      </Dialog>
+    </ChatCard>
+  );
+}

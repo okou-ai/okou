@@ -21,3 +21,10 @@ export const computerAccessHours = {
   "30d": 720,
   always: null,
 } as const;
+
+// Longer options require an explicit directory policy.
+export function accessDurations(values?: readonly string[]) {
+  return computerAccessDurationSchema.options.filter((d) => {
+    return values ? values.includes(d) : d !== "14d" && d !== "30d";
+  });
+}

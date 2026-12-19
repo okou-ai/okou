@@ -1022,8 +1022,17 @@ object ApproveConnectorAccountRequestTargetSerializer :
 }
 
 @Serializable
+enum class ApproveConnectorAccountRequestExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
 data class ApproveConnectorAccountRequest(
     val `target`: ApproveConnectorAccountRequestTarget,
+    val `expiresIn`: ApproveConnectorAccountRequestExpiresIn? = null,
 )
 
 @Serializable(with = ConnectorPermissionGrantsTargetSerializer::class)

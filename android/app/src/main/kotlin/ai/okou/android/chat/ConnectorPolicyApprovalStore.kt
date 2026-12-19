@@ -407,7 +407,7 @@ internal class ConnectorPolicyApprovalStore(
             try {
                 when (action) {
                     is MemberApproval -> {
-                        actions.approve(action.target())
+                        actions.approve(action.target(), duration ?: PermissionDuration.Hour)
                         book.put(
                             id,
                             applying.copy(

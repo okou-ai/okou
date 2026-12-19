@@ -1,3 +1,4 @@
+import { nowDate } from "../../../lib/time";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -179,6 +180,38 @@ describe("Chat connector account configuration", () => {
         accounts: [expect.objectContaining({ connectionId, enabled: false })],
       }),
     ]);
+  });
+
+  it("uses the selected account duration and preserves a longer existing approval", async () => {
+    signIn(member());
+    const connectionId = await addOpenAiAccount("Work");
+    const api = accessApi();
+    const params = { connectionId };
+    await accept(
+      api.updateAccountPolicy({
+        headers,
+        params,
+        body: { target: OPENAI, policy: "deny" },
+      }),
+      [200],
+    );
+    const grant = await accept(
+      api.approveAccount({
+        headers,
+        params,
+        body: { target: OPENAI, expiresIn: "24h" },
+      }),
+      [200],
+    );
+    expect(grant.body.enabled).toBe(true);
+    expect(
+      Date.parse(grant.body.expiresAt ?? "") - nowDate().getTime(),
+    ).toBeGreaterThan(23 * 3600000);
+    const shorter = await accept(
+      api.approveAccount({ headers, params, body: { target: OPENAI } }),
+      [200],
+    );
+    expect(shorter.body.expiresAt).toBe(grant.body.expiresAt);
   });
 
   it("publishes connectorAccountAccessChanged when approving or updating an account policy", async () => {

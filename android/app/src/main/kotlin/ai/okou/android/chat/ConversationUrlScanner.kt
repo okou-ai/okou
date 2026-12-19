@@ -101,6 +101,7 @@ internal fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
 
 internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
+    if (path == RemoteBatchPath) return true
     if (!remoteDeviceApprovalPath.matches(path)) return false
     val params = url.withFormQuerySpaces().queryParameterNames
     return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
@@ -389,6 +390,37 @@ internal fun classifyConversationActionUrl(
         }
     }
 
+    if (path == RemoteBatchPath) {
+        val threadId = searchUrl.queryParameter("threadId") ?: return invalid
+        val actionId = searchUrl.queryParameter("actionId") ?: return invalid
+        val prompt = searchUrl.queryParameter("callbackPrompt") ?: return invalid
+        val encoded = searchUrl.queryParameter("items") ?: return invalid
+        if (
+            searchUrl.querySize != 4 ||
+                !chatActionIdMatches(threadId, context.threadId) ||
+                !isStrictUuid(actionId) ||
+                prompt.isBlank() ||
+                prompt.codePointCount(0, prompt.length) > 200 ||
+                url.fragment != null ||
+                value.toByteArray().size > MaxPermissionBatchUrlBytes
+        )
+            return invalid
+        val items = remoteItems(encoded) ?: return invalid
+        val first = items.first()
+        return ConversationActionBlock.RemoteDevice(
+            value,
+            RemoteDeviceRequest(
+                context.threadId.lowercase(Locale.ROOT),
+                first.deviceId,
+                actionId.lowercase(Locale.ROOT),
+                first.reason,
+                prompt,
+                first.service,
+                RemoteBatch(encoded, items),
+            ),
+        )
+    }
+
     if (isRemoteDeviceApprovalUrl(url)) {
         if ("remoteDeviceApproval" in searchUrl.queryParameterNames) return invalid
         val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
@@ -630,4 +662,53 @@ private fun permissionBatchItems(raw: String?): List<Permission>? {
         Permission(checkNotNull(slug), permission)
     }
     return items.distinct().sortedWith(compareBy(Permission::slug, Permission::name))
+}
+
+private const val RemoteBatchPath = "/remote/permissions/batch"
+
+private fun remoteItems(raw: String): List<RemoteBatchItem>? {
+    val rows =
+        runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
+    if (rows.size !in 1..MaxPermissionBatchItems) return null
+    val seen = mutableSetOf<Pair<String, RemoteDeviceService>>()
+    return rows.map { row ->
+        val obj = row as? JsonObject ?: return null
+        fun field(key: String) = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        val id = field("deviceId")?.lowercase(Locale.ROOT) ?: return null
+        val reason = field("reason") ?: return null
+        val service = parseRemoteService(field("service")) ?: return null
+        val operations =
+            (obj["operations"] as? JsonArray)?.map { op ->
+                parseRemoteService((op as? JsonPrimitive)?.contentOrNull) ?: return null
+            } ?: return null
+        if (
+            obj.size != 4 ||
+                !isStrictUuid(id) ||
+                reason.isBlank() ||
+                reason.length > MaxReasonLength ||
+                !seen.add(id to service) ||
+                operations.isEmpty() ||
+                operations.distinct().size != operations.size
+        )
+            return null
+        when (service) {
+            RemoteDeviceService.NETWORK ->
+                if (operations != listOf(RemoteDeviceService.FORWARD)) return null
+            RemoteDeviceService.CONTROL ->
+                if (
+                    operations.any {
+                        it !in
+                            listOf(
+                                RemoteDeviceService.EXEC,
+                                RemoteDeviceService.FS,
+                                RemoteDeviceService.DESKTOP,
+                                RemoteDeviceService.RESOURCES,
+                            )
+                    }
+                )
+                    return null
+            else -> return null
+        }
+        RemoteBatchItem(id, service, reason, operations)
+    }
 }

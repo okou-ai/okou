@@ -5269,6 +5269,8 @@
     "approved": "Device access granted",
     "ask": "Ask every time",
     "authorizedCount": "{{value}} authorized",
+    "batchDevices": "Devices: {{count}}",
+    "batchScope": "Applies across your chats. Existing grants keep their expiration.",
     "blockAccess": "Block access",
     "blocked": "Blocked",
     "cancel": "Cancel",
