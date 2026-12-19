@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
@@ -21,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -31,6 +34,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -46,7 +50,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class HistoryWarmingTest {
@@ -68,10 +71,13 @@ class HistoryWarmingTest {
         advance(1_000)
     }
 
-    private suspend fun ReadyChatListModel.warm() {
+    private suspend fun ReadyChatListModel.warm(
+        threads: Set<String> = setOf(CHAT_IN_PROJECT),
+        phase: ChatReadPhase = ChatReadPhase.Ready,
+    ) {
         val revision = warmingRev
-        invalidate()
-        awaitWarming(revision)
+        invalidate(threads)
+        awaitWarming(revision, phase)
     }
 
     private fun ReadyChatListModel.recoverSnapshots(
@@ -91,15 +97,28 @@ class HistoryWarmingTest {
             when {
                 id == null -> null
                 path.endsWith("/event-snapshot") ->
-                    beforeSnapshot(id)
-                        ?: jsonResponse(
-                            """{"url":"${api.server.url("/recovery-archive/$id")}","expiresInSeconds":60,"lastEventId":"$id","lastSeqId":$seq}""",
-                        )
+                    beforeSnapshot(id) ?: snapshotResponse(api, "/recovery-archive/$id", id, seq)
                 path.startsWith("/recovery-archive/") ->
                     MockResponse().setBody(historyEventWire(id, seq, id) + "\n")
                 else -> null
             }
         }
+    }
+
+    private fun snapshotResponse(
+        api: ChatListApiFixture,
+        path: String,
+        eventId: String,
+        seq: Long,
+    ) =
+        jsonResponse(
+            """{"url":"${api.server.url(path)}","expiresInSeconds":60,"lastEventId":"$eventId","lastSeqId":$seq}""",
+        )
+
+    private suspend fun ReadyChatListModel.refreshSelectedHistory() {
+        val before = history.uiState.value.confirmation
+        history.refresh()
+        history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != before }
     }
 
     private fun withModel(
@@ -178,17 +197,12 @@ class HistoryWarmingTest {
         ) {
             recoverSnapshots(55, threads)
             val revision = warmingRev
-            val confirmation = history.uiState.value.confirmation
             realtime.invalidate(ChatChanges(messageThreads = threads.toSet()))
             scope.advanceTimeBy(1_000)
             val running = setOf(started.receive(), started.receive())
             runCurrent()
             assertTrue(started.tryReceive().isFailure)
-
-            history.refresh()
-            history.uiState.first {
-                it.phase == HistoryPhase.Ready && it.confirmation != confirmation
-            }
+            refreshSelectedHistory()
             assertTrue(started.tryReceive().isFailure)
             release.complete(Unit)
             assertEquals(threads.toSet() - running, setOf(started.receive()))
@@ -204,22 +218,16 @@ class HistoryWarmingTest {
             withGate(recoveringThreads.size) { gate ->
                 recoverSnapshots(55) { null.also { gate.hold() } }
                 val revision = warmingRev
-                val selected = history.uiState.value.confirmation
                 invalidate(recoveringThreads.toSet())
                 gate.awaitEntered()
-                history.refresh()
-                history.uiState.first {
-                    it.phase == HistoryPhase.Ready && it.confirmation != selected
-                }
+                refreshSelectedHistory()
                 gate.open()
                 awaitWarming(revision)
                 recoverSnapshots(66) { id ->
                     if (id == recoveringThreads.first()) MockResponse().setResponseCode(503)
                     else null
                 }
-                val next = warmingRev
-                invalidate(recoveringThreads.toSet())
-                awaitWarming(next, ChatReadPhase.Failed)
+                warm(recoveringThreads.toSet(), ChatReadPhase.Failed)
                 assertEquals(503, (errors.single() as ApiFailure.Http).status)
                 assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
                 val lease = reopenLease()
@@ -285,44 +293,42 @@ class HistoryWarmingTest {
             val dispatcher = StandardTestDispatcher(scope.testScheduler)
             val reopened =
                 ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
-            val freshHistory =
-                ConversationHistoryModel(
-                    api.service,
-                    reopened.open(api.identity) { true },
-                    scope.backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    dispatcher,
-                )
             try {
-                api.historyRows = { MockResponse().setResponseCode(503) }
-                freshHistory.open(thread)
-                val shown =
-                    freshHistory.uiState.first {
-                        it.phase == HistoryPhase.Failed && it.source == ChatListSource.Cache
-                    }
-                assertTrue(
-                    shown.transcript!!.messages.any { row -> row.blocks.any { it.text == text } },
-                )
-                assertEquals(0, api.readRequests.get())
+                val freshHistory =
+                    ConversationHistoryModel(
+                        api.service,
+                        reopened.open(api.identity) { true },
+                        scope.backgroundScope,
+                        { true },
+                        {},
+                        {},
+                        dispatcher,
+                    )
+                try {
+                    api.historyRows = { MockResponse().setResponseCode(503) }
+                    freshHistory.open(thread)
+                    val shown =
+                        freshHistory.uiState.first {
+                            it.phase == HistoryPhase.Failed && it.source == ChatListSource.Cache
+                        }
+                    assertTrue(
+                        shown.transcript!!.messages.any { row ->
+                            row.blocks.any { it.text == text }
+                        },
+                    )
+                    assertEquals(0, api.readRequests.get())
+                } finally {
+                    freshHistory.close()
+                }
             } finally {
-                freshHistory.close()
-                reopened.close()
+                withContext(NonCancellable) { reopened.close() }
             }
         }
 
     @Test
-    fun selectingACachedChatDoesNotOverrideADenialWhileTheForegroundReadIsPending() =
-        checkSelectionDuringDenial(PushResult.None)
-
-    @Test
-    fun anEmptyPushTailConfirmedDuringSelectionSupersedesAnOlderDenial() =
-        checkSelectionDuringDenial(PushResult.EmptyTail)
-
-    @Test
-    fun aPushRebuildConfirmedDuringSelectionSupersedesAnOlderDenial() =
-        checkSelectionDuringDenial(PushResult.Rebuild)
+    fun selectionDuringWarmDenialRespectsNewerPushConfirmation() {
+        for (newer in PushResult.entries) checkSelectionDuringDenial(newer)
+    }
 
     private enum class PushResult {
         None,
@@ -428,12 +434,9 @@ class HistoryWarmingTest {
     }
 
     @Test
-    fun staleWarmResponseCannotReplaceAConversationReadInTheForeground() =
-        checkStaleWarmResponse(denied = false)
-
-    @Test
-    fun staleWarmDenialCannotForgetANewerForegroundReadingPosition() =
-        checkStaleWarmResponse(denied = true)
+    fun staleWarmResponseAndDenialPreserveNewerForegroundHistoryAndPosition() {
+        for (denied in listOf(false, true)) checkStaleWarmResponse(denied)
+    }
 
     private fun checkStaleWarmResponse(denied: Boolean) = withModel {
         withGate { gate ->
@@ -516,7 +519,7 @@ class HistoryWarmingTest {
     }
 
     @Test
-    fun aSnapshotDenialAfterAnOverlappingRecoveryClearsTheNewlySavedHistory() =
+    fun overlappingSnapshotOrTailDenialClearsNewlySavedHistory() {
         verifyOverlappingDenial(
             intercept = { upstream, batchReady, release ->
                 object : ChatListService by upstream {
@@ -545,9 +548,6 @@ class HistoryWarmingTest {
             }
             awaitWarming(revision)
         }
-
-    @Test
-    fun aLaterTailDenialClearsHistoryConfirmedBetweenSnapshotPages() =
         verifyOverlappingDenial(
             intercept = { upstream, pageReady, release ->
                 object : ChatListService by upstream {
@@ -580,6 +580,7 @@ class HistoryWarmingTest {
             }
             push.await()
         }
+    }
 
     @Test
     fun missingBatchCursorRebuildsFromSnapshotAndMissingThreadClearsOnlyItsCache() = withModel {
@@ -588,11 +589,7 @@ class HistoryWarmingTest {
             assertEquals(mapOf(CHAT_IN_PROJECT to expectedCursor), cursors(request))
             notFoundBatch()
         }
-        api.historySnapshot = {
-            jsonResponse(
-                """{"url":"${api.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"${seqId(55)}","lastSeqId":55}""",
-            )
-        }
+        api.historySnapshot = { snapshotResponse(api, "/history-archive", seqId(55), 55) }
         api.historyArchive = { MockResponse().setBody(event(55) + "\n") }
         api.historyRows = { emptyRows(seqId(55), 55) }
         warm()
@@ -619,9 +616,7 @@ class HistoryWarmingTest {
                     """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}""",
                 )
             }
-            val revision = warmingRev
-            invalidate()
-            awaitWarming(revision, ChatReadPhase.Failed)
+            warm(phase = ChatReadPhase.Failed)
             assertTrue(errors.single() is ApiFailure.IncompatibleResponse)
             assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
             api.historyCatchUp = { request ->
@@ -633,34 +628,57 @@ class HistoryWarmingTest {
         }
 
     @Test
-    fun stopRestartAndAuthorizationRetirementCancelHeldWarmingWithoutBlockingVisibleReads() =
-        withModel {
-            withGate { gate ->
+    fun stopRestartAndAuthorizationRetirementCancelHeldWarmingWithoutPublishing() = withModel {
+        withGate { firstGate ->
+            withGate { retiredGate ->
                 val calls = AtomicInteger()
                 api.historyCatchUp = {
-                    if (calls.incrementAndGet() == 1) {
-                        gate.hold()
-                        batch(41)
-                    } else batch(61)
+                    when (calls.incrementAndGet()) {
+                        1 -> {
+                            firstGate.hold()
+                            batch(41)
+                        }
+                        2 -> batch(61)
+                        else -> {
+                            retiredGate.hold()
+                            batch(71)
+                        }
+                    }
                 }
                 val revision = warmingRev
                 invalidate()
-                gate.awaitEntered()
+                firstGate.awaitEntered()
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }
                 model.updates.foreground(false)
                 model.updates.foreground(true)
                 runCurrent()
                 awaitWarming(revision)
-                gate.open()
+                firstGate.open()
+                firstGate.awaitAnswered()
                 model.updates.foreground(false)
                 allowed.set(false)
                 model.updates.foreground(true)
                 runCurrent()
                 assertEquals(2, calls.get())
+
+                model.updates.foreground(false)
+                allowed.set(true)
+                model.updates.foreground(true)
+                invalidate()
+                retiredGate.awaitEntered()
+                allowed.set(false)
+                owners.clear()
+                runCurrent()
+                retiredGate.open()
+                retiredGate.awaitAnswered()
+                assertEquals(3, calls.get())
                 assertTrue(errors.isEmpty())
+                assertEquals(61L, openLease().historySeq(CHAT_IN_PROJECT))
+                assertNull(openLease("other-workspace").loadHistory(CHAT_IN_PROJECT))
             }
         }
+    }
 
     @Test
     fun warmingCohortMatchesWebButDoesNotLimitReadingAnOlderConversation() {
@@ -742,25 +760,6 @@ class HistoryWarmingTest {
             advance(1)
             awaitWarming(revision)
             assertEquals(3, calls.get())
-        }
-    }
-
-    @Test
-    fun retiredAuthorizationCannotPublishAHeldBatchIntoTheNextLease() = withModel {
-        withGate { gate ->
-            api.historyCatchUp = {
-                gate.hold()
-                batch(71)
-            }
-            invalidate()
-            gate.awaitEntered()
-            allowed.set(false)
-            owners.clear()
-            runCurrent()
-            gate.open()
-            gate.awaitAnswered()
-            assertEquals(37L, openLease().historySeq(CHAT_IN_PROJECT))
-            assertNull(openLease("other-workspace").loadHistory(CHAT_IN_PROJECT))
         }
     }
 
@@ -917,7 +916,6 @@ internal suspend fun withGate(
     }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ReadyChatListModel(
     val scope: TestScope,
     val api: ChatListApiFixture,
@@ -953,7 +951,6 @@ internal class ReadyChatListModel(
         model.warming.state.first { it.revision > afterRevision && it.phase == phase }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal fun withReadyChatListModel(
     directory: File,
     prepare: (ChatListApiFixture) -> Unit = {},
@@ -992,41 +989,41 @@ internal fun withReadyChatListModel(
                                 { testScheduler.currentTime },
                             )
                             .also { owners.put("chats", it) }
-                    suspend fun awaitListReady() =
+                    suspend fun awaitListReady(projects: Boolean = false) =
                         model.uiState.first {
                             it.listPhase == ChatReadPhase.Ready &&
-                                it.indicatorsPhase == ChatReadPhase.Ready
+                                it.indicatorsPhase == ChatReadPhase.Ready &&
+                                (!projects || it.projectsPhase == ChatReadPhase.Ready)
                         }
+                    suspend fun awaitHistoryReady(detail: Boolean = false) =
+                        model.history.uiState.first {
+                            it.phase == HistoryPhase.Ready &&
+                                (!detail || it.detailPhase == ChatReadPhase.Ready)
+                        }
+                    fun openPersonal() =
+                        model.history.open(
+                            model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
+                        )
                     if (refreshMetadata) {
                         model.updates.foreground(true)
                         runCurrent()
                         awaitListReady()
                         model.refreshMetadata()
-                        model.uiState.first {
-                            it.listPhase == ChatReadPhase.Ready &&
-                                it.projectsPhase == ChatReadPhase.Ready &&
-                                it.indicatorsPhase == ChatReadPhase.Ready
-                        }
-                        model.history.open(
-                            model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
-                        )
-                        model.history.uiState.first {
-                            it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
-                        }
+                        awaitListReady(projects = true)
+                        openPersonal()
+                        awaitHistoryReady(detail = true)
                         model.warming.state.first { it.phase == ChatReadPhase.Ready }
                         runCurrent()
                     } else {
                         model.refresh()
                         awaitListReady()
-                        model.history.open(
-                            model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
-                        )
-                        model.history.uiState.first { it.phase == HistoryPhase.Ready }
+                        openPersonal()
+                        awaitHistoryReady()
                         model.updates.foreground(true)
                         runCurrent()
                         model.warming.state.first { it.phase == ChatReadPhase.Ready }
                         awaitListReady()
-                        model.history.uiState.first { it.phase == HistoryPhase.Ready }
+                        awaitHistoryReady()
                         runCurrent()
                     }
                     ReadyChatListModel(
@@ -1048,7 +1045,7 @@ internal fun withReadyChatListModel(
                     owners.clear()
                 }
             } finally {
-                cache.close()
+                withContext(NonCancellable) { cache.close() }
             }
         }
     } finally {

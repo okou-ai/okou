@@ -90,6 +90,25 @@ class ChatListApiFixture : Closeable {
     val server = transport.server
     @Volatile var beforeResponse: () -> Unit = {}
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
+
+    internal fun interceptCommandPath(
+        path: String,
+        method: String? = null,
+        handler: (RecordedRequest) -> MockResponse?,
+    ) {
+        val previous = commandResponse
+        commandResponse = { request ->
+            if (
+                request.requestUrl?.encodedPath == path &&
+                    (method == null || request.method == method)
+            ) {
+                handler(request) ?: previous(request)
+            } else {
+                previous(request)
+            }
+        }
+    }
+
     @Volatile var beforeHistoryResponse: (RecordedRequest) -> Unit = {}
     @Volatile var historyThreadIds = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
     @Volatile internal var isAdditionalHistoryThread: (String) -> Boolean = { false }

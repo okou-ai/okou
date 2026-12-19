@@ -20,13 +20,11 @@ import androidx.annotation.RequiresApi
 import androidx.core.view.children
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
@@ -41,9 +39,7 @@ class NativeInstructionsTest {
     @Test
     fun nativeEditingImeBackRecreationSaveAndBackgroundRefreshKeepTheirOwners() =
         runNativeCase("native-instructions-failure.png") {
-            val directory =
-                Files.createTempDirectory(app.cacheDir.toPath(), "instructions-native-").toFile()
-            onCleanup { check(directory.deleteRecursively()) }
+            val directory = tempCacheDir("instructions-native-")
             val authentication = preserveAuth()
             val originalService = app.instructionsService
             val originalStore = app.instructionsStore
@@ -67,17 +63,15 @@ class NativeInstructionsTest {
             app.instructionsService = fixture.service
             app.instructionsStore = drafts
             authentication.state.value = testAuthenticationState()
-            var scenario: ActivityScenario<MainActivity>? = null
             lateinit var model: PersonalInstructionsModel
             var editorJob: Job? = null
-            onCleanup { runBlocking { withTimeout(10_000) { editorJob?.join() } } }
-            onCleanup { scenario?.close() }
+            onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { editorJob?.join() } } }
             onCleanup {
                 held.countDown()
                 refreshHeld.countDown()
             }
 
-            scenario = ActivityScenario.launch(MainActivity::class.java)
+            val scenario = launchMain()
             fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
             fun reveal(value: String) {
                 val target = app.pkgText(value)
@@ -118,7 +112,6 @@ class NativeInstructionsTest {
             fun awaitIme(visible: Boolean) {
                 assertTrue(device.waitCondition { imeVisible() == visible })
             }
-            device.awaitChatList(app)
             device.openChatListSettings(app)
             reveal(app.getString(SettingsR.string.appearance))
             click(SettingsR.string.instructions_title)

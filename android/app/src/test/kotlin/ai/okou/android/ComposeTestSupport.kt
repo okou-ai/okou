@@ -1,18 +1,39 @@
 package ai.okou.android
 
+import android.graphics.Bitmap
+import android.os.Looper
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+
+internal object WorkspaceKeyboardInputModeManager : InputModeManager {
+    override val inputMode = InputMode.Keyboard
+
+    override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+}
 
 internal inline fun withTouchModeDisabled(block: () -> Unit) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -91,3 +112,60 @@ internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResp
     MockResponse().setResponseCode(code).apply {
         if (retryAfter != null) setHeader("Retry-After", retryAfter)
     }
+
+internal fun ComposeTestRule.waitThroughRetries(condition: () -> Boolean) {
+    val mainLooper = shadowOf(Looper.getMainLooper())
+    waitUntil(10_000) {
+        // Advance main-looper backoff in steps so real network callbacks can run between retries.
+        mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
+        condition()
+    }
+}
+
+internal fun ComposeTestRule.waitForRetryError(message: String) {
+    waitThroughRetries { onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+}
+
+internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings") {
+    onNodeWithContentDescription(settings).performClick()
+}
+
+internal fun testPopupWindows() =
+    WindowInspector.getGlobalWindowViews().filter {
+        (it.layoutParams as? WindowManager.LayoutParams)?.type ==
+            WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
+    }
+
+internal fun testPngBytes(width: Int = 16, height: Int = width, color: Int? = null): ByteArray {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    try {
+        if (color != null) bitmap.eraseColor(color)
+        return ByteArrayOutputStream().use { output ->
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+            output.toByteArray()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+internal fun PixelMap.containsColor(expected: Color, tolerance: Float = 0.02f): Boolean =
+    countColor(expected, tolerance) > 0
+
+internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int {
+    var matches = 0
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val pixel = this[x, y]
+            if (
+                abs(pixel.red - expected.red) <= tolerance &&
+                    abs(pixel.green - expected.green) <= tolerance &&
+                    abs(pixel.blue - expected.blue) <= tolerance &&
+                    abs(pixel.alpha - expected.alpha) <= tolerance
+            ) {
+                matches++
+            }
+        }
+    }
+    return matches
+}

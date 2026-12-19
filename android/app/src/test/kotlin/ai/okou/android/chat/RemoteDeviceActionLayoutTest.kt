@@ -10,6 +10,8 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -18,7 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
@@ -47,7 +53,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.test.platform.app.InstrumentationRegistry
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -109,10 +114,7 @@ class RemoteDeviceActionLayoutTest {
             dark = true,
         )
         compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
-        compose.runOnIdle {
-            granted = true
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { granted = true }
         compose.onNodeWithText("Continue").assertIsDisplayed()
         compose.runOnIdle { history.value = historyWithInput(threadId, actionId) }
         compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
@@ -120,65 +122,96 @@ class RemoteDeviceActionLayoutTest {
     }
 
     @Test
-    fun existingAccessOffersContinueAndSendsTheOriginalInput() {
-        checkExistingAccess(failed = false)
-    }
+    fun existingAccessOffersContinueAndReplacesFailedFollowupOnLaterReceipt() {
+        data class Case(
+            val failed: Boolean,
+            val sent: MutableList<SendRequestVariant1>,
+            val service: RemoteDeviceActionService,
+            val composer: ChatComposerService,
+            val history: MutableStateFlow<ConversationUiState>,
+        )
+        fun makeCase(failed: Boolean): Case {
+            val sent = mutableListOf<SendRequestVariant1>()
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request
+                        if (failed) throw ApiFailure.Http(403, null, null, null)
+                        return AcceptedInput(threadId)
+                    }
+                }
+            val service =
+                remoteDeviceService(
+                    directory = {
+                        RemoteDeviceDirectorySnapshot(listOf(device(accessAllowed = true)))
+                    },
+                    approveConnection = { _, _ -> error("The grant is already active") },
+                    approveService = { _, _, _ -> error("The grant is already active") },
+                )
+            return Case(failed, sent, service, composer, MutableStateFlow(ConversationUiState()))
+        }
 
-    @Test
-    fun laterReceiptReplacesFailedFollowupWithoutResending() {
-        checkExistingAccess(failed = true)
-    }
-
-    private fun checkExistingAccess(failed: Boolean) {
-        val sent = mutableListOf<SendRequestVariant1>()
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    sent += request
-                    if (failed) throw ApiFailure.Http(403, null, null, null)
-                    return AcceptedInput(threadId)
+        var active by mutableStateOf(makeCase(failed = false))
+        compose.setContent {
+            key(active.failed) {
+                val cards =
+                    viewModel(key = "existing-${active.failed}") {
+                        ConversationActionCards.forTesting(emptyFlow()) { scope ->
+                            ConversationActionCardStores(
+                                remoteDeviceActions =
+                                    RemoteDeviceActionModel(
+                                        active.service,
+                                        ChatActionContinuation(active.composer, active.history),
+                                        scope,
+                                        {},
+                                        {},
+                                        batchEnabled = { true },
+                                    ),
+                            )
+                        }
+                    }
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    OkouTheme(dark = false) {
+                        RemoteDeviceApprovalCard(
+                            request(followup = "Continue task"),
+                            LocalConversationActionCards.current?.remoteDeviceActions,
+                        )
+                    }
                 }
             }
-        val service =
-            remoteDeviceService(
-                directory = { RemoteDeviceDirectorySnapshot(listOf(device(accessAllowed = true))) },
-                approveConnection = { _, _ -> error("The grant is already active") },
-                approveService = { _, _, _ -> error("The grant is already active") },
-            )
-        val history = MutableStateFlow(ConversationUiState())
-        setApprovalCard(
-            service,
-            request = request(followup = "Continue task"),
-            composer = composer,
-            history = history,
-        )
-        compose.onNodeWithText("Access allowed").assertIsDisplayed()
-        compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
-        compose.onNodeWithText("Continue").performClick()
-        val initial =
-            if (failed) "Access allowed. Couldn’t send the follow-up." else "Follow-up sent"
-        compose.onNodeWithText(initial).assertIsDisplayed()
-        if (failed) {
-            compose.onNodeWithText("Continue").assertIsDisplayed()
-        } else {
+        }
+
+        for (failed in listOf(false, true)) {
+            if (failed) compose.runOnIdle { active = makeCase(failed = true) }
+            val case = active
+            compose.onNodeWithText("Access allowed").assertIsDisplayed()
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.onNodeWithText("Continue").performClick()
+            val initial =
+                if (failed) "Access allowed. Couldn’t send the follow-up." else "Follow-up sent"
+            compose.onNodeWithText(initial).assertIsDisplayed()
+            if (failed) {
+                compose.onNodeWithText("Continue").assertIsDisplayed()
+            } else {
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+            }
+            compose.runOnIdle {
+                case.history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
+            }
+            compose.onNodeWithText(initial).assertIsDisplayed()
+            compose.runOnIdle {
+                case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
+            }
+            compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
             compose.onNodeWithText("Continue").assertDoesNotExist()
+            compose.runOnIdle {
+                case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Rejected)
+            }
+            compose.onNodeWithText("Follow-up rejected").assertIsDisplayed()
+            compose.onNodeWithText("Follow-up sent").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            assertEquals(actionId, case.sent.single().clientEventId)
         }
-        compose.runOnIdle {
-            history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
-        }
-        compose.onNodeWithText(initial).assertIsDisplayed()
-        compose.runOnIdle {
-            history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
-        }
-        compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
-        compose.onNodeWithText("Continue").assertDoesNotExist()
-        compose.runOnIdle {
-            history.value = historyWithInput(threadId, actionId, FollowupDelivery.Rejected)
-        }
-        compose.onNodeWithText("Follow-up rejected").assertIsDisplayed()
-        compose.onNodeWithText("Follow-up sent").assertDoesNotExist()
-        compose.onNodeWithText("Continue").assertDoesNotExist()
-        assertEquals(actionId, sent.single().clientEventId)
     }
 
     @Test
@@ -242,23 +275,23 @@ class RemoteDeviceActionLayoutTest {
         fun sampleFill() =
             skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
 
-        compose.mainClock.autoAdvance = false
         try {
-            setApprovalCard(service)
-            compose.mainClock.advanceTimeBy(224)
-            skeleton.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(64)
-            skeleton.assertContentDescriptionEquals("Checking request…")
-            assertEquals(fill, sampleFill())
-            compose.mainClock.advanceTimeBy(800)
-            assertEquals(fill, sampleFill())
+            compose.runWithManualClock {
+                setApprovalCard(service)
+                compose.mainClock.advanceTimeBy(224)
+                skeleton.assertDoesNotExist()
+                compose.mainClock.advanceTimeBy(64)
+                skeleton.assertContentDescriptionEquals("Checking request…")
+                assertEquals(fill, sampleFill())
+                compose.mainClock.advanceTimeBy(800)
+                assertEquals(fill, sampleFill())
 
-            compose.runOnIdle { animationScale.floatValue = 0f }
-            compose.mainClock.advanceTimeBy(800)
-            assertEquals(fill, sampleFill())
+                compose.runOnIdle { animationScale.floatValue = 0f }
+                compose.mainClock.advanceTimeBy(800)
+                assertEquals(fill, sampleFill())
+            }
         } finally {
             reading.cancel()
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -282,10 +315,7 @@ class RemoteDeviceActionLayoutTest {
             .assertIsDisplayed()
             .assertTextColor(resolvePalette(OkouColorPalette.DEFAULT, dark = false).error)
 
-        compose.runOnIdle {
-            devices = emptyList()
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { devices = emptyList() }
         compose.onNodeWithText("Action unavailable").assertIsDisplayed()
         allow.assertDoesNotExist()
     }
@@ -310,24 +340,27 @@ class RemoteDeviceActionLayoutTest {
         failure.assertIsDisplayed().assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Try again").assertDoesNotExist()
 
-        compose.runOnIdle {
+        emitChange(changes) {
             failDirectory = false
             devices = emptyList()
-            check(changes.tryEmit(Unit))
         }
         compose.onNodeWithText("Action unavailable").assertIsDisplayed()
         failure.assertDoesNotExist()
     }
 
     @Test
-    fun historicalRemoteAuthorizationLinksExplainHowToRequestAccessWithoutOfferingAnAction() {
+    fun historicalRemoteLinksStayInertWhileTableApprovalOpensExactBrowserTarget() {
         val shellPath = "/computer-use/shell/authorize/$actionId"
         val shellUrl = "https://app.okou.ai$shellPath?threadId=$threadId&callbackPrompt=Continue"
         val computerUsePath =
             "/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}"
         val computerUseUrl =
             "https://app.okou.ai$computerUsePath?threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
-        val source =
+        val legacyUrl =
+            "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
+        val retiredMessage =
+            "This remote access link is no longer valid. Ask Okou to request remote device access."
+        val historicalSource =
             """
             $shellPath
 
@@ -340,40 +373,43 @@ class RemoteDeviceActionLayoutTest {
             `$computerUsePath`
             """
                 .trimIndent()
-        setPlainMarkdown(source, messageId = "remote-auth-history")
+        val opened = mutableListOf<ConversationLink>()
+        var markdown by mutableStateOf("remote-auth-history" to historicalSource)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ApprovalMarkdown(
+                    source = markdown.second,
+                    messageId = markdown.first,
+                    links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                )
+            }
+        }
+        compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
-        compose
-            .onAllNodesWithText(
-                "This remote access link is no longer valid. Ask Okou to request remote device access.",
-            )
-            .assertCountEquals(2)
+        compose.onAllNodesWithText(retiredMessage).assertCountEquals(2)
+        compose.onNodeWithText("Continue authorization").assertDoesNotExist()
         compose.onNodeWithText("Previous request: Old approval").assertIsDisplayed()
         compose.onNodeWithText("Table shell").assertIsDisplayed()
         compose.onNodeWithText("Table computer use").assertIsDisplayed()
         compose.onNodeWithText(computerUsePath).assertIsDisplayed()
         compose.onAllNodes(hasClickAction()).assertCountEquals(0)
-    }
+        assertTrue(opened.isEmpty())
 
-    @Test
-    fun remoteApprovalInATableOpensExactBrowserTargetWhileRetiredLinkStaysInert() {
-        val retiredPath =
-            "/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}"
-        val retired =
-            "https://app.okou.ai$retiredPath?threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
-        val opened = mutableListOf<ConversationLink>()
-        setPlainMarkdown(
-            source =
-                "$retiredPath\n\n$retired\n\n| Request |\n| --- |\n| [Table approval]($approval) |",
-            messageId = "remote-handoff",
-            links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
-        )
+        compose.runOnIdle { markdown = "legacy-remote" to legacyUrl }
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
+        compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
+
+        compose.runOnIdle {
+            markdown =
+                "remote-handoff" to
+                    "$computerUsePath\n\n$computerUseUrl\n\n| Request |\n| --- |\n| [Table approval]($approval) |"
+        }
         compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
-        compose
-            .onAllNodesWithText(
-                "This remote access link is no longer valid. Ask Okou to request remote device access.",
-            )
-            .assertCountEquals(2)
+        compose.onAllNodesWithText(retiredMessage).assertCountEquals(2)
         compose.onNodeWithText("Continue authorization").assertDoesNotExist()
         compose.onNodeWithText("Table approval").performFirstLinkClick()
         assertEquals(listOf(conversationLink(approval)), opened)
@@ -398,10 +434,7 @@ class RemoteDeviceActionLayoutTest {
                                     RemoteDevicePolicyService.FS,
                                     RemoteDevicePolicyAction.ALLOW,
                                 ),
-                                serviceItem(
-                                    RemoteDevicePolicyService.EXEC,
-                                    exec,
-                                ),
+                                serviceItem(RemoteDevicePolicyService.EXEC, exec),
                             ),
                     ),
                 ),
@@ -435,9 +468,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Run commands").assertIsDisplayed()
         compose.onNodeWithText("Run the build").assertIsDisplayed()
 
-        compose.runOnIdle {
-            reading.complete(directory(RemoteDevicePolicyAction.ASK))
-        }
+        compose.runOnIdle { reading.complete(directory(RemoteDevicePolicyAction.ASK)) }
         compose.onNodeWithText("Build Mac in the North Room").assertIsDisplayed()
         compose.onNodeWithText("Run commands").assertIsDisplayed()
         compose.onNodeWithText("Access duration").performScrollTo().assertIsDisplayed()
@@ -475,10 +506,7 @@ class RemoteDeviceActionLayoutTest {
         setApprovalCard(service, request(service = RemoteDeviceService.DESKTOP), changes = changes)
         compose.onNodeWithText("1 hour").performClick()
         compose.onNodeWithText("24 hours").performClick()
-        compose.runOnIdle {
-            limits = listOf("1h")
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { limits = listOf("1h") }
         compose.onNodeWithText("Allow").assertIsNotEnabled()
         compose.onNodeWithText("Access duration").performClick()
         compose.onNodeWithText("1 hour").performClick()
@@ -499,10 +527,7 @@ class RemoteDeviceActionLayoutTest {
                                 accessAllowed = true,
                                 services =
                                     listOf(
-                                        serviceItem(
-                                            RemoteDevicePolicyService.DESKTOP,
-                                            action,
-                                        ),
+                                        serviceItem(RemoteDevicePolicyService.DESKTOP, action),
                                     ),
                             ),
                         ),
@@ -519,24 +544,10 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Action unavailable").assertIsDisplayed()
         compose.onNodeWithText("Allow").assertDoesNotExist()
 
-        compose.runOnIdle {
-            action = RemoteDevicePolicyAction.ASK
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { action = RemoteDevicePolicyAction.ASK }
         compose.onNodeWithText("Build Mac").assertIsDisplayed()
         compose.onNodeWithText("Remote desktop").assertIsDisplayed()
         compose.onNodeWithText("Allow").assertIsDisplayed()
-    }
-
-    @Test
-    fun historicalRemoteDeviceApprovalLinkRendersUnavailableCard() {
-        val legacyUrl =
-            "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
-        setPlainMarkdown(legacyUrl, messageId = "legacy-remote")
-        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
-        compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
-        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
-        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
     @Test
@@ -551,11 +562,7 @@ class RemoteDeviceActionLayoutTest {
                             device(
                                 name = "Build Mac",
                                 services = emptyList(),
-                                resourcePolicy =
-                                    RemoteDeviceResourcePolicy(
-                                        resourceAction,
-                                        null,
-                                    ),
+                                resourcePolicy = RemoteDeviceResourcePolicy(resourceAction, null),
                             ),
                         ),
                     )
@@ -597,20 +604,10 @@ class RemoteDeviceActionLayoutTest {
                                 name = "Build Mac",
                                 services =
                                     listOf(
-                                        serviceItem(
-                                            RemoteDevicePolicyService.EXEC,
-                                            serviceAction,
-                                        ),
-                                        serviceItem(
-                                            RemoteDevicePolicyService.FS,
-                                            serviceAction,
-                                        ),
+                                        serviceItem(RemoteDevicePolicyService.EXEC, serviceAction),
+                                        serviceItem(RemoteDevicePolicyService.FS, serviceAction),
                                     ),
-                                resourcePolicy =
-                                    RemoteDeviceResourcePolicy(
-                                        resourceAction,
-                                        null,
-                                    ),
+                                resourcePolicy = RemoteDeviceResourcePolicy(resourceAction, null),
                                 unifiedAccess = true,
                             ),
                         ),
@@ -691,18 +688,12 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText(followupFailed).assertIsDisplayed()
         compose.onNodeWithText(continueLabel).assertIsEnabled()
 
-        compose.runOnIdle {
-            failDirectory = true
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { failDirectory = true }
         compose.onNodeWithText(checkFailed).assertIsDisplayed()
         compose.onNodeWithText(followupFailed).assertIsDisplayed()
         compose.onNodeWithText(continueLabel).assertIsNotEnabled()
 
-        compose.runOnIdle {
-            failDirectory = false
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { failDirectory = false }
         compose.onNodeWithText(followupFailed).assertIsDisplayed()
         compose.onNodeWithText(checkFailed).assertDoesNotExist()
         compose.onNodeWithText(continueLabel).assertIsEnabled()
@@ -737,10 +728,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Allow for 1 hour").performClick()
         compose.onNodeWithText(approvalFailed).assertIsDisplayed()
 
-        compose.runOnIdle {
-            failDirectory = true
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { failDirectory = true }
         compose
             .onNodeWithText(approvalFailed, useUnmergedTree = true)
             .assertIsDisplayed()
@@ -750,86 +738,93 @@ class RemoteDeviceActionLayoutTest {
             .assertIsDisplayed()
             .assertTextColor(colors.onSurfaceVariant)
 
-        compose.runOnIdle {
+        emitChange(changes) {
             failDirectory = false
             failApproval = false
-            check(changes.tryEmit(Unit))
         }
         compose.onNodeWithText("Allow for 1 hour").performClick()
         compose.onNodeWithText(allowed).assertIsDisplayed()
 
-        compose.runOnIdle {
-            failDirectory = true
-            check(changes.tryEmit(Unit))
-        }
+        emitChange(changes) { failDirectory = true }
         compose.onNodeWithText(allowed).assertIsDisplayed()
         compose.onNodeWithText(checkFailed).assertIsDisplayed()
     }
 
     @Test
     fun pendingAllowAndContinueRetainKeyboardFocusWhileDisabled() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
         val releaseApprove = CompletableDeferred<Unit>()
         val releaseFirstSend = CompletableDeferred<Unit>()
         val releaseRetrySend = CompletableDeferred<Unit>()
-        try {
-            compose.activityRule.scenario.recreate()
-            val service =
-                remoteDeviceService(
-                    directory = { RemoteDeviceDirectorySnapshot(listOf(device())) },
-                    approveConnection = { _, _ ->
-                        releaseApprove.await()
-                        ApprovedRemoteDevice(deviceId, "Desktop", true, null)
-                    },
-                    approveService = { _, _, _ ->
-                        error("Unified request must use approveRemoteConnection")
-                    },
-                )
-            var failFirstSend = true
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        if (failFirstSend) {
-                            failFirstSend = false
-                            releaseFirstSend.await()
-                            throw ApiFailure.Network(ConnectException("Offline"))
+        compose.withKeyboardInput {
+            try {
+                val service =
+                    remoteDeviceService(
+                        directory = { RemoteDeviceDirectorySnapshot(listOf(device())) },
+                        approveConnection = { _, _ ->
+                            releaseApprove.await()
+                            ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+                        },
+                        approveService = { _, _, _ ->
+                            error("Unified request must use approveRemoteConnection")
+                        },
+                    )
+                var failFirstSend = true
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun sendInput(
+                            request: SendRequestVariant1,
+                        ): AcceptedInput {
+                            if (failFirstSend) {
+                                failFirstSend = false
+                                releaseFirstSend.await()
+                                throw ApiFailure.Network(ConnectException("Offline"))
+                            }
+                            releaseRetrySend.await()
+                            return AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
                         }
-                        releaseRetrySend.await()
-                        return AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
                     }
+                setApprovalCard(
+                    service,
+                    request = request(followup = "Continue"),
+                    composer = composer,
+                )
+                val allow = compose.onNodeWithText("Allow for 1 hour")
+                allow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                allow.assertIsFocused().performClick()
+                compose.onNodeWithText("Allowing access…").assertIsNotEnabled().assertIsFocused()
+
+                releaseApprove.complete(Unit)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().isNotEmpty()
                 }
-            setApprovalCard(service, request = request(followup = "Continue"), composer = composer)
-            val allow = compose.onNodeWithText("Allow for 1 hour")
-            allow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            allow.assertIsFocused().performClick()
-            compose.onNodeWithText("Allowing access…").assertIsNotEnabled().assertIsFocused()
+                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                compose.onNodeWithText("Access allowed").assertIsDisplayed()
 
-            releaseApprove.complete(Unit)
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().isNotEmpty()
+                releaseFirstSend.complete(Unit)
+                val continueButton = compose.onNodeWithText("Continue")
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty()
+                }
+                continueButton.assertIsEnabled().assertIsFocused().performClick()
+                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                compose.onNodeWithText("Access allowed").assertIsDisplayed()
+
+                releaseRetrySend.complete(Unit)
+                val followupSent =
+                    compose.activity.getString(UiR.string.conversation_action_followup_sent)
+                compose.onNodeWithText(followupSent).assertIsDisplayed()
+            } finally {
+                releaseApprove.complete(Unit)
+                releaseFirstSend.complete(Unit)
+                releaseRetrySend.complete(Unit)
             }
-            compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
-            compose.onNodeWithText("Access allowed").assertIsDisplayed()
+        }
+    }
 
-            releaseFirstSend.complete(Unit)
-            val continueButton = compose.onNodeWithText("Continue")
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty()
-            }
-            continueButton.assertIsEnabled().assertIsFocused().performClick()
-            compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
-            compose.onNodeWithText("Access allowed").assertIsDisplayed()
-
-            releaseRetrySend.complete(Unit)
-            val followupSent =
-                compose.activity.getString(UiR.string.conversation_action_followup_sent)
-            compose.onNodeWithText(followupSent).assertIsDisplayed()
-        } finally {
-            releaseApprove.complete(Unit)
-            releaseFirstSend.complete(Unit)
-            releaseRetrySend.complete(Unit)
-            instrumentation.resetInTouchMode()
+    private fun emitChange(changes: MutableSharedFlow<Unit>, update: () -> Unit = {}) {
+        compose.runOnIdle {
+            update()
+            check(changes.tryEmit(Unit))
         }
     }
 
@@ -884,7 +879,7 @@ class RemoteDeviceActionLayoutTest {
                 target: RemoteDeviceAccessTarget,
                 threadId: String,
                 duration: String,
-                batch: ai.okou.android.chat.RemoteDeviceRequest?,
+                batch: RemoteDeviceRequest?,
             ) {
                 recordDuration(duration)
                 approveService(deviceId, target, threadId)
@@ -931,17 +926,6 @@ class RemoteDeviceActionLayoutTest {
         }
     }
 
-    private fun setPlainMarkdown(
-        source: String,
-        messageId: String,
-        links: ConversationLinkActions =
-            ConversationLinkActions({ _, _ -> error("Unexpected link") }, null, {}),
-    ) {
-        compose.setContent {
-            OkouTheme(dark = false) { ApprovalMarkdown(source, messageId, links = links) }
-        }
-    }
-
     private fun setCardContent(
         service: RemoteDeviceActionService,
         composer: ChatComposerService = TestChatComposerService(),
@@ -969,17 +953,13 @@ class RemoteDeviceActionLayoutTest {
                     )
                 }
             }
-            if (density != null) {
-                CompositionLocalProvider(
+            val providers =
+                listOfNotNull(
                     LocalConversationActionCards provides cards,
-                    LocalDensity provides density,
-                ) {
-                    OkouTheme(dark = dark) { content() }
-                }
-            } else {
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                    OkouTheme(dark = dark) { content() }
-                }
+                    density?.let { LocalDensity provides it },
+                )
+            CompositionLocalProvider(*providers.toTypedArray()) {
+                OkouTheme(dark = dark) { content() }
             }
         }
     }

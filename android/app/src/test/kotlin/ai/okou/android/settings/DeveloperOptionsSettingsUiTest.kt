@@ -10,8 +10,8 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.state.WorkspaceNavigation
-import ai.okou.android.state.rememberWorkspaceNavigation
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withKeyboardInput
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
@@ -21,14 +21,9 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -37,11 +32,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,12 +46,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,17 +83,21 @@ class DeveloperOptionsApplication : TestOkouApplication() {
 )
 class DeveloperOptionsSettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val app
+        get() = compose.activity.application as DeveloperOptionsApplication
 
     @After
     fun closeTransport() {
-        val app = compose.activity.application as DeveloperOptionsApplication
-        compose.activityRule.scenario.close()
-        app.transport.close()
+        val application = app
+        try {
+            compose.activityRule.scenario.close()
+        } finally {
+            application.transport.close()
+        }
     }
 
     @Test
     fun debugSwitchDisabledHidesDeveloperOptionsInSettings() {
-        val app = compose.activity.application as DeveloperOptionsApplication
         app.settings.enabledFeatureSwitches = emptyList()
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
@@ -126,14 +125,10 @@ class DeveloperOptionsSettingsUiTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
-        val app = compose.activity.application as DeveloperOptionsApplication
         val commitSha =
             app.assets.open("build_commit_sha.txt").bufferedReader().use { it.readLine() }
         app.settings.enabledFeatureSwitches = listOf("_debug")
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+        compose.withKeyboardInput {
             compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
             compose.openChatListSettings()
             val model = compose.runOnIdle {
@@ -187,9 +182,90 @@ class DeveloperOptionsSettingsUiTest {
             )
             compose.onNode(developerRow).assertDoesNotExist()
             compose.onNodeWithText(commitSha).assertDoesNotExist()
-        } finally {
-            instrumentation.resetInTouchMode()
         }
+    }
+
+    @Test
+    fun searchFiltersDynamicCatalogAndResetCancellationKeepsServerSettings() {
+        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+        compose.withKeyboardInput {
+            openFeatureSwitches(keyboard = true)
+            compose
+                .onNodeWithContentDescription("Search feature switches")
+                .performTextInput("future")
+            compose.onNodeWithText("futureFeature").assertExists()
+            compose.onNodeWithText("_debug").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Clear search").performClick()
+            compose.onNodeWithContentDescription("Search feature switches").assertIsFocused()
+            compose.onNodeWithText("_debug").assertExists()
+            compose.onNodeWithText("Maintainer: All maintainers").performScrollTo().performClick()
+            compose.onNodeWithText("liangyou@okou.ai").performClick()
+            compose.onNodeWithText("_debug").assertDoesNotExist()
+            compose.onNodeWithText("futureFeature").assertExists()
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Reset all").performClick()
+            compose.onNodeWithText("Reset all feature switches?").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            assertEquals(0, app.settings.featureResets.get())
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Build commit").assertExists()
+            compose.onNodeWithText("Push diagnostics").assertExists()
+            compose.waitUntilExactlyOneExists(hasText("Feature switches") and isFocused(), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Developer options") and isFocused(), 10_000)
+        }
+    }
+
+    @Test
+    fun failedSaveShowsTheSettingsSnackbarAndRestoresBothControls() {
+        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+        openFeatureSwitches()
+        app.settings.featureWriteStatus = 503
+        val row = compose.onNodeWithText("futureFeature").performScrollTo()
+        row.assertIsOff().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText("Couldn’t confirm the feature switch changes."),
+            5_000,
+        )
+        row.assertIsOff().assertIsEnabled()
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Reset all").assertIsEnabled()
+        assertEquals(listOf(mapOf("futureFeature" to true)), app.settings.featureWrites.toList())
+    }
+
+    @Test
+    fun debugDisableRequiresConfirmationThenLeavesBothDeveloperDestinations() {
+        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+        openFeatureSwitches()
+        compose.onNodeWithText("_debug").performScrollTo().performClick()
+        compose.onNodeWithText("Turn off Developer options?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
+        compose.onNodeWithText("_debug").performScrollTo().performClick()
+        compose.onNodeWithText("Turn off", substring = false).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
+        compose.onNodeWithText("Developer options").assertDoesNotExist()
+        assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
+    }
+
+    private fun openFeatureSwitches(keyboard: Boolean = false) {
+        fun activate(text: String) {
+            val row = compose.onNodeWithText(text).performScrollTo()
+            if (keyboard) {
+                row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            } else {
+                row.performClick()
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        compose.waitUntilExactlyOneExists(hasText("Developer options"), 10_000)
+        activate("Developer options")
+        compose.waitUntilExactlyOneExists(hasText("Build commit"), 10_000)
+        activate("Feature switches")
+        compose.waitUntilExactlyOneExists(hasText("futureFeature"), 10_000)
     }
 }
 
@@ -239,22 +315,6 @@ class DeveloperOptionsPageTest {
     }
 
     @Test
-    fun savedWorkspaceNavigationRestoresDeveloperOptionsDestination() {
-        val restoration = StateRestorationTester(compose)
-        val expected = WorkspaceNavigation(settings = SettingsDestination.DeveloperOptions)
-        var observed = WorkspaceNavigation()
-        restoration.setContent {
-            var navigation by rememberWorkspaceNavigation()
-            SideEffect { observed = navigation }
-            Button(onClick = { navigation = expected }) { Text("Open developer options") }
-        }
-
-        compose.onNodeWithText("Open developer options").performClick()
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertEquals(expected, observed) }
-    }
-
-    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun buildCommitShaWrapsWithoutClippingAt320dpAnd200PercentFontScale() {
         val sampleSha = "0123456789abcdef0123456789abcdef01234567"
@@ -272,14 +332,11 @@ class DeveloperOptionsPageTest {
             }
         }
 
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose
-            .onNodeWithText(sampleSha, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
-                assertTrue(action(layouts))
-            }
-        val shaLayout = layouts.single()
+        val shaLayout =
+            compose
+                .onNodeWithText(sampleSha, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
         assertTrue(
             "Expected 40-char commit SHA to wrap across multiple lines at 320dp / 200% font scale " +

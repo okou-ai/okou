@@ -21,8 +21,6 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -60,29 +58,37 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OkouSharedPrimitivesTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun okouSegmentedItemAppliesRowPaddingByDefaultAndAllowsContainerOptOut() {
+    fun okouSegmentedItemAppliesPaddingSemanticsAndDisabledState() {
         var clicks = 0
+        val selected = mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = false) {
                 Surface {
                     Column {
                         OkouSegmentedItem(
-                            position = SegmentedRowPosition(0, 2),
+                            position = SegmentedRowPosition(0, 3),
                             onClick = { clicks++ },
                             modifier = Modifier.testTag("padded_first"),
                         ) {
                             Text("First")
                         }
                         OkouSegmentedItem(
-                            position = SegmentedRowPosition(1, 2),
+                            position = SegmentedRowPosition(1, 3),
                             modifier = Modifier.testTag("padded_readonly"),
                         ) {
                             Text("Read-only")
+                        }
+                        OkouSegmentedItem(
+                            position = SegmentedRowPosition(2, 3),
+                            onClick = {},
+                            selected = selected.value,
+                            modifier = Modifier.testTag("selectable_row"),
+                        ) {
+                            Text("Selectable")
                         }
                         OkouSegmentedItem(
                             position = SegmentedRowPosition(0, 1),
@@ -90,6 +96,14 @@ class OkouSharedPrimitivesTest {
                             modifier = Modifier.testTag("unpadded_readonly"),
                         ) {
                             Text("Container padded")
+                        }
+                        OkouSegmentedItem(
+                            position = SegmentedRowPosition(0, 1),
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.testTag("disabled_row"),
+                        ) {
+                            Text("Disabled")
                         }
                     }
                 }
@@ -102,6 +116,7 @@ class OkouSharedPrimitivesTest {
 
         first.performClick()
         assertEquals(1, clicks)
+        assertFalse(SemanticsProperties.Selected in first.fetchSemanticsNode().config)
         second.assertHasNoClickAction()
         unpadded.assertHasNoClickAction()
 
@@ -112,45 +127,6 @@ class OkouSharedPrimitivesTest {
         assertEquals(16.dp, secondBounds.left)
         assertEquals(ListItemDefaults.SegmentedGap, secondBounds.top - firstBounds.bottom)
         assertEquals(0.dp, unpaddedBounds.left)
-    }
-
-    @Test
-    fun okouSegmentedItemPreservesNavigationVsSelectableSemanticsAndDisabledState() {
-        val selected = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Surface {
-                    Column {
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(0, 3),
-                            onClick = {},
-                            modifier = Modifier.testTag("nav_row"),
-                        ) {
-                            Text("Navigation")
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(1, 3),
-                            onClick = {},
-                            selected = selected.value,
-                            modifier = Modifier.testTag("selectable_row"),
-                        ) {
-                            Text("Selectable")
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(2, 3),
-                            onClick = {},
-                            enabled = false,
-                            modifier = Modifier.testTag("disabled_row"),
-                        ) {
-                            Text("Disabled")
-                        }
-                    }
-                }
-            }
-        }
-
-        val navConfig = compose.onNodeWithTag("nav_row").fetchSemanticsNode().config
-        assertFalse(SemanticsProperties.Selected in navConfig)
 
         val selectable = compose.onNodeWithTag("selectable_row")
         selectable.assertIsNotSelected()
@@ -190,6 +166,7 @@ class OkouSharedPrimitivesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouSkeletonPrimitivesUseSurfaceContainerHighAndReserveLineHeight() {
         val expected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surfaceContainerHigh
         compose.setContent {
@@ -220,6 +197,7 @@ class OkouSharedPrimitivesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouLinearProgressIndicatorReducedMotionHasDefaultHeightAndDrawsIndicator() {
         var expectedTrack = Color.Unspecified
         var expectedIndicator = Color.Unspecified
@@ -256,13 +234,9 @@ class OkouSharedPrimitivesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouFilterChipPairsFocusOutlineWithSelectionAndReservesMultiSelectSlot() {
-        val keyboard =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-            }
+        val keyboard = keyboardInputModeManager()
         val multiSelected = mutableStateOf(false)
         var multiClicks = 0
         compose.setContent {
@@ -359,13 +333,9 @@ class OkouSharedPrimitivesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouActionButtonDrawsPairedKeyboardFocusOutlinesAndSuppressesPendingRipples() {
-        val keyboard =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = true
-            }
+        val keyboard = keyboardInputModeManager(acceptAllRequests = true)
         val pending = mutableStateOf(false)
         var primaryClicks = 0
         compose.setContent {
@@ -522,13 +492,9 @@ class OkouSharedPrimitivesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun settingsSheetBackButtonDrawsKeyboardFocusOutline() {
-        val keyboard =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = true
-            }
+        val keyboard = keyboardInputModeManager(acceptAllRequests = true)
         compose.setContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboard) {
                 OkouTheme(dark = false) {
