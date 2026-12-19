@@ -690,7 +690,7 @@ private fun UpdateAction(
         val useDisabledColors = checking || waitingToInstall || (state.required && installing)
         Box(
             controlModifier
-                .updateFocusOutline(shape, colors.onSurface)
+                .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
                 .focusable()
                 .clip(shape)
                 .background(

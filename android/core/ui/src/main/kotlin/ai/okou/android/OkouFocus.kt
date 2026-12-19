@@ -3,6 +3,8 @@ package ai.okou.android
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialTheme
@@ -22,9 +24,11 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 
 private val ActionButtonFocusTheme =
     RippleThemeConfiguration(
@@ -96,6 +100,8 @@ fun WithActionButtonRipple(
     )
 }
 
+private class ActionButtonConstraintState(var minHeightPx: Int = 0)
+
 @Composable
 fun Modifier.actionButtonFocusOutline(
     shape: Shape,
@@ -104,17 +110,37 @@ fun Modifier.actionButtonFocusOutline(
 ): Modifier {
     val focused = remember { mutableStateOf(false) }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    return onFocusChanged { focused.value = it.isFocused }
+    val touchTarget = LocalMinimumInteractiveComponentSize.current
+    val constraintsState = remember { ActionButtonConstraintState() }
+    return layout { measurable, constraints ->
+        constraintsState.minHeightPx = constraints.minHeight
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+        .onFocusChanged { focused.value = it.isFocused }
         .drawWithContent {
             drawContent()
             if (focused.value && keyboardMode) {
                 val width = 2.dp.toPx()
                 val horizontal = 2.dp.toPx()
-                // Material 3 filled and outlined buttons center a 40 dp pill inside a 48 dp target.
-                val vertical =
-                    if (insetForTouchTarget && size.height <= 48.dp.toPx() + 0.5f) {
-                        6.dp.toPx()
-                    } else horizontal
+                // Material 3 filled and outlined buttons center a 40 dp pill inside a 48 dp target
+                // unless incoming constraints already enforce the full target height.
+                val targetPx =
+                    if (touchTarget.isSpecified && touchTarget > 0.dp) {
+                        touchTarget.roundToPx().toFloat()
+                    } else 0f
+                val pillMinHeightPx =
+                    maxOf(ButtonDefaults.MinHeight.roundToPx(), constraintsState.minHeightPx)
+                        .toFloat()
+                val touchMarginPx =
+                    if (
+                        insetForTouchTarget &&
+                            targetPx > pillMinHeightPx &&
+                            size.height <= targetPx + 0.5f
+                    ) {
+                        (size.height - pillMinHeightPx).coerceAtLeast(0f) / 2f
+                    } else 0f
+                val vertical = horizontal + touchMarginPx
                 inset(horizontal = horizontal, vertical = vertical) {
                     drawOutline(
                         shape.createOutline(size, layoutDirection, this),

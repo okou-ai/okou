@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,40 +66,45 @@ fun FeatureSwitchToolbar(
     val moreFocus = remember(model) { FocusRequester() }
     var confirm by remember(model) { mutableStateOf(false) }
     var restoreMoreFocus by remember(model) { mutableStateOf(false) }
+    var menuDismissToken by remember(model) { mutableIntStateOf(0) }
     val canChange = enabled && state.catalog.value != null && state.pending == null
     LaunchedWhenInteractive(restoreMoreFocus, confirm) {
         if (!restoreMoreFocus || confirm) return@LaunchedWhenInteractive
         restoreMoreFocus = false
-        moreFocus.requestFocus()
+        if (inputMode.inputMode == InputMode.Keyboard) moreFocus.requestFocus()
     }
     Box {
-        SettingsMenuTrigger(
-            menu = { expanded, dismiss ->
-                WorkspaceMenu(
-                    expanded = expanded,
-                    items =
-                        if (!expanded) emptyList()
-                        else
-                            listOf(
-                                WorkspaceMenuItem(
-                                    stringResource(R.string.settings_feature_switches_reset),
-                                    enabled = canChange,
-                                ) {
-                                    restoreMoreFocus = inputMode.inputMode == InputMode.Keyboard
-                                    dismiss()
-                                    confirm = true
-                                },
-                            ),
-                    close = dismiss,
-                )
-            },
-        ) { trigger, open ->
-            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                IconButton(onClick = open, modifier = trigger.focusRequester(moreFocus)) {
-                    Icon(
-                        painterResource(UiR.drawable.okou_ic_more_horiz),
-                        stringResource(UiR.string.chat_more_actions),
+        key(model) {
+            SettingsMenuTrigger(
+                dismissToken = menuDismissToken,
+                menu = { expanded, dismiss ->
+                    WorkspaceMenu(
+                        expanded = expanded,
+                        items =
+                            if (!expanded) emptyList()
+                            else
+                                listOf(
+                                    WorkspaceMenuItem(
+                                        stringResource(R.string.settings_feature_switches_reset),
+                                        enabled = canChange,
+                                    ) {
+                                        restoreMoreFocus = inputMode.inputMode == InputMode.Keyboard
+                                        menuDismissToken++
+                                        dismiss()
+                                        confirm = true
+                                    },
+                                ),
+                        close = dismiss,
                     )
+                },
+            ) { trigger, open ->
+                WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                    IconButton(onClick = open, modifier = trigger.focusRequester(moreFocus)) {
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_more_horiz),
+                            stringResource(UiR.string.chat_more_actions),
+                        )
+                    }
                 }
             }
         }

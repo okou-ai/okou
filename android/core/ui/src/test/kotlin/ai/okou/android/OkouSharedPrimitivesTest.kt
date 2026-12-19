@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -721,6 +722,46 @@ class OkouSharedPrimitivesTest {
         }
         button.performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
+    fun okouActionButtonAtFullTouchHeightKeepsTwoDpVerticalFocusInset() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Box(Modifier.padding(8.dp)) {
+                            OkouActionButton(
+                                label = "Continue",
+                                onClick = {},
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("full_height_primary_btn"),
+                                treatment = OkouActionTreatment.Primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val button = compose.onNodeWithTag("full_height_primary_btn")
+        val before = button.captureToImage().toPixelMap()
+        val topBandPx = with(compose.density) { 4.dp.roundToPx() }
+        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = button.captureToImage().toPixelMap()
+        assertTrue(
+            "48dp-tall Primary OkouActionButton should draw its onPrimary focus outline within the top/bottom 4dp pill edge",
+            hasAddedColorPixelsInMargin(before, after, colors.onPrimary.toArgb(), topBandPx),
+        )
     }
 
     @Test
