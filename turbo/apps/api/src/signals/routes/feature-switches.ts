@@ -15,7 +15,6 @@ import {
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
-import { connectorSkillPullReady } from "../services/connector-skill-rollout";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$, request$ } from "../context/hono";
@@ -86,11 +85,7 @@ const enabledFeatureSwitchesResponse$ = command(
   }> => {
     const { effective } = await set(loadEffectiveFeatureSwitches$, signal);
     const enabled = Object.values(FeatureSwitchKey).filter((key) => {
-      return (
-        effective[key] &&
-        (key !== FeatureSwitchKey.OnDemandConnectorSkills ||
-          connectorSkillPullReady())
-      );
+      return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
     return {

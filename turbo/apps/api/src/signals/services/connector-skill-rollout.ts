@@ -10,35 +10,16 @@ import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
 } from "../../lib/db-structured-result";
-import { env, optionalEnv } from "../../lib/env";
 import type { ConnectorMember } from "./member-connector-selection";
-
-// The API is promoted before the Runner that carries the new CLI.
-export function connectorSkillPullReady() {
-  return (
-    env("ENV") !== "production" ||
-    optionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY") === "true"
-  );
-}
-
-export function connectorSkillsEnabled(features: FeatureSwitchContext) {
-  return (
-    connectorSkillPullReady() &&
-    isFeatureEnabled(FeatureSwitchKey.OnDemandConnectorSkills, features)
-  );
-}
 
 export function connectorSkillRollout(
   member: ConnectorMember,
   features?: FeatureSwitchContext,
 ) {
-  if (features) {
-    return connectorSkillsEnabled(features) ? sql`true` : sql`false`;
-  }
-  if (!connectorSkillPullReady()) {
-    return sql`false`;
-  }
   const key = FeatureSwitchKey.OnDemandConnectorSkills;
+  if (features) {
+    return isFeatureEnabled(key, features) ? sql`true` : sql`false`;
+  }
   // Standalone bootstrap runs in parallel with the member read. Resolve the
   // per-user override once in this statement without waiting for that read.
   const override = new QueryBuilder()

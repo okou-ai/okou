@@ -27,7 +27,7 @@ import {
   openRouterTextResponse,
 } from "./helpers/openrouter";
 
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -472,30 +472,6 @@ test(
   },
 );
 
-test(
-  "production retains the mounted skill instructions until Runner rollout is confirmed",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    mockEnv("ENV", "production");
-    mockOptionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY", undefined);
-    const owner = await publicChatActor(context);
-    owner.ownsFeatureSwitches();
-    await connectors.updateFeatureSwitches(owner.actor, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
-    const run = await launch(owner);
-    const headers = bearer(okouTokenFromExecution(run));
-    const flags = await accept(switches.enabled({ headers }), [200]);
-    expect(flags.body.enabled).not.toContain(
-      FeatureSwitchKey.OnDemandConnectorSkills,
-    );
-    expect(run.featureFlags?.onDemandConnectorSkills).toBeUndefined();
-    expect(run.appendSystemPrompt).toContain(
-      "Private: skill, okou connector search.",
-    );
-  },
-);
-
 async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
   const custom = await connectors.createCustomConnector(actor, {
     ...(kind === "http"
@@ -529,6 +505,7 @@ test(
   "switching the beta off and on in the same Chat restores and then omits both connector skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
+    mockEnv("ENV", "production");
     const owner = await publicChatActor(context);
     owner.ownsFeatureSwitches();
     const { actor } = owner;
@@ -734,11 +711,10 @@ test("secondary context selects only live connected skills for the authenticated
 });
 
 test(
-  "beta omits startup mounts and lets the agent read newly connected skills",
+  "the production beta omits startup mounts and lets the agent read newly connected skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     mockEnv("ENV", "production");
-    mockOptionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY", "true");
     const owner = await publicChatActor(context);
     const { actor } = owner;
     owner.ownsFeatureSwitches();

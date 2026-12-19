@@ -699,7 +699,6 @@ production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
 production_api_vars='{
-  "RUNNER_CONNECTOR_SKILL_PULL_READY": "true",
   "GCP_FCM_SERVICE_ACCOUNT_EMAIL": "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com",
   "OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2": "price_fixture_pro_v2",
   "OKOU_PRICE_PLAN_GRANT_PRO": "price_fixture_grant_pro",
@@ -711,7 +710,6 @@ production_api_vars='{
 }'
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
-assert_env_value "$production_api_env_file" RUNNER_CONNECTOR_SKILL_PULL_READY "true"
 assert_env_value "$production_api_env_file" OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2 "price_fixture_pro_v2"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fixture_grant_pro"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
