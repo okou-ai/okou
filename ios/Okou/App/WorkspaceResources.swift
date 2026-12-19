@@ -67,7 +67,7 @@ final class WorkspaceResources {
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
     remoteDevices = RemoteDeviceResources(
-      client: client, graph: store,
+      client: client, graph: store, features: featureSnapshot,
       lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -201,6 +201,7 @@ final class WorkspaceResources {
 final class RemoteDeviceResources {
   enum Mutation: Sendable {
     case control(ChatRemoteDevices.Policy?, UUID)
+    case computerAccess(ChatRemoteDevices.Policy?, UUID, unified: Bool)
     case rename(UUID, String)
     case delete(UUID)
   }
@@ -210,6 +211,9 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
+  static let unavailable = Computed { _ in false }
+  let computersEnabled: Computed<Bool>
+  let computers: Computed<Task<ChatComputerDirectory, Error>>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
   private let write = CCState.State(WriteState())
@@ -220,7 +224,7 @@ final class RemoteDeviceResources {
   private var closed = false
 
   init(
-    client: APIClient, graph: CCState.Store,
+    client: APIClient, graph: CCState.Store, features: WorkspaceFeatureSwitches? = nil,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
     sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
@@ -232,7 +236,26 @@ final class RemoteDeviceResources {
       "remote devices", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       read: service.list)
     self.read = read
-    directory = read.value
+    let directory = read.value
+    self.directory = directory
+    let enabled = Computed<Bool> { get in
+      guard let features else { return false }
+      return try get(features.confirmedValue).switches?.isEnabled("computers") == true
+    }
+    computersEnabled = enabled
+    computers = Computed { get, options in
+      guard try get(enabled) else { throw CancellationError() }
+      let devices = try get(directory)
+      let signal = options.signal
+      let task = Task {
+        let value = try await devices.value
+        try signal.checkCancellation()
+        return try await service.computers(for: value)
+      }
+      signal.onCancel { task.cancel() }
+      lifecycleTasks.track(task)
+      return task
+    }
     let write = write
     writeState = Computed { try $0(write) }
   }
@@ -246,12 +269,39 @@ final class RemoteDeviceResources {
     _ = try? await graph.get(directory).value
   }
 
+  func checkComputers() async throws -> ChatComputerDirectory {
+    try graph.set(read.reload)
+    return try await graph.get(computers).value
+  }
+
+  enum Authorization: Sendable {
+    case connect
+    case stream(sessionID: UUID, streamGrants: Bool)
+  }
+
+  func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
+    guard !closed, try graph.get(computersEnabled) else { throw CancellationError() }
+    let snapshot = try await graph.get(computers).value
+    try Task.checkCancellation()
+    guard !closed, try graph.get(computersEnabled),
+      snapshot.computers.contains(where: { $0.session(session.mode) == session })
+    else { throw CancellationError() }
+    switch request {
+    case .connect: return try await service.open(session)
+    case .stream(let sessionID, let streamGrants):
+      return try await service.authorizeStream(
+        session, sessionID: sessionID, streamGrants: streamGrants)
+    }
+  }
+
   func apply(_ mutation: Mutation) async -> Bool {
     guard !closed, (try? graph.get(write).saving) != true else { return false }
     try? graph.set(write, WriteState(saving: true))
     let task = Task { @MainActor [service] in
       switch mutation {
       case .control(let policy, let id): try await service.setControl(policy, deviceID: id)
+      case .computerAccess(let policy, let id, let unified):
+        try await service.setControl(policy, deviceID: id, unified: unified)
       case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
       case .delete(let id): try await service.delete(deviceID: id)
       }

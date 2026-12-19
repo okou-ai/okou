@@ -1,32 +1,6 @@
-import {
-  int,
-  object,
-  record,
-  literal,
-  boolean,
-  array,
-  uuid,
-  string,
-  discriminatedUnion,
-} from "zod";
 import { interactiveChannel, type InteractiveAccess } from "./browser";
 import type { NodeTunnelStream } from "./session";
-
-const size = { cols: int().min(2).max(400), rows: int().min(2).max(160) };
-const event = discriminatedUnion("type", [
-  object({
-    type: literal("list"),
-    ids: array(uuid()),
-    titles: record(uuid(), string()).optional(),
-  }),
-  object({ type: literal("snapshot"), id: uuid(), ...size }),
-  object({ type: literal("size"), ...size }),
-  object({ type: literal("output"), data: string() }),
-  object({ type: literal("control"), control: boolean() }),
-  object({ type: literal("ended"), id: uuid() }),
-  object({ type: literal("detached") }),
-  object({ type: literal("unavailable") }),
-]);
+import { parseTerminalEvent } from "./terminal-event";
 
 export type TerminalAction =
   | { type: "list" }
@@ -48,7 +22,7 @@ export async function terminalChannel(
     async receive() {
       const length = new DataView((await channel.read(4)).buffer).getUint32(0);
       if (length > 65536) throw new Error("Oversized terminal frame");
-      return event.parse(
+      return parseTerminalEvent(
         JSON.parse(decoder.decode(await channel.read(length))),
       );
     },

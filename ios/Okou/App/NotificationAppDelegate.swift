@@ -6,6 +6,13 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate,
   UNUserNotificationCenterDelegate
 {
   let notifications: NotificationService
+  let computerOrientation = ComputerOrientation()
+
+  func application(
+    _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
+  ) -> UIInterfaceOrientationMask {
+    computerOrientation.supportedOrientations(for: window)
+  }
 
   override init() {
     notifications = NotificationService()

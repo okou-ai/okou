@@ -231,7 +231,7 @@ private struct RemoteDeviceDetailView: View {
 }
 
 /// The API trims a device name and accepts one to 120 UTF-16 code units.
-private func isValidDeviceName(_ name: String) -> Bool {
+func isValidDeviceName(_ name: String) -> Bool {
   let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
   return !trimmed.isEmpty && trimmed.utf16.count <= 120
 }
