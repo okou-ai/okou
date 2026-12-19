@@ -71,6 +71,7 @@ const COMMAND_CAPABILITY_MAP: Record<
     "chat-thread:write",
   ],
   resource: null,
+  template: "agent:read",
   github: ["github:read", "github:write"],
   slack: ["slack:read", "slack:write"],
   discord: ["discord:read", "discord:write"],
@@ -361,6 +362,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Manage the current web chat thread",
     load: async () => {
       return (await import("./commands/chat")).chatCommand;
+    },
+  },
+  {
+    name: "template",
+    description: "Download the selected custom template",
+    load: async () => {
+      return (await import("./commands/template")).templateCommand;
     },
   },
   {

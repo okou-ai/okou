@@ -1,3 +1,4 @@
+import { getCatalogReference } from "../../lib/api/domains/run-resources";
 import { basename, join } from "path";
 import { tmpdir } from "os";
 import { Command } from "commander";
@@ -29,6 +30,7 @@ export function createDownloadFileCommand(name: string, invocation: string) {
       "-o, --out <path>",
       "Output file path, or directory for a hosted site (default: /tmp/web-<file-id>)",
     )
+    .option("--catalog-id", "Interpret the argument as a catalog artifact UUID")
     .option(
       "--for-edit",
       "Download the current editable file and print its catalog ID and base revision",
@@ -37,6 +39,7 @@ export function createDownloadFileCommand(name: string, invocation: string) {
       "after",
       `
 Examples:
+  Download by catalog ID:        ${invocation} <artifact-id> --catalog-id -o ./report.pdf
   Download to default temp path: ${invocation} /artifacts/abc123def4.pdf
   Download to explicit path:     ${invocation} /artifacts/abc123def4.pdf -o /tmp/report.pdf
   Start an in-place edit:        ${invocation} /artifacts/abc123def4.png --for-edit -o ./original.png
@@ -71,12 +74,15 @@ Notes:
       withErrorHandler(
         async (
           fileId: string,
-          options: { out?: string; forEdit?: boolean },
+          options: { out?: string; forEdit?: boolean; catalogId?: boolean },
         ) => {
           const outPath = options.out ?? defaultOutPath(fileId);
           const result = options.forEdit
             ? await downloadEditableFile(fileId, outPath)
-            : await downloadWebFile(fileId, outPath);
+            : await downloadWebFile(
+                options.catalogId ? await getCatalogReference(fileId) : fileId,
+                outPath,
+              );
           console.log(JSON.stringify(result));
         },
       ),

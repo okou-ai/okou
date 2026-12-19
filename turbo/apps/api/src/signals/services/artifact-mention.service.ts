@@ -349,6 +349,23 @@ export const artifactMentionResourcesAvailable$ = command(
   },
 );
 
+/** Resolve a catalog ID to its current backing reference only on demand. */
+export function artifactReferenceById(
+  actor$: Computed<ArtifactMentionActor>,
+  params$: Computed<{ artifactId: string }>,
+) {
+  return computed(async (get) => {
+    const [row] = await get(db$)
+      .select()
+      .from(
+        artifactMentionRowsQuery(get(actor$), [get(params$).artifactId]).as(
+          "artifact_mention_resources",
+        ),
+      );
+    return artifactMentionResource(row)?.reference ?? null;
+  });
+}
+
 export const readArtifactChatReferences$ = command(
   async (
     { get },
