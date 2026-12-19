@@ -5251,7 +5251,6 @@
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
     "mac": "Mac",
-    "macAccessScope": "授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。",
     "manage": "管理裝置",
     "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",

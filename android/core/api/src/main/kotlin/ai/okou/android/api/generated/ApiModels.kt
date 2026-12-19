@@ -8258,7 +8258,6 @@ enum class ForYouCardsQueryCreditExpiry {
 data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
     val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
-    val `cursor`: String? = null,
 )
 
 @Serializable

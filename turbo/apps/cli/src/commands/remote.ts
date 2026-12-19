@@ -75,7 +75,6 @@ async function readDirectory(inspect?: string) {
       accessAllowed,
       accessExpiresAt,
       services,
-      unifiedAccess,
       managed,
       sharedWithMe,
       sharing,
@@ -94,7 +93,6 @@ async function readDirectory(inspect?: string) {
       accessAllowed,
       accessExpiresAt,
       services,
-      ...(unifiedAccess ? { unifiedAccess } : {}),
       ...(managed ? { managed } : {}),
       ...(sharedWithMe ? { sharedWithMe } : {}),
     };
@@ -217,7 +215,7 @@ function approvalService(
   device: ResolvedConnection,
   requested: ApprovalService | undefined,
 ) {
-  if (!device.services || device.unifiedAccess) {
+  if (!device.services) {
     throw new Error(
       "This computer requires device-wide approval. Update before requesting separate Control or Network access.",
     );
@@ -433,15 +431,8 @@ async function requestAccess(
 }
 
 function describePermissions(device: ResolvedConnection) {
-  const {
-    services,
-    accessAllowed,
-    accessExpiresAt,
-    unifiedAccess,
-    ...identity
-  } = device;
-  if (!services || unifiedAccess)
-    return { ...identity, accessAllowed, accessExpiresAt };
+  const { services, accessAllowed, accessExpiresAt, ...identity } = device;
+  if (!services) return { ...identity, accessAllowed, accessExpiresAt };
   const time = Date.now();
   return {
     ...identity,

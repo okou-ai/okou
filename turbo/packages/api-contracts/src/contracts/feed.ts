@@ -403,7 +403,6 @@ export const feedContract = c.router({
       type: feedItemTypeSchema.optional(),
       // Installed clients opt in once they can render the billing event.
       creditExpiry: literal("1").optional(),
-      cursor: string().min(1).max(256).optional(),
     }),
     responses: {
       200: object({
@@ -421,7 +420,6 @@ export const feedContract = c.router({
         )
           .max(FEED_PAGE_SIZE)
           .optional(),
-        nextCursor: string().optional(),
         receipts: array(cardReceiptSchema).optional(),
       }),
       ...errors,

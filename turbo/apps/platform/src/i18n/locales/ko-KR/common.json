@@ -5251,7 +5251,6 @@
     "linux": "Linux",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
     "mac": "Mac",
-    "macAccessScope": "모든 채팅에서 에이전트가 명령을 실행하고, 파일과 네트워크에 접근하고, 이 Mac을 제어하고, 리소스 사용량을 확인할 수 있습니다.",
     "manage": "기기 관리",
     "minutesLeft": "{{minutes}}분 남음",
     "moreOptions": "{{name}} 추가 옵션",

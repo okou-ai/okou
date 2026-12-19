@@ -1232,87 +1232,76 @@ test("a computer row opens permissions directly and changes Control without gran
   ]);
 });
 
-test.each([true, false])(
-  "manages Mac permissions with batchAccess=%s",
-  async (batchAccess) => {
-    let accessDurations = ["1h", "24h", "7d", "14d"];
-    const user = userEvent.setup();
-    const changes: unknown[] = [];
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
-        devices: [
-          {
-            id: deviceId,
-            displayName: "Studio Mac",
-            accessAllowed: false,
-            accessExpiresAt: null,
-            unifiedAccess: true,
-            accessDurations,
-            batchAccess,
-            connections: [
-              {
-                id: deviceId,
-                kind: "desktop",
-                displayName: "Studio Mac",
-                lastSeenAt: null,
-                sshDependencyIds: [],
-              },
-            ],
-            services: [
-              { service: "exec", action: "ask", expiresAt: null },
-              { service: "fs", action: "ask", expiresAt: null },
-            ],
-          },
-        ],
-      });
+test("updates the available Mac permission durations and blocks Control", async () => {
+  let accessDurations = ["1h", "24h", "7d", "14d"];
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Studio Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          unifiedAccess: true,
+          accessDurations,
+          batchAccess: true,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Studio Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "ask", expiresAt: null },
+          ],
+        },
+      ],
     });
-    context.mocks.api(
-      remoteDevicesContract.setServiceAccess,
-      ({ body, respond }) => {
-        changes.push(body);
-        return respond(204);
-      },
-    );
-    await setupPage({ context, path: "/connectors?scope=remote-control" });
-    const permissions = await screen.findByLabelText(
-      "Manage Studio Mac permissions",
-    );
-    permissions.focus();
-    await user.keyboard("{Enter}");
-    if (!batchAccess) {
-      await screen.findByText(/Across all your chats/);
-    }
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("Allow for 14 days")).toBeInTheDocument();
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const permissions = await screen.findByLabelText(
+    "Manage Studio Mac permissions",
+  );
+  permissions.focus();
+  await user.keyboard("{Enter}");
+  const menu = await screen.findByRole("menu");
+  expect(within(menu).getByText("Allow for 14 days")).toBeInTheDocument();
+  expect(within(menu).queryByText("Allow for 30 days")).not.toBeInTheDocument();
+  expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
+  accessDurations = ["1h"];
+  context.mocks.ably.triggerOnChannel(
+    "org:org_default",
+    "computerAccessLimitChanged",
+  );
+  await waitFor(() => {
     expect(
-      within(menu).queryByText("Allow for 30 days"),
+      within(menu).queryByText("Allow for 14 days"),
     ).not.toBeInTheDocument();
-    expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
-    accessDurations = ["1h"];
-    context.mocks.ably.triggerOnChannel(
-      "org:org_default",
-      "computerAccessLimitChanged",
-    );
-    await waitFor(() => {
-      expect(
-        within(menu).queryByText("Allow for 14 days"),
-      ).not.toBeInTheDocument();
-      expect(within(menu).getByText("Allow for 1 hour")).toBeInTheDocument();
-    });
-    await user.click(await findFastControl("menuitem", "Block access"));
-    await waitFor(() => {
-      expect(changes).toStrictEqual([
-        { service: batchAccess ? "control" : "mac", action: "deny" },
-      ]);
-    });
-    await waitFor(() => {
-      expect(permissions).toHaveFocus();
-    });
-  },
-);
+    expect(within(menu).getByText("Allow for 1 hour")).toBeInTheDocument();
+  });
+  await user.click(await findFastControl("menuitem", "Block access"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([{ service: "control", action: "deny" }]);
+  });
+  await waitFor(() => {
+    expect(permissions).toHaveFocus();
+  });
+});
 
 test.each([
-  "legacy",
   "batch",
   "exec",
   "fs",
@@ -1322,13 +1311,12 @@ test.each([
   "control",
   "network",
 ] as const)("a chat requests the displayed scope for %s", async (mode) => {
-  const unifiedAccess = mode === "legacy";
   const batchAccess = mode === "batch" || mode === "exec";
   const network = mode === "forward" || mode === "network";
   const link = new URL(
     authorizationLink("a0000000-0000-4000-8000-000000000004"),
   );
-  if (mode !== "legacy" && mode !== "batch") {
+  if (mode !== "batch") {
     link.searchParams.set("remoteService", mode);
   }
   const changes: unknown[] = [];
@@ -1338,9 +1326,8 @@ test.each([
         {
           id: deviceId,
           displayName: "Build Mac",
-          unifiedAccess,
           batchAccess,
-          accessAllowed: !unifiedAccess || changes.length > 0,
+          accessAllowed: true,
           accessExpiresAt: null,
           connections: [],
           services: [
@@ -1351,7 +1338,7 @@ test.each([
             },
             {
               service: "fs",
-              action: !unifiedAccess || changes.length ? "allow" : "ask",
+              action: "allow",
               expiresAt: null,
             },
             {
@@ -1361,8 +1348,7 @@ test.each([
             },
             {
               service: "forward",
-              action:
-                (network || unifiedAccess) && changes.length ? "allow" : "ask",
+              action: network && changes.length ? "allow" : "ask",
               expiresAt: null,
             },
           ],
@@ -1396,21 +1382,16 @@ test.each([
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  if (unifiedAccess) {
-    await within(card).findByText("Allow access to Build Mac?");
-    await within(card).findByText(/Across all your chats/);
-  } else {
-    await within(card).findByText(
-      network
-        ? "Network · Allow access to Build Mac?"
-        : "Allow access to Build Mac?",
-    );
-    await within(card).findByText(
-      network
-        ? /Forward any reachable TCP port/
-        : /Run commands · Access files · Remote desktop · Resources/,
-    );
-  }
+  await within(card).findByText(
+    network
+      ? "Network · Allow access to Build Mac?"
+      : "Allow access to Build Mac?",
+  );
+  await within(card).findByText(
+    network
+      ? /Forward any reachable TCP port/
+      : /Run commands · Access files · Remote desktop · Resources/,
+  );
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Device access granted");
   expect(within(card).getByText("Build Mac")).toBeVisible();
@@ -1418,7 +1399,7 @@ test.each([
     {
       deviceId,
       body: {
-        service: unifiedAccess ? "mac" : network ? "forward" : "control",
+        service: network ? "forward" : "control",
         action: "approve",
         threadId: context.resourceId,
       },

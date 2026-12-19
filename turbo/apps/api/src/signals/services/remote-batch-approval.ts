@@ -242,10 +242,7 @@ export const approveRemoteBatch$ = command(
         return item.deviceId === row.id;
       });
       for (const item of requested) {
-        const scope = remoteApprovalScope(
-          { ...device, unifiedAccess: false },
-          item.service,
-        );
+        const scope = remoteApprovalScope(device, item.service);
         if (
           !scope ||
           !matchesRemoteScope(item, scope.services) ||

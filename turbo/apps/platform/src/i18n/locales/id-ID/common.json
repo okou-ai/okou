@@ -5251,7 +5251,6 @@
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "mac": "Mac",
-    "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",

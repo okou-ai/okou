@@ -74,20 +74,13 @@ export function computerServicePolicy(
   return { service, action: "allow", partial: false, expiresAt } as const;
 }
 
-// Service-less Mac links predate groups. Only the legacy API requires
-// device-wide approval. Current Macs default to Control, excluding TCP.
+// Service-less Mac links predate groups. Default them to Control, excluding TCP.
 export function remoteApprovalScope(
-  device: Pick<
-    RemoteDeviceDirectoryItem,
-    "services" | "unifiedAccess" | "batchAccess"
-  >,
+  device: Pick<RemoteDeviceDirectoryItem, "services" | "batchAccess">,
   service: ApprovalService | undefined,
 ) {
-  const { services, unifiedAccess, batchAccess } = device;
+  const { services, batchAccess } = device;
   if (!services?.length) return undefined;
-  if (unifiedAccess) {
-    return service ? undefined : ({ target: "mac", services } as const);
-  }
   if (
     service
       ? service !== "control" &&
@@ -135,13 +128,9 @@ export function parseApprovalParams(params: URLSearchParams) {
 
 export function readDirectoryItem({
   resourcePolicy,
-  unifiedAccess,
-  ...item
+  unifiedAccess: _unifiedAccess,
+  ...device
 }: RemoteDeviceWireItem): RemoteDeviceDirectoryItem {
-  // Only a pre-batch API requires the legacy Mac target. Remove that branch
-  // once no such API serves traffic or remains a rollback target.
-  const device =
-    unifiedAccess && !item.batchAccess ? { ...item, unifiedAccess } : item;
   if (!resourcePolicy || !device.services) {
     return device;
   }

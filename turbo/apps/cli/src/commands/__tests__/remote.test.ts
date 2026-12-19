@@ -906,13 +906,9 @@ it("never emits a whole-device approval for a computer with no scoped policies",
   expect(error.mock.calls.flat().join(" ")).toContain("device-wide approval");
 });
 
-it.each([
-  { service: "network", unified: true, expected: "device-wide approval" },
-  { service: "control", unified: false, expected: "unavailable or denied" },
-  { service: "network", unified: false, expected: "unavailable or denied" },
-])(
-  "refuses unsafe $service requests when unified=$unified",
-  async ({ service, unified, expected }) => {
+it.each(["control", "network"])(
+  "refuses a denied %s request",
+  async (service) => {
     vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     server.use(
@@ -922,17 +918,16 @@ it.each([
           devices: [
             {
               ...devices[0],
-              unifiedAccess: unified,
               services: [
                 { service: "exec", action: "ask", expiresAt: null },
                 {
                   service: "fs",
-                  action: unified ? "ask" : "deny",
+                  action: "deny",
                   expiresAt: null,
                 },
                 {
                   service: "forward",
-                  action: unified ? "ask" : "deny",
+                  action: "deny",
                   expiresAt: null,
                 },
               ],
@@ -962,7 +957,9 @@ it.each([
         { from: "user" },
       ),
     ).rejects.toThrow("exit");
-    expect(error.mock.calls.flat().join(" ")).toContain(expected);
+    expect(error.mock.calls.flat().join(" ")).toContain(
+      "unavailable or denied",
+    );
     expect(log).not.toHaveBeenCalled();
   },
 );

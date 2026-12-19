@@ -5342,7 +5342,6 @@
     "linux": "Linux",
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",
     "mac": "Mac",
-    "macAccessScope": "Em todas as suas conversas, o agente pode executar comandos, acessar arquivos e a rede, controlar este Mac e consultar o uso de recursos.",
     "manage": "Gerenciar dispositivos",
     "minutesLeft": "Restam {{minutes}} min",
     "moreOptions": "Mais opções para {{name}}",

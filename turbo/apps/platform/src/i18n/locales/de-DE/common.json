@@ -5282,7 +5282,6 @@
     "linux": "Linux",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
     "mac": "Mac",
-    "macAccessScope": "In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.",
     "manage": "Geräte verwalten",
     "minutesLeft": "Noch {{minutes}} Min.",
     "moreOptions": "Weitere Optionen für {{name}}",

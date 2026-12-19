@@ -86,10 +86,6 @@ const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
   scope: literal("sandbox"),
   threadId: uuid().nullable(),
   threadHidden: boolean().optional(),
-  // Draining Runners can still present a token from a pre-claim API.
-  // Require this after old issuers leave service and rollback, their last
-  // tokens expire (3h), and the affected Runs finish finalization.
-  launchFramework: string().min(1).optional(),
   modelBillable: boolean(),
   modelUsageProvider: string().min(1).nullable(),
 });
@@ -97,7 +93,6 @@ const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
 interface SandboxTokenClaims {
   readonly threadHidden?: boolean;
   readonly threadId: string | null;
-  readonly launchFramework: string;
   readonly modelBillable: boolean;
   readonly modelUsageProvider: string | null;
 }
@@ -326,7 +321,6 @@ export function verifySandboxToken(token: string): SandboxAuth | null {
     orgId: parsed.data.orgId,
     threadId: parsed.data.threadId,
     threadHidden: parsed.data.threadHidden,
-    launchFramework: parsed.data.launchFramework,
     modelBillable: parsed.data.modelBillable,
     modelUsageProvider: parsed.data.modelUsageProvider,
   };
@@ -406,7 +400,6 @@ export function generateSandboxToken(
     orgId,
     threadId: claims.threadId,
     threadHidden: claims.threadHidden,
-    launchFramework: claims.launchFramework,
     modelBillable: claims.modelBillable,
     modelUsageProvider: claims.modelUsageProvider,
     iat: nowSeconds,
