@@ -704,6 +704,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() = compose.withKeyboardInput {
         val search = ChatSearchState()
         var width by mutableStateOf(280.dp)
@@ -714,6 +715,12 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         all.requestFocus()
         artifactTab.requestFocus().assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 264.dp)
+        typeTab("Connectors").performScrollTo().assertIsDisplayed()
+        val connectorLayout = text("Connectors", useUnmergedTree = true).textLayoutResult()
+        assertEquals(1, connectorLayout.lineCount)
+        assertEquals("Connectors".length, connectorLayout.getLineEnd(0, visibleEnd = true))
+        assertTrue(connectorLayout.size.width >= connectorLayout.multiParagraph.maxIntrinsicWidth)
+        artifactTab.requestFocus().assertIsFocused()
         compose.runOnIdle { width = 256.dp }
         all.assertIsSelected()
         artifactTab.assertIsFocused()

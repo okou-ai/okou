@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Looper
 import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,12 +23,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
@@ -448,7 +451,7 @@ class ForYouPagerContainmentRootTest : ForYouRootFixture() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouRootTest : ForYouRootFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h480dp")
+    @Config(qualifiers = "en-rUS-w400dp-h480dp-mdpi")
     fun inboxOpensWhileSummaryIsPendingAndCountFollowsVisibleCards() {
         val fixture = feed
         compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
@@ -469,6 +472,34 @@ class ForYouRootTest : ForYouRootFixture() {
         val entryBounds = entryNode.getUnclippedBoundsInRoot()
         entryNode.performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val pager = compose.onNodeWithTag("for_you_pager").assertIsDisplayed()
+        pager.assertHeightIsAtLeast(57.dp)
+        val pagerPixels = pager.captureToImage().toPixelMap()
+        val topDivider = pagerPixels[pagerPixels.width / 2, 0]
+        assertTrue(
+            "Expected outlineVariant ${colors.outlineVariant} top divider, got $topDivider",
+            kotlin.math.abs(topDivider.red - colors.outlineVariant.red) <= 1.5f / 255 &&
+                kotlin.math.abs(topDivider.green - colors.outlineVariant.green) <= 1.5f / 255 &&
+                kotlin.math.abs(topDivider.blue - colors.outlineVariant.blue) <= 1.5f / 255,
+        )
+        val position =
+            compose
+                .onNodeWithTag("for_you_pager_position", useUnmergedTree = true)
+                .assertIsDisplayed()
+        val positionStyle = position.textLayoutResult().layoutInput.style
+        assertEquals(OkouTypography.labelLarge.fontSize, positionStyle.fontSize)
+        assertEquals(OkouTypography.labelLarge.lineHeight, positionStyle.lineHeight)
+        assertEquals(OkouTypography.labelLarge.fontWeight, positionStyle.fontWeight)
+        assertEquals(colors.onSurfaceVariant, positionStyle.color)
+        val positionPixels = position.captureToImage().toPixelMap()
+        val positionEdge = positionPixels[0, 0]
+        assertTrue(
+            "Expected surface ${colors.surface} behind pager position text, got $positionEdge",
+            kotlin.math.abs(positionEdge.red - colors.surface.red) <= 1.5f / 255 &&
+                kotlin.math.abs(positionEdge.green - colors.surface.green) <= 1.5f / 255 &&
+                kotlin.math.abs(positionEdge.blue - colors.surface.blue) <= 1.5f / 255,
+        )
         compose
             .onNodeWithContentDescription(label(R.string.for_you_position_description, 1, 3))
             .assertIsDisplayed()

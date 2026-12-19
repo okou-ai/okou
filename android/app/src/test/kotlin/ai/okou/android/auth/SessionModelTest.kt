@@ -549,7 +549,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     assertEquals(original.identity, ready.identity)
                     val resumed =
                         requireNotNull(ready.actionCards?.codexResets).also {
-                            assertNotSame(original.actionCards?.codexResets, it)
+                            assertNotSame(actions, it)
                         }
                     releaseSubmission.countDown()
                     val reloaded = resumed.readAccount()
