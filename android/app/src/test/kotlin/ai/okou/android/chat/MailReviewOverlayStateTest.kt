@@ -165,11 +165,13 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
                 .onNodeWithTag("mail-review-batch-skeleton", useUnmergedTree = true)
                 .assert(expectedLoading)
 
-            // Release batch while holding first draft read -> opening first draft exposes detail
-            // skeleton label.
+            // Release batch while holding first draft read -> streaming delivers the row summary,
+            // and opening the row exposes the lazy detail skeleton label.
             batchGate.complete(Unit)
             val pendingFirstDraftRow =
-                hasTestTag("mail-review-batch-row") and hasText("Email draft") and hasText("Draft")
+                hasTestTag("mail-review-batch-row") and
+                    hasText("Release review") and
+                    hasText("Draft")
             compose.waitUntilAtLeastOneExists(pendingFirstDraftRow, 10_000)
             compose.onNode(pendingFirstDraftRow).performClick()
             compose.waitUntil(5_000) {

@@ -399,7 +399,17 @@ class ConversationActionCardsTest {
             val drafts =
                 mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
             val mailService =
-                mailDraftService(get = drafts::getValue, getBatch = { mailBatch(drafts) })
+                mailDraftService(
+                    get = drafts::getValue,
+                    getBatch = { mailBatch(drafts) },
+                    reviewBatch = {
+                        flow {
+                            for ((id, draft) in drafts) {
+                                emit(MailReviewItem(id, draft.toReviewDraft()))
+                            }
+                        }
+                    },
+                )
             val cards =
                 harness.cards(overlays = overlays) { scope ->
                     ConversationActionCardStores(
@@ -542,11 +552,14 @@ class ConversationActionCardsTest {
     private fun mailDraftService(
         get: suspend (String) -> MailDraft,
         getBatch: suspend (String) -> MailDraftBatch = { error("Unexpected batch") },
+        reviewBatch: (String) -> Flow<MailReviewItem> = { error("Unexpected batch review") },
     ): MailDraftService =
         object : MailDraftService {
             override suspend fun get(id: String) = get(id)
 
             override suspend fun getBatch(id: String) = getBatch(id)
+
+            override fun reviewBatch(id: String) = reviewBatch(id)
 
             override suspend fun send(id: String): MailDraft = error("Unexpected send")
 

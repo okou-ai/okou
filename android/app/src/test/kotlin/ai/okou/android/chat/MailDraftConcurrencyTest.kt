@@ -276,6 +276,8 @@ class MailDraftConcurrencyTest {
 
             override suspend fun getBatch(id: String) = getBatch(id)
 
+            override fun reviewBatch(id: String) = error("Unexpected batch review")
+
             override suspend fun send(id: String) = send(id)
 
             override suspend fun sendBatch(ids: List<String>) = sendBatch(ids)

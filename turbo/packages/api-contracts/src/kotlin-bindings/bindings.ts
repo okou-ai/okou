@@ -122,6 +122,10 @@ import {
   mailProviderSchema,
 } from "../contracts/mail";
 import {
+  mailReviewDraftSchema,
+  mailReviewItemSchema,
+} from "../validators/mail";
+import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
   builtinConnectorManualGrantContract,
@@ -481,6 +485,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "mailDraftBatch",
     response: "MailDraftBatch",
     route: mailContract.getBatch,
+  },
+  {
+    name: "reviewMailDraftBatch",
+    response: "ResponseBody",
+    route: mailContract.reviewBatch,
   },
   {
     name: "sendMailDraft",
@@ -1476,6 +1485,17 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "MailDraftBatch",
     schema: mailContract.getBatch.responses[200],
+    direction: "output",
+  },
+  {
+    name: "MailReviewDraft",
+    schema: mailReviewDraftSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "MailReviewItem",
+    schema: mailReviewItemSchema,
     direction: "output",
   },
   {

@@ -73,6 +73,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
 
             override suspend fun getBatch(id: String) = error("unused")
 
+            override fun reviewBatch(id: String) = error("unused")
+
             override suspend fun part(id: String, partId: String, maxBytes: Long) = error("unused")
 
             override suspend fun downloadPart(

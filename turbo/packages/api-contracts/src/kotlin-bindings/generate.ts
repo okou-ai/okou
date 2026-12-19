@@ -182,10 +182,21 @@ function isMultipartRoute(route: KotlinRouteBinding["route"]) {
   );
 }
 
+type StreamingMode = "binary" | "ndjson";
+
+function streamingMode(
+  success: KotlinRouteBinding["route"]["responses"][number],
+): StreamingMode | null {
+  if (!("contentType" in success)) return null;
+  if (success.contentType === "application/octet-stream") return "binary";
+  if (success.contentType === "application/x-ndjson") return "ndjson";
+  return null;
+}
+
 function validateRouteBinding(
   { name, response, request, route }: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
-): boolean {
+): StreamingMode | null {
   if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
     throw new Error(`${name}: unsupported Retrofit route`);
   }
@@ -201,10 +212,8 @@ function validateRouteBinding(
     return binding.name === response;
   });
   const success = successResponse(route);
-  const binary =
-    "contentType" in success &&
-    success.contentType === "application/octet-stream";
-  const validResponse = binary
+  const mode = streamingMode(success);
+  const validResponse = mode
     ? response === "ResponseBody" &&
       route.method === "GET" &&
       route.query === undefined
@@ -220,7 +229,7 @@ function validateRouteBinding(
       `${name}: DTO binding does not match the canonical route schema`,
     );
   }
-  return binary;
+  return mode;
 }
 
 export function renderKotlinApiHeaders(
@@ -273,6 +282,9 @@ function collectRouteImports(
       imports.add("okhttp3.ResponseBody");
       imports.add("retrofit2.Call");
       imports.add("retrofit2.http.Streaming");
+      if (streamingMode(successResponse(route)) === "ndjson") {
+        imports.add("retrofit2.http.Headers");
+      }
     }
     if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
     if (request) imports.add("retrofit2.http.Body");
@@ -351,7 +363,7 @@ export function renderKotlinFiles(
     throw new Error("Duplicate Retrofit method");
   const methods = routes.map((binding, index) => {
     const { name, response, request, route, authenticated } = binding;
-    const binary = validateRouteBinding(binding, types);
+    const mode = validateRouteBinding(binding, types);
     const path = pathBinding(route);
     const customHeaders = routeHeaders[index]!;
     const query = queries[index]!;
@@ -382,7 +394,10 @@ export function renderKotlinFiles(
       path.path,
     );
     const signature = `fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")})`;
-    if (binary) {
+    if (mode === "ndjson") {
+      return `    @Streaming\n    @Headers("Accept: application/x-ndjson")\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
+    }
+    if (mode === "binary") {
       return `    @Streaming\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
     }
     return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;

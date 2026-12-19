@@ -30,6 +30,8 @@
     <string name="mail_review_deleted">削除済み</string>
     <string name="mail_review_unavailable">メールの下書きを利用できません</string>
     <string name="mail_review_read_failed">この下書きを読み込めませんでした。</string>
+    <string name="mail_review_load_failed">下書きを読み込めませんでした</string>
+    <string name="mail_review_gmail_timeout">Gmail の応答がタイムアウトしました。</string>
     <string name="mail_review_batch_read_failed">この一括メールを読み込めませんでした。</string>
     <string name="mail_review_rate_limited">メールサービスがリクエストを制限しています。時間をおいて再試行してください。</string>
     <string name="mail_review_write_rejected">操作を完了できませんでした。下書きを確認してやり直してください。</string>

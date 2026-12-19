@@ -9,6 +9,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
+import ai.okou.android.api.generated.MailReviewItem
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
@@ -82,7 +83,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -132,9 +135,13 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             compose.onNodeWithContentDescription("Back").assertIsFocused()
             waitText("Quarterly follow-up")
             batchRowText("Email draft unavailable").assertIsDisplayed().assert(!hasClickAction())
-            onIdle { assertEquals(listOf(firstMailId, secondMailId), fixture.reads) }
+            onIdle {
+                assertEquals(listOf(firstMailId), fixture.reads)
+                assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
+            }
             text("Quarterly follow-up").performClick()
             text(REVIEW_BODY).assertIsDisplayed()
+            onIdle { assertEquals(listOf(firstMailId, secondMailId), fixture.reads) }
             clickBack()
             text("Quarterly follow-up").assertIsDisplayed()
             text("Quarterly follow-up").performClick()
@@ -640,6 +647,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             pauseAndResume { compose.runOnUiThread { fixture.switchFailure = null } }
             openBatch()
             text("Quarterly follow-up").performClick()
+            waitText(REVIEW_BODY)
             pauseAndResume {
                 compose.runOnUiThread {
                     fixture.setSecondDraft(
@@ -782,7 +790,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun aLargeBatchReadsOnlyItsCurrentPage() {
+    fun aLargeBatchStreamsHeadersAcrossPagesAndLoadsDetailLazily() {
         val additional = (1..24).associate { "additional-$it" to mailDraft("Additional email $it") }
         withMailFixture(true, moreDrafts = additional) { fixture ->
             openBatch()
@@ -790,16 +798,17 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             text("Page 1 of 2").assertIsDisplayed()
             assertTextNotShown("Additional email 19")
             onIdle {
-                assertEquals(
-                    listOf(firstMailId, secondMailId) + additional.keys.take(18),
-                    fixture.reads,
-                )
+                assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
+                assertEquals(listOf(firstMailId), fixture.reads)
             }
             text("Next").performClick()
             waitText("Additional email 24")
             text("Page 2 of 2").assertIsDisplayed()
             assertTextNotShown("Additional email 18")
-            onIdle { assertEquals(additional.keys.toList(), fixture.reads.drop(2)) }
+            onIdle { assertEquals(listOf(firstMailId), fixture.reads) }
+            text("Additional email 24").performScrollTo().performClick()
+            waitText(REVIEW_BODY)
+            onIdle { assertEquals(listOf(firstMailId, "additional-24"), fixture.reads) }
         }
     }
 
@@ -1568,8 +1577,10 @@ abstract class MailReviewPanelFixture {
         var partBytes: ByteArray? = null
         val reads = mutableListOf<String>()
         val batchReads = mutableListOf<String>()
+        val batchReviewStreams = mutableListOf<String>()
         val externalLinks = mutableListOf<String>()
         val partReads = mutableListOf<String>()
+        var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
         var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
         private val featureSwitches =
@@ -1648,6 +1659,23 @@ abstract class MailReviewPanelFixture {
             return mailBatch(
                 precedingUnavailable.associateWith { null } + drafts + (unavailableMailId to null),
             )
+        }
+
+        override fun reviewBatch(id: String): Flow<MailReviewItem> {
+            batchReviewStreams += id
+            val handler = reviewStreamHandler
+            if (handler != null) return handler(id)
+            val members =
+                if (singleMemberBatch) mapOf(firstMailId to drafts[firstMailId])
+                else
+                    precedingUnavailable.associateWith { null } +
+                        drafts +
+                        (unavailableMailId to null)
+            return flow {
+                for ((memberId, draft) in members) {
+                    emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
+                }
+            }
         }
 
         override suspend fun send(id: String): MailDraft {

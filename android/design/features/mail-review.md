@@ -29,6 +29,28 @@ same native review on tap.
   on foreground return and matching realtime updates while preserving known
   content.
 
+### Gmail read timeouts
+
+As an explicit manual-retry exception to
+[Automatic retries](../shared/state-and-feedback.md#automatic-retries), when
+Gmail times out while reading a single draft:
+
+- Show `Couldn’t load draft` (`OnSurface`) and `Gmail took too long to respond.`
+  (`OnSurfaceVariant`) with a filled primary `Try again` button on both the
+  single-draft conversation card and the single-draft review panel. On the card,
+  place `Try again` below the clickable card header inside the same card surface
+  so opening the review panel and retrying stay separate targets and wrap
+  cleanly in narrow or large-text layouts.
+- Share in-flight retry state across the card and panel: tapping `Try again`
+  shows `Loading email draft…`, disables repeated taps while the retry is in
+  flight (retaining keyboard focus), and renders the recovered draft once the
+  read succeeds. Tapping a timed-out card opens the review panel in the same
+  timeout state rather than silently auto-retrying.
+- Keep non-timeout read failures (rate limiting, unavailable or deleted drafts,
+  workspace or session failures, and generic read failures) on their existing
+  presentation with no manual retry button. An unconfirmed write lock continues
+  to take precedence over read-timeout presentation.
+
 ## Bounce status and delivery failures
 
 When bounce reporting is enabled for the workspace, highlight confirmed
@@ -60,23 +82,29 @@ A batch panel lists unique drafts in stored order with sent/queued/bounced
 progress and wrapping `FilterChip` filters (`All`, `Drafts`, `Sent`) carrying
 full-batch counts (bounced sent emails appear under `All` and `Sent`).
 
-- **Pagination & rows:** Paginate filtered lists at up to 20 rows per page with
-  `Previous` and `Next`, loading details for the current page plus selected
-  drafts so selection survives page and filter changes without eagerly fetching
-  unselected pages. Empty states: `No drafts left` when `Drafts` has no
-  remaining unsent items, `No matching emails` otherwise. Keep unavailable rows
-  in place under `All` without activation or chevron. Two-line batch and
-  attachment rows use `>= 72dp` height, `12dp` corners, `ListItem` padding,
-  `12dp` gaps, `bodyLarge` title, `bodyMedium` `OnSurfaceVariant` subtitle, and
-  `24dp` end chevron.
+- **Pagination & rows:** Opening a batch review streams verified email summaries
+  progressively across the batch (populating row subjects, recipients, statuses,
+  bounce indicators, and selection eligibility without eagerly loading full
+  draft bodies or attachments for unopened rows). Paginate filtered lists at up
+  to 20 rows per page with `Previous` and `Next` so selection survives page and
+  filter changes. Isolate per-row summary failures (`Couldn’t load this draft.`
+  in `OnSurfaceVariant`, checkbox disabled, row still clickable to open detail)
+  and confirmed unavailable or deleted rows (kept in place under `All` without
+  checkbox, activation, or chevron) without blocking other streamed rows.
+  Preserve already-delivered rows if the stream fails or ends early, and cancel
+  active streams on panel dismissal or lifecycle pause. Empty states: `No drafts
+  left` when `Drafts` has no remaining unsent items, `No matching emails`
+  otherwise. Two-line batch and attachment rows use `>= 72dp` height, `12dp`
+  corners, `ListItem` padding, `12dp` gaps, `bodyLarge` title, `bodyMedium`
+  `OnSurfaceVariant` subtitle, and `24dp` end chevron.
 - **Selection:** Show an independent leading Material 3 checkbox on idle ready
-  drafts (`Draft` status, details loaded, healthy account, no unconfirmed
-  write, `>= 1` recipient) while keeping the row clickable to open detail. Omit
-  checkboxes on `Sent`, `Deleted`, and `Unavailable` rows; disable on loading,
-  queued, sending, reconnect-required, recipientless, or unconfirmed rows and
-  during active bulk actions. Show a `Select all ready` tri-state checkbox row
-  when `Drafts` is non-empty outside the `Sent` filter. Automatically deselect
-  any draft that stops being ready.
+  drafts (`Draft` status, verified summary loaded, healthy account, no
+  unconfirmed write, `>= 1` recipient) while keeping the row clickable to open
+  detail. Omit checkboxes on `Sent`, `Deleted`, and `Unavailable` rows; disable
+  on loading, failed-summary, queued, sending, reconnect-required, recipientless,
+  or unconfirmed rows and during active bulk actions. Show a `Select all ready`
+  tri-state checkbox row when `Drafts` is non-empty outside the `Sent` filter.
+  Automatically deselect any draft that stops being ready.
 - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
   running, a bulk outcome notice is shown, or a capability check failed. Places
   secondary `Discard` `TextButton` before filled `Send` / `Send N` (enabled
@@ -100,9 +128,11 @@ full-batch counts (bounced sent emails appear under `All` and `Sent`).
 ## Single draft review, attachments, and writes
 
 Opening a batch member uses the
-[compact horizontal panel transition](../shared/motion.md#adaptive-panel-transitions);
-Back returns to the batch at the same scroll position and row focus (scrim tap,
-sheet drag, or Escape dismisses directly to the conversation).
+[compact horizontal panel transition](../shared/motion.md#adaptive-panel-transitions)
+and lazily loads full draft details (body, inline images, attachments, provider
+links, and single-draft write actions) while keeping the known summary status
+visible; Back returns to the batch at the same scroll position and row focus
+(scrim tap, sheet drag, or Escape dismisses directly to the conversation).
 
 - **Content & quoting:** Display provider, From, recipients, subject, body, and
   attachments (`bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium`
@@ -152,6 +182,12 @@ sheet drag, or Escape dismisses directly to the conversation).
 
 - Verify standalone and inline batch routing across enabled, disabled, failed,
   and unavailable states, plus queued/bounced card and panel summaries.
+- Verify Gmail draft read-timeout `Try again` recovery on both conversation card
+  and review panel (shared in-flight loading state, duplicate-tap prevention,
+  recovery on success, and no retry button on non-timeout errors).
+- Verify progressive batch summary streaming without eager full-draft loads for
+  unopened rows, lazy detail load on row open with Back return, isolated row
+  failures/unavailability, and clean stream cancellation on pause or dismissal.
 - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
   lists), batch filtering/pagination/selection persistence, bulk Send partial
   outcomes, and sequential bulk Discard (including Outlook post-delete checks).

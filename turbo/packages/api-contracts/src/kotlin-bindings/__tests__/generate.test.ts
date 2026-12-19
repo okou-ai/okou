@@ -158,16 +158,23 @@ describe("selected Kotlin wire generation", () => {
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
   });
 
-  it("emits streaming Call<ResponseBody> bindings for binary GET routes and rejects mismatches", () => {
+  it("emits streaming Call<ResponseBody> bindings for binary and NDJSON GET routes and rejects mismatches", () => {
     const files = renderKotlinFiles();
     const api = files.get("CanonicalApi.kt");
     expect(api).toContain("import okhttp3.ResponseBody");
     expect(api).toContain("import retrofit2.Call");
+    expect(api).toContain("import retrofit2.http.Headers");
     expect(api).toContain("import retrofit2.http.Streaming");
     expect(api).toContain(
       '@Streaming\n    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")\n    fun `mailDraftPart`(',
     );
+    expect(api).toContain(
+      '@Streaming\n    @Headers("Accept: application/x-ndjson")\n    @GET("/api/mail/batches/{batchId}/review")\n    fun `reviewMailDraftBatch`(',
+    );
     expect(api).toContain("): Call<ResponseBody>");
+    const models = files.get("ApiModels.kt");
+    expect(models).toContain("data class MailReviewDraft(");
+    expect(models).toContain("data class MailReviewItem(");
     expect(() => {
       return renderKotlinFiles({
         types: [],
@@ -176,6 +183,18 @@ describe("selected Kotlin wire generation", () => {
             name: "badBinary",
             response: "Unit",
             route: mailContract.getAttachment,
+          },
+        ],
+      });
+    }).toThrow(/DTO binding does not match/u);
+    expect(() => {
+      return renderKotlinFiles({
+        types: [],
+        routes: [
+          {
+            name: "badNdjson",
+            response: "Unit",
+            route: mailContract.reviewBatch,
           },
         ],
       });

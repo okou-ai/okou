@@ -721,6 +721,64 @@ data class MailDraftBatch(
 )
 
 @Serializable
+enum class MailReviewDraftProvider {
+    @SerialName("gmail") GMAIL,
+    @SerialName("outlook") OUTLOOK,
+}
+
+@Serializable
+enum class MailReviewDraftAccessStatus {
+    @SerialName("ready") READY,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+enum class MailReviewDraftStatus {
+    @SerialName("draft") DRAFT,
+    @SerialName("queued") QUEUED,
+    @SerialName("sending") SENDING,
+    @SerialName("sent") SENT,
+    @SerialName("deleted") DELETED,
+}
+
+@Serializable
+enum class MailReviewDraftBouncesItemReason {
+    @SerialName("address_not_found") ADDRESS_NOT_FOUND,
+    @SerialName("domain_not_found") DOMAIN_NOT_FOUND,
+    @SerialName("mailbox_full") MAILBOX_FULL,
+    @SerialName("rejected") REJECTED,
+    @SerialName("sending_limit") SENDING_LIMIT,
+    @SerialName("undeliverable") UNDELIVERABLE,
+}
+
+@Serializable
+data class MailReviewDraftBouncesItem(
+    val `recipient`: String,
+    val `reason`: MailReviewDraftBouncesItemReason,
+    val `bouncedAt`: String,
+)
+
+@Serializable
+data class MailReviewDraft(
+    val `provider`: MailReviewDraftProvider,
+    val `to`: List<String>,
+    val `cc`: List<String>,
+    val `bcc`: List<String>,
+    val `subject`: String,
+    val `accessStatus`: MailReviewDraftAccessStatus? = null,
+    val `status`: MailReviewDraftStatus,
+    val `detailAvailable`: Boolean,
+    val `bounces`: List<MailReviewDraftBouncesItem>? = null,
+)
+
+@Serializable
+data class MailReviewItem(
+    val `mailDraftId`: String,
+    val `draft`: MailReviewDraft?,
+    val `failed`: CanonicalTrue? = null,
+)
+
+@Serializable
 data class MailDraftResponseMailDraftInlineImagesItem(
     val `contentId`: String,
     val `partId`: String,

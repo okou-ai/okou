@@ -1,12 +1,21 @@
 package ai.okou.android.api
 
+import ai.okou.android.api.generated.CanonicalTrue
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
+import ai.okou.android.api.generated.MailReviewDraft
+import ai.okou.android.api.generated.MailReviewDraftAccessStatus
+import ai.okou.android.api.generated.MailReviewDraftBouncesItem
+import ai.okou.android.api.generated.MailReviewDraftBouncesItemReason
+import ai.okou.android.api.generated.MailReviewDraftProvider
+import ai.okou.android.api.generated.MailReviewDraftStatus
+import ai.okou.android.api.generated.MailReviewItem
 import ai.okou.android.chat.CanonicalMailDraftService
 import ai.okou.android.chat.MailDraftBatchSendOutcome
 import ai.okou.android.chat.MailDraftProvider
 import ai.okou.android.chat.MailDraftStatus
 import ai.okou.android.requireRequest
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -16,6 +25,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MailDraftBindingsTest {
@@ -164,6 +174,137 @@ class MailDraftBindingsTest {
                     assertEquals(MailDraftStatus.SENDING, response.results[2].mailDraft?.status)
                     assertEquals(MailDraftStatus.DELETED, response.results[3].mailDraft?.status)
                     assertNull(response.results[4].mailDraft)
+                }
+        }
+    }
+
+    @Test
+    fun batchReviewStreamsNdjsonWithCustomAcceptHeaderAndDrainsValidLinesBeforeError() = runTest {
+        val batchId = "bb9b63e4-1b2c-41c3-8b45-3fc523c23110"
+        val firstId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23101"
+        val secondId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23102"
+        val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23103"
+        val timestamp = "2026-12-10T12:00:00.000Z"
+        val validLines =
+            listOf(
+                """{"mailDraftId":"$firstId","draft":{"provider":"gmail","to":["a@example.com"],"cc":["c@example.com"],"bcc":[],"subject":"Launch note","accessStatus":"ready","status":"sent","detailAvailable":true,"bounces":[{"recipient":"a@example.com","reason":"address_not_found","bouncedAt":"$timestamp"}]}}""",
+                "",
+                """{"mailDraftId":"$secondId","draft":null}""",
+                """{"mailDraftId":"$thirdId","draft":null,"failed":true}""",
+            )
+        val validBody = validLines.joinToString("\n") + "\n"
+        val partialMalformedLines =
+            listOf(
+                """{"mailDraftId":"$firstId","draft":{"provider":"outlook","to":["b@example.com"],"cc":[],"bcc":[],"subject":"First ok","status":"draft","detailAvailable":true}}""",
+                """{"not-valid-review-item":true}""",
+            )
+        val partialMalformedBody = partialMalformedLines.joinToString("\n") + "\n"
+
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setHeader("Content-Type", "application/x-ndjson").setBody(validBody),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "application/x-ndjson")
+                    .setBody(partialMalformedBody),
+            )
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { api ->
+                    val service = CanonicalMailDraftService(api)
+                    val items = service.reviewBatch(batchId).toList()
+                    val request = server.requireRequest()
+                    assertEquals("GET", request.method)
+                    assertEquals("/api/mail/batches/$batchId/review", request.path)
+                    assertEquals("application/x-ndjson", request.getHeader("Accept"))
+                    assertEquals(
+                        listOf(
+                            MailReviewItem(
+                                mailDraftId = firstId,
+                                draft =
+                                    MailReviewDraft(
+                                        provider = MailReviewDraftProvider.GMAIL,
+                                        to = listOf("a@example.com"),
+                                        cc = listOf("c@example.com"),
+                                        bcc = emptyList(),
+                                        subject = "Launch note",
+                                        accessStatus = MailReviewDraftAccessStatus.READY,
+                                        status = MailReviewDraftStatus.SENT,
+                                        detailAvailable = true,
+                                        bounces =
+                                            listOf(
+                                                MailReviewDraftBouncesItem(
+                                                    recipient = "a@example.com",
+                                                    reason =
+                                                        MailReviewDraftBouncesItemReason
+                                                            .ADDRESS_NOT_FOUND,
+                                                    bouncedAt = timestamp,
+                                                ),
+                                            ),
+                                    ),
+                            ),
+                            MailReviewItem(mailDraftId = secondId, draft = null),
+                            MailReviewItem(
+                                mailDraftId = thirdId,
+                                draft = null,
+                                failed = CanonicalTrue,
+                            ),
+                        ),
+                        items,
+                    )
+
+                    val drained = mutableListOf<MailReviewItem>()
+                    var failure: ApiFailure? = null
+                    try {
+                        service.reviewBatch(batchId).collect { drained += it }
+                    } catch (error: ApiFailure) {
+                        failure = error
+                    }
+                    assertEquals(1, drained.size)
+                    assertEquals(firstId, drained.single().mailDraftId)
+                    assertEquals("First ok", drained.single().draft?.subject)
+                    assertTrue(failure is ApiFailure.IncompatibleResponse)
+                }
+        }
+    }
+
+    @Test
+    fun singleDraftReadDecodesGmailDraftReadTimeout409AndKeepsJsonAcceptDefault() = runTest {
+        val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23199"
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(409)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"error":{"code":"GMAIL_DRAFT_READ_TIMEOUT","message":"Gmail took too long to respond."}}""",
+                    ),
+            )
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { api ->
+                    var failure: ApiFailure? = null
+                    try {
+                        CanonicalMailDraftService(api).get(id)
+                    } catch (error: ApiFailure) {
+                        failure = error
+                    }
+                    val request = server.requireRequest()
+                    assertEquals("GET", request.method)
+                    assertEquals("/api/mail/drafts/$id", request.path)
+                    assertEquals("application/json", request.getHeader("Accept"))
+                    val http = failure as? ApiFailure.Http
+                    assertEquals(409, http?.status)
+                    assertEquals("GMAIL_DRAFT_READ_TIMEOUT", http?.code)
                 }
         }
     }
