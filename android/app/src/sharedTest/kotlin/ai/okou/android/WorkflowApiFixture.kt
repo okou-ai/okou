@@ -339,8 +339,7 @@ internal class WorkflowApiFixture(
             Json.parseToJsonElement(workflow).jsonObject.filterKeys {
                 it in setOf("id", "name", "displayName", "description")
             }
-        val bound = rule.replace(""""chatThreadId":null""", """"chatThreadId":"$CHAT_PERSONAL"""")
-        return bound.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
+        return rule.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
     }
 
     private fun automationEntry(workflow: String, rule: String) =
@@ -359,7 +358,7 @@ internal class WorkflowApiFixture(
     }
 
     private fun gmail() =
-        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
 
     private fun github() =
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""

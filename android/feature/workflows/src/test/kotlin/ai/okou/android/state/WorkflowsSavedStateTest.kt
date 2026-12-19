@@ -49,10 +49,17 @@ class WorkflowsSavedStateTest {
     fun workflowEditorReturnFocusRestoresAndResetsWhenKeyChanges() {
         val restoration = StateRestorationTester(compose)
         var workflowId by mutableStateOf<String?>("wf-1")
-        var tab by mutableStateOf(WorkflowTab.Automations)
         lateinit var focusKey: MutableState<String?>
-        restoration.setContent { focusKey = rememberWorkflowEditorReturnFocus(workflowId, tab) }
+        restoration.setContent {
+            val initial = "rule:bound".takeIf { workflowId == "wf-1" }
+            focusKey = rememberWorkflowEditorReturnFocus(workflowId, initial)
+        }
 
+        compose.runOnIdle {
+            assertEquals("rule:bound", focusKey.value)
+            focusKey.value = null
+        }
+        restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
             assertNull(focusKey.value)
             focusKey.value = "rule:rule-7"
@@ -60,10 +67,6 @@ class WorkflowsSavedStateTest {
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
             assertEquals("rule:rule-7", focusKey.value)
-            tab = WorkflowTab.Instructions
-        }
-        compose.runOnIdle {
-            assertNull(focusKey.value)
             focusKey.value = "instructions"
             workflowId = "wf-2"
         }

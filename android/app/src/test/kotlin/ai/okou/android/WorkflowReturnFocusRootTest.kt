@@ -365,9 +365,4 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
         RuntimeEnvironment.setQualifiers(qualifiers)
         compose.activityRule.scenario.recreate()
     }
-
-    private fun fillerGithubRules(count: Int): List<String> =
-        List(count) { index ->
-            """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
-        }
 }

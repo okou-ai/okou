@@ -599,7 +599,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         runCurrent()
         assertEquals(listOf(rule.id), submitted)
         val result = model.chatAutomations.value
-        assertEquals(ChatRunOutcome.Queued, result.outcome)
+        assertEquals(ChatRunOutcome.Queued, result.outcome?.value)
         assertTrue(result.pending.isEmpty())
         assertEquals(listOf(rule), result.rules)
     }
@@ -618,11 +618,13 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         model.runChatAutomation("one", rule.id)
         advance(10_000)
         assertEquals(1, attempts)
-        assertEquals(ChatRunOutcome.Unconfirmed, model.chatAutomations.value.outcome)
+        val first = checkNotNull(model.chatAutomations.value.outcome)
+        assertEquals(ChatRunOutcome.Unconfirmed, first.value)
         model.runChatAutomation("one", rule.id)
         runCurrent()
         assertEquals(2, attempts)
-        assertEquals(ChatRunOutcome.Rejected, model.chatAutomations.value.outcome)
+        model.clearChatRunOutcome(first)
+        assertEquals(ChatRunOutcome.Rejected, model.chatAutomations.value.outcome?.value)
     }
 }
 
