@@ -920,6 +920,8 @@ private fun HistoryMarkdownContent(
                                 links = links,
                                 modifier = Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.GmailAttachment ->
+                            GmailAttachmentCard(Modifier.conversationFrame())
                         is ConversationActionBlock.BrowserUserAction ->
                             BrowserUserActionConversationCard(
                                 insert.block.request,

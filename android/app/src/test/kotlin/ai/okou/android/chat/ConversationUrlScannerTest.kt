@@ -73,6 +73,57 @@ class ConversationUrlScannerTest {
     }
 
     @Test
+    fun gmailAttachmentLinkPromotesOnlyExactTrustedCurrentThreadUrlWithoutQuery() {
+        val relative = "/chats/$threadId#gmail-attachment"
+        val bare = bareLinks(relative).single()
+        assertEquals(relative, bare.destination)
+        assertFalse(bare.terminated)
+        assertTrue(bareLinks("$relative ").single().terminated)
+
+        for (valid in
+            listOf(
+                relative,
+                "/chats/${threadId.uppercase()}#gmail-attachment",
+                "https://app.okou.ai$relative",
+                "https://pr-42-app.vm7.ai$relative",
+            )) {
+            assertEquals(
+                ConversationActionBlock.GmailAttachment(valid),
+                classifyConversationActionUrl(valid, context),
+            )
+        }
+
+        for (ignored in
+            listOf(
+                "/chats/$otherThreadId#gmail-attachment",
+                "/chats/not-a-uuid#gmail-attachment",
+                "/chats/$threadId/#gmail-attachment",
+                "/chats/$threadId?foo=1#gmail-attachment",
+                "/chats/$threadId?#gmail-attachment",
+                "/chats/$threadId#gmail%2Dattachment",
+                "/chats/$threadId#GMAIL-ATTACHMENT",
+                "/chats/$threadId#gmail-other",
+                "/chats/$threadId#event-123",
+                "/chats/$threadId#run-456",
+                "/chats/$threadId",
+                "https://example.org$relative",
+                "/foo/../chats/$threadId#gmail-attachment",
+            )) {
+            assertNull(ignored, classifyConversationActionUrl(ignored, context))
+        }
+        assertNull(classifyConversationActionUrl(relative, null))
+        assertEquals(
+            ConversationActionBlock.Unavailable(
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
+            ),
+            classifyConversationActionUrl(
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
+                context,
+            ),
+        )
+    }
+
+    @Test
     fun inlineParserKeepsUrlTokensAndExplicitMarkdownBoundaries() {
         val destination = "https://example.com/a*b*c?name=_value_&page=2"
         val source =

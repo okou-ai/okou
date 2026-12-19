@@ -14,4 +14,7 @@
     <string name="options_action_confirming">Envoi…</string>
     <string name="options_action_read_failed">Impossible de vérifier cette demande. Vous pouvez tout de même l’envoyer.</string>
     <string name="options_action_write_failed">Impossible d’envoyer votre sélection. Veuillez réessayer.</string>
+    <string name="gmail_attachment_title">Ajouter une pièce jointe Gmail</string>
+    <string name="gmail_attachment_hint">Sélectionnez un fichier et vérifiez-le dans le chat avant l’envoi.</string>
+    <string name="gmail_attachment_choose_file">Choisir un fichier</string>
 </resources>

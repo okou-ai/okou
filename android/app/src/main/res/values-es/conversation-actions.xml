@@ -14,4 +14,7 @@
     <string name="options_action_confirming">Enviando…</string>
     <string name="options_action_read_failed">No se pudo comprobar esta solicitud. Aún puedes enviarla.</string>
     <string name="options_action_write_failed">No se pudo enviar tu selección. Inténtalo de nuevo.</string>
+    <string name="gmail_attachment_title">Añadir adjunto de Gmail</string>
+    <string name="gmail_attachment_hint">Elige un archivo guardado y revísalo en el chat antes de enviarlo.</string>
+    <string name="gmail_attachment_choose_file">Elegir archivo</string>
 </resources>

@@ -79,6 +79,8 @@ internal sealed interface ConversationActionBlock {
         override fun toString() = "Options"
     }
 
+    data class GmailAttachment(override val originalUrl: String) : ConversationActionBlock
+
     data class BrowserUserAction(
         override val originalUrl: String,
         val request: BrowserUserActionRequest,
@@ -119,6 +121,9 @@ internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
 }
 
+internal fun isGmailAttachmentFragment(url: HttpUrl): Boolean =
+    url.encodedFragment == GmailAttachmentFragment
+
 private fun parseRemoteService(value: String?): RemoteDeviceService? =
     when (value) {
         "control" -> RemoteDeviceService.CONTROL
@@ -145,6 +150,8 @@ private val connectorActionPath =
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
 private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
+private val gmailAttachmentPath = Regex("^/chats/([^/]+)$")
+private const val GmailAttachmentFragment = "gmail-attachment"
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
@@ -238,6 +245,14 @@ internal fun classifyConversationActionUrl(
         return if (chatActionIdMatches(id, context.threadId))
             ConversationActionBlock.BrowserSession(value, id.lowercase(Locale.ROOT))
         else null
+    }
+    gmailAttachmentPath.matchEntire(path)?.let { match ->
+        if (url.encodedFragment == GmailAttachmentFragment && url.encodedQuery == null) {
+            val id = match.groupValues[1]
+            return if (chatActionIdMatches(id, context.threadId)) {
+                ConversationActionBlock.GmailAttachment(value)
+            } else null
+        }
     }
     if (
         path == "/" &&

@@ -14,4 +14,7 @@
     <string name="options_action_confirming">Mengirim…</string>
     <string name="options_action_read_failed">Tidak dapat memeriksa permintaan ini. Anda tetap dapat mengirim.</string>
     <string name="options_action_write_failed">Tidak dapat mengirim pilihan Anda. Silakan coba lagi.</string>
+    <string name="gmail_attachment_title">Tambahkan lampiran Gmail</string>
+    <string name="gmail_attachment_hint">Pilih file tersimpan dan periksa di chat sebelum mengirim.</string>
+    <string name="gmail_attachment_choose_file">Pilih file</string>
 </resources>
