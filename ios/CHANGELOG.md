@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.113.0](https://github.com/okou-ai/okou/compare/ios-v0.112.1...ios-v0.113.0) (2026-12-19)
+
+
+### Features
+
+* **android,api:** support google authorizationclient native oauth ([#57669](https://github.com/okou-ai/okou/issues/57669)) ([d13aa42](https://github.com/okou-ai/okou/commit/d13aa42c92977235446b1b90687ba1d0e5a82871))
+
+
+### CI
+
+* **ios:** verify queued predecessors before dispatching native builds ([#57756](https://github.com/okou-ai/okou/issues/57756)) ([97483b5](https://github.com/okou-ai/okou/commit/97483b5ceabef7a7d43cceca3d908d6abf9f38e8))
+
 ## [0.112.1](https://github.com/okou-ai/okou/compare/ios-v0.112.0...ios-v0.112.1) (2026-12-19)
 
 
