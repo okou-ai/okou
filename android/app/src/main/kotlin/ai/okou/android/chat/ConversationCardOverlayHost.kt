@@ -144,28 +144,21 @@ internal fun RemoteDeviceConversationCard(
         ConversationActionWithoutModel(modifier)
         return
     }
+    val cardState = rememberRemoteDeviceCardState(model, request)
     val reviewFocus =
         if (request.batch != null) {
-            val state =
-                remember(model, request) { model.observe(request) }
-                    .collectAsStateWithLifecycle(
-                        initialValue = remember(model, request) { model.currentState(request) },
-                    )
-                    .value
             rememberCardOverlayFocus(
                 cards,
                 request.key,
-                busy =
-                    state.status == RemoteStatus.Approving ||
-                        state.followup == FollowupState.Sending,
-                enabled =
-                    (state.status.canRequestGrant && state.hasLoadedDirectory) || state.canContinue,
+                busy = cardState.batchCardActionBusy,
+                enabled = cardState.batchCardActionEnabled,
             )
         } else {
             null
         }
     RemoteDeviceApprovalCard(
         request = request,
+        cardState = cardState,
         model = model,
         modifier = modifier,
         reviewFocusRequester = reviewFocus?.requester,

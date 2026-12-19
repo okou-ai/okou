@@ -4,6 +4,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsSheet
+import ai.okou.android.chat.RemoteDeviceActionModel.BatchCardAction
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.core.ui.R as UiR
@@ -56,8 +57,25 @@ fun RemoteDeviceApprovalCard(
         ConversationActionWithoutModel(modifier)
         return
     }
+    RemoteDeviceApprovalCard(
+        request = request,
+        cardState = rememberRemoteDeviceCardState(model, request),
+        model = model,
+        modifier = modifier,
+        reviewFocusRequester = reviewFocusRequester,
+        onReviewBatch = onReviewBatch,
+    )
+}
 
-    val cardState = rememberRemoteDeviceCardState(model, request)
+@Composable
+fun RemoteDeviceApprovalCard(
+    request: RemoteDeviceRequest,
+    cardState: RemoteDeviceActionModel.CardState,
+    model: RemoteDeviceActionModel,
+    modifier: Modifier = Modifier,
+    reviewFocusRequester: FocusRequester? = null,
+    onReviewBatch: (() -> Unit)? = null,
+) {
     val status = cardState.status
     if (status == Status.Unavailable) {
         ConversationUnavailableActionCard(modifier)
@@ -94,42 +112,37 @@ fun RemoteDeviceApprovalCard(
             }
             note?.let { ConversationActionNote(it) }
             directoryFailureNote?.let { ConversationActionNote(it) }
-            val showReviewAction =
-                (status.canRequestGrant && cardState.hasLoadedDirectory) ||
-                    status == Status.Approving
-            val showContinueAction =
-                status == Status.Allowed &&
-                    !cardState.followup.isReceipt &&
-                    request.callbackPrompt != null
-            if (showReviewAction || showContinueAction) {
+            cardState.batchCardAction?.let { action ->
                 val reviewLabel = stringResource(RemoteDevicesR.string.chat_remote_review)
                 val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)
                 val continueLabel = stringResource(UiR.string.conversation_action_continue)
                 val sendingLabel = stringResource(UiR.string.composer_sending)
-                val approving = status == Status.Approving
-                val sending = cardState.followup == FollowupState.Sending
+                val focusModifier =
+                    reviewFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
+                val isContinue =
+                    action == BatchCardAction.Continue || action == BatchCardAction.Sending
                 ConversationActionButtons {
-                    val focusModifier =
-                        reviewFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
-                    if (showContinueAction) {
-                        OkouActionButton(
-                            label = if (sending) sendingLabel else continueLabel,
-                            onClick = { model.continueAccess(request) },
-                            modifier = focusModifier,
-                            enabled = cardState.canContinue,
-                            layoutLabels = listOf(continueLabel, sendingLabel),
-                            retainDisabledFocus = sending,
-                        )
-                    } else {
-                        OkouActionButton(
-                            label = if (approving) approvingLabel else reviewLabel,
-                            onClick = { onReviewBatch?.invoke() },
-                            modifier = focusModifier,
-                            enabled = !approving && onReviewBatch != null,
-                            layoutLabels = listOf(reviewLabel, approvingLabel),
-                            retainDisabledFocus = approving,
-                        )
-                    }
+                    OkouActionButton(
+                        label =
+                            when (action) {
+                                BatchCardAction.Review -> reviewLabel
+                                BatchCardAction.Approving -> approvingLabel
+                                BatchCardAction.Continue -> continueLabel
+                                BatchCardAction.Sending -> sendingLabel
+                            },
+                        onClick = {
+                            if (isContinue) model.continueAccess(request)
+                            else onReviewBatch?.invoke()
+                        },
+                        modifier = focusModifier,
+                        enabled =
+                            cardState.batchCardActionEnabled &&
+                                (isContinue || onReviewBatch != null),
+                        layoutLabels =
+                            if (isContinue) listOf(continueLabel, sendingLabel)
+                            else listOf(reviewLabel, approvingLabel),
+                        retainDisabledFocus = cardState.batchCardActionBusy,
+                    )
                 }
             }
         } else {
@@ -247,16 +260,18 @@ fun RemoteDeviceBatchSheet(
     val continueLabel = stringResource(UiR.string.conversation_action_continue)
     val sendingLabel = stringResource(UiR.string.composer_sending)
     val footerNote =
-        if (busy) null
-        else {
-            val statusNote = remoteDeviceStatusNote(status, cardState.followup)
-            when {
-                statusNote?.error == true -> statusNote
-                cardState.directoryFailed ->
-                    ActionStatusNote(UiR.string.conversation_action_check_failed)
-                !canConfirm -> statusNote
-                else -> null
-            }
+        when {
+            busy -> null
+            cardState.followup == FollowupState.Failed ->
+                ActionStatusNote(
+                    UiR.string.conversation_action_access_followup_failed,
+                    error = true,
+                )
+            status == Status.ApprovalFailed ->
+                ActionStatusNote(RemoteDevicesR.string.chat_remote_approval_failed, error = true)
+            cardState.directoryFailed ->
+                ActionStatusNote(UiR.string.conversation_action_check_failed)
+            else -> null
         }
 
     SettingsSheet(
@@ -353,7 +368,6 @@ private val remoteBatchFooterStatusLabels =
         UiR.string.conversation_action_check_failed,
         UiR.string.conversation_action_access_followup_failed,
         RemoteDevicesR.string.chat_remote_approval_failed,
-        RemoteDevicesR.string.chat_remote_allowed,
     )
 
 @StringRes

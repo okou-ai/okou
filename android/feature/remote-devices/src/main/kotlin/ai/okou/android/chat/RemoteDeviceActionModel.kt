@@ -76,6 +76,13 @@ class RemoteDeviceActionModel(
             get() = this == Ready || this == ApprovalFailed
     }
 
+    enum class BatchCardAction {
+        Review,
+        Approving,
+        Continue,
+        Sending,
+    }
+
     data class CardState(
         val status: Status,
         val directoryStatus: DirectoryStatus,
@@ -87,14 +94,9 @@ class RemoteDeviceActionModel(
         val names: Map<String, String> = emptyMap(),
         val granted: Set<RemoteBatchItem> = emptySet(),
         val followup: FollowupState = FollowupState.Idle,
-        val batchCapabilityLoaded: Boolean = true,
+        val hasLoadedDirectory: Boolean = false,
         val hasCallbackPrompt: Boolean = false,
     ) {
-        val hasLoadedDirectory: Boolean
-            get() =
-                batchCapabilityLoaded &&
-                    (deviceName != null || directoryStatus == DirectoryStatus.Ready)
-
         val directoryFailed: Boolean
             get() =
                 !followup.isReceipt &&
@@ -117,8 +119,33 @@ class RemoteDeviceActionModel(
                 hasCallbackPrompt &&
                     status == Status.Allowed &&
                     followup.canSend &&
-                    directoryStatus == DirectoryStatus.Ready &&
-                    batchCapabilityLoaded
+                    directoryStatus == DirectoryStatus.Ready
+
+        val batchCardAction: BatchCardAction?
+            get() =
+                when {
+                    status == Status.Approving -> BatchCardAction.Approving
+                    status.canRequestGrant && hasLoadedDirectory -> BatchCardAction.Review
+                    status == Status.Allowed && !followup.isReceipt && hasCallbackPrompt ->
+                        if (followup == FollowupState.Sending) BatchCardAction.Sending
+                        else BatchCardAction.Continue
+                    else -> null
+                }
+
+        val batchCardActionBusy: Boolean
+            get() =
+                batchCardAction == BatchCardAction.Approving ||
+                    batchCardAction == BatchCardAction.Sending
+
+        val batchCardActionEnabled: Boolean
+            get() =
+                when (batchCardAction) {
+                    BatchCardAction.Review -> true
+                    BatchCardAction.Continue -> canContinue
+                    BatchCardAction.Approving,
+                    BatchCardAction.Sending,
+                    null -> false
+                }
     }
 
     data class Entry(
@@ -135,6 +162,7 @@ class RemoteDeviceActionModel(
         val entries: Map<Pair<String, String>, Entry> = emptyMap(),
         val lastPublishedEpoch: Long = 0L,
         val batchesEnabled: Boolean? = null,
+        val batchSwitchStatus: DirectoryStatus = DirectoryStatus.Initial,
     ) {
         fun entryFor(request: RemoteDeviceRequest): Entry? =
             entries[request.key]?.takeIf { it.request == request }
@@ -150,6 +178,7 @@ class RemoteDeviceActionModel(
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
     private val retained = ConversationCardTracker<Pair<String, String>>(scope)
     private val directoryReads = ConversationCardTracker<Unit>(scope)
+    private val batchSwitchReads = ConversationCardTracker<Unit>(scope)
     val state = mutable.asStateFlow()
 
     fun currentState(request: RemoteDeviceRequest, now: Instant = clock.now()): CardState =
@@ -179,8 +208,8 @@ class RemoteDeviceActionModel(
     }
 
     fun onDirectoryInvalidated() {
-        if (!hasVisibleRequest()) return
-        invalidateDirectory()
+        if (hasVisibleRequest()) refreshDirectory()
+        if (hasVisibleBatchRequest()) refreshBatchSwitch()
     }
 
     fun activate(request: RemoteDeviceRequest) {
@@ -193,11 +222,18 @@ class RemoteDeviceActionModel(
         if (snapshot.isPermanentlyUnavailable(request)) return
         if (
             firstVisibleCard ||
-                firstBatch ||
                 (snapshot.directoryStatus == DirectoryStatus.Initial &&
                     !directoryReads.hasJob(Unit))
         ) {
-            invalidateDirectory()
+            refreshDirectory()
+        }
+        if (
+            request.batch != null &&
+                (firstBatch ||
+                    (snapshot.batchSwitchStatus == DirectoryStatus.Initial &&
+                        !batchSwitchReads.hasJob(Unit)))
+        ) {
+            refreshBatchSwitch()
         }
         if (snapshot.entryFor(request) == null) updateEntry(request) { it }
     }
@@ -211,6 +247,13 @@ class RemoteDeviceActionModel(
                 else snapshot.copy(directoryStatus = DirectoryStatus.Initial)
             }
         }
+        if (!hasVisibleBatchRequest()) {
+            batchSwitchReads.cancel(Unit)
+            mutable.update { snapshot ->
+                if (snapshot.batchSwitchStatus != DirectoryStatus.Loading) snapshot
+                else snapshot.copy(batchSwitchStatus = DirectoryStatus.Initial)
+            }
+        }
         pruneInactive(request.key)
     }
 
@@ -220,10 +263,6 @@ class RemoteDeviceActionModel(
     private fun hasVisibleBatchRequest(): Boolean =
         visible.keys.any { it.batch != null && !mutable.value.isPermanentlyUnavailable(it) }
 
-    private fun invalidateDirectory() {
-        refreshDirectory()
-    }
-
     private fun refreshDirectory() {
         if (!scope.isActive) return
         directoryReads.launchCoalesced(
@@ -232,24 +271,15 @@ class RemoteDeviceActionModel(
         ) {
             mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
             val epoch = directoryEpoch.incrementAndGet()
-            val (batchSwitch, directory) =
+            val directory =
                 try {
-                    val enabled =
-                        if (hasVisibleBatchRequest()) {
-                            readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
-                                batchEnabled()
-                            }
-                        } else null
-                    ensureActive()
-                    val snapshot =
-                        readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
-                            remoteDevices.remoteDeviceDirectory()
-                        }
-                    enabled to snapshot
+                    readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
+                        remoteDevices.remoteDeviceDirectory()
+                    }
                 } catch (failure: ApiFailure) {
                     ensureActive()
                     reportSessionFailure(failure)
-                    null to null
+                    null
                 }
             ensureActive()
             val readAgain = isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
@@ -259,7 +289,6 @@ class RemoteDeviceActionModel(
                 val devices =
                     if (directory != null && current) directory.devices.associateBy { it.id }
                     else snapshot.devices
-                val nextBatchesEnabled = batchSwitch ?: snapshot.batchesEnabled
                 val nextEpoch =
                     if (directory != null && current) epoch else snapshot.lastPublishedEpoch
                 val status =
@@ -271,10 +300,45 @@ class RemoteDeviceActionModel(
                     }
                 snapshot.copy(
                     devices = devices,
-                    batchesEnabled = nextBatchesEnabled,
                     directoryStatus = status,
                     evaluatedAt = maxOf(snapshot.evaluatedAt, now),
                     lastPublishedEpoch = nextEpoch,
+                )
+            }
+        }
+    }
+
+    private fun refreshBatchSwitch() {
+        if (!scope.isActive) return
+        batchSwitchReads.launchCoalesced(
+            key = Unit,
+            shouldContinue = { hasVisibleBatchRequest() },
+        ) {
+            mutable.update { it.copy(batchSwitchStatus = DirectoryStatus.Loading) }
+            val enabled =
+                try {
+                    readWithBoundedRetry({ scope.isActive && hasVisibleBatchRequest() }) {
+                        batchEnabled()
+                    }
+                } catch (failure: ApiFailure) {
+                    ensureActive()
+                    reportSessionFailure(failure)
+                    null
+                }
+            ensureActive()
+            val readAgain =
+                isActive && batchSwitchReads.hasPending(Unit) && hasVisibleBatchRequest()
+            mutable.update { snapshot ->
+                val status =
+                    when {
+                        readAgain -> DirectoryStatus.Loading
+                        !hasVisibleBatchRequest() -> DirectoryStatus.Initial
+                        enabled == null -> DirectoryStatus.Failed
+                        else -> DirectoryStatus.Ready
+                    }
+                snapshot.copy(
+                    batchesEnabled = enabled ?: snapshot.batchesEnabled,
+                    batchSwitchStatus = status,
                 )
             }
         }
@@ -415,13 +479,7 @@ class RemoteDeviceActionModel(
                         } else {
                             ApprovalState.Failed
                         }
-                    updateEntry(request) {
-                        it.copy(
-                            approval = next,
-                            chosenDuration =
-                                if (next == ApprovalState.Unavailable) "1h" else it.chosenDuration,
-                        )
-                    }
+                    updateEntry(request) { it.copy(approval = next) }
                 }
                 reportSessionFailure(failure)
             }
@@ -434,11 +492,7 @@ class RemoteDeviceActionModel(
                 continuation.recorded(request.threadId, request.actionId)
             } ?: return false
         updateEntry(request) {
-            it.copy(
-                approval = ApprovalState.Idle,
-                followup = it.followup.reconcile(recorded),
-                chosenDuration = "1h",
-            )
+            it.copy(approval = ApprovalState.Idle, followup = it.followup.reconcile(recorded))
         }
         return true
     }
@@ -457,9 +511,7 @@ class RemoteDeviceActionModel(
 
     fun cancel(request: RemoteDeviceRequest) {
         if (currentState(request, advanceClock()).canCancel) {
-            updateEntry(request) {
-                it.copy(approval = ApprovalState.Cancelled, chosenDuration = "1h")
-            }
+            updateEntry(request) { it.copy(approval = ApprovalState.Cancelled) }
         }
     }
 
@@ -476,11 +528,7 @@ class RemoteDeviceActionModel(
             key = request.key,
             onStarted = {
                 updateEntry(request) {
-                    it.copy(
-                        approval = ApprovalState.Idle,
-                        followup = FollowupState.Sending,
-                        chosenDuration = "1h",
-                    )
+                    it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
                 }
             },
             onFinally = { pruneInactive(request.key) },
@@ -496,11 +544,7 @@ class RemoteDeviceActionModel(
     ) {
         if (!alreadyMarkedSending) {
             updateEntry(request) {
-                it.copy(
-                    approval = ApprovalState.Idle,
-                    followup = FollowupState.Sending,
-                    chosenDuration = "1h",
-                )
+                it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
             }
         }
         try {
@@ -519,9 +563,18 @@ class RemoteDeviceActionModel(
         mutable.update { snapshot ->
             val existing = snapshot.entries[request.key]
             if (existing != null && existing.request != request) return@update snapshot
-            snapshot.copy(
-                entries = snapshot.entries + (request.key to transform(existing ?: Entry(request))),
-            )
+            val updated = transform(existing ?: Entry(request))
+            val normalized =
+                if (
+                    updated.approval == ApprovalState.Cancelled ||
+                        updated.approval == ApprovalState.Unavailable ||
+                        updated.followup != FollowupState.Idle
+                ) {
+                    updated.copy(chosenDuration = "1h")
+                } else {
+                    updated
+                }
+            snapshot.copy(entries = snapshot.entries + (request.key to normalized))
         }
         pruneInactive(request.key)
     }
@@ -568,7 +621,24 @@ class RemoteDeviceActionModel(
             items
                 .filter { snapshot.devices[it.deviceId]?.hasActiveAccess(it.service, now) == true }
                 .toSet()
+        val cardDirectoryStatus =
+            if (request.batch == null) snapshot.directoryStatus
+            else
+                when {
+                    snapshot.directoryStatus == DirectoryStatus.Loading ||
+                        snapshot.batchSwitchStatus == DirectoryStatus.Loading ->
+                        DirectoryStatus.Loading
+                    snapshot.directoryStatus == DirectoryStatus.Failed ||
+                        snapshot.batchSwitchStatus == DirectoryStatus.Failed ->
+                        DirectoryStatus.Failed
+                    snapshot.directoryStatus == DirectoryStatus.Ready &&
+                        snapshot.batchSwitchStatus == DirectoryStatus.Ready -> DirectoryStatus.Ready
+                    else -> DirectoryStatus.Initial
+                }
         val batchCapabilityLoaded = request.batch == null || snapshot.batchesEnabled != null
+        val hasLoadedDirectory =
+            batchCapabilityLoaded &&
+                (device?.displayName != null || snapshot.directoryStatus == DirectoryStatus.Ready)
         val available =
             (request.batch == null || snapshot.batchesEnabled == true) &&
                 policy != null &&
@@ -611,16 +681,14 @@ class RemoteDeviceActionModel(
                 effectiveFollowup == FollowupState.Sending || effectiveFollowup.isReceipt ->
                     Status.Allowed
                 approval == ApprovalState.Cancelled -> Status.Cancelled
-                snapshot.directoryStatus == DirectoryStatus.Ready &&
-                    batchCapabilityLoaded &&
-                    !available -> Status.Unavailable
+                cardDirectoryStatus == DirectoryStatus.Ready && !available -> Status.Unavailable
                 activeAccess && batchCapabilityLoaded -> Status.Allowed
                 approval == ApprovalState.Failed -> Status.ApprovalFailed
                 else -> Status.Ready
             }
         return CardState(
             status = status,
-            directoryStatus = snapshot.directoryStatus,
+            directoryStatus = cardDirectoryStatus,
             deviceName = device?.displayName,
             unifiedAccess = unifiedAccess,
             available = available && durations.isNotEmpty(),
@@ -634,7 +702,7 @@ class RemoteDeviceActionModel(
                     }
                     .toMap(),
             followup = effectiveFollowup,
-            batchCapabilityLoaded = batchCapabilityLoaded,
+            hasLoadedDirectory = hasLoadedDirectory,
             hasCallbackPrompt = request.callbackPrompt != null,
         )
     }

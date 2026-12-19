@@ -202,55 +202,52 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
     }
 
     @Test
-    fun batchCapabilityIsPreservedWhenSiblingApprovalAdvancesDirectoryEpoch() =
+    fun batchSwitchFailureDoesNotBreakSiblingSingleCardAndResolvesIndependentlyOfDirectoryEpoch() =
         runFixture { fixture ->
             fixture.servicePolicies =
                 listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
             val single = serviceRequest(RemoteDeviceService.EXEC, callbackPrompt = null)
             val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
 
-            fixture.activate(single)
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+            // A failing batch switch check must leave sibling single cards ready and usable.
+            fixture.readBatchesEnabled = { throw httpError(503, retryAfterSeconds = 0) }
+            fixture.model.activate(single)
+            fixture.model.activate(batch)
+            fixture.advance(10.seconds)
 
+            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+            assertTrue(fixture.state(single).canAllow)
+            assertFalse(fixture.state(single).directoryFailed)
+            assertTrue(fixture.state(batch).directoryFailed)
+            assertFalse(fixture.state(batch).hasLoadedDirectory)
+            assertFalse(fixture.state(batch).canAllow)
+
+            // Recovering the batch switch while a sibling single-card approval advances
+            // directoryEpoch still publishes batch capability cleanly.
             val approvalGate = CompletableDeferred<Unit>()
-            val batchDirectoryStarted = CompletableDeferred<Unit>()
-            val batchDirectoryGate = CompletableDeferred<Unit>()
-            val postApprovalDirectoryDone = CompletableDeferred<Unit>()
-            var directoryCalls = 0
-            val defaultDirectory = fixture.readDirectory
+            val switchStarted = CompletableDeferred<Unit>()
+            val switchGate = CompletableDeferred<Boolean>()
             fixture.beforeServiceGrant = { approvalGate.await() }
-            fixture.readDirectory = {
-                directoryCalls++
-                if (directoryCalls == 1) {
-                    batchDirectoryStarted.complete(Unit)
-                    batchDirectoryGate.await()
-                    defaultDirectory()
-                } else {
-                    val result = defaultDirectory()
-                    postApprovalDirectoryDone.complete(Unit)
-                    result
-                }
+            fixture.readBatchesEnabled = {
+                switchStarted.complete(Unit)
+                switchGate.await()
             }
 
-            // Start approving the single card, then mount the batch card while the write is in
-            // flight so refreshDirectory() starts at epoch N while refreshDirectoryNow() finishes
-            // at epoch N+1.
             fixture.model.allow(single, "1h")
             fixture.run()
-            fixture.model.activate(batch)
-            fixture.run()
-            batchDirectoryStarted.await()
+            fixture.emitDirectoryChange()
+            switchStarted.await()
 
             approvalGate.complete(Unit)
             fixture.run()
-            postApprovalDirectoryDone.await()
 
-            batchDirectoryGate.complete(Unit)
+            switchGate.complete(true)
             fixture.run()
 
             assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
             assertTrue(fixture.state(batch).hasLoadedDirectory)
             assertEquals(Status.Allowed, fixture.status(batch))
+            assertTrue(fixture.state(batch).canContinue)
         }
 
     private fun batchRequest(single: RemoteDeviceRequest): RemoteDeviceRequest {
