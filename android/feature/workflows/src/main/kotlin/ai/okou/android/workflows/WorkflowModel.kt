@@ -847,14 +847,14 @@ class WorkflowModel(
         updateChatGroups { threadId, groups ->
             val owners = groups.keys.associateByTo(linkedMapOf(), ChatWorkflow::id)
             for ((workflow, _) in deliveries[threadId].orEmpty()) {
-                owners.getOrPut(workflow.id) {
+                if (workflow.id in owners) continue
+                owners[workflow.id] =
                     ChatWorkflow(
                         workflow.id,
                         workflow.name,
                         workflow.displayName,
                         workflow.description,
                     )
-                }
             }
             owners.values
                 .associateWith { workflow ->
