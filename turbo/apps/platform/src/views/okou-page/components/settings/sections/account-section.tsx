@@ -1,21 +1,14 @@
+import { UserProfile } from "@clerk/react";
 import { useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { accountProfileRef$ } from "../../../../../signals/auth.ts";
+import { clerkUi$ } from "../../../../../signals/auth.ts";
+import { clerkAccountAppearance } from "../../../../auth-v1/clerk-auth-appearance.ts";
 
 export function AccountSection() {
   const { t } = useTranslation();
-  const profile = useLoadable(accountProfileRef$);
+  const ui = useLoadable(clerkUi$);
 
-  if (profile.state === "loading") {
-    return (
-      <p role="status">
-        {t(($) => {
-          return $.settings.shared.loading;
-        })}
-      </p>
-    );
-  }
-  if (profile.state === "hasError") {
+  if (ui.state === "hasError") {
     return (
       <p role="alert">
         {t(($) => {
@@ -24,5 +17,23 @@ export function AccountSection() {
       </p>
     );
   }
-  return <div ref={profile.data} className="flex flex-col gap-8" />;
+
+  const loading = (
+    <p role="status">
+      {t(($) => {
+        return $.settings.shared.loading;
+      })}
+    </p>
+  );
+  if (ui.state === "loading") {
+    return loading;
+  }
+
+  return (
+    <UserProfile
+      routing="hash"
+      appearance={clerkAccountAppearance}
+      fallback={loading}
+    />
+  );
 }

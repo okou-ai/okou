@@ -1,7 +1,6 @@
 import type { ClerkUIConstructor } from "@clerk/shared/ui";
 import type { ClerkOptions } from "@clerk/shared/types";
 import type { ui } from "@clerk/ui";
-import type { ClerkUi } from "./clerk-ui.ts";
 import type { DebugLoggers } from "./types/global-method";
 
 interface OkouClerkBootstrapRuntime {
@@ -52,7 +51,7 @@ declare global {
     __okouClerkBootstrap?: OkouClerkBootstrap;
     /** Route-owned handlers used by the callbacks captured during Clerk load. */
     __okouClerkRouter?: OkouClerkRouterHandlers;
-    __okouClerkUI?: ClerkUi;
+    __okouClerkUI?: typeof ui;
     __okouGoogleSdk?: OkouGoogleSdkBootstrap;
     /**
      * Set inline in `index.html` at the start of `<head>` parsing. Used by

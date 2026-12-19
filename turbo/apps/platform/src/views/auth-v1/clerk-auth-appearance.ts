@@ -46,6 +46,20 @@ const CLERK_AUTH_APPEARANCE_BASE = {
   },
 } satisfies ClerkAppearance;
 
+// The settings dialog supplies the outer frame. Keep Clerk's own navigation
+// and scroll container within the available space, including on mobile.
+export const clerkAccountAppearance = {
+  theme: "simple",
+  elements: {
+    rootBox: "h-full w-full",
+    cardBox: "h-full w-full max-w-full border-0 shadow-none",
+    scrollBox: "m-0 border-0 shadow-none",
+    formButtonPrimary: CLERK_AUTH_PRIMARY_ACTION_CLASS,
+    formFieldInput: CLERK_AUTH_TEXT_INPUT_CLASS,
+    otpCodeFieldInput: CLERK_AUTH_OTP_INPUT_CLASS,
+  },
+} satisfies ClerkAppearance;
+
 // An open Okou dialog already dims the page. Keep Clerk's backdrop mounted
 // for outside clicks, and leave its default color alone on standalone prompts.
 export const clerkUserVerificationAppearance = {

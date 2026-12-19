@@ -1084,7 +1084,10 @@
         "resendButton": "Reenviar enlace",
         "successMessage": "El correo electrónico {{identifier}} se ha agregado a su cuenta."
       },
-      "enterpriseSSOLink": {},
+      "enterpriseSSOLink": {
+        "formButton": "Iniciar sesión",
+        "formSubtitle": "Completa el inicio de sesión con {{identifier}}"
+      },
       "removeResource": {
         "messageLine1": "{{identifier}} será eliminado de esta cuenta.",
         "messageLine2": "Ya no podrá iniciar sesión con esta dirección de correo electrónico.",
@@ -1092,7 +1095,8 @@
         "title": "Eliminar dirección de correo electrónico"
       },
       "title": "Agregar dirección de correo electrónico",
-      "verifyTitle": "Verificar correo electrónico"
+      "verifyTitle": "Verificar correo electrónico",
+      "formHint": "Verifica esta dirección de correo electrónico antes de añadirla a tu cuenta."
     },
     "formButtonPrimary__add": "Agregar",
     "formButtonPrimary__continue": "Continuar",
@@ -1198,7 +1202,8 @@
         "destructiveActionTitle": "Quitar",
         "primaryButton": "Conectar cuenta",
         "subtitle__reauthorize": "Los permisos necesarios han sido actualizados, y podría estar experimentando funcionalidad limitada. Por favor, reautorice esta aplicación para evitar problemas.",
-        "title": "Cuentas conectadas"
+        "title": "Cuentas conectadas",
+        "subtitle__disconnected": "Se ha desvinculado esta cuenta."
       },
       "dangerSection": {
         "deleteAccountButton": "Eliminar cuenta",
@@ -1239,7 +1244,8 @@
       "passkeysSection": {
         "menuAction__destructive": "Eliminar Clave de Acceso",
         "menuAction__rename": "Renombrar Clave de Acceso",
-        "title": "Sección de Claves de Acceso"
+        "title": "Sección de Claves de Acceso",
+        "primaryButton": "Añadir una clave de acceso"
       },
       "passwordSection": {
         "primaryButton__setPassword": "Establecer contraseña",
@@ -1270,7 +1276,8 @@
         "web3SelectSolanaWalletScreen": {
           "subtitle": "Selecciona una cartera de Solana para conectarla a tu cuenta.",
           "title": "Añadir una cartera de Solana"
-        }
+        },
+        "detailsAction__nonPrimary": "Establecer como principal"
       }
     },
     "usernamePage": {

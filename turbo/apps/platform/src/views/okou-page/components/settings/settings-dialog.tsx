@@ -556,7 +556,9 @@ function SettingsDialog({
                 <div
                   className={cn(
                     "flex min-h-7 items-center gap-2",
-                    resolvedSection === "my-okou" && "max-sm:hidden",
+                    (resolvedSection === "my-okou" ||
+                      resolvedSection === "account") &&
+                      "max-sm:hidden",
                   )}
                 >
                   <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
@@ -572,6 +574,8 @@ function SettingsDialog({
               className={cn(
                 "flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-10 [scrollbar-gutter:stable]",
                 resolvedSection === "model" && "pt-6 sm:pt-8",
+                resolvedSection === "account" &&
+                  "min-h-0 overflow-hidden px-0 pt-3 pb-0 [scrollbar-gutter:auto] sm:px-6 sm:pb-6",
                 (resolvedSection === "invoices" ||
                   resolvedSection === "people") &&
                   "flex min-h-0 flex-col overflow-hidden",

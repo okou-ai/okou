@@ -436,23 +436,17 @@ export const setupClerkUser$ = command(
   },
 );
 
-/** Only read by the account settings section. The UI loader shares its
- * promise with auth and account switching. */
-export const accountProfileRef$ = computed(async (get) => {
+/** React settings load the same optional asset as imperative auth flows. */
+export const clerkUi$ = computed(async (get) => {
   const runtime = await get(clerkRuntime$);
-  const clerk = await get(clerk$);
-  const ui = await runtime.ensureUiLoaded();
-  return (node: HTMLElement | null) => {
-    return node ? ui.mountAccount(node, clerk) : undefined;
-  };
+  return runtime.ensureUiLoaded();
 });
 
 /** Load Clerk's optional hosted UI for auth pages and account switching. */
 export const ensureClerkUiLoaded$ = command(
   async ({ get }, signal: AbortSignal) => {
-    const runtime = await get(clerkRuntime$);
     signal.throwIfAborted();
-    const ui = await runtime.ensureUiLoaded();
+    const ui = await get(clerkUi$);
     signal.throwIfAborted();
     return ui;
   },

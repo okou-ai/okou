@@ -1,16 +1,16 @@
 import { loadScript } from "@clerk/shared/loadScript";
 import type { BrowserClerk } from "@clerk/shared/types";
-import type { ClerkUi } from "../clerk-ui.ts";
+import type { ui } from "@clerk/ui";
 import { CLERK_UI_VERSION } from "./clerk-versions.ts";
 
 interface ClerkBrowserRuntime {
   readonly clerk: BrowserClerk;
   /**
    * Loads the installed Clerk UI export and hands it to the shared core.
-   * Auth and account surfaces request it; other app routes keep the
+   * Auth pages and account switching request it; other app routes keep the
    * core-only download.
    */
-  readonly ensureUiLoaded: () => Promise<ClerkUi>;
+  readonly ensureUiLoaded: () => Promise<typeof ui>;
   readonly loaded: Promise<void>;
 }
 
@@ -44,9 +44,9 @@ function isBrowserClerk(value: unknown): value is BrowserClerk {
 
 function createClerkUiLoader(
   resolveClerkUI: ResolveClerkUI,
-  earlyUi: ClerkBootstrap["uiLoaded"],
-): () => Promise<ClerkUi> {
-  let loadPromise: Promise<ClerkUi> | undefined;
+  earlyUi: Promise<typeof ui> | undefined,
+): () => Promise<typeof ui> {
+  let loadPromise: Promise<typeof ui> | undefined;
   return () => {
     loadPromise ??= (async () => {
       if (earlyUi) {

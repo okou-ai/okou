@@ -907,7 +907,10 @@
         "resendButton": "Tidak menerima tautan? Kirim ulang",
         "successMessage": "Email {{identifier}} telah ditambahkan ke akun Anda."
       },
-      "enterpriseSSOLink": {},
+      "enterpriseSSOLink": {
+        "formButton": "Klik untuk masuk",
+        "formSubtitle": "Selesaikan proses masuk dengan {{identifier}}"
+      },
       "removeResource": {
         "messageLine1": "{{identifier}} akan dihapus dari akun ini.",
         "messageLine2": "Anda tidak akan dapat masuk menggunakan alamat email ini.",
@@ -915,7 +918,8 @@
         "title": "Hapus alamat email"
       },
       "title": "Tambah alamat email",
-      "verifyTitle": "Verifikasi alamat email"
+      "verifyTitle": "Verifikasi alamat email",
+      "formHint": "Verifikasi alamat email ini sebelum menambahkannya ke akun Anda."
     },
     "formButtonPrimary__add": "Tambah",
     "formButtonPrimary__continue": "Lanjutkan",
@@ -927,15 +931,56 @@
       "formHint": "Pilih metode untuk ditambahkan.",
       "title": "Tambah verifikasi dua langkah"
     },
-    "mfaPhoneCodePage": { "removeResource": {} },
-    "mfaTOTPPage": { "authenticatorApp": {}, "removeResource": {} },
+    "mfaPhoneCodePage": {
+      "removeResource": {
+        "messageLine1": "{{identifier}} tidak akan lagi menerima kode verifikasi saat Anda masuk.",
+        "messageLine2": "Keamanan akun Anda mungkin berkurang. Yakin ingin melanjutkan?",
+        "successMessage": "Verifikasi dua langkah melalui SMS untuk {{mfaPhoneCode}} telah dihapus.",
+        "title": "Hapus verifikasi dua langkah"
+      },
+      "backButton": "Gunakan nomor yang sudah ada",
+      "primaryButton__addPhoneNumber": "Tambahkan nomor telepon",
+      "subtitle__availablePhoneNumbers": "Pilih nomor telepon yang sudah ada atau tambahkan nomor baru untuk verifikasi dua langkah melalui SMS.",
+      "subtitle__unavailablePhoneNumbers": "Belum ada nomor telepon yang tersedia. Tambahkan nomor baru untuk verifikasi dua langkah melalui SMS.",
+      "successMessage1": "Saat masuk, Anda juga harus memasukkan kode verifikasi yang dikirim ke nomor telepon ini.",
+      "successMessage2": "Simpan kode cadangan ini di tempat yang aman. Jika Anda kehilangan akses ke perangkat autentikasi, gunakan kode cadangan untuk masuk.",
+      "successTitle": "Verifikasi melalui SMS diaktifkan",
+      "title": "Tambahkan verifikasi melalui SMS"
+    },
+    "mfaTOTPPage": {
+      "authenticatorApp": {
+        "buttonAbleToScan__nonPrimary": "Pindai kode QR",
+        "buttonUnableToScan__nonPrimary": "Tidak bisa memindai kode QR?",
+        "infoText__ableToScan": "Siapkan metode masuk baru di aplikasi autentikator, lalu pindai kode QR berikut untuk menautkannya ke akun Anda.",
+        "infoText__unableToScan": "Siapkan metode masuk baru di aplikasi autentikator, lalu masukkan kunci di bawah ini.",
+        "inputLabel__unableToScan1": "Pastikan kata sandi berbasis waktu atau sekali pakai diaktifkan, lalu selesaikan penautan akun.",
+        "inputLabel__unableToScan2": "Jika autentikator mendukung URI TOTP, Anda juga bisa menyalin seluruh URI."
+      },
+      "removeResource": {
+        "messageLine1": "Anda tidak perlu lagi memasukkan kode dari autentikator ini saat masuk.",
+        "messageLine2": "Keamanan akun Anda mungkin berkurang. Yakin ingin melanjutkan?",
+        "successMessage": "Verifikasi dua langkah melalui aplikasi autentikator telah dihapus.",
+        "title": "Hapus verifikasi dua langkah"
+      },
+      "successMessage": "Verifikasi dua langkah kini aktif. Saat masuk, Anda juga harus memasukkan kode verifikasi dari autentikator ini.",
+      "title": "Tambahkan aplikasi autentikator",
+      "verifySubtitle": "Masukkan kode verifikasi dari autentikator Anda",
+      "verifyTitle": "Kode verifikasi"
+    },
     "navbar": {
       "account": "Profil",
       "description": "Kelola info akun Anda.",
       "security": "Keamanan",
       "title": "Akun"
     },
-    "passkeyScreen": { "removeResource": {} },
+    "passkeyScreen": {
+      "removeResource": {
+        "messageLine1": "{{name}} akan dihapus dari akun ini.",
+        "title": "Hapus kunci sandi"
+      },
+      "subtitle__rename": "Ubah nama kunci sandi agar lebih mudah ditemukan.",
+      "title__rename": "Ubah nama kunci sandi"
+    },
     "passwordPage": {
       "checkboxInfoText__signOutOfOtherSessions": "Disarankan untuk keluar dari semua perangkat lain yang mungkin menggunakan kata sandi lama Anda.",
       "readonly": "Kata sandi Anda saat ini tidak dapat diedit karena Anda hanya dapat masuk melalui koneksi enterprise.",
@@ -969,26 +1014,113 @@
       "title": "Perbarui profil"
     },
     "start": {
-      "activeDevicesSection": {},
-      "connectedAccountsSection": {},
-      "dangerSection": {},
-      "emailAddressesSection": {},
-      "enterpriseAccountsSection": { "primaryButton": "Hubungkan akun" },
-      "mfaSection": { "backupCodes": {}, "phoneCode": {}, "totp": {} },
-      "passkeysSection": {},
-      "passwordSection": {},
-      "phoneNumbersSection": {},
-      "profileSection": {},
-      "usernameSection": {},
+      "activeDevicesSection": {
+        "destructiveAction": "Keluar dari perangkat",
+        "title": "Perangkat aktif"
+      },
+      "connectedAccountsSection": {
+        "actionLabel__connectionFailed": "Hubungkan kembali",
+        "actionLabel__reauthorize": "Berikan izin sekarang",
+        "destructiveActionTitle": "Hapus",
+        "primaryButton": "Hubungkan akun",
+        "subtitle__disconnected": "Akun ini telah terputus.",
+        "subtitle__reauthorize": "Izin yang diperlukan telah berubah. Berikan izin lagi agar semua fitur tetap berfungsi.",
+        "title": "Akun terhubung"
+      },
+      "dangerSection": {
+        "deleteAccountButton": "Hapus akun",
+        "title": "Hapus akun"
+      },
+      "emailAddressesSection": {
+        "destructiveAction": "Hapus email",
+        "detailsAction__nonPrimary": "Jadikan utama",
+        "detailsAction__primary": "Selesaikan verifikasi",
+        "detailsAction__unverified": "Verifikasi",
+        "primaryButton": "Tambahkan alamat email",
+        "title": "Alamat email"
+      },
+      "enterpriseAccountsSection": {
+        "primaryButton": "Hubungkan akun",
+        "title": "Akun perusahaan"
+      },
+      "mfaSection": {
+        "backupCodes": {
+          "actionLabel__regenerate": "Buat ulang",
+          "headerTitle": "Kode cadangan",
+          "subtitle__regenerate": "Dapatkan kode cadangan baru. Kode sebelumnya akan dihapus dan tidak dapat digunakan lagi.",
+          "title__regenerate": "Buat ulang kode cadangan"
+        },
+        "phoneCode": {
+          "actionLabel__setDefault": "Jadikan default",
+          "destructiveActionLabel": "Hapus"
+        },
+        "totp": {
+          "destructiveActionTitle": "Hapus",
+          "headerTitle": "Aplikasi autentikator"
+        },
+        "primaryButton": "Tambahkan verifikasi dua langkah",
+        "title": "Verifikasi dua langkah"
+      },
+      "passkeysSection": {
+        "menuAction__destructive": "Hapus",
+        "menuAction__rename": "Ubah nama",
+        "primaryButton": "Tambahkan kunci sandi",
+        "title": "Kunci sandi"
+      },
+      "passwordSection": {
+        "primaryButton__setPassword": "Atur kata sandi",
+        "primaryButton__updatePassword": "Ubah kata sandi",
+        "title": "Kata sandi"
+      },
+      "phoneNumbersSection": {
+        "destructiveAction": "Hapus nomor telepon",
+        "detailsAction__nonPrimary": "Jadikan utama",
+        "detailsAction__primary": "Selesaikan verifikasi",
+        "detailsAction__unverified": "Verifikasi nomor telepon",
+        "primaryButton": "Tambahkan nomor telepon",
+        "title": "Nomor telepon"
+      },
+      "profileSection": {
+        "primaryButton": "Perbarui profil",
+        "title": "Profil"
+      },
+      "usernameSection": {
+        "primaryButton__setUsername": "Atur nama pengguna",
+        "primaryButton__updateUsername": "Ubah nama pengguna",
+        "title": "Nama pengguna"
+      },
       "web3WalletsSection": {
         "web3SelectSolanaWalletScreen": {
           "subtitle": "Pilih dompet Solana untuk dihubungkan ke akun Anda.",
           "title": "Tambahkan dompet Solana"
-        }
-      }
+        },
+        "destructiveAction": "Hapus dompet",
+        "detailsAction__nonPrimary": "Jadikan utama",
+        "primaryButton": "Hubungkan dompet",
+        "title": "Dompet Web3"
+      },
+      "headerTitle__account": "Detail profil",
+      "headerTitle__security": "Keamanan"
     },
-    "usernamePage": {},
-    "web3WalletPage": { "removeResource": {} }
+    "usernamePage": {
+      "successMessage": "Nama pengguna Anda telah diperbarui.",
+      "title__set": "Atur nama pengguna",
+      "title__update": "Ubah nama pengguna"
+    },
+    "web3WalletPage": {
+      "removeResource": {
+        "messageLine1": "{{identifier}} akan dihapus dari akun ini.",
+        "messageLine2": "Anda tidak akan bisa masuk lagi dengan dompet Web3 ini.",
+        "successMessage": "{{web3Wallet}} telah dihapus dari akun Anda.",
+        "title": "Hapus dompet Web3"
+      },
+      "subtitle__availableWallets": "Pilih dompet Web3 untuk dihubungkan ke akun Anda.",
+      "subtitle__unavailableWallets": "Tidak ada dompet Web3 yang tersedia.",
+      "successMessage": "Dompet telah ditambahkan ke akun Anda.",
+      "title": "Tambahkan dompet Web3",
+      "web3WalletButtonsBlockButton": "{{provider|titleize}}"
+    },
+    "mobileButton__menu": "Menu"
   },
   "waitlist": {
     "start": {
