@@ -1,5 +1,6 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
@@ -243,7 +244,7 @@ internal data class ChatAutomationState(
     val startedAt: TimeMark? = null,
     val failure: WorkflowReadFailure? = null,
     val pending: Set<String> = emptySet(),
-    val outcome: ChatRunOutcome? = null,
+    val outcome: FeedbackReceipt<ChatRunOutcome>? = null,
 ) {
     val rules = groups?.values?.flatten()
 }
@@ -501,13 +502,15 @@ class WorkflowModel(
             chat.value =
                 chat.value.copy(
                     pending = chat.value.pending - ruleId,
-                    outcome = if (chat.value.threadId == threadId) outcome else chat.value.outcome,
+                    outcome =
+                        if (chat.value.threadId == threadId) FeedbackReceipt(outcome)
+                        else chat.value.outcome,
                 )
         }
     }
 
-    internal fun clearChatRunOutcome() {
-        chat.value = chat.value.copy(outcome = null)
+    internal fun clearChatRunOutcome(receipt: FeedbackReceipt<ChatRunOutcome>) {
+        if (chat.value.outcome === receipt) chat.value = chat.value.copy(outcome = null)
     }
 
     private fun stopReads(keepCatalog: Boolean = false) {

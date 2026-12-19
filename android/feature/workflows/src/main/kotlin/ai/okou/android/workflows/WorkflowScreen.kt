@@ -1120,6 +1120,8 @@ private fun WorkflowDetailPane(
             (tab == WorkflowTab.Automations &&
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
+                // A newly bound rule can be missing from the cached workflow until refresh.
+                state.detailReadStart == null &&
                 detail.canAddAutomation)
     LaunchedWhenInteractive(
         targetRuleId,

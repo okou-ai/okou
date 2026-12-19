@@ -1,14 +1,15 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.ContentEmpty
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.PaneReadAnnouncements
@@ -110,8 +111,8 @@ fun ChatAutomationsPage(
         ) {
             when {
                 rules == null && state.failure != null ->
-                    ContentReadFailure(R.string.workflow_rules_load_failed, Modifier.fillMaxSize())
-                loading -> WorkflowDirectorySkeleton()
+                    WorkflowReadFailureContent(Modifier.fillMaxSize().padding(horizontal = 16.dp))
+                loading -> WorkflowDirectorySkeleton(R.string.workflow_automations)
                 rules?.isEmpty() == true ->
                     ContentEmpty(
                         R.string.workflow_no_rules,
@@ -186,7 +187,7 @@ private fun Collection<List<WorkflowAutomation>>.returnPosition(ruleId: String):
 private fun ChatAutomationFeedback(
     state: ChatAutomationState,
     workflows: WorkflowState,
-    onDismiss: () -> Unit,
+    onDismiss: (FeedbackReceipt<ChatRunOutcome>) -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
     val announced = remember { PaneReadAnnouncements() }
@@ -198,27 +199,26 @@ private fun ChatAutomationFeedback(
             },
         )
     announced.RetireOnExit(notices.map { it.order })
-    PaneFeedback(workflowReadErrors(notices, announced, snackbar)) {
-        when (val receipt = state.outcome) {
-            ChatRunOutcome.Queued ->
-                PaneFeedbackResult(
-                    snackbar,
-                    receipt,
-                    stringResource(R.string.workflow_queued),
-                    onDismiss,
-                )
-            ChatRunOutcome.Unconfirmed,
-            ChatRunOutcome.Rejected ->
-                PaneFeedbackFailure(
-                    snackbar,
-                    receipt,
-                    stringResource(
-                        if (receipt == ChatRunOutcome.Unconfirmed) R.string.workflow_run_unconfirmed
-                        else R.string.workflow_run_rejected,
-                    ),
-                    onDismiss,
-                )
-            null -> Unit
+    val receipt = state.outcome
+    val commandError =
+        receipt
+            ?.takeUnless { it.value == ChatRunOutcome.Queued }
+            ?.let { error ->
+                PaneFeedbackError(error.order) {
+                    val message =
+                        if (error.value == ChatRunOutcome.Unconfirmed)
+                            R.string.workflow_run_unconfirmed
+                        else R.string.workflow_run_rejected
+                    PaneFeedbackFailure(snackbar, error, stringResource(message)) {
+                        onDismiss(error)
+                    }
+                }
+            }
+    PaneFeedback(workflowReadErrors(notices, announced, snackbar) + commandError) {
+        if (receipt?.value == ChatRunOutcome.Queued) {
+            PaneFeedbackResult(snackbar, receipt, stringResource(R.string.workflow_queued)) {
+                onDismiss(receipt)
+            }
         }
     }
     WorkspaceFeedbackTimeout(snackbar)

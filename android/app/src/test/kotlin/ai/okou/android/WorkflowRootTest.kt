@@ -205,6 +205,11 @@ internal abstract class WorkflowRootTestFixture {
         text("Edit instructions").performClick()
     }
 
+    protected fun fillerGithubRules(count: Int): List<String> =
+        List(count) { index ->
+            """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
+        }
+
     protected fun scrollToRule(id: String) {
         node(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("workflow_detail")))
             .performScrollToKey(id)
@@ -277,8 +282,11 @@ internal abstract class WorkflowRootTestFixture {
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Test
     fun chatShowsBoundRulesBeforeAnyTriggerAndOpensTheMatchingRule() {
+        app.fixture.additionalRules = fillerGithubRules(10)
         app.gate.countDown()
         awaitText("Personal chat").performClick()
+        val draft = "Review these changes before sending"
+        awaitTag("message_input").performTextInput(draft)
         val actions = hasContentDescription("Chat actions")
         awaitNode(actions).performClick()
         val path = "/api/chat-threads/$CHAT_PERSONAL/workflow-automations"
@@ -289,15 +297,16 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         assertEquals(1, requestCount("/api/workflow-automations/weekday/run", "POST"))
         assertFalse(app.fixture.active.get())
         tag("chat_automation_list").performScrollToKey("gmail")
-        ruleNode("gmail", "View rule").performClick()
-        awaitTag("workflow_detail_title").assertTextContains("Release checklist")
-        tag("workflow_tab_automations").assertIsSelected()
+        node(hasText("View rule") and ruleAncestor("gmail"), useUnmergedTree = true).performClick()
         awaitTag("workflow_rule_gmail").assertIsDisplayed()
+        tag("workflow_tab_automations").assertIsSelected()
+        assertTrue(requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET") > 0)
         back()
         awaitTag("chat_automation_list")
-        waitExists(hasText("View rule") and ruleAncestor("gmail"))
+        awaitTag("chat_run_gmail").assertIsDisplayed()
         back()
         awaitNode(actions).assertIsDisplayed()
+        awaitTag("message_input").assertTextContains(draft)
         assertTrue(requestCount(path, "GET") >= 2)
     }
 
