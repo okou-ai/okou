@@ -997,6 +997,26 @@ internal class CustomConnectorDirectoryModelTest {
             val session = checkNotNull(model.uiState.value.customEditor?.session)
             session.displayName.setTextAndPlaceCursorAtEnd("Billing Edited")
 
+            // 403 while access remains editor (e.g. missing connector:write) retains Forbidden
+            // across the follow-up readback.
+            val readsBefore = fixture.customConnectorRequests.get()
+            val detailConfirmedBefore = model.uiState.value.detail.confirmedAt
+            fixture.customUpdateStatus = 403
+            assertTrue(model.requestCustomEditorSave())
+            val capabilityForbidden = model.await {
+                it.customEditor?.saving == false &&
+                    fixture.customConnectorRequests.get() > readsBefore &&
+                    it.customConnectors.startedAt == null &&
+                    it.detail.confirmedAt != detailConfirmedBefore &&
+                    it.detail.startedAt == null
+            }
+            assertEquals(
+                CustomConnectorSaveProblem.Forbidden,
+                capabilityForbidden.customEditor?.problem,
+            )
+            assertEquals(true, capabilityForbidden.customEditor?.session?.baseline?.canEdit)
+            fixture.customUpdateStatus = null
+
             // Revoke edit access on server -> 403 surfaces Forbidden and refreshes baseline
             // canEdit=false.
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = "viewer") }

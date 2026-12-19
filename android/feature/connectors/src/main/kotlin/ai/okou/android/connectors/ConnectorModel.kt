@@ -481,17 +481,21 @@ class ConnectorModel(
                 try {
                     reads.load(service::customConnectors) { read ->
                         val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                        read.data?.let { list ->
-                            val editorSession = mutableState.value.customEditor?.session
-                            if (editorSession != null && editorSession.isEditing) {
-                                list
-                                    .firstOrNull {
-                                        !it.integrationManaged &&
-                                            it.id.equals(editorSession.editingId, ignoreCase = true)
-                                    }
-                                    ?.let(editorSession::receiveConfirmed)
+                        val restoredEditorSession =
+                            read.data?.let { list ->
+                                val editorSession = mutableState.value.customEditor?.session
+                                if (editorSession != null && editorSession.isEditing) {
+                                    list
+                                        .firstOrNull {
+                                            !it.integrationManaged &&
+                                                it.id.equals(
+                                                    editorSession.editingId,
+                                                    ignoreCase = true,
+                                                )
+                                        }
+                                        ?.let(::receiveConfirmedCustomEditor)
+                                } else null
                             }
-                        }
                         mutableState.update { state ->
                             state.copy(
                                 customConnectors = read.retaining(state.customConnectors),
@@ -499,7 +503,11 @@ class ConnectorModel(
                                     state.selectedPreview?.takeUnless {
                                         unavailable && it.isCustom
                                     },
-                                customEditor = clearRestoredForbiddenProblem(state.customEditor),
+                                customEditor =
+                                    clearRestoredForbiddenProblem(
+                                        state.customEditor,
+                                        restoredEditorSession,
+                                    ),
                             )
                         }
                     }
@@ -738,15 +746,18 @@ class ConnectorModel(
                             cached.copy(detail = read, permissions = deniedPermissions)
                         }
                     }
-                    read.data?.customDefinition?.let { definition ->
-                        mutableState.value.customEditor?.session?.receiveConfirmed(definition)
-                    }
+                    val restoredEditorSession =
+                        read.data?.customDefinition?.let(::receiveConfirmedCustomEditor)
                     mutableState.update { state ->
                         state.copy(
                             detail = read.retaining(state.detail),
                             selectedPreview = state.selectedPreview.takeUnless { unavailable },
                             permissions = deniedPermissions ?: state.permissions,
-                            customEditor = clearRestoredForbiddenProblem(state.customEditor),
+                            customEditor =
+                                clearRestoredForbiddenProblem(
+                                    state.customEditor,
+                                    restoredEditorSession,
+                                ),
                         )
                     }
                 }
@@ -998,10 +1009,7 @@ class ConnectorModel(
         }
     }
 
-    fun canOpenCustomCreate(): Boolean =
-        authorized() &&
-            canStartDefinitionAction() &&
-            mutableState.value.customEditor?.saving != true
+    fun canOpenCustomCreate(): Boolean = authorized() && canStartDefinitionAction()
 
     fun openCustomCreate(): Boolean {
         if (!canOpenCustomCreate()) return false
@@ -1346,13 +1354,24 @@ class ConnectorModel(
         }
     }
 
+    private fun receiveConfirmedCustomEditor(
+        definition: CustomConnectorDefinition,
+    ): CustomConnectorEditorSession? {
+        val session = mutableState.value.customEditor?.session ?: return null
+        val wasRevoked = session.baseline?.canEdit == false
+        if (!session.receiveConfirmed(definition)) return null
+        return session.takeIf { wasRevoked && definition.canEdit }
+    }
+
     private fun clearRestoredForbiddenProblem(
         editor: CustomConnectorEditorState?,
+        restoredSession: CustomConnectorEditorSession?,
     ): CustomConnectorEditorState? =
         if (
             editor != null &&
-                editor.problem == CustomConnectorSaveProblem.Forbidden &&
-                editor.session.baseline?.canEdit == true
+                restoredSession != null &&
+                editor.session === restoredSession &&
+                editor.problem == CustomConnectorSaveProblem.Forbidden
         ) {
             editor.copy(problem = null)
         } else {
