@@ -358,79 +358,83 @@ internal class StartedLifecycleSideEffectsTest {
         val identity = testIdentity()
         val storage =
             ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
-        val lease = storage.open(identity) { true }
-        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
-        val store = ViewModelStore()
-        var mounted by mutableStateOf(false)
         try {
-            val history =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    scope,
-                    { true },
-                    { throw AssertionError(it) },
-                    {},
-                    Dispatchers.IO,
-                )
-            val controls = compose.runOnUiThread {
-                RunControlsModel(
+            val lease = storage.open(identity) { true }
+            val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+            val store = ViewModelStore()
+            var mounted by mutableStateOf(false)
+            try {
+                val history =
+                    ConversationHistoryModel(
                         service,
-                        RunControlOwners(),
-                        identity,
-                        history,
+                        lease,
+                        scope,
                         { true },
                         { throw AssertionError(it) },
+                        {},
                         Dispatchers.IO,
                     )
-                    .also { store.put("controls", it) }
-            }
-            val lifecycle = ScopedLifecycle()
-            compose.setContent {
-                if (mounted) {
-                    ScopedEntryLifecycleOwner(lifecycle.maxState) {
-                        ConversationRunControlVerification(controls, history, CHAT_PERSONAL)
+                val controls = compose.runOnUiThread {
+                    RunControlsModel(
+                            service,
+                            RunControlOwners(),
+                            identity,
+                            history,
+                            { true },
+                            { throw AssertionError(it) },
+                            Dispatchers.IO,
+                        )
+                        .also { store.put("controls", it) }
+                }
+                val lifecycle = ScopedLifecycle()
+                compose.setContent {
+                    if (mounted) {
+                        ScopedEntryLifecycleOwner(lifecycle.maxState) {
+                            ConversationRunControlVerification(controls, history, CHAT_PERSONAL)
+                        }
                     }
                 }
-            }
-            fun historyReady() =
-                history.uiState.value.let {
-                    it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+                fun historyReady() =
+                    history.uiState.value.let {
+                        it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+                    }
+                compose.runOnUiThread { history.open(thread) }
+                awaitCondition(::historyReady)
+                val rowsBeforeStop = historyRowReads.get()
+                val detailsBeforeStop = detailReads.get()
+                compose.runOnUiThread { controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN)) }
+                awaitCondition {
+                    controls.uiState.value.phases.values.any { it == RunControlPhase.Accepted } &&
+                        historyRowReads.get() > rowsBeforeStop &&
+                        detailReads.get() > detailsBeforeStop &&
+                        historyReady()
                 }
-            compose.runOnUiThread { history.open(thread) }
-            awaitCondition(::historyReady)
-            val rowsBeforeStop = historyRowReads.get()
-            val detailsBeforeStop = detailReads.get()
-            compose.runOnUiThread { controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN)) }
-            awaitCondition {
-                controls.uiState.value.phases.values.any { it == RunControlPhase.Accepted } &&
-                    historyRowReads.get() > rowsBeforeStop &&
-                    detailReads.get() > detailsBeforeStop &&
-                    historyReady()
-            }
-            val rowsBeforeMount = historyRowReads.get()
-            compose.runOnIdle { mounted = true }
-            lifecycle.onIdleThenResume {
-                assertEquals(rowsBeforeMount, historyRowReads.get())
-                assertEquals(
-                    listOf(RunControlPhase.Accepted),
-                    controls.uiState.value.phases.values.toList(),
-                )
-            }
-            awaitCondition { historyRowReads.get() > rowsBeforeMount }
-        } finally {
-            try {
+                val rowsBeforeMount = historyRowReads.get()
+                compose.runOnIdle { mounted = true }
+                lifecycle.onIdleThenResume {
+                    assertEquals(rowsBeforeMount, historyRowReads.get())
+                    assertEquals(
+                        listOf(RunControlPhase.Accepted),
+                        controls.uiState.value.phases.values.toList(),
+                    )
+                }
+                awaitCondition { historyRowReads.get() > rowsBeforeMount }
+            } finally {
                 try {
-                    compose.runOnUiThread {
-                        mounted = false
-                        store.clear()
+                    try {
+                        compose.runOnUiThread {
+                            mounted = false
+                            store.clear()
+                        }
+                    } finally {
+                        scope.cancel()
                     }
                 } finally {
-                    scope.cancel()
+                    lease.close()
                 }
-            } finally {
-                lease.close()
             }
+        } finally {
+            runBlocking { storage.close() }
         }
     }
 
@@ -671,27 +675,33 @@ internal class StartedLifecycleSideEffectsTest {
     fun personalInstructionsDefersOpenWhileStartedAndRetainsPanelAcrossPause() {
         InstructionsApiFixture().use { fixture ->
             val store = PersonalInstructionsDraftStore(compose.activity, temporary.newFolder())
-            compose.withViewModel(
-                "instructions model",
-                {
-                    PersonalInstructionsModel(
-                        fixture.service,
-                        store,
-                        fixture.identity,
-                        { true },
-                        { throw it },
-                    )
-                },
-            ) { model ->
-                val lifecycle = mountScoped { PersonalInstructionsSettings(model, dismiss = {}) }
-                lifecycle.onIdleThenResume { assertEquals(0, fixture.requests.size) }
-                awaitCondition {
-                    model.uiState.value.phase == InstructionsPhase.Ready &&
-                        fixture.requests.size == 1
+            try {
+                compose.withViewModel(
+                    "instructions model",
+                    {
+                        PersonalInstructionsModel(
+                            fixture.service,
+                            store,
+                            fixture.identity,
+                            { true },
+                            { throw it },
+                        )
+                    },
+                ) { model ->
+                    val lifecycle = mountScoped {
+                        PersonalInstructionsSettings(model, dismiss = {})
+                    }
+                    lifecycle.onIdleThenResume { assertEquals(0, fixture.requests.size) }
+                    awaitCondition {
+                        model.uiState.value.phase == InstructionsPhase.Ready &&
+                            fixture.requests.size == 1
+                    }
+                    lifecycle.pauseAndWait()
+                    lifecycle.onIdleThenResume { assertEquals(1, fixture.requests.size) }
+                    awaitCondition { fixture.requests.size >= 2 }
                 }
-                lifecycle.pauseAndWait()
-                lifecycle.onIdleThenResume { assertEquals(1, fixture.requests.size) }
-                awaitCondition { fixture.requests.size >= 2 }
+            } finally {
+                runBlocking { store.close() }
             }
         }
     }
