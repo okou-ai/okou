@@ -710,6 +710,9 @@ describe("connector catalog preparation", () => {
       const runs = createRunsApi(context);
       const actor = fixture.bdd.user();
       const owner = publicRunOwner(context, actor);
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+      });
       fixture.chatCallbacks.acceptChatObjectStorage();
       runs.acceptStorageDownloads();
       runs.acceptTelemetryIngest();

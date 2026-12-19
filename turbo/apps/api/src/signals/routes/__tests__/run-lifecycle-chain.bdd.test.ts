@@ -1194,7 +1194,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     "run-lifecycle-chain.bdd-015 resolves Connector and memory artifacts with exact candidates",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupNativeRunMember();
+      const setup = await setupNativeRunMember({
+        featureSwitches: { [FeatureSwitchKey.OnDemandConnectorSkills]: false },
+      });
       const s3 = installWorkflowVolumeS3Fixture(context);
 
       const skill = await createReadOnlyConnectorSkill({
@@ -1245,7 +1247,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     "run-lifecycle-chain.bdd-017 persists canonical mounts across historyless session continuation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupNativeRunMember();
+      const setup = await setupNativeRunMember({
+        featureSwitches: { [FeatureSwitchKey.OnDemandConnectorSkills]: false },
+      });
       const s3 = installWorkflowVolumeS3Fixture(context);
 
       const [firstSkill, secondSkill] = await Promise.all([
