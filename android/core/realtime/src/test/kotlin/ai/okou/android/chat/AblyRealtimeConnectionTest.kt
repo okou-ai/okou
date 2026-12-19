@@ -330,7 +330,7 @@ class AblyRealtimeConnectionTest {
                     )
                 }
                 try {
-                    repeat(2) { remote.attach(remote.attachments.receive()) }
+                    repeat(3) { remote.attach(remote.attachments.receive()) }
                     val snapshot = connected.await()
                     assertEquals(RealtimePhase.Connected, snapshot.phase)
                     target.value = outputTarget
