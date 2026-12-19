@@ -18,6 +18,7 @@ import {
 import {
   builtinConnectorAutomaticResponseSchema,
   connectorNativeCallbackSchema,
+  connectorNativePlatformSchema,
 } from "../validators/connectors";
 import { authHeadersSchema, initContract } from "./base";
 import {
@@ -71,7 +72,7 @@ export const builtinConnectorOauthStartContract = c.router({
       authMethod: connectorAuthMethodIdSchema,
       callbackTarget: literal("app").optional(),
       nativeCallback: connectorNativeCallbackSchema.optional(),
-      nativeAppAuthorization: literal("ios").optional(),
+      nativeAppAuthorization: connectorNativePlatformSchema.optional(),
       nativeAppClientId: string().optional(),
       account: connectorAccountMutationIntentSchema,
     }),

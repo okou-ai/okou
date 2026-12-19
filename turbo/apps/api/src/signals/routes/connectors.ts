@@ -12,6 +12,10 @@ import type { infer as zInfer } from "zod";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import {
+  connectorOauthStartIosTransforms,
+  connectorOpenIdStartIosTransforms,
+} from "@okouai/api-contracts/client-transforms/connector-oauth-start";
+import {
   builtinConnectorManualGrantContract,
   builtinConnectorNoAuthGrantContract,
   builtinConnectorOpenIdStartContract,
@@ -613,9 +617,11 @@ export const builtinConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: builtinConnectorOauthStartContract.start,
     handler: authRoute(connectorWriteAuth, startBuiltinConnectorOauthInner$),
+    responseTransforms: connectorOauthStartIosTransforms,
   },
   {
     route: builtinConnectorOpenIdStartContract.start,
     handler: authRoute(connectorWriteAuth, startBuiltinConnectorOpenIdInner$),
+    responseTransforms: connectorOpenIdStartIosTransforms,
   },
 ];

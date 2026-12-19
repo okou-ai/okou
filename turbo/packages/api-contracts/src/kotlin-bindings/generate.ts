@@ -356,8 +356,8 @@ export function renderKotlinFiles(
   const routeHeaders = routes.map(({ route }) => {
     return headerBinding(route);
   });
-  const queries = routes.map(({ name, route }) => {
-    return queryBinding(name, route);
+  const queries = routes.map(({ name, querySchema, route }) => {
+    return queryBinding(name, route, querySchema);
   });
   const helpers: string[] = [];
   const modelTypes = [

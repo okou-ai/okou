@@ -134,6 +134,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "../contracts/connectors";
+import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
 import {
   customConnectorAuthModeSchema,
   customConnectorByIdContract,
@@ -168,6 +169,8 @@ export interface KotlinRouteBinding {
   readonly name: string;
   readonly response: string;
   readonly request?: string;
+  /** Native query projection when the canonical route accepts additional provider parameters. */
+  readonly querySchema?: ZodType;
   readonly route: {
     readonly method: string;
     readonly path: string;
@@ -259,6 +262,14 @@ const historyReadBindings = [
     route: chatThreadMarkReadContract.markRead,
   },
 ] satisfies readonly KotlinRouteBinding[];
+
+const connectorOauthCallbackQuerySchema = object({
+  code: builtinConnectorsSlugCallbackContract.callback.query.shape.code.unwrap(),
+  state:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.state.unwrap(),
+  responseMode:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.responseMode.unwrap(),
+});
 
 const connectorBindings = [
   {
@@ -369,6 +380,13 @@ const connectorBindings = [
     response: "ConnectorOauthStart",
     request: "ConnectorOauthStartRequest",
     route: builtinConnectorOauthStartContract.start,
+  },
+  {
+    name: "connectorOauthCallback",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    querySchema: connectorOauthCallbackQuerySchema,
+    route: builtinConnectorsSlugCallbackContract.callback,
   },
   {
     name: "connectorOpenIdStart",

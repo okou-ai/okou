@@ -1499,9 +1499,14 @@ class ConnectorModel(
         customAuthorization.clear()
     }
 
-    fun startAuthorization(id: String?, methodId: String, values: Map<String, String>) {
+    fun startAuthorization(
+        id: String?,
+        methodId: String,
+        values: Map<String, String>,
+        allowGoogleNative: Boolean = true,
+    ) {
         if (!customAuthorization.canDismiss) return
-        authorization.startAuthorization(id, methodId, values)
+        authorization.startAuthorization(id, methodId, values, allowGoogleNative)
     }
 
     private fun canStartAction(): Boolean =
@@ -1641,6 +1646,21 @@ class ConnectorModel(
     }
 
     fun openBrowser(launch: (HttpUrl) -> Boolean) = authorization.openBrowser(launch)
+
+    fun beginGoogleNativeAuthorization(attemptId: String): Boolean =
+        authorization.beginGoogleNativeAuthorization(attemptId)
+
+    fun resetGoogleNativeLaunch(attemptId: String) =
+        authorization.resetGoogleNativeLaunch(attemptId)
+
+    fun fallbackGoogleNativeToBrowser(attemptId: String) =
+        authorization.fallbackGoogleNativeToBrowser(attemptId)
+
+    fun cancelGoogleNativeAuthorization(attemptId: String) =
+        authorization.cancelGoogleNativeAuthorization(attemptId)
+
+    fun completeGoogleNativeAuthorization(attemptId: String, serverAuthCode: String) =
+        authorization.completeGoogleNativeAuthorization(attemptId, serverAuthCode)
 
     fun completeExternal(code: String) = authorization.completeExternal(code)
 

@@ -33,7 +33,12 @@ const val CONNECTOR_CALENDAR_SECONDARY = "10000000-0000-4000-8000-000000000002"
 const val CONNECTOR_SLACK_ACCOUNT = "10000000-0000-4000-8000-000000000003"
 const val CONNECTOR_GMAIL_ACCOUNT = "10000000-0000-4000-8000-000000000004"
 const val CONNECTOR_OAUTH_ATTEMPT = "20000000-0000-4000-8000-000000000001"
+const val CONNECTOR_FALLBACK_OAUTH_ATTEMPT = "20000000-0000-4000-8000-000000000002"
 const val CONNECTOR_AUTHORIZATION_URL = "https://provider.example/authorize?fixture=one"
+const val CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID =
+    "fixture-google-web-client.apps.googleusercontent.com"
+const val CONNECTOR_GOOGLE_NATIVE_STATE = "android-https-v1:fixture-google-state"
+const val CONNECTOR_GOOGLE_NATIVE_CODE = "4/0FixtureGoogleNativeCode"
 const val CONNECTOR_DEVICE_ACCOUNT = "10000000-0000-4000-8000-000000000006"
 const val CONNECTOR_DEVICE_EXAMPLE = "device-example"
 const val CONNECTOR_MANUAL_EXAMPLE = "manual-example"
@@ -307,6 +312,14 @@ class ConnectorApiFixture(
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     val oauthStartRequests = AtomicInteger()
     val oauthCompletionRequests = AtomicInteger()
+    @Volatile var enableAndroidGoogleNative = false
+    @Volatile var googleNativeCallbackErrorMessage: String? = null
+    @Volatile var loseFirstGoogleNativeCallbackReply = false
+    @Volatile var googleNativeCallbackStarted: CountDownLatch? = null
+    @Volatile var googleNativeCallbackReplyGate: CountDownLatch? = null
+    val oauthStartNativeAuthorizations = CopyOnWriteArrayList<Pair<String, String?>>()
+    val googleNativeCallbackRequests = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
+    @Volatile private var latestOauthAttemptId = CONNECTOR_OAUTH_ATTEMPT
     @Volatile var failOauthCompletion = false
     @Volatile var oauthCompletionHandler: (() -> MockResponse?)? = null
     val nextOauthCompletionRetryAfter = AtomicReference<Long?>()
@@ -583,6 +596,14 @@ class ConnectorApiFixture(
                     }
                     if (request.method == "POST" && url.encodedPath == EXTERNAL_COMPLETE_PATH)
                         externalCodeReplyGate?.await()
+                    if (
+                        request.method == "GET" &&
+                            (url.encodedPath == "/api/connectors/gmail/callback" ||
+                                url.encodedPath == "/api/connectors/$CONNECTOR_CALENDAR/callback")
+                    ) {
+                        googleNativeCallbackStarted?.countDown()
+                        googleNativeCallbackReplyGate?.await()
+                    }
                     if (request.method == "POST" && url.encodedPath == MANUAL_GRANT_PATH) {
                         manualReplyStarted.countDown()
                         manualReplyGate?.await()
@@ -1435,30 +1456,123 @@ class ConnectorApiFixture(
                                 true
                         else -> account.customConnectorId == null && account.slug == querySlug
                     }
-                if (parts.last() != CONNECTOR_OAUTH_ATTEMPT || !matchesTarget) return rejected(404)
+                if (parts.last() != latestOauthAttemptId || !matchesTarget) return rejected(404)
                 jsonResponse("""{"connectionId":"$id"}""")
             }
             request.method == "POST" &&
                 (path == "/api/connectors/gmail/oauth/start" ||
-                    path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start") -> {
+                    path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start" ||
+                    path == "/api/connectors/slack/oauth/start") -> {
                 oauthStartRequests.incrementAndGet()
+                val slug = parts[2]
                 val requestBody = body(request)
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val reconnect = path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start"
                 val intent = if (reconnect) "reconnect" else "add"
+                val nativeAppAuthorization =
+                    requestBody["nativeAppAuthorization"]?.jsonPrimitive?.contentOrNull
+                oauthStartNativeAuthorizations += slug to nativeAppAuthorization
                 if (
                     requestBody["authMethod"]?.jsonPrimitive?.contentOrNull != "oauth" ||
                         requestBody["nativeCallback"]?.jsonPrimitive?.contentOrNull !=
                             "android-https" ||
+                        (nativeAppAuthorization != null && nativeAppAuthorization != "android") ||
                         account["intent"]?.jsonPrimitive?.contentOrNull != intent ||
                         reconnect &&
                             account["connectionId"]?.jsonPrimitive?.contentOrNull !=
                                 CONNECTOR_CALENDAR_SECONDARY
                 )
                     return rejected(400)
-                jsonResponse(
-                    """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT"}""",
+                val scopes =
+                    if (reconnect) {
+                        listOf(
+                            "https://www.googleapis.com/auth/calendar",
+                            "https://www.googleapis.com/auth/userinfo.email",
+                        )
+                    } else {
+                        listOf(
+                            "https://www.googleapis.com/auth/gmail.modify",
+                            "openid",
+                            "email",
+                            "profile",
+                        )
+                    }
+                val isGoogleSlug = slug == "gmail" || slug == CONNECTOR_CALENDAR
+                val useGoogleNative =
+                    enableAndroidGoogleNative && isGoogleSlug && nativeAppAuthorization == "android"
+                val attemptId =
+                    if (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) {
+                        CONNECTOR_FALLBACK_OAUTH_ATTEMPT
+                    } else {
+                        CONNECTOR_OAUTH_ATTEMPT
+                    }
+                latestOauthAttemptId = attemptId
+                json(
+                    buildJsonObject {
+                        put("authorizationUrl", CONNECTOR_AUTHORIZATION_URL)
+                        put("oauthAttemptId", attemptId)
+                        if (useGoogleNative) {
+                            put(
+                                "nativeAppAuthorization",
+                                buildJsonObject {
+                                    put("provider", "google")
+                                    put(
+                                        "serverClientId",
+                                        CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID,
+                                    )
+                                    put("scopes", JsonArray(scopes.map(::JsonPrimitive)))
+                                    put("state", CONNECTOR_GOOGLE_NATIVE_STATE)
+                                },
+                            )
+                        }
+                    },
                 )
+            }
+            request.method == "GET" &&
+                (path == "/api/connectors/gmail/callback" ||
+                    path == "/api/connectors/$CONNECTOR_CALENDAR/callback") -> {
+                val slug = parts[2]
+                val code = url.queryParameter("code")
+                val state = url.queryParameter("state")
+                val responseMode = url.queryParameter("responseMode")
+                googleNativeCallbackRequests +=
+                    slug to mapOf("code" to code, "state" to state, "responseMode" to responseMode)
+                if (
+                    responseMode != "json" ||
+                        state != CONNECTOR_GOOGLE_NATIVE_STATE ||
+                        code.isNullOrBlank()
+                )
+                    return rejected(400)
+                googleNativeCallbackErrorMessage?.let { message ->
+                    return json(
+                        buildJsonObject {
+                            put("status", "error")
+                            put("message", message)
+                        },
+                    )
+                }
+                if (slug == CONNECTOR_CALENDAR) {
+                    reauthorizeCalendar()
+                } else {
+                    authorizeGmail()
+                }
+                if (loseFirstGoogleNativeCallbackReply && googleNativeCallbackRequests.size == 1) {
+                    rejected(503)
+                } else {
+                    json(
+                        buildJsonObject {
+                            put("status", "success")
+                            put("username", "member@example.com")
+                            put(
+                                "nativeAppReturn",
+                                buildJsonObject {
+                                    put("platform", "android")
+                                    put("attemptId", CONNECTOR_OAUTH_ATTEMPT)
+                                },
+                            )
+                        },
+                    )
+                }
             }
             path == "/api/connectors/$CONNECTOR_DEVICE_EXAMPLE/oauth/device/sessions" &&
                 request.method == "POST" -> {
