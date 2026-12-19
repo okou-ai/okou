@@ -2035,12 +2035,22 @@ internal abstract class ChatListInteractionFixture {
         content: @Composable () -> Unit,
     ) {
         val platformScale = remember(animationScale) { animationScale?.let(::mutableFloatStateOf) }
-        val provided = buildList {
+        val outer = buildList {
             add(LocalDensity provides Density(LocalDensity.current.density, fontScale))
             if (layoutDirection != null) add(LocalLayoutDirection provides layoutDirection)
-            if (platformScale != null) add(LocalPlatformAnimationScale provides platformScale)
         }
-        CompositionLocalProvider(*provided.toTypedArray()) { OkouTheme(content = content) }
+        CompositionLocalProvider(*outer.toTypedArray()) {
+            OkouTheme {
+                if (platformScale != null) {
+                    CompositionLocalProvider(
+                        LocalPlatformAnimationScale provides platformScale,
+                        content = content,
+                    )
+                } else {
+                    content()
+                }
+            }
+        }
     }
 
     protected fun setChatListContent(

@@ -365,9 +365,11 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 down(center)
                 moveTo(center + Offset(96.dp.toPx(), 0f))
             }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(48)
             assertTrue(chatNode(MENU_CHAT_A).bounds().left > restingStart)
             chatNode(MENU_CHAT_A).performTouchInput { up() }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(32)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
@@ -513,9 +515,11 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 down(center)
                 moveTo(center + Offset(96.dp.toPx(), 0f))
             }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(48)
             assertTrue(header.bounds().left > restingStart)
             header.performTouchInput { up() }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(32)
             assertEquals(listOf(MENU_PROJECT), destinations)
             assertEquals(restingStart, header.bounds().left)

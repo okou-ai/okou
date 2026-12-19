@@ -386,10 +386,12 @@ class ChatRowSwipeTest {
                 // Only the finger travel clears the 1.5:1 direction check on release.
                 moveTo(center + Offset(112.dp.toPx(), 72.dp.toPx()))
             }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(32)
             val releaseLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(releaseLeft > restingLeft)
+            assertTrue("Expected displaced row: $releaseLeft", releaseLeft > restingLeft)
             row.performTouchInput { up() }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(32)
             compose.runOnIdle {
                 assertEquals(List(3) { thresholdHaptic }, haptics)
@@ -397,7 +399,10 @@ class ChatRowSwipeTest {
             }
             compose.mainClock.advanceTimeBy(64)
             val returningLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(returningLeft > restingLeft && returningLeft < releaseLeft)
+            assertTrue(
+                "Expected return: $releaseLeft -> $returningLeft -> $restingLeft",
+                returningLeft > restingLeft && returningLeft < releaseLeft,
+            )
             compose.mainClock.advanceTimeBy(200)
             assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         }
@@ -450,9 +455,13 @@ class ChatRowSwipeTest {
             val releaseLeft = foreground.getUnclippedBoundsInRoot().left
             assertTrue(releaseLeft > restingLeft)
             row.performTouchInput { up() }
-            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(64)
             val duringLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(duringLeft > restingLeft && duringLeft < releaseLeft)
+            assertTrue(
+                "Expected smooth return: $releaseLeft -> $duringLeft -> $restingLeft",
+                duringLeft > restingLeft && duringLeft < releaseLeft,
+            )
             assertEquals(armed, row.captureToImage().toPixelMap()[24, 5].toArgb())
             compose.mainClock.advanceTimeBy(220)
             assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
@@ -461,11 +470,13 @@ class ChatRowSwipeTest {
                 startAction.value = ChatRowAction.MarkRead
                 scale.floatValue = 0f
             }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(32)
             row.performTouchInput { down(center) }
             row.performTouchInput { moveTo(center + Offset(88.dp.toPx(), 0f)) }
             firstVisibleColor(row, unrevealed, 1)
             row.performTouchInput { up() }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(32)
             assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
             compose.runOnIdle {
@@ -527,6 +538,7 @@ class ChatRowSwipeTest {
                             wasLastProjectChild = false,
                         )
                 }
+                compose.waitForIdle()
                 compose.mainClock.advanceTimeBy(32)
                 val releaseLeft = foreground.getUnclippedBoundsInRoot().left
                 compose.mainClock.advanceTimeBy(80)
