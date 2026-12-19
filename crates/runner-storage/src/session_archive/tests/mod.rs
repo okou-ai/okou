@@ -604,6 +604,59 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         SessionArchiveError::SessionValidation(_)
     ));
 
+    // 4b. Hardlinked session file rejected even when a guest xattr spoofs `Links: 1 `
+    let hardlink_src = work.path().join("hardlink-src");
+    let hl_session = write_file(&hardlink_src, &claude_rel, claude_body.as_bytes());
+    fs::hard_link(&hl_session, hardlink_src.join("alias.jsonl")).unwrap();
+    let hardlink_img = work.path().join("hardlink-xattr.ext4");
+    build_ext4_image(&hardlink_src, &hardlink_img, size, owner());
+    let abs_claude = format!("/{claude_rel}");
+    let out = Command::new("debugfs")
+        .args([
+            "-w",
+            "-R",
+            &format!("ea_set \"{abs_claude}\" user.bypass \"Links: 1 \""),
+            "--",
+        ])
+        .arg(&hardlink_img)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "debugfs ea_set failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(matches!(
+        export_ext4_session_archive(&hardlink_img, &export_req, &mut Vec::new()).unwrap_err(),
+        SessionArchiveError::SessionValidation(_)
+    ));
+
+    // 4c. Regular file at an ancestor path rejected even when a guest xattr spoofs `Type: directory `
+    let fake_dir_src = work.path().join("fake-dir-src");
+    write_file(&fake_dir_src, ".claude", b"not-a-directory");
+    let fake_dir_img = work.path().join("fake-dir-xattr.ext4");
+    build_ext4_image(&fake_dir_src, &fake_dir_img, size, owner());
+    let out = Command::new("debugfs")
+        .args([
+            "-w",
+            "-R",
+            "ea_set \"/.claude\" user.dir \"Type: directory \"",
+            "--",
+        ])
+        .arg(&fake_dir_img)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "debugfs ea_set failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let err = export_ext4_session_archive(&fake_dir_img, &export_req, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(err, SessionArchiveError::SessionValidation(ref msg) if msg.contains("is not a directory")),
+        "expected non-directory ancestor error, got: {err:?}"
+    );
+
     // 5. Pending Antigravity rollback journal rejected
     let journal_src = work.path().join("journal-src");
     let agy_db = journal_src.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));

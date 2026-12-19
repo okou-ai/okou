@@ -532,11 +532,6 @@ fn debugfs_stat(
             out.stderr.trim()
         )));
     }
-    if out.stdout_truncated {
-        return Err(SessionArchiveError::ToolError(
-            "debugfs stat output exceeded safety bound".into(),
-        ));
-    }
     let stderr_err = first_debugfs_error_line(&out.stderr);
     if out.stdout.trim().is_empty() {
         if let Some(err_line) = stderr_err {
@@ -557,26 +552,40 @@ fn debugfs_stat(
         )));
     }
 
+    // Parse only the fixed column-0 inode header prefix before guest-controlled sections
+    // (`Extended attributes:`, `Fast link dest:`) or extent listings (`EXTENTS:`, `BLOCKS:`),
+    // so guest-set `user.*` xattrs can never spoof `Type:`, `Size:`, or `Links:` and large
+    // fragmented extent tables truncated after `MAX_TOOL_OUTPUT_BYTES` remain supported.
     let mut is_dir = false;
     let mut is_regular = false;
     let mut links: Option<u64> = None;
     let mut size: Option<u64> = None;
     for line in out.stdout.lines() {
-        if let Some(rest) = line.split("Type:").nth(1) {
-            let ty = rest.split_whitespace().next().unwrap_or("");
-            match ty {
-                "directory" => is_dir = true,
-                "regular" => is_regular = true,
-                _ => return Ok(Some(DebugfsEntryKind::Other)),
-            }
-        }
-        if line.trim_start().starts_with("User:")
-            && let Some(rest) = line.split("Size:").nth(1)
+        if line == "Extended attributes:"
+            || line == "EXTENTS:"
+            || line == "BLOCKS:"
+            || line.starts_with("Fast link dest:")
         {
-            let raw = rest.split_whitespace().next().unwrap_or("");
-            size = raw.parse::<u64>().ok();
+            break;
         }
-        if let Some(rest) = line.split("Links:").nth(1) {
+        if !is_dir && !is_regular && line.starts_with("Inode:") {
+            if let Some(rest) = line.split("Type:").nth(1) {
+                let ty = rest.split_whitespace().next().unwrap_or("");
+                match ty {
+                    "directory" => is_dir = true,
+                    "regular" => is_regular = true,
+                    _ => return Ok(Some(DebugfsEntryKind::Other)),
+                }
+            }
+        } else if size.is_none() && line.starts_with("User:") {
+            if let Some(rest) = line.split("Size:").nth(1) {
+                let raw = rest.split_whitespace().next().unwrap_or("");
+                size = raw.parse::<u64>().ok();
+            }
+        } else if links.is_none()
+            && line.starts_with("Links:")
+            && let Some(rest) = line.split("Links:").nth(1)
+        {
             let count = rest.split_whitespace().next().unwrap_or("");
             links = count.parse::<u64>().ok();
         }
