@@ -6,6 +6,7 @@ import {
   literal,
   object,
   string,
+  union,
   url,
   uuid,
   type ZodType,
@@ -101,7 +102,10 @@ import {
 } from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
+  chatThreadWorkflowScheduleAutomationSchema,
+  eventAutomationSummarySchema,
   workflowAutomationsContract,
+  workflowAutomationSummarySchema,
   workflowScheduleAutomationSummarySchema,
   workflowSummarySchema,
   workflowsCollectionContract,
@@ -699,6 +703,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowRequest",
     response: "WorkflowDetail",
     route: workflowsDetailContract.update,
+  },
+  {
+    domain: "workflows",
+    name: "chatWorkflowAutomations",
+    response: "ChatWorkflowAutomations",
+    route: workflowAutomationsContract.listForChatThread,
+  },
+  {
+    domain: "workflows",
+    name: "runWorkflowAutomation",
+    response: "WorkflowRunResponse",
+    route: workflowAutomationsContract.run,
   },
   {
     domain: "workflows",
@@ -1428,6 +1444,18 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
   },
 );
 
+// Chat rows add the owning workflow inline to the same schedule and event
+// variants. Share the native union with workflow detail and the directory.
+const chatWorkflowSchema =
+  chatThreadWorkflowScheduleAutomationSchema.shape.workflow;
+const chatOwner = { workflow: chatWorkflowSchema.optional() };
+const automationReadSchema = union([
+  workflowScheduleAutomationSummarySchema.extend(chatOwner),
+  ...eventAutomationSummarySchema.options.map((rule) => {
+    return rule.extend(chatOwner);
+  }),
+]);
+
 const customConnectorKindSchema = zEnum(["http", "mcp"]);
 
 const customConnectorAccessReadSchema = object({
@@ -1975,8 +2003,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "workflows",
+    name: "ChatWorkflow",
+    schema: chatWorkflowSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "workflows",
     name: "WorkflowAutomation",
     schema: workflowAutomationsContract.enable.responses[200],
+    readSchema: automationReadSchema,
     direction: "output",
     reusableOutput: true,
     unionFields: [
@@ -1986,7 +2022,21 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       "nextRunAt",
       "lastRunAt",
       "official",
+      "workflow",
     ],
+  },
+  {
+    domain: "workflows",
+    name: "ChatWorkflowAutomations",
+    schema: workflowAutomationsContract.listForChatThread.responses[200],
+    readSchema: array(workflowAutomationSummarySchema),
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "WorkflowRunResponse",
+    schema: workflowAutomationsContract.run.responses[201],
+    direction: "output",
   },
   {
     domain: "workflows",

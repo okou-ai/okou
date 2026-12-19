@@ -562,6 +562,16 @@ describe("selected Kotlin wire generation", () => {
     expect(workflowsApi).toContain('@GET("/api/workflows")');
     expect(workflowsApi).toContain('@PATCH("/api/workflows/{workflowId}")');
     expect(workflowsApi).toContain('@GET("/api/workflow-automations")');
+    expect(workflowsApi).toContain(
+      '@GET("/api/chat-threads/{threadId}/workflow-automations")',
+    );
+    expect(workflowsApi).toContain(
+      '@POST("/api/workflow-automations/{id}/run")',
+    );
+    expect(workflowsModels).toContain(
+      "typealias ChatWorkflowAutomations = List<WorkflowAutomation>",
+    );
+    expect(workflowsModels).toContain("val `workflow`: ChatWorkflow?");
     expect(workflowsApi).toContain('@GET("/api/workflow-automations/{id}")');
     expect(workflowsApi).toContain(
       '@POST("/api/workflows/{workflowId}/automations")',

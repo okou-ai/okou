@@ -275,6 +275,48 @@ internal abstract class WorkflowRootTestFixture {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Test
+    fun chatShowsBoundRulesBeforeAnyTriggerAndOpensTheMatchingRule() {
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        val actions = hasContentDescription("Chat actions")
+        awaitNode(actions).performClick()
+        val path = "/api/chat-threads/$CHAT_PERSONAL/workflow-automations"
+        assertEquals(0, requestCount(path))
+        inMenu("Automations").performClick()
+        awaitTag("chat_run_weekday").assertIsEnabled().performClick()
+        waitFor("Added to queue")
+        assertEquals(1, requestCount("/api/workflow-automations/weekday/run", "POST"))
+        assertFalse(app.fixture.active.get())
+        tag("chat_automation_list").performScrollToKey("gmail")
+        ruleNode("gmail", "View rule").performClick()
+        awaitTag("workflow_detail_title").assertTextContains("Release checklist")
+        tag("workflow_tab_automations").assertIsSelected()
+        awaitTag("workflow_rule_gmail").assertIsDisplayed()
+        back()
+        awaitTag("chat_automation_list")
+        waitExists(hasText("View rule") and ruleAncestor("gmail"))
+        back()
+        awaitNode(actions).assertIsDisplayed()
+        assertTrue(requestCount(path, "GET") >= 2)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1120dp-h800dp-night")
+    fun emptyAutomationsPageSurvivesRecreationInTheDetailPane() {
+        interceptPath("/api/chat-threads/$CHAT_PERSONAL/workflow-automations") { _, _ ->
+            jsonResponse("[]")
+        }
+        awaitText("Personal chat").performClick()
+        awaitNode(hasContentDescription("Chat actions")).performClick()
+        inMenu("Automations").performClick()
+        awaitText("No automations yet").assertIsDisplayed()
+        compose.activityRule.scenario.recreate()
+        awaitText("No automations yet").assertIsDisplayed()
+        back()
+        awaitNode(hasContentDescription("Chat actions")).assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1120dp-h800dp")
     fun closingSearchWithASelectedWorkflowRestoresHomeAfterRecreation() {
         openWorkflowDetail()

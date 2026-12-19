@@ -3,6 +3,13 @@
     <string name="workflow_add_automation">添加自动化</string>
     <string name="workflow_all">全部</string>
     <string name="workflow_automations">自动化</string>
+    <string name="workflow_last_run">上次运行 · %1$s</string>
+    <string name="workflow_view_rule">查看规则</string>
+    <string name="workflow_run_now">立即运行</string>
+    <string name="workflow_queueing">正在加入队列</string>
+    <string name="workflow_queued">已加入队列</string>
+    <string name="workflow_run_rejected">无法运行此自动化。</string>
+    <string name="workflow_run_unconfirmed">无法确认是否已提交。请先查看聊天，再决定是否重试。</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">日历 ID</string>
     <string name="workflow_chat">聊天</string>

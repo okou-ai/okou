@@ -16,7 +16,7 @@
     <string name="chat_resources_related">Conversas relacionadas</string>
     <string name="chat_resources_related_access_lost">As conversas relacionadas não estão mais disponíveis</string>
     <string name="chat_resources_origin">Origem</string>
-    <string name="chat_resources_workflows">Fluxos de trabalho e automações</string>
+    <string name="chat_resources_workflows">Fluxos de trabalho acionados anteriormente</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Mensagens</string>

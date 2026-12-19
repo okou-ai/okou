@@ -705,6 +705,7 @@ internal data class WorkspaceNavigation(
     val search: SearchRoute = SearchRoute.Closed,
     val artifacts: ArtifactsDestination? = null,
     val chatResourcesId: String? = null,
+    val chatAutomations: Boolean = false,
     val chatArtifactLink: String? = null,
     val chatArtifactFocusKey: String? = null,
     val searchMessageAnchor: SearchMessageAnchor? = null,
@@ -816,6 +817,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "hasArtifacts" to true.takeIf { artifacts != null },
         "artifactSource" to artifacts?.sourceId,
         "chatResourcesId" to chatResourcesId,
+        "chatAutomations" to chatAutomations.takeIf { it },
         "chatArtifactLink" to chatArtifactLink?.restorableArtifactLink(),
         "chatArtifactFocusKey" to
             chatArtifactFocusKey?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
@@ -872,6 +874,7 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
         search = search ?: SearchRoute.Closed,
         artifacts = artifacts,
         chatResourcesId = (fields["chatResourcesId"] as? String)?.ifEmpty { null },
+        chatAutomations = fields["chatAutomations"] == true,
         chatArtifactLink =
             (fields["chatArtifactLink"] as? String)?.ifEmpty { null }?.restorableArtifactLink(),
         chatArtifactFocusKey =

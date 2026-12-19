@@ -1647,7 +1647,7 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
             waitTextGone(command)
             list.performScrollToNode(hasText("Slack"))
             text("Slack").assertIsDisplayed()
-            text("Workflows and automations").assertDoesNotExist()
+            text("Previously triggered workflows").assertDoesNotExist()
         }
     }
 

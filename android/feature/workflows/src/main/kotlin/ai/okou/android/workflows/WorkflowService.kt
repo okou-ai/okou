@@ -1,11 +1,14 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.workflows.ChatWorkflowAutomations
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowRunResponse
 import ai.okou.android.api.generated.workflows.WorkflowSummary
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.api.generated.workflows.Workflows
@@ -65,6 +68,10 @@ internal interface WorkflowOperations {
 
     suspend fun workflowAutomations(): WorkspaceWorkflowAutomations
 
+    suspend fun chatAutomations(threadId: String): ChatWorkflowAutomations
+
+    suspend fun runAutomation(id: String): WorkflowRunResponse
+
     suspend fun workflowConnections(): Set<String>
 
     suspend fun workflowAutomation(id: String): WorkflowAutomation
@@ -95,6 +102,17 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
 
     override suspend fun workflowAutomations(): WorkspaceWorkflowAutomations =
         transport.read(service) { workspaceWorkflowAutomations(it) }
+
+    override suspend fun chatAutomations(threadId: String): ChatWorkflowAutomations {
+        val rules = transport.read(service) { chatWorkflowAutomations(it, threadId) }
+        if (rules.any { it.workflow == null || it.chatThreadId != threadId }) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        return rules
+    }
+
+    override suspend fun runAutomation(id: String): WorkflowRunResponse =
+        transport.write(service, 201) { runWorkflowAutomation(it, id) }
 
     override suspend fun workflowConnections(): Set<String> =
         transport

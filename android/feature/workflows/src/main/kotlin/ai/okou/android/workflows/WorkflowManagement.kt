@@ -113,8 +113,120 @@ internal fun WorkflowRuleRow(
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val connectionRequired = rule.needsConnection(state.connections)
+    val editable = remember(rule, timezone) { rule.editableRule(timezone) }
+    val connector = rule.source.connector
+    val canOpenConnection = connector != null && onViewConnection != null
+    val toggle = state.toggles[rule.id]
+    val pendingToggle = toggle?.takeUnless { it.phase == WorkflowTogglePhase.Failed }
+    fun viewConnections() {
+        if (connector != null) onViewConnection?.invoke(connector, rule.id)
+    }
+    WorkflowRuleContent(
+        rule,
+        namedSource,
+        timezone,
+        connectionRequired,
+        feedback = {
+            val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
+            when {
+                toggle?.phase == WorkflowTogglePhase.Unconfirmed ->
+                    WorkflowNotice(R.string.workflow_rule_unconfirmed)
+                toggle?.phase == WorkflowTogglePhase.Failed ||
+                    failure == WorkflowWriteFailure.Failed ->
+                    WorkflowNotice(R.string.workflow_rule_change_failed)
+                failure == WorkflowWriteFailure.Network ->
+                    WorkflowNotice(R.string.workflow_rule_network_failed)
+            }
+        },
+    ) {
+        val toggleFocus = remember { FocusRequester() }
+        val recoveryFocus = remember { FocusRequester() }
+        var connectionFocused by remember { mutableStateOf(false) }
+        val showSeparateConnection = connectionRequired && rule.enabled
+        val restoreToggleFocus = !showSeparateConnection && connectionFocused
+        val needsRecovery = connectionRequired && !rule.enabled && pendingToggle == null
+        val canToggle = rule.enabled || rule.canEnable(state.connections)
+        val toggleEnabled =
+            actionsEnabled &&
+                (pendingToggle != null ||
+                    !state.writing && (if (needsRecovery) canOpenConnection else canToggle))
+        val pendingStatus =
+            when (pendingToggle?.phase) {
+                WorkflowTogglePhase.Submitting -> UiR.string.settings_saving
+                WorkflowTogglePhase.Checking -> R.string.workflow_rule_checking
+                WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
+                else -> null
+            }
+        LaunchedWhenInteractive(
+            showSeparateConnection,
+            restoreConnectionFocus,
+            toggleEnabled,
+            restoreToggleFocus,
+        ) {
+            if (restoreConnectionFocus && actionsEnabled) {
+                val target =
+                    if (showSeparateConnection && canOpenConnection) recoveryFocus
+                    else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
+                if (target.requestFocus()) onConnectionFocusRestored()
+            } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
+        }
+        if (showSeparateConnection)
+            WorkflowAction(
+                stringResource(R.string.workflow_view_connection),
+                ::viewConnections,
+                Modifier.focusRequester(recoveryFocus).onFocusChanged {
+                    connectionFocused = it.isFocused
+                },
+                enabled = actionsEnabled && canOpenConnection && !state.writing,
+            )
+        WorkflowAction(
+            stringResource(
+                when {
+                    pendingToggle?.enabled == true -> R.string.workflow_enable
+                    pendingToggle?.enabled == false -> R.string.workflow_pause
+                    rule.enabled -> R.string.workflow_pause
+                    needsRecovery -> R.string.workflow_view_connection
+                    else -> R.string.workflow_enable
+                },
+            ),
+            {
+                if (needsRecovery) viewConnections()
+                else if (!state.writing && pendingToggle == null) onToggle(rule)
+            },
+            enabled = toggleEnabled,
+            pendingStatus = pendingStatus,
+            showPendingProgress = pendingToggle?.phase != WorkflowTogglePhase.Unconfirmed,
+            modifier =
+                Modifier.focusRequester(toggleFocus)
+                    .then(
+                        if (needsRecovery) Modifier
+                        else Modifier.testTag("workflow_toggle_${rule.id}"),
+                    ),
+        )
+        if (editable != null)
+            WorkflowEditorAction(
+                UiR.string.okou_action_edit,
+                enabled = actionsEnabled && !state.writing && pendingToggle == null,
+                restoreFocus = restoreEditorFocus,
+                onFocusRestored = onEditorFocusRestored,
+            ) { focused ->
+                onEdit(editable, focused)
+            }
+    }
+}
+
+@Composable
+internal fun WorkflowRuleContent(
+    rule: WorkflowAutomation,
+    namedSource: WorkflowEventSource?,
+    timezone: String,
+    connectionRequired: Boolean,
+    showLastRun: Boolean = false,
+    feedback: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
     val status =
         stringResource(
             if (rule.enabled) R.string.workflow_enabled else R.string.workflow_rule_paused,
@@ -128,14 +240,6 @@ internal fun WorkflowRuleRow(
             rule.enabled -> MaterialTheme.colorScheme.primary
             else -> colors.onSurfaceVariant
         }
-    val editable = remember(rule, timezone) { rule.editableRule(timezone) }
-    val connector = rule.source.connector
-    val canOpenConnection = connector != null && onViewConnection != null
-    val toggle = state.toggles[rule.id]
-    val pendingToggle = toggle?.takeUnless { it.phase == WorkflowTogglePhase.Failed }
-    fun viewConnections() {
-        if (connector != null) onViewConnection?.invoke(connector, rule.id)
-    }
     Column(
         Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("workflow_rule_${rule.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -166,6 +270,17 @@ internal fun WorkflowRuleRow(
             WorkflowEventDetails(rule, namedSource)
             if (nextRun != null) WorkflowSecondary(nextRun, small = true)
         }
+        if (showLastRun) {
+            rule.lastRunAt?.let {
+                WorkflowSecondary(
+                    stringResource(
+                        R.string.workflow_last_run,
+                        workflowTimestamp(it, scheduleZone ?: timezone),
+                    ),
+                    small = true,
+                )
+            }
+        }
         FlowRow(
             Modifier.padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -189,91 +304,9 @@ internal fun WorkflowRuleRow(
                         small = true,
                     )
                 }
-                val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
-                when {
-                    toggle?.phase == WorkflowTogglePhase.Unconfirmed ->
-                        WorkflowNotice(R.string.workflow_rule_unconfirmed)
-                    toggle?.phase == WorkflowTogglePhase.Failed ||
-                        failure == WorkflowWriteFailure.Failed ->
-                        WorkflowNotice(R.string.workflow_rule_change_failed)
-                    failure == WorkflowWriteFailure.Network ->
-                        WorkflowNotice(R.string.workflow_rule_network_failed)
-                }
+                feedback()
             }
-            if (rule.official != null) return@FlowRow
-            val toggleFocus = remember { FocusRequester() }
-            val recoveryFocus = remember { FocusRequester() }
-            var connectionFocused by remember { mutableStateOf(false) }
-            val showSeparateConnection = connectionRequired && rule.enabled
-            val restoreToggleFocus = !showSeparateConnection && connectionFocused
-            val needsRecovery = connectionRequired && !rule.enabled && pendingToggle == null
-            val canToggle = rule.enabled || rule.canEnable(state.connections)
-            val toggleEnabled =
-                actionsEnabled &&
-                    (pendingToggle != null ||
-                        !state.writing && (if (needsRecovery) canOpenConnection else canToggle))
-            val pendingStatus =
-                when (pendingToggle?.phase) {
-                    WorkflowTogglePhase.Submitting -> UiR.string.settings_saving
-                    WorkflowTogglePhase.Checking -> R.string.workflow_rule_checking
-                    WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
-                    else -> null
-                }
-            LaunchedWhenInteractive(
-                showSeparateConnection,
-                restoreConnectionFocus,
-                toggleEnabled,
-                restoreToggleFocus,
-            ) {
-                if (restoreConnectionFocus && actionsEnabled) {
-                    val target =
-                        if (showSeparateConnection && canOpenConnection) recoveryFocus
-                        else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
-                    if (target.requestFocus()) onConnectionFocusRestored()
-                } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
-            }
-            if (showSeparateConnection)
-                WorkflowAction(
-                    stringResource(R.string.workflow_view_connection),
-                    ::viewConnections,
-                    Modifier.focusRequester(recoveryFocus).onFocusChanged {
-                        connectionFocused = it.isFocused
-                    },
-                    enabled = actionsEnabled && canOpenConnection && !state.writing,
-                )
-            WorkflowAction(
-                stringResource(
-                    when {
-                        pendingToggle?.enabled == true -> R.string.workflow_enable
-                        pendingToggle?.enabled == false -> R.string.workflow_pause
-                        rule.enabled -> R.string.workflow_pause
-                        needsRecovery -> R.string.workflow_view_connection
-                        else -> R.string.workflow_enable
-                    },
-                ),
-                {
-                    if (needsRecovery) viewConnections()
-                    else if (!state.writing && pendingToggle == null) onToggle(rule)
-                },
-                enabled = toggleEnabled,
-                pendingStatus = pendingStatus,
-                showPendingProgress = pendingToggle?.phase != WorkflowTogglePhase.Unconfirmed,
-                modifier =
-                    Modifier.focusRequester(toggleFocus)
-                        .then(
-                            if (needsRecovery) Modifier
-                            else Modifier.testTag("workflow_toggle_${rule.id}"),
-                        ),
-            )
-            if (editable != null)
-                WorkflowEditorAction(
-                    UiR.string.okou_action_edit,
-                    enabled = actionsEnabled && !state.writing && pendingToggle == null,
-                    restoreFocus = restoreEditorFocus,
-                    onFocusRestored = onEditorFocusRestored,
-                ) { focused ->
-                    onEdit(editable, focused)
-                }
+            if (rule.official == null) actions()
         }
     }
 }

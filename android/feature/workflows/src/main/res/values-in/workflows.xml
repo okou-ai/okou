@@ -3,6 +3,13 @@
     <string name="workflow_add_automation">Tambah otomatisasi</string>
     <string name="workflow_all">Semua</string>
     <string name="workflow_automations">Otomatisasi</string>
+    <string name="workflow_last_run">Terakhir dijalankan · %1$s</string>
+    <string name="workflow_view_rule">Lihat aturan</string>
+    <string name="workflow_run_now">Jalankan sekarang</string>
+    <string name="workflow_queueing">Menambahkan ke antrean</string>
+    <string name="workflow_queued">Ditambahkan ke antrean</string>
+    <string name="workflow_run_rejected">Otomatisasi ini tidak dapat dijalankan.</string>
+    <string name="workflow_run_unconfirmed">Eksekusi belum terkonfirmasi. Periksa chat sebelum mencoba lagi.</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">ID kalender</string>
     <string name="workflow_chat">Chat</string>

@@ -22,6 +22,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventTy
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.api.generated.workflows.WorkflowRunResponse
 import ai.okou.android.api.generated.workflows.WorkflowSummary
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
@@ -396,6 +397,13 @@ internal abstract class WorkflowModelTestFixture {
             return connectionsRead()
         }
 
+        var chatRead: suspend (String) -> List<WorkflowAutomation> = { error("unused") }
+        var manualRun: suspend (String) -> WorkflowRunResponse = { error("unused") }
+
+        override suspend fun chatAutomations(threadId: String) = chatRead(threadId)
+
+        override suspend fun runAutomation(id: String) = manualRun(id)
+
         override suspend fun workflowAutomation(id: String): WorkflowAutomation =
             error("Unexpected automation read")
 
@@ -442,6 +450,114 @@ private fun <T> gated(gate: CompletableDeferred<Unit>, value: () -> T): suspend 
 
 private fun WorkflowEdit.Instructions.withInstruction(text: String) =
     copy(value = value.copy(instruction = text))
+
+internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
+    @Test
+    fun snapshotsAreChatScopedAndExpireOnReentry() = check { service, model ->
+        val rule = service.weeklyRule().copy(chatThreadId = "one")
+        var reads = 0
+        service.chatRead = { id ->
+            reads++
+            if (id == "one") listOf(rule) else emptyList()
+        }
+        runCurrent()
+        assertEquals(0, reads)
+        model.showChatAutomations("one")
+        model.showChatAutomations("one")
+        runCurrent()
+        assertEquals(1, reads)
+        val state = model.chatAutomations
+        assertEquals(listOf(rule), state.value.rules)
+        model.showChatAutomations("two")
+        assertNull(state.value.rules)
+        runCurrent()
+        assertEquals(emptyList<WorkflowAutomation>(), state.value.rules)
+        model.showChatAutomations("one")
+        assertEquals(listOf(rule), state.value.rules)
+        runCurrent()
+        assertEquals(3, reads)
+        advance(600_001)
+        assertEquals(listOf(rule), state.value.rules)
+        model.showChatAutomations(null)
+        model.showChatAutomations("one")
+        assertNull(state.value.rules)
+        runCurrent()
+        assertEquals(4, reads)
+    }
+
+    @Test
+    fun refreshRetainsConfirmedRulesUntilAccessIsLost() = check { service, model ->
+        val rule = service.weeklyRule().copy(chatThreadId = "one")
+        service.chatRead = { listOf(rule) }
+        model.showChatAutomations("one")
+        runCurrent()
+        val state = model.chatAutomations
+        service.chatRead = { throw networkError() }
+        model.invalidateChatAutomations("one")
+        advance(6_001)
+        assertTrue(state.value.failure is WorkflowReadFailure.Failed)
+        assertEquals(listOf(rule), state.value.rules)
+        service.chatRead = { throw httpError(404) }
+        model.invalidateChatAutomations("one")
+        runCurrent()
+        assertEquals(WorkflowReadFailure.Unavailable, state.value.failure)
+        assertNull(state.value.rules)
+        model.showChatAutomations(null)
+        model.showChatAutomations("one")
+        assertNull(state.value.rules)
+    }
+
+    @Test
+    fun pausedRuleQueuesOnceAcrossVisitsAndDoesNotChangeSchedule() = check { service, model ->
+        val rule = service.weeklyRule().paused().copy(chatThreadId = "one")
+        val receipt = CompletableDeferred<WorkflowRunResponse>()
+        val submitted = mutableListOf<String>()
+        service.chatRead = { listOf(rule) }
+        service.manualRun = {
+            submitted.add(it)
+            receipt.await()
+        }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.runChatAutomation("other", rule.id)
+        model.runChatAutomation("one", "unknown")
+        model.runChatAutomation("one", rule.id)
+        model.runChatAutomation("one", rule.id)
+        model.showChatAutomations(null)
+        model.showChatAutomations("one")
+        runCurrent()
+        model.runChatAutomation("one", rule.id)
+        assertEquals(setOf(rule.id), model.chatAutomations.value.pending)
+        receipt.complete(WorkflowRunResponse("one", null))
+        runCurrent()
+        assertEquals(listOf(rule.id), submitted)
+        val result = model.chatAutomations.value
+        assertEquals(ChatRunOutcome.Queued, result.outcome)
+        assertTrue(result.pending.isEmpty())
+        assertEquals(listOf(rule), result.rules)
+    }
+
+    @Test
+    fun lostRunResponseIsNeverResubmittedAndConflictsAreRejected() = check { service, model ->
+        val rule = service.weeklyRule().copy(chatThreadId = "one")
+        var attempts = 0
+        service.chatRead = { listOf(rule) }
+        service.manualRun = {
+            if (++attempts == 1) throw networkError("Lost response")
+            throw httpError(409)
+        }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.runChatAutomation("one", rule.id)
+        advance(10_000)
+        assertEquals(1, attempts)
+        assertEquals(ChatRunOutcome.Unconfirmed, model.chatAutomations.value.outcome)
+        model.runChatAutomation("one", rule.id)
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals(ChatRunOutcome.Rejected, model.chatAutomations.value.outcome)
+    }
+}
 
 internal class WorkflowModelTest : WorkflowModelTestFixture() {
     @Test
