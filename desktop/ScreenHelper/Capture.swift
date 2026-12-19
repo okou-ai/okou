@@ -93,6 +93,7 @@ enum ScreenHelper {
         capture.codec,
       ]))
     guard let mode = readLine() else { return }
+    capture.paced = mode == "V"
     if mode == "D" {
       capture.setBitRate(width * height > 1920 * 1080 ? 50_000_000 : 16_000_000)
     } else {
@@ -123,6 +124,8 @@ enum ScreenHelper {
           }
         } else if line == "I" {
           capture.requestKeyFrame()
+        } else if line == "G" {
+          capture.grantFrame()
         } else if line.hasPrefix("B "), let target = Int(line.dropFirst(2)) {
           capture.setBitRate(target)
         } else {
@@ -175,6 +178,8 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private let queue = DispatchQueue(label: "encode")
   private let encoder: VTCompressionSession
   private let lock = NSLock()
+  var paced = false
+  private var ready = true
   private var busy = false
   private var latest: CMSampleBuffer?
   private var pendingBitRate: Int?
@@ -259,11 +264,21 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     else { return }
     lock.lock()
     latest = sample
-    if !busy {
-      busy = true
-      queue.async { self.drain() }
-    }
+    scheduleIfReady()
     lock.unlock()
+  }
+
+  func grantFrame() {
+    lock.lock()
+    ready = true
+    scheduleIfReady()
+    lock.unlock()
+  }
+
+  private func scheduleIfReady() {
+    guard ready, !busy, latest != nil else { return }
+    busy = true
+    queue.async { self.drain() }
   }
 
   // Keep at most one pending raw frame. Waiting on the output pipe must
@@ -271,12 +286,13 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private func drain() {
     while true {
       lock.lock()
-      guard let sample = latest, let image = sample.imageBuffer else {
+      guard ready, let sample = latest, let image = sample.imageBuffer else {
         busy = false
         lock.unlock()
         return
       }
       latest = nil
+      ready = !paced
       let keyFrame = forceKey
       forceKey = false
       let bitRate = pendingBitRate

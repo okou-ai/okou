@@ -8,6 +8,7 @@ import socket
 import struct
 import subprocess
 import sys
+from queue import SimpleQueue
 
 import gi
 
@@ -366,7 +367,7 @@ class Input:
             self.desktop.key(key, False)
 
 
-def pipeline(source, width, height, cursor):
+def pipeline(source, width, height):
     # Only discard raw buffers; a missing reference picture breaks H.264.
     if Gst.ElementFactory.find("x264enc"):
         codec = ("x264enc name=encoder tune=zerolatency speed-preset=ultrafast threads=1 "
@@ -377,11 +378,13 @@ def pipeline(source, width, height, cursor):
                  "rate-control=bitrate multi-thread=1 num-slices=1 gop-size=120")
     else:
         raise RuntimeError("Screen capture requires x264enc or openh264enc")
-    pipe = Gst.parse_launch(
+    return Gst.parse_launch(
         f"{source} ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 "
         f"! videoconvert ! videoscale ! video/x-raw,format=I420,width={width},height={height} "
         f"! {codec} ! appsink name=frames sync=false emit-signals=true max-buffers=1")
 
+
+def send_frames(pipe, cursor, grants=None):
     def send(sink):
         sample = sink.emit("pull-sample")
         buffer = sample.get_buffer()
@@ -396,10 +399,13 @@ def pipeline(source, width, height, cursor):
             sys.stdout.buffer.write(struct.pack(">BI", kind, size) + buffer.extract_dup(0, size))
         except BrokenPipeError:
             return Gst.FlowReturn.ERROR
+        # Only the encoder thread waits. The leaky queue keeps the newest
+        # raw picture and GLib continues to process controls and disconnects.
+        if grants is not None and not grants.get():
+            return Gst.FlowReturn.FLUSHING
         return Gst.FlowReturn.OK
 
     pipe.get_by_name("frames").connect("new-sample", send)
-    return pipe
 
 
 def logind(kind, path):
@@ -495,7 +501,7 @@ def main():
     if fast and not wayland:
         source = source.replace("framerate=60/1", "framerate=120/1")
     cursor = desktop.cursor
-    pipe = pipeline(source, width, height, cursor)
+    pipe = pipeline(source, width, height)
     # The private helper header marks portals locked to embedded cursors.
     # Keep the X11 greeter socket and its five-byte header unchanged.
     embedded_only = 0x80 if wayland and cursor is None else 0
@@ -503,6 +509,8 @@ def main():
     mode = commands.readline()
     if not mode:
         return
+    grants = SimpleQueue() if mode == b"V\n" else None
+    send_frames(pipe, cursor, grants)
     encoder = pipe.get_by_name("encoder")
 
     def bitrate(bps):
@@ -525,6 +533,8 @@ def main():
             pending[:] = rest
             if line.startswith(b"B "):
                 bitrate(int(line[2:]))
+            elif line == b"G" and grants is not None:
+                grants.put(True)
             elif line in (b"C 0", b"C 1") and cursor:
                 cursor.control(pipe, line == b"C 1")
             elif line == b"I":
@@ -548,6 +558,8 @@ def main():
             cursor.start(pipe)
         loop.run()
     finally:
+        if grants is not None:
+            grants.put(False)
         if wayland and cursor:
             cursor.stop()
         controls.release()

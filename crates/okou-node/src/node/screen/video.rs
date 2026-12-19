@@ -180,7 +180,7 @@ impl Video {
 
 pub(super) async fn feedback(
     sender: Option<Arc<RTCRtpSender>>,
-    refresh: tokio::sync::mpsc::Sender<()>,
+    refresh: tokio::sync::mpsc::Sender<super::Request>,
 ) -> io::Result<()> {
     let Some(sender) = sender else {
         return std::future::pending().await;
@@ -191,7 +191,7 @@ pub(super) async fn feedback(
         if packets.iter().any(|p| {
             p.as_any().is::<PictureLossIndication>() || p.as_any().is::<FullIntraRequest>()
         }) {
-            let _ = refresh.try_send(());
+            let _ = refresh.try_send(super::Request::KeyFrame);
         }
     }
 }

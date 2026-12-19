@@ -524,10 +524,22 @@ for the default cursor. Observers see the cursor in the captured image.
 
 Upstream commands are 0 (acknowledge probe or decoded frame), 1 (u8 local
 cursor enabled), 2 (u8 key down, u32 X11 keysym) and 3 (u8 button mask,
-u16 x, u16 y), with multibyte fields in network order. The sender limits
-outstanding in-stream frames to six and adjusts bitrate using excess delay
-above the best observed round trip. Raw frames may be replaced before
+u16 x, u16 y), with multibyte fields in network order. In-stream video has
+at most six unacknowledged pictures. Raw frames may be replaced before
 encoding and decoded pictures before paint. Never drop encoded references.
+
+On V3 the host sends the first key frame alone. Only its decode acknowledgement
+opens the window for more pictures. The window holds one picture plus a
+minimum round trip of pictures at the current cadence, up to the six-picture
+limit. The host uses the selected iroh path's congestion window and excess
+round-trip time to adjust encoder bitrate and cadence after the next decode.
+Changing paths resets the latency baseline. Resolution stays fixed for the
+session. V2 in-stream video uses the best observed frame round trip as before.
+
+The V3 host selects mode V on the private helper pipe. After the first
+picture, each G command permits one more encode of the latest raw frame.
+Input processing continues while the encoder waits. These commands stay
+local to the host. The browser continues to use command 0.
 
 The tunnel `welcome` advertises `resolution`, `rtpFeedback` and `clipboard`
 in `screenFeatures` for screen sessions. These are baseline capabilities.
