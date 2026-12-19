@@ -327,6 +327,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       container.heightAnchor.constraint(equalToConstant: 22),
     ])
     let view = NSImageView(frame: container.bounds)
+    image.isTemplate = true
+    view.contentTintColor = .labelColor
     view.image = image
     view.imageScaling = .scaleProportionallyUpOrDown
     view.setAccessibilityElement(false)
