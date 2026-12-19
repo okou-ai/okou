@@ -197,7 +197,7 @@ describe("Chat connector account configuration", () => {
     );
     expect(
       channelsPublishedTo(context.mocks, "connectorAccountAccessChanged"),
-    ).toStrictEqual([`user:${actor.userId}`]);
+    ).toStrictEqual([`user-org:${actor.userId}:${actor.orgId}:member`]);
 
     await accept(
       api.updateAccountPolicy({
@@ -209,6 +209,9 @@ describe("Chat connector account configuration", () => {
     );
     expect(
       channelsPublishedTo(context.mocks, "connectorAccountAccessChanged"),
-    ).toStrictEqual([`user:${actor.userId}`, `user:${actor.userId}`]);
+    ).toStrictEqual([
+      `user-org:${actor.userId}:${actor.orgId}:member`,
+      `user-org:${actor.userId}:${actor.orgId}:member`,
+    ]);
   });
 });

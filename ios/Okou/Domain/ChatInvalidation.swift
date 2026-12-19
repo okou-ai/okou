@@ -40,7 +40,7 @@ enum ChatInvalidation: Hashable, Sendable {
   init?(notification: String) {
     switch notification {
     case "computerUseHostsChanged", "desktopShellAuthorizationChanged",
-      "browserSessionChanged", "browserUserActionChanged", "bankingAccessChanged", "wallet:changed",
+      "browserSessionChanged", "bankingAccessChanged", "wallet:changed",
       "connectorPermissionUpdated":
       self = .computerAccess
     case "connector:changed": self = .connectorAccounts
@@ -52,6 +52,13 @@ enum ChatInvalidation: Hashable, Sendable {
     case "chatIndicatorsChanged": self = .indicators
     case "chatThreadReadCursorUpdated": self = .readCursor
     default:
+      let actionPrefix = "browserUserActionChanged:"
+      if notification.hasPrefix(actionPrefix) {
+        let id = String(notification.dropFirst(actionPrefix.count))
+        guard UUID(uuidString: id) != nil else { return nil }
+        self = .computerAccess
+        return
+      }
       let draftPrefix = "draftChanged:"
       if notification.hasPrefix(draftPrefix) {
         let id = String(notification.dropFirst(draftPrefix.count))

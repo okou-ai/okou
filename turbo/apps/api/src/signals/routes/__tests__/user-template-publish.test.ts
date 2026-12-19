@@ -266,7 +266,9 @@ describe("POST /api/user-templates", () => {
     );
     await flushWaitUntilForTest();
     const channels = channelsPublishedTo(context.mocks, CHANGED);
-    expect(channels).toContain(`user:${owner.userId}`);
+    expect(channels).toContain(
+      `user-org:${owner.userId}:${owner.orgId}:member`,
+    );
     expect(channels).not.toContain(`org:${owner.orgId ?? ""}`);
 
     const list = await accept(api.list({ headers: signIn(owner) }), [200]);
@@ -323,7 +325,9 @@ describe("POST /api/user-templates", () => {
     await flushWaitUntilForTest();
     const channels = channelsPublishedTo(context.mocks, CHANGED);
     expect(channels).toContain(`org:${owner.orgId ?? ""}`);
-    expect(channels).not.toContain(`user:${owner.userId}`);
+    expect(channels).not.toContain(
+      `user-org:${owner.userId}:${owner.orgId}:member`,
+    );
 
     const colleagueHeaders = signIn(colleague);
     await expect(

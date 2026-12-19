@@ -14,7 +14,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { channelsPublishedTo } from "./helpers/realtime-publications";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -43,19 +43,11 @@ test("run-model-invalidation-001 notifies only the owner about personal account 
     [201],
   );
   await flushWaitUntilForTest();
-  expect(channelsPublishedTo(context.mocks, "runModelsChanged")).toStrictEqual([
-    `user:${admin.userId}`,
+  expect(
+    publishedChannelMessages(context.mocks, "runModelsChanged"),
+  ).toStrictEqual([
+    { channel: `user-org:${admin.userId}:${orgId}:member`, payload: null },
   ]);
-  expect(
-    context.mocks.ably.publish.mock.calls.filter((call) => {
-      return call[0] === "runModelsChanged";
-    }),
-  ).toStrictEqual([["runModelsChanged", null]]);
-  expect(
-    context.mocks.ably.channelGet.mock.calls.some((call) => {
-      return String(call[0]).includes(orgId);
-    }),
-  ).toBeFalsy();
 
   context.mocks.ably.publish.mockRejectedValue(
     new Error("realtime provider unavailable"),

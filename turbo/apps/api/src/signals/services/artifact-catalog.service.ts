@@ -85,7 +85,7 @@ import {
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { safeJsonParse, safeUrlParse } from "../utils";
 import { inferMimetype } from "./chat-event-shared.service";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
@@ -363,13 +363,14 @@ export const notifyArtifactCatalogChanged$ = command(
   async (
     _ctx,
     args: {
+      readonly orgId: string;
       readonly authorUserId: string;
       readonly chatThreadId: string | null;
     },
   ): Promise<void> => {
     if (args.chatThreadId) {
-      await publishUserSignal(
-        [args.authorUserId],
+      await publishMemberSignal(
+        { userId: args.authorUserId, orgId: args.orgId },
         chatArtifactCatalogChangedEvent(args.chatThreadId),
       );
     }
@@ -466,7 +467,7 @@ export const upsertFileArtifact$ = command(
         throw new Error("File artifact conflict did not match a catalog row");
       }
     }
-    await set(notifyArtifactCatalogChanged$, row);
+    await set(notifyArtifactCatalogChanged$, { ...row, orgId: args.orgId });
     signal.throwIfAborted();
   },
 );
@@ -556,7 +557,7 @@ export const upsertGeneratedImageArtifact$ = command(
     if (!row) {
       throw new Error("Generated image artifact upsert returned no row");
     }
-    await set(notifyArtifactCatalogChanged$, row);
+    await set(notifyArtifactCatalogChanged$, { ...row, orgId: args.orgId });
     signal.throwIfAborted();
   },
 );
@@ -692,7 +693,7 @@ export const upsertHostedSiteArtifact$ = command(
     if (!saved) {
       throw new Error("Hosted site artifact upsert returned no row");
     }
-    await set(notifyArtifactCatalogChanged$, saved);
+    await set(notifyArtifactCatalogChanged$, { ...saved, orgId: args.orgId });
     signal.throwIfAborted();
   },
 );

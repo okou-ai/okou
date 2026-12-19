@@ -28,7 +28,10 @@ import {
 } from "../external/slack-file-fetcher";
 import { createSlackClient } from "../external/slack-message-client";
 import { writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import {
+  publishMemberSignal,
+  publishMembersSignal,
+} from "../external/realtime";
 import { decryptPersistentSecretValue } from "../services/crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
@@ -132,6 +135,7 @@ const uninstallSlackIntegration$ = command(
     const connections = await db
       .select({
         slackUserId: slackOrgConnections.slackUserId,
+        orgId: slackOrgConnections.orgId,
         userId: slackOrgConnections.userId,
       })
       .from(slackOrgConnections)
@@ -174,24 +178,24 @@ const uninstallSlackIntegration$ = command(
       signal,
     );
 
-    await set(
-      publishOrgAdminSignal$,
-      { orgId: args.orgId, topic: "slack:changed" },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    await publishUserSignal(
-      Array.from(
-        new Set([
-          args.userId,
-          ...connections.map((connection) => {
-            return connection.userId;
-          }),
-        ]),
-      ),
-      "slack:changed",
-    );
+    const recipients = new Map<string, string[]>([[args.orgId, [args.userId]]]);
+    for (const connection of connections) {
+      const orgId = connection.orgId ?? args.orgId;
+      const users = recipients.get(orgId) ?? [];
+      users.push(connection.userId);
+      recipients.set(orgId, users);
+    }
+    for (const [orgId, userIds] of recipients) {
+      if (orgId === args.orgId) {
+        await set(
+          publishOrgAdminSignal$,
+          { orgId, userIds, topic: "slack:changed" },
+          signal,
+        );
+      } else {
+        await publishMembersSignal(orgId, userIds, "slack:changed");
+      }
+    }
     signal.throwIfAborted();
 
     return { status: 200 as const, body: { ok: true } };
@@ -202,6 +206,7 @@ const disconnectSlackIntegration$ = command(
   async (
     { get, set },
     args: {
+      readonly orgId: string;
       readonly userId: string;
     },
     signal: AbortSignal,
@@ -225,7 +230,7 @@ const disconnectSlackIntegration$ = command(
         ),
       );
     signal.throwIfAborted();
-    await publishUserSignal([args.userId], "slack:changed");
+    await publishMemberSignal(args, "slack:changed");
     signal.throwIfAborted();
     return { status: 200 as const, body: { ok: true } };
   },
@@ -250,11 +255,7 @@ const deleteSlackIntegration$ = command(
       );
     }
 
-    return await set(
-      disconnectSlackIntegration$,
-      { userId: auth.userId },
-      signal,
-    );
+    return await set(disconnectSlackIntegration$, auth, signal);
   },
 );
 

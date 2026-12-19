@@ -1448,6 +1448,7 @@ const waitForConnectorAuthorization$ = command(
     const changed = set(
       waitAblyPayloadLoopUntil$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: onActiveConnectorChanged$,
       },

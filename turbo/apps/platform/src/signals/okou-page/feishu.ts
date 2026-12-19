@@ -558,6 +558,7 @@ export const startFeishuSettingsRealtime$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "feishu:changed",
         loopCommand$: onFeishuChanged$,
       },

@@ -62,7 +62,7 @@ const approveAccountHandler$ = command(
     );
     signal.throwIfAborted();
     if (result) {
-      await publishConnectorAccountAccessChangedSafely(owner.userId);
+      await publishConnectorAccountAccessChangedSafely(owner);
       signal.throwIfAborted();
     }
     return result ? { status: 200 as const, body: result } : missing;
@@ -99,7 +99,7 @@ const updatePolicyHandler$ = command(
     );
     signal.throwIfAborted();
     if (result) {
-      await publishConnectorAccountAccessChangedSafely(owner.userId);
+      await publishConnectorAccountAccessChangedSafely(owner);
       signal.throwIfAborted();
     }
     return result ? { status: 200 as const, body: result } : missing;

@@ -3727,10 +3727,7 @@ const commitCustomConnectorValuesAndWakeup$ = command(
         "Custom connector changed while values were being saved; retry",
       );
     }
-    await publishCustomConnectorChanged(
-      args.request.userId,
-      args.request.connectorId,
-    );
+    await publishCustomConnectorChanged(args.request, args.request.connectorId);
     if (args.runtimeRecovered) {
       await set(publishBestEffortConnectorRuntimeWakeups$, {
         ...customConnectorUserMutationWakeup(args.request),
@@ -3887,10 +3884,7 @@ const deleteCustomConnectorAccount$ = command(
     if (result.deleted_count === 0) {
       return { kind: "missing" };
     }
-    await publishCustomConnectorChanged(
-      args.request.userId,
-      args.request.connectorId,
-    );
+    await publishCustomConnectorChanged(args.request, args.request.connectorId);
     await set(publishBestEffortConnectorRuntimeWakeups$, {
       ...customConnectorUserMutationWakeup(args.request),
       dbMode: "write",

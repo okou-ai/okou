@@ -458,7 +458,7 @@ async function checkPreview(state: string, filename: string) {
 test("chat-capability-browser-actions-002 notifications after attachment and reconnect update the matching Research snapshot", async () => {
   const browser = managedBrowser();
   const subscription = context.mocks.ably.deferSubscribeOnChannel(
-    "user:test-user-123",
+    "user-org:test-user-123:org_default:member",
     "browserSessionChanged",
   );
   await browser.open(true);
@@ -466,7 +466,7 @@ test("chat-capability-browser-actions-002 notifications after attachment and rec
   await subscription.started;
   browser.pause();
   subscription.attach();
-  const channel = "user:test-user-123";
+  const channel = "user-org:test-user-123:org_default:member";
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscriptionOnChannel(

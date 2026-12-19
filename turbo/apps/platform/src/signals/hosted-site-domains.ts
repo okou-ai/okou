@@ -162,6 +162,7 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
       set(
         setAblyLoop$,
         {
+          scope: "member",
           topic: `hostedSiteDomainsChanged:${site.siteId}`,
           loopCommand$: refresh$,
         },

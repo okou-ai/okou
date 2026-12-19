@@ -132,7 +132,7 @@ test.each([
       });
     });
     const subscription = context.mocks.ably.deferSubscribeOnChannel(
-      "user:test-user-123",
+      "user-org:test-user-123:org_default:member",
       "telegram:changed",
     );
     await openTelegram(context, telegramPath);

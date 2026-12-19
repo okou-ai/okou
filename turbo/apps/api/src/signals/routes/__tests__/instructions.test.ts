@@ -12,7 +12,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { instructionsRoutes } from "../instructions";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { seedOrgMembership$ } from "./helpers/org-membership";
-import { countPublishedTo } from "./helpers/realtime-publications";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { now } from "../../../lib/time";
 
@@ -86,11 +86,8 @@ describe("Personal Instructions", () => {
     await flushWaitUntilForTest();
 
     expect(
-      countPublishedTo(context.mocks, {
-        channel: `user:${alice.userId}`,
-        topic: "personalInstructionsChanged",
-      }),
-    ).toBe(1);
+      channelsPublishedTo(context.mocks, "personalInstructionsChanged"),
+    ).toStrictEqual([`user-org:${alice.userId}:${alice.orgId}:member`]);
     expect(context.mocks.ably.publish).toHaveBeenCalledWith(
       "personalInstructionsChanged",
       null,

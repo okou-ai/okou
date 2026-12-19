@@ -50,7 +50,7 @@ import {
 } from "../../lib/connector-oauth-state";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { safeJsonParse, safeSync, settle } from "../utils";
 import {
   readAutomaticReconnectAccount$,
@@ -328,7 +328,7 @@ const publishAutomaticConnectionSignals$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     await Promise.all([
-      publishUserSignal([args.userId], "connector:changed", {
+      publishMemberSignal(args, "connector:changed", {
         connectorSlug: args.connectorSlug,
       }),
       set(

@@ -297,7 +297,7 @@ describe("DELETE /api/integrations/slack?action=uninstall", () => {
       });
       expect(
         countPublishedTo(context.mocks, {
-          channel: `user:${actor.userId}`,
+          channel: `user-org:${actor.userId}:${actor.orgId}:member`,
           topic: "slack:changed",
         }),
       ).toBeGreaterThan(0);

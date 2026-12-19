@@ -10,7 +10,7 @@ import { env } from "../../lib/env";
 import { authRoute } from "../auth/auth-route";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMembersSignal } from "../external/realtime";
 import { settle } from "../utils";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 
@@ -117,31 +117,30 @@ export const publishOrgAdminSignal$ = command(
       readonly userIds?: readonly string[];
       readonly payload?: unknown;
       readonly useWriteDb?: boolean;
-      readonly skipWhenEmpty?: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const userIds = new Set(args.userIds ?? []);
-    if (args.orgId) {
-      const db = args.useWriteDb ? set(writeDb$) : get(db$);
-      const admins = await db
-        .select({ userId: orgMembersCache.userId })
-        .from(orgMembersCache)
-        .where(
-          and(
-            eq(orgMembersCache.orgId, args.orgId),
-            eq(orgMembersCache.role, "admin"),
-          ),
-        );
-      signal.throwIfAborted();
-      for (const admin of admins) {
-        userIds.add(admin.userId);
-      }
-    }
-    if (args.skipWhenEmpty && userIds.size === 0) {
+    if (!args.orgId) {
       return;
     }
-    await publishUserSignal([...userIds], args.topic, args.payload);
+    const db = args.useWriteDb ? set(writeDb$) : get(db$);
+    const admins = await db
+      .select({ userId: orgMembersCache.userId })
+      .from(orgMembersCache)
+      .where(
+        and(
+          eq(orgMembersCache.orgId, args.orgId),
+          eq(orgMembersCache.role, "admin"),
+        ),
+      );
+    signal.throwIfAborted();
+    const userIds = [
+      ...(args.userIds ?? []),
+      ...admins.map((admin) => {
+        return admin.userId;
+      }),
+    ];
+    await publishMembersSignal(args.orgId, userIds, args.topic, args.payload);
     signal.throwIfAborted();
   },
 );

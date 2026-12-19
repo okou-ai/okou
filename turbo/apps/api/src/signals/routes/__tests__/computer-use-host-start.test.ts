@@ -89,7 +89,9 @@ describe("Computer Use host START", () => {
     expect(restarted.connectionGeneration).toBeGreaterThan(
       first.connectionGeneration,
     );
-    expect(restartNotifications).toStrictEqual([`user:${owner.userId}`]);
+    expect(restartNotifications).toStrictEqual([
+      `user-org:${owner.userId}:${owner.orgId}:member`,
+    ]);
     expect(listedAfterRestart.hosts).toHaveLength(1);
     expect(listedAfterRestart.hosts[0]).toMatchObject({
       id: first.hostId,

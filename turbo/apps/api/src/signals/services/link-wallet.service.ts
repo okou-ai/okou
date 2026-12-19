@@ -36,7 +36,7 @@ import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 import { now, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { onRejection } from "../utils";
 import { isLinkApprovalConfigured } from "./link-approval-config.service";
 import {
@@ -530,7 +530,7 @@ export const completeWalletOAuth$ = command(
 );
 
 async function publishWalletChanged(owner: WalletOwner): Promise<void> {
-  await publishUserSignal([owner.userId], "wallet:changed", {
+  await publishMemberSignal(owner, "wallet:changed", {
     orgId: owner.orgId,
   } satisfies WalletChangedPayload);
 }

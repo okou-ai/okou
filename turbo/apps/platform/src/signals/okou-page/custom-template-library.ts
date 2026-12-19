@@ -108,14 +108,14 @@ export const reloadCustomTemplates$ = command(({ get, set }) => {
  *
  * The topic is the one the user template routes already publish for every
  * publish, repackage, update and delete — on the organization channel while
- * the row is visible to the organization and on the user channel otherwise —
+ * the row is visible to the organization and on the member channel otherwise —
  * so both scopes are subscribed. Its name predates this catalog and says
  * presentation; what it reports is that a server-owned template catalog
  * changed, and renaming it is a change of its own.
  */
 export const subscribeCustomTemplatesChanged$ = command(
   ({ set }, signal: AbortSignal): void => {
-    for (const scope of ["user", "org"] as const) {
+    for (const scope of ["member", "org"] as const) {
       set(
         setAblyInvalidationLoop$,
         {

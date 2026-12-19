@@ -9,6 +9,13 @@ import XCTest
 
 @MainActor
 final class RealtimeResourceRecoveryTests: XCTestCase {
+  func testBrowserActionNotificationRefreshesComputerAccessForTheThread() {
+    let threadID = UUID().uuidString
+    XCTAssertEqual(
+      ChatInvalidation(notification: "browserUserActionChanged:\(threadID)"), .computerAccess
+    )
+  }
+
   func testSubscriptionDeadlineAllowsHTTPAndLaterAttachmentReadsTheMissedChange() async throws {
     let deadline = HTTPResponseGate()
     addTeardownBlock { deadline.open() }
@@ -209,7 +216,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.service.start()
     await fulfillment(of: [fixture.attachRequests], timeout: 3)
     try fixture.server.attached(fixture.workspaceChannel)
-    try fixture.server.attached(fixture.userChannel)
+    try fixture.server.attached(fixture.memberChannel)
     await fulfillment(of: [connected, switchRequested], timeout: 3)
     await fixture.drain()
   }
@@ -230,7 +237,7 @@ private final class RealtimeResourceHarness {
   let userID: String
   let workspaceID: String
   var workspaceChannel: String { "user-org:\(userID):\(workspaceID)" }
-  var userChannel: String { "user:\(userID)" }
+  var memberChannel: String { "user-org:\(userID):\(workspaceID):member" }
   private var port: UInt16 = 0
   private var tasks: [Task<Void, Never>] = []
   var sdk: ARTRealtime?

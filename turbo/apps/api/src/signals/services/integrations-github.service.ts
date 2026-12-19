@@ -11,7 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { request$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 import {
@@ -30,15 +30,6 @@ function errorResponse(status: 400 | 404 | 409, message: string, code: string) {
 
 function githubConnectStartUrl(origin: string): string {
   return new URL("/api/github/oauth/connect", origin).toString();
-}
-
-async function publishGithubChanged(userIds: readonly string[]): Promise<void> {
-  const uniqueUserIds = Array.from(new Set(userIds));
-  if (uniqueUserIds.length === 0) {
-    return;
-  }
-
-  await publishUserSignal(uniqueUserIds, "github:changed");
 }
 
 type GitHubInstallationRecord = typeof githubInstallations.$inferSelect;
@@ -185,7 +176,7 @@ export const connectGithubUser$ = command(
           );
     }
 
-    await publishGithubChanged([auth.userId]);
+    await publishMemberSignal(auth, "github:changed");
     signal.throwIfAborted();
 
     return { status: 200 as const, body: { ok: true as const } };

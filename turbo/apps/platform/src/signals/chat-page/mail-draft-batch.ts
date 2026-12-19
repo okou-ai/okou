@@ -899,6 +899,7 @@ export function createMailDraftBatchCardSignalsRegistry(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: onConnectorNotice$,
       },

@@ -72,6 +72,7 @@ export const watchGithubIntegration$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "github:changed",
         loopCommand$: refreshGithubIntegrationFromChange$,
       },

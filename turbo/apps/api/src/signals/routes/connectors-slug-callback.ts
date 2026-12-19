@@ -33,7 +33,7 @@ import { oauthFailureDiagnostics } from "@okouai/connectors/auth-providers/oauth
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import {
@@ -325,7 +325,7 @@ const linkGithubIntegrationAfterConnectorConnect$ = command(
     signal.throwIfAborted();
 
     if (githubUserId) {
-      await publishUserSignal([args.identity.userId], "github:changed");
+      await publishMemberSignal(args.identity, "github:changed");
       signal.throwIfAborted();
     }
   },
@@ -469,6 +469,7 @@ const persistAndFinishBuiltinCallback$ = command(
     }
     await publishBuiltinConnectorInvalidationAfterCommit(
       {
+        orgId: args.identity.orgId,
         userId: args.identity.userId,
         connectorSlug: args.connectorSlug,
       },

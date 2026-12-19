@@ -109,9 +109,9 @@ async function readStatus(member: Member) {
   return response.body;
 }
 
-function published(userId: string): number {
+function published(member: Member): number {
   return countPublishedTo(context.mocks, {
-    channel: `user:${userId}`,
+    channel: `user-org:${member.userId}:${member.orgId}:member`,
     topic: TOPIC,
   });
 }
@@ -323,9 +323,9 @@ async function selectDm(member: Member, connectionId: string) {
 
 /** Select one DM connection and read the caller's events and saved choice. */
 async function selectAndRead(member: Member, connectionId: string) {
-  const before = published(member.userId);
+  const before = published(member);
   const status = await selectDm(member, connectionId);
-  const events = published(member.userId) - before;
+  const events = published(member) - before;
   const { dmSelectionConnectionId } = await readStatus(member);
   return { status, events, selection: dmSelectionConnectionId };
 }
@@ -439,7 +439,7 @@ describe("verified Discord integration settings", () => {
       guildId: installed.guildId,
     });
     const before = publishedTotal();
-    const adminBefore = published(admin.userId);
+    const adminBefore = published(admin);
 
     signIn(admin);
     const first = await discordApi().disconnect({
@@ -448,7 +448,7 @@ describe("verified Discord integration settings", () => {
     });
 
     expect(first.status).toBe(200);
-    expect(published(admin.userId)).toBe(adminBefore + 1);
+    expect(published(admin)).toBe(adminBefore + 1);
     expect(publishedTotal()).toBe(before + 1);
     const adminStatus = await readStatus(admin);
     expect(adminStatus).toMatchObject({
@@ -588,14 +588,14 @@ describe("verified Discord integration settings", () => {
     const given = await sameUserInThreeOrganizations();
     await selectDm(given.firstOrg, given.secondBinding.connectionId);
 
-    const beforeDisconnect = published(given.firstOrg.userId);
+    const beforeDisconnect = published(given.firstOrg);
     signIn(given.secondOrg);
     const disconnected = await discordApi().disconnect({
       headers: SESSION,
       query: {},
     });
     expect(disconnected.status).toBe(200);
-    expect(published(given.firstOrg.userId)).toBe(beforeDisconnect + 1);
+    expect(published(given.firstOrg)).toBe(beforeDisconnect + 1);
 
     const after = await readStatus(given.firstOrg);
     expect(after.dmSelectionConnectionId).toBeNull();
@@ -647,14 +647,14 @@ describe("verified Discord integration settings", () => {
       },
     ]);
 
-    const adminBefore = published(admin.userId);
+    const adminBefore = published(admin);
     signIn(admin);
     const selected = await discordApi().setDmSelection({
       headers: SESSION,
       body: { connectionId: own.connectionId },
     });
     expect(selected.status).toBe(200);
-    expect(published(admin.userId)).toBe(adminBefore + 1);
+    expect(published(admin)).toBe(adminBefore + 1);
     expect(publishedTotal()).toBe(before + 1);
   });
 
@@ -745,7 +745,7 @@ describe("verified Discord integration settings", () => {
       const otherBinding = await bind(otherOwner, { flow: "install" });
 
       const beforeAll = publishedTotal();
-      const ownerBefore = published(owner.userId);
+      const ownerBefore = published(owner);
 
       const unconnectedStatus = await readStatus(unconnectedAdmin);
       expect(unconnectedStatus.isConnected).toBeFalsy();
@@ -757,10 +757,10 @@ describe("verified Discord integration settings", () => {
         [200],
       );
       expect(firstDisconnect.status).toBe(200);
-      expect(published(owner.userId)).toBe(ownerBefore + 1);
+      expect(published(owner)).toBe(ownerBefore + 1);
       expect(publishedTotal()).toBe(beforeAll + 1);
       expect(channelsPublishedTo(context.mocks, TOPIC).at(-1)).toBe(
-        `user:${owner.userId}`,
+        `user-org:${owner.userId}:${owner.orgId}:member`,
       );
 
       const peerStatus = await readStatus(peer);

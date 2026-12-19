@@ -6,7 +6,7 @@ import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-u
 import { timingSafeBufferEqual } from "../../lib/signed-token";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 
 const MAX_AUTH_AGE_SECONDS = 300;
 const MAX_CONNECT_AGE_SECONDS = 600;
@@ -130,8 +130,11 @@ export function verifyConnectSignature(args: {
   );
 }
 
-async function publishTelegramUserChanged(userId: string): Promise<void> {
-  await publishUserSignal([userId], "telegram:changed");
+async function publishTelegramUserChanged(owner: {
+  readonly userId: string;
+  readonly orgId: string;
+}): Promise<void> {
+  await publishMemberSignal(owner, "telegram:changed");
 }
 
 export const linkOfficialTelegramUser$ = command(
@@ -194,7 +197,7 @@ export const linkOfficialTelegramUser$ = command(
         .returning();
       signal.throwIfAborted();
 
-      await publishTelegramUserChanged(params.userId);
+      await publishTelegramUserChanged(params);
       signal.throwIfAborted();
       return { ok: true, userLink: updated ?? existingTelegramLink };
     }
@@ -226,7 +229,7 @@ export const linkOfficialTelegramUser$ = command(
     signal.throwIfAborted();
 
     if (inserted) {
-      await publishTelegramUserChanged(params.userId);
+      await publishTelegramUserChanged(params);
       signal.throwIfAborted();
       return { ok: true, userLink: inserted };
     }

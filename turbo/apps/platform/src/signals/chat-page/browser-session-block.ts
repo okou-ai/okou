@@ -366,6 +366,7 @@ function createBrowserSessionSubscriptionSignals(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "browserSessionChanged",
         loopCommand$: onBrowserSessionChanged$,
       },

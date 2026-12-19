@@ -39,7 +39,7 @@ import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   createComputerUseHostRealtimeToken,
-  publishUserSignal,
+  publishMemberSignal,
 } from "../external/realtime";
 import {
   isNodeHostCredential,
@@ -542,10 +542,7 @@ function createHeartbeatHandler(
         set(setResHeader$, "Cache-Control", "private, no-store");
       }
       if (publishHostsChanged) {
-        await publishUserSignal(
-          [auth.identity.userId],
-          "computerUseHostsChanged",
-        );
+        await publishMemberSignal(auth.identity, "computerUseHostsChanged");
         signal.throwIfAborted();
       }
       return {
