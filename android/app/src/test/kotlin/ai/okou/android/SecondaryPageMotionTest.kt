@@ -247,6 +247,59 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun rapidFindMatchToResourcesNavigationDoesNotCollideInSaveableStateHolder() {
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(payload = """{"content":"Launch checklist"}""")),
+        )
+        openPersonalChat("Launch checklist")
+
+        desc("Chat actions").performClick()
+        val findAction = text("Find messages").assertIsDisplayed()
+        withPausedClock {
+            findAction.performClick()
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose
+                    .onAllNodesWithTag("conversation_find_query")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            tag("conversation_find_query").performTextReplacement("checklist")
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose
+                    .onAllNodes(hasText("Launch checklist", substring = true) and hasClickAction())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            // Confirm base conversation is still mounted mid-exit before interrupting into the
+            // match and then immediately into Chat resources without letting transitions settle.
+            assertEquals(
+                1,
+                compose
+                    .onAllNodesWithTag("conversation", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+            compose
+                .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose
+                    .onAllNodesWithContentDescription("Chat actions")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            desc("Chat actions").performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodes(hasText("Chat resources")).fetchSemanticsNodes().isNotEmpty()
+            }
+            text("Chat resources").performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeBy(300)
+        }
+        tag("chat_artifact_resources").assertIsDisplayed()
+    }
+
+    @Test
     fun wideArtifactSourceChatKeepsBackControlWhileExiting() {
         openHubSummary()
         awaitSource()

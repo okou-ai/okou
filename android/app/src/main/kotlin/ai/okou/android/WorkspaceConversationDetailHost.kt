@@ -305,7 +305,6 @@ private data class WorkspaceMainPageContext(
     val pageKey: Any,
     val currentMain: Boolean,
     val findMatch: Boolean,
-    val supersededSameTargetMain: Boolean,
     val chatTarget: WorkspaceTarget.Chat?,
     val pageThread: ConfirmedChat?,
     val pageDraft: ComposerTarget?,
@@ -724,12 +723,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val chrome = state.chrome
     val target = frame.target
     val listWidth = frame.listWidth
-    val activeDetailRoute = frame.backNavigation.detailRoute
-    val supersededSameTargetMain =
-        activeDetailRoute.page is WorkspaceDetailPage.Main &&
-            activeDetailRoute.page.target == page.target &&
-            activeDetailRoute.key != route.key
-    val currentMain = page.target == target && !supersededSameTargetMain
+    val currentMain = page.target == target
     val chatTarget = page.target as? WorkspaceTarget.Chat
     val pageThread =
         if (currentMain) session.actionableThread
@@ -878,7 +872,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageKey = route.key,
                 currentMain = currentMain,
                 findMatch = page.findMatch,
-                supersededSameTargetMain = supersededSameTargetMain,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
                 pageDraft = pageDraft,
@@ -1011,7 +1004,7 @@ private fun WorkspaceConversationTranscriptHost(
                     session.firstSendFeedbackTarget != null &&
                     !chrome.conversationFeedbackInOptions
             }
-        if (threadId != null && !pageContext.supersededSameTargetMain) {
+        if (threadId != null) {
             chrome.conversations.Content(threadId) {
                 val workflowAccess =
                     models.workflows
@@ -1315,12 +1308,7 @@ private fun WorkspaceConversationBottomBar(
             if (visit != null) {
                 ConversationShareActions(visit, models.workspaceName, onDone = actions::finishShare)
             }
-        } else if (
-            pageContext.hasComposer &&
-                composer != null &&
-                composerTarget != null &&
-                !pageContext.supersededSameTargetMain
-        ) {
+        } else if (pageContext.hasComposer && composer != null && composerTarget != null) {
             val composerId = chatTarget?.id ?: composerTarget.key
             chrome.conversations.ComposerContent(composerId) {
                 ChatComposerField(

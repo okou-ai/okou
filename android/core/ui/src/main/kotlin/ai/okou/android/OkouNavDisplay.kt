@@ -124,6 +124,7 @@ fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMetadataKey]
 
 private val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
 private val LocalOkouParentInteractive = compositionLocalOf<() -> Boolean> { { true } }
+private val LocalOkouSceneContentSuppressed = compositionLocalOf { false }
 private val LocalOkouNavTransition = compositionLocalOf<Transition<EnterExitState>?> { null }
 
 private fun <T : Any> Scene<T>.rawSceneKey(): OkouSceneKey =
@@ -138,6 +139,7 @@ private class OkouNavLayerState<T : Any>(
     initialAnimate: Boolean,
 ) {
     var currentSceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var currentSceneEntryContentKeys by mutableStateOf<Set<Any>>(emptySet())
     var currentDelegate by mutableStateOf<Scene<T>?>(null, referentialEqualityPolicy())
     var previousSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var previousDelegate by mutableStateOf<Scene<T>?>(null, referentialEqualityPolicy())
@@ -155,7 +157,6 @@ private class OkouNavLayerState<T : Any>(
     var activeTransitionToKey: OkouSceneKey? = null
     var activeTransitionSpec: WorkspacePageTransition? = null
     var animateCurrentTransition by mutableStateOf(true)
-    var transitionState: SeekableTransitionState<Scene<T>>? = null
     var lastEntryContentKeys: List<Any> = emptyList()
     var canSeekGesture: Boolean = true
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
@@ -175,8 +176,6 @@ private class OkouNavLayerState<T : Any>(
             previousSceneKey -> previousDelegate
             else -> null
         }
-
-    fun routeFor(scene: Scene<T>): T? = routesBySceneKey[scene.rawSceneKey()] ?: scene.routeKey()
 
     fun zIndexFor(sceneKey: OkouSceneKey): Float = sceneZIndices.getOrPut(sceneKey) { 0f }
 
@@ -337,26 +336,13 @@ private class OkouDecoratedScene<T : Any>(
     override val metadata: Map<String, Any>
         get() = delegate.metadata
 
-    override val content: @Composable () -> Unit = scene@{
+    override val content: @Composable () -> Unit = {
         val navTransition = checkNotNull(LocalOkouNavTransition.current)
         val isCurrent = sceneKey == layerState.currentSceneKey
         val isPrevious = !isCurrent && sceneKey == layerState.previousSceneKey
         val previewActive =
             layerState.dragging || layerState.previewSceneKey == layerState.currentSceneKey
         val isUnderlay = isPrevious && previewActive
-        // Drop exiting scene UI on non-animated snaps (including null transitions) as soon as
-        // SeekableTransitionState.snapTo advances targetState, avoiding an extra measure/draw pass
-        // while snapTo awaits composition before childTransition.targetState updates.
-        val transitionTargetKey = layerState.transitionState?.targetState?.rawSceneKey()
-        if (
-            !isCurrent &&
-                !isUnderlay &&
-                !layerState.animateCurrentTransition &&
-                transitionTargetKey != null &&
-                transitionTargetKey != sceneKey
-        ) {
-            return@scene
-        }
         // SeekableTransitionState.snapTo(currentScene) invokes onTransitionEnd() before the
         // following composition updates the child transition target from PostExit back to Visible,
         // leaving navTransition at PostExit -> Visible while settled on currentScene.
@@ -388,8 +374,9 @@ private class OkouDecoratedScene<T : Any>(
         val isSupersededExiting =
             !isCurrent &&
                 !isUnderlay &&
-                sceneKey != layerState.transitionFromSceneKey &&
-                !(previewActive && sceneKey == layerState.previewTargetSceneKey)
+                (!layerState.animateCurrentTransition ||
+                    (sceneKey != layerState.transitionFromSceneKey &&
+                        !(previewActive && sceneKey == layerState.previewTargetSceneKey)))
         val isExiting = !isCurrent && !isUnderlay && !isSupersededExiting
         // Drive predictive slide-over, underlay parallax, and scrim as eager transition animations
         // with edge-invariant targets so seeking never hits DeferredAnimation delay
@@ -564,6 +551,7 @@ private class OkouDecoratedScene<T : Any>(
             CompositionLocalProvider(
                 LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
                 LocalOkouParentInteractive provides sceneInteractiveCheck,
+                LocalOkouSceneContentSuppressed provides isSupersededExiting,
                 content = renderedDelegate.content,
             )
         }
@@ -743,12 +731,22 @@ fun <T : Any> OkouNavDisplay(
             backStack = backStack,
             entryDecorators = effectiveDecorators,
         ) { route ->
+            val entryContentKey = contentKey(route)
             NavEntry(
                 key = route,
-                contentKey = contentKey(route),
+                contentKey = entryContentKey,
                 metadata = mapOf(OkouNavRouteMetadataKey to route),
             ) { entryRoute ->
-                latestContent(entryRoute)
+                // Suppress superseded and snap-exiting scenes inside NavEntry (inside
+                // SceneSetupNavEntryDecorator's movableContentOf) so shared SaveableStateHolder
+                // keys dispose synchronously before the replacement scene mounts, while keeping
+                // entries moving into currentScene (e.g. compact <-> wide resize) intact.
+                if (
+                    !LocalOkouSceneContentSuppressed.current ||
+                        entryContentKey in layerState.currentSceneEntryContentKeys
+                ) {
+                    latestContent(entryRoute)
+                }
             }
         }
     val sceneState =
@@ -836,6 +834,11 @@ fun <T : Any> OkouNavDisplay(
     layerState.lastEntryContentKeys = currentEntryContentKeys
     layerState.lastSceneKey = currentSceneKey
     layerState.currentSceneKey = currentSceneKey
+    val currentSceneContentKeys =
+        currentScene.entries.mapTo(HashSet(currentScene.entries.size)) { it.contentKey }
+    if (layerState.currentSceneEntryContentKeys != currentSceneContentKeys) {
+        layerState.currentSceneEntryContentKeys = currentSceneContentKeys
+    }
     layerState.currentDelegate = (currentScene as? OkouDecoratedScene<T>)?.delegate ?: currentScene
     layerState.previousSceneKey = previousSceneKey
     layerState.previousDelegate =
@@ -970,7 +973,6 @@ fun <T : Any> OkouNavDisplay(
     }
 
     val transitionState = remember { SeekableTransitionState(currentScene) }
-    layerState.transitionState = transitionState
     val sceneTransition = rememberTransition(transitionState, label = "OkouNavDisplay")
     if (backEvent != null && previousScene != null) {
         val progress = backEvent.progress.coerceIn(0f, 1f)

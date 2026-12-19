@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -830,6 +831,61 @@ internal class OkouNavDisplayTest {
         compose.runOnIdle { backInput.backCompleted() }
         pageNode(0).assertIsDisplayed()
         assertEquals(listOf(0), backStack)
+    }
+
+    @Test
+    fun supersededAndSnapExitingScenesReleaseSharedSaveableStateHolderKeys() {
+        var stack by mutableStateOf(listOf(0))
+        setThemedContent(registerBackInput = false) {
+            val holder = rememberSaveableStateHolder()
+            Box(Modifier.size(300.dp, 240.dp)) {
+                OkouNavDisplay(
+                    backStack = stack,
+                    modifier = Modifier.fillMaxSize(),
+                    transition = { from, to, stackDirection ->
+                        if (from % 2 == 0 && to % 2 == 0) null
+                        else stackDirection?.let(::WorkspacePageTransition)
+                    },
+                ) { page ->
+                    val sharedKey = if (page % 2 == 0) "shared-even" else "page-$page"
+                    holder.SaveableStateProvider(sharedKey) {
+                        Box(Modifier.fillMaxSize().testTag("shared-page-$page")) {
+                            Text("Page $page")
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("shared-page-0").assertIsDisplayed()
+
+        withManualClock {
+            // Rapidly advance 0 -> 1 -> 2 -> 3 without letting AnimatedContent settle so page 0
+            // (superseded) and page 2 (actively exiting to 3) share the same SaveableStateHolder
+            // key without colliding.
+            applyOnIdle { stack = listOf(0, 1) }
+            compose.mainClock.advanceTimeBy(32)
+            applyOnIdle { stack = listOf(0, 1, 2) }
+            compose.mainClock.advanceTimeBy(32)
+            applyOnIdle { stack = listOf(0, 1, 2, 3) }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("shared-page-3").assertIsDisplayed()
+            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("shared-page-0", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("shared-page-3").assertIsDisplayed()
+            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertDoesNotExist()
+
+            // Return to settled page 2, then snap directly from 2 -> 0 (null transition) while
+            // both routes share the same SaveableStateHolder key.
+            applyOnIdle { stack = listOf(0, 1, 2) }
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("shared-page-2").assertIsDisplayed()
+
+            applyOnIdle { stack = listOf(0) }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("shared-page-0").assertIsDisplayed()
+            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 
     private fun pushPopTransition(
