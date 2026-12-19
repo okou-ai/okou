@@ -306,22 +306,28 @@ class PersonalInstructionsStorageTest {
     private fun withSession(block: suspend TestScope.(SessionEnv) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val store =
-            PersonalInstructionsDraftStore(
-                ApplicationProvider.getApplicationContext(),
-                temporary.newFolder(),
-                dispatcher,
-                nowMillis = { testScheduler.currentTime },
-            )
-        val owners = ViewModelStore()
-        val secondary = ViewModelStore()
         try {
-            block(SessionEnv(store, owners, secondary, base))
+            val store =
+                PersonalInstructionsDraftStore(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    dispatcher,
+                    nowMillis = { testScheduler.currentTime },
+                )
+            val owners = ViewModelStore()
+            val secondary = ViewModelStore()
+            try {
+                block(SessionEnv(store, owners, secondary, base))
+            } finally {
+                try {
+                    secondary.clear()
+                    owners.clear()
+                    runCurrent()
+                } finally {
+                    store.close()
+                }
+            }
         } finally {
-            secondary.clear()
-            owners.clear()
-            runCurrent()
-            store.close()
             Dispatchers.resetMain()
         }
     }

@@ -76,7 +76,7 @@ class ElicitationActionCardTest {
 
     @After
     fun dispose() {
-        compose.runOnIdle { store.clear() }
+        compose.runOnUiThread { store.clear() }
     }
 
     @Test

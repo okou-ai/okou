@@ -9,6 +9,7 @@ import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.releaseLatchesResult
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -51,7 +52,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 internal abstract class ConversationRouteTestFixture {
@@ -106,17 +109,34 @@ internal abstract class ConversationRouteTestFixture {
 
     @After
     fun close() {
-        beforeClose()
-        try {
-            compose.runOnIdle { owners.clear() }
-            compose.waitUntil(10_000) { compose.runOnIdle { ownerJob?.isCompleted != false } }
-        } finally {
+        val failures = mutableListOf<Throwable>()
+        val steps =
+            listOf(
+                { beforeClose() },
+                { compose.runOnUiThread { owners.clear() } },
+                {
+                    val job = ownerJob
+                    if (job != null) {
+                        compose.waitUntil(10_000) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            job.isCompleted
+                        }
+                    }
+                },
+                {
+                    val storage = cache
+                    if (storage != null) runBlocking { storage.close() }
+                },
+                { fixture.close() },
+            )
+        for (step in steps) {
             try {
-                runBlocking { cache?.close() }
-            } finally {
-                fixture.close()
+                step()
+            } catch (error: Throwable) {
+                failures += error
             }
         }
+        MultipleFailureException.assertEmpty(failures)
     }
 }
 

@@ -475,12 +475,15 @@ internal abstract class ChatListModelTestFixture {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
-            block(dispatcher)
+            try {
+                block(dispatcher)
+            } finally {
+                onFinally()
+                stores.forEach { it.clear() }
+                afterClear()
+                runCurrent()
+            }
         } finally {
-            onFinally()
-            stores.forEach { it.clear() }
-            afterClear()
-            runCurrent()
             Dispatchers.resetMain()
         }
     }
