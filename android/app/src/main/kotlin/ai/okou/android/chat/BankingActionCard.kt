@@ -177,7 +177,7 @@ internal fun BankingStatusNote(
                 if (showRevokeProgress) ActionStatusNote(R.string.banking_revoking) else null
             writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
             followup == FollowupState.Failed && state.matches(request) ->
-                followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)
+                followupStatusCopy(followup, failedRes = UiR.string.chat_connector_followup_failed)
             else ->
                 followupStatusCopy(followup)
                     ?: when {

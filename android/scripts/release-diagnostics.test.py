@@ -80,6 +80,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             (
                 "ai.okou.android.api.generated.CanonicalApi",
                 "ai.okou.android.api.generated.artifacts.ArtifactsApi",
+                "ai.okou.android.api.generated.browser.BrowserApi",
                 "ai.okou.android.api.generated.connectors.ConnectorsApi",
                 "ai.okou.android.api.generated.mail.MailApi",
                 "ai.okou.android.api.generated.push.PushApi",
@@ -101,12 +102,13 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         mapping_lines = [
             "ai.okou.android.api.generated.CanonicalApi -> a.a:",
             "ai.okou.android.api.generated.artifacts.ArtifactsApi -> a.b:",
-            "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.c:",
-            "ai.okou.android.api.generated.mail.MailApi -> a.d:",
-            "ai.okou.android.api.generated.push.PushApi -> a.e:",
-            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.f:",
-            "ai.okou.android.api.generated.settings.SettingsApi -> a.g:",
-            "ai.okou.android.api.generated.workflows.WorkflowsApi -> a.h:",
+            "ai.okou.android.api.generated.browser.BrowserApi -> a.c:",
+            "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.d:",
+            "ai.okou.android.api.generated.mail.MailApi -> a.e:",
+            "ai.okou.android.api.generated.push.PushApi -> a.f:",
+            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.g:",
+            "ai.okou.android.api.generated.settings.SettingsApi -> a.h:",
+            "ai.okou.android.api.generated.workflows.WorkflowsApi -> a.i:",
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -125,7 +127,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h"])
+            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i"])
 
             # Fail closed when a generated service has an erased response type.
             def erased_artifacts(argv, text):
@@ -139,11 +141,11 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 main(str(root / "app.apk"), str(mapping))
 
             # Fail closed when R8 removes a generated service from mapping.txt.
-            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[8:]) + "\n", encoding="utf-8")
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[9:]) + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  self.assertRaisesRegex(
                      ValueError,
-                     "ArtifactsApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
+                     "ArtifactsApi.*BrowserApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
                  ):
                 main(str(root / "app.apk"), str(mapping))
 

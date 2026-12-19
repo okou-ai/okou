@@ -71,4 +71,5 @@
     <string name="okou_action_edit">編輯</string>
     <string name="okou_label_password">密碼</string>
     <string name="okou_action_open">開啟</string>
+    <string name="chat_connector_followup_failed">無法傳送後續訊息。</string>
 </resources>

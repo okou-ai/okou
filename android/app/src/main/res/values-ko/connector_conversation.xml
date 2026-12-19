@@ -10,7 +10,6 @@
     <string name="chat_connector_apply_failed">요청을 저장하지 못했습니다.</string>
     <string name="chat_connector_saved">요청이 저장되었습니다</string>
     <string name="chat_connector_saving">요청 저장 중…</string>
-    <string name="chat_connector_followup_failed">후속 메시지를 보낼 수 없습니다.</string>
     <string name="chat_connector_already_allowed">이미 허용됨</string>
     <string name="chat_connector_already_denied">이미 거부됨</string>
     <string name="chat_connector_grant_expires">액세스 만료: %1$s</string>

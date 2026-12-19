@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.ConversationWorkspaceRequest.Reset as ResetRequest
 import ai.okou.android.settings.ModelAccountSubscription as SubscriptionItem
 import ai.okou.android.settings.ModelAccountType

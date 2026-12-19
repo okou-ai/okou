@@ -73,4 +73,5 @@
     <string name="okou_action_edit" tools:ignore="UnusedResources">Edit</string>
     <string name="okou_label_password" tools:ignore="UnusedResources">Password</string>
     <string name="okou_action_open" tools:ignore="UnusedResources">Open</string>
+    <string name="chat_connector_followup_failed" tools:ignore="UnusedResources">Couldn’t send the follow-up.</string>
 </resources>

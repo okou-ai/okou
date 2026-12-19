@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">클라우드 브라우저 접근</string>
-    <string name="conversation_browser_description">이 대화에서 클라우드 브라우저를 사용할 수 있도록 허용합니다.</string>
-    <string name="conversation_browser_allow">클라우드 브라우저 허용</string>
-    <string name="conversation_browser_read_failed">클라우드 브라우저 요청을 확인하지 못했습니다.</string>
-    <string name="conversation_browser_approving">클라우드 브라우저 접근을 확인하는 중…</string>
-    <string name="conversation_browser_allow_failed">클라우드 브라우저 접근을 허용할 수 없습니다.</string>
-    <string name="conversation_browser_allowed">클라우드 브라우저 접근이 허용되었습니다</string>
     <string name="conversation_reset_title">Codex 사용량 초기화</string>
     <string name="conversation_reset_reconnect">사용량을 초기화하려면 이 Codex 계정을 다시 연결하세요.</string>
     <string name="conversation_reset_unsupported">이 계정의 사용량은 초기화할 수 없습니다.</string>

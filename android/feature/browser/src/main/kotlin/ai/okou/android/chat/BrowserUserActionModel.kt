@@ -1,0 +1,710 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.chat.BrowserUserActionState as ActionState
+import android.net.Uri
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+
+enum class BrowserActionOperation {
+    Reading,
+    Preflight,
+    PickingFiles,
+    Uploading,
+    Applying,
+    Cancelling,
+    FollowingUp,
+}
+
+enum class BrowserActionProblem {
+    ReadFailed,
+    WriteFailed,
+    Expired,
+    Unavailable,
+}
+
+enum class BrowserEditorProblem {
+    CheckFailed,
+    InvalidValue,
+    FileFailed,
+}
+
+private enum class BrowserActionWrite(val settled: ActionState) {
+    Apply(ActionState.SUCCEEDED),
+    Cancel(ActionState.CANCELLED),
+}
+
+data class BrowserActionEditor(
+    val form: BrowserInputForm? = null,
+    val problem: BrowserEditorProblem? = null,
+    val textInputs: Map<String, BrowserTextEditor> = form?.buildTextEditors().orEmpty(),
+    val invalidFields: Set<String> = emptySet(),
+    val validationAttempt: Int = 0,
+) {
+    fun clearTextInputs() {
+        textInputs.values.forEach(BrowserTextEditor::clear)
+    }
+
+    override fun toString() = "BrowserActionEditor"
+}
+
+private data class Callback(val clientEventId: String, val sortEventId: String)
+
+private fun BrowserUserAction.callback(): Callback? =
+    when (state) {
+        ActionState.SUCCEEDED ->
+            callbackIds.success.let {
+                Callback(it.clientEventId, it.chatThreadSortEventId)
+            }
+        ActionState.CANCELLED ->
+            callbackIds.cancellation.let {
+                Callback(it.clientEventId, it.chatThreadSortEventId)
+            }
+        else -> null
+    }
+
+data class BrowserActionEntry(
+    val request: BrowserUserActionRequest,
+    val action: BrowserUserAction? = null,
+    val editor: BrowserActionEditor? = null,
+    val operation: BrowserActionOperation? = null,
+    val problem: BrowserActionProblem? = null,
+    val followup: FollowupState = FollowupState.Idle,
+) {
+    val followupEventId: String?
+        get() = action?.callback()?.clientEventId
+
+    val pending: Boolean
+        get() = action?.state == ActionState.PENDING
+
+    val terminalProblem: Boolean
+        get() =
+            problem == BrowserActionProblem.Expired || problem == BrowserActionProblem.Unavailable
+
+    val isSettled: Boolean
+        get() =
+            terminalProblem ||
+                action?.state == ActionState.STALE ||
+                action?.state == ActionState.UNCERTAIN ||
+                ((action?.state == ActionState.SUCCEEDED ||
+                    action?.state == ActionState.CANCELLED) && followup.isReceipt)
+
+    val canStart: Boolean
+        get() = pending && operation == null && !terminalProblem && editor == null
+
+    val showsCheck: Boolean
+        get() = action?.state == ActionState.APPLYING
+
+    val canContinue: Boolean
+        get() =
+            !terminalProblem &&
+                followup.canSend &&
+                (action?.state == ActionState.SUCCEEDED || action?.state == ActionState.CANCELLED)
+
+    override fun toString() = "BrowserActionEntry"
+}
+
+/** One workspace owner serializes commands for each request and only retains volatile edits. */
+class BrowserUserActionModel(
+    private val service: BrowserUserActionService,
+    private val continuation: ConversationActionContinuation,
+    private val onAccepted: (String) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+    scope: CoroutineScope,
+) {
+    private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
+    private val jobs = ConversationCardTracker<BrowserUserActionRequest>(scope)
+    private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
+    private var retired = false
+
+    fun onChatChanges(changes: ChatChanges) {
+        if (retired || (!changes.resync && changes.browserUserActionThreads.isEmpty())) return
+        for (request in jobs.visibleKeys) {
+            if (changes.resync || request.threadId in changes.browserUserActionThreads) {
+                refresh(request)
+            }
+        }
+    }
+
+    fun currentEntry(request: BrowserUserActionRequest): BrowserActionEntry? =
+        reconcile(rawEntry(entries.value, request))
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(request: BrowserUserActionRequest): Flow<BrowserActionEntry?> {
+        val base = entries.map { rawEntry(it, request) }.distinctUntilChanged()
+        val observedEventId =
+            base
+                .map { entry -> entry?.takeUnless { it.terminalProblem }?.followupEventId }
+                .distinctUntilChanged()
+        return observedEventId
+            .flatMapLatest { eventId ->
+                val receipts = eventId?.let { continuation.observeRecorded(request.threadId, it) }
+                if (receipts != null) {
+                    combine(base, receipts) { entry, recorded ->
+                        if (
+                            entry != null &&
+                                !entry.terminalProblem &&
+                                entry.followupEventId == eventId
+                        ) {
+                            reconcile(entry, recorded)
+                        } else {
+                            reconcile(entry)
+                        }
+                    }
+                } else {
+                    base.map(::reconcile)
+                }
+            }
+            .distinctUntilChanged()
+    }
+
+    private fun rawEntry(
+        current: Map<String, BrowserActionEntry>,
+        request: BrowserUserActionRequest,
+    ): BrowserActionEntry? =
+        current[request.token]?.let {
+            if (it.request == request) it
+            else BrowserActionEntry(request, problem = BrowserActionProblem.Unavailable)
+        }
+
+    private fun reconcile(entry: BrowserActionEntry?): BrowserActionEntry? {
+        if (entry == null || entry.terminalProblem) return entry
+        val eventId = entry.followupEventId ?: return entry
+        return reconcile(entry, continuation.recorded(entry.request.threadId, eventId))
+    }
+
+    private fun reconcile(
+        entry: BrowserActionEntry,
+        recorded: FollowupDelivery?,
+    ): BrowserActionEntry {
+        val next = entry.followup.reconcile(recorded)
+        if (next == entry.followup) return entry
+        return entry.copy(
+            followup = next,
+            problem = entry.problem?.takeUnless { it == BrowserActionProblem.ReadFailed },
+        )
+    }
+
+    fun activate(request: BrowserUserActionRequest) {
+        if (jobs.activate(request)) refresh(request)
+    }
+
+    fun deactivate(request: BrowserUserActionRequest) {
+        if (!jobs.deactivate(request)) return
+        if (current(request)?.operation == BrowserActionOperation.Reading) {
+            jobs.cancel(request)
+            update(request) { it.copy(operation = null) }
+        }
+        prune(request)
+    }
+
+    fun check(request: BrowserUserActionRequest) {
+        refresh(request)
+    }
+
+    fun open(request: BrowserUserActionRequest): Boolean {
+        if (current(request)?.canStart != true) return false
+        update(request) { it.copy(editor = BrowserActionEditor(), problem = null) }
+        preflight(request)
+        return true
+    }
+
+    fun dismiss(request: BrowserUserActionRequest): Boolean {
+        val operation = current(request)?.operation
+        if (
+            operation == BrowserActionOperation.Uploading ||
+                operation == BrowserActionOperation.Applying
+        ) {
+            return false
+        }
+        closeEditor(request)
+        return true
+    }
+
+    fun closeEditor(request: BrowserUserActionRequest) {
+        returnedFiles.remove(request.token)
+        val cancelled = cancelEditorJob(request)
+        update(request) {
+            it.copy(editor = null, operation = if (cancelled) null else it.operation)
+        }
+        prune(request)
+        if (cancelled) drainInvalidation(request)
+    }
+
+    fun preflight(request: BrowserUserActionRequest) {
+        if (current(request)?.editor == null) return
+        run(request, BrowserActionOperation.Preflight) {
+            updateEditor(request) { it.copy(problem = null, invalidFields = emptySet()) }
+            try {
+                val checked = service.preflight(request)
+                currentCoroutineContext().ensureActive()
+                if (checked.state == ActionState.PENDING) {
+                    update(request) { it.copy(action = checked, problem = null) }
+                    updateEditor(request) { editor ->
+                        val previousForm = editor.form?.withTextEdits(editor.textInputs)
+                        val nextForm = previousForm?.reconcile(checked) ?: BrowserInputForm(checked)
+                        val fieldsChanged = previousForm?.action?.fields != nextForm.action.fields
+                        editor.copy(
+                            form = nextForm,
+                            textInputs =
+                                nextForm.reconcileTextEditors(previousForm, editor.textInputs),
+                            invalidFields = emptySet(),
+                            validationAttempt = if (fieldsChanged) 0 else editor.validationAttempt,
+                        )
+                    }
+                } else {
+                    publishAction(request, checked)
+                }
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                if (surfaceAccessFailure(request, error)) return@run
+                updateEditor(request) { it.copy(problem = BrowserEditorProblem.CheckFailed) }
+                if (error is ApiFailure.Http && error.status == 409) jobs.requestPending(request)
+            } catch (_: BrowserActionMismatch) {
+                currentCoroutineContext().ensureActive()
+                unavailable(request)
+            }
+        }
+    }
+
+    fun edit(request: BrowserUserActionRequest, key: String, value: BrowserFieldEdit) {
+        val entry = current(request) ?: return
+        val editor = entry.editor ?: return
+        val form = editor.form ?: return
+        if (entry.operation != null && entry.operation != BrowserActionOperation.Reading) return
+        if (form.action.fields.none { it.key == key }) return
+        if (value is BrowserFieldEdit.Text) editor.textInputs[key]?.sync(value.value)
+        updateEditor(request) {
+            val currentForm = it.form ?: return@updateEditor it
+            it.copy(
+                form = currentForm.copy(edits = currentForm.edits + (key to value)),
+                problem =
+                    it.problem.takeUnless { problem -> problem == BrowserEditorProblem.FileFailed },
+            )
+        }
+    }
+
+    fun pickerUnavailable(request: BrowserUserActionRequest) {
+        updateEditor(request) { it.copy(problem = BrowserEditorProblem.FileFailed) }
+    }
+
+    fun pickFiles(request: BrowserUserActionRequest, key: String, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val entry = current(request) ?: return
+        val field =
+            entry.editor?.form?.action?.fields?.singleOrNull {
+                it.key == key && it.fieldKind == BrowserUserActionFieldKind.FILE
+            } ?: return
+        if (entry.operation == BrowserActionOperation.Reading) {
+            // The system picker can return just after the foreground read starts.
+            returnedFiles[request.token] = key to uris
+            return
+        }
+        run(request, BrowserActionOperation.PickingFiles) {
+            try {
+                val files = service.inspectFiles(uris, field.control.multiple == true)
+                currentCoroutineContext().ensureActive()
+                updateEditor(request) { editor ->
+                    editor.copy(
+                        form =
+                            editor.form?.let {
+                                it.copy(
+                                    edits =
+                                        it.edits +
+                                            (key to
+                                                BrowserFieldEdit.File(
+                                                    BrowserUserActionFileOperation.REPLACE,
+                                                    files,
+                                                )),
+                                )
+                            },
+                        problem =
+                            editor.problem.takeUnless { it == BrowserEditorProblem.FileFailed },
+                    )
+                }
+            } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
+                pickerUnavailable(request)
+            }
+        }
+    }
+
+    fun submit(request: BrowserUserActionRequest) {
+        val entry = current(request) ?: return
+        val editor = entry.editor ?: return
+        val form = editor.form ?: return
+        if (
+            !entry.pending ||
+                entry.operation != null ||
+                entry.terminalProblem ||
+                editor.problem == BrowserEditorProblem.InvalidValue ||
+                editor.problem == BrowserEditorProblem.CheckFailed
+        ) {
+            return
+        }
+        val effectiveForm = form.withTextEdits(editor.textInputs)
+        val submission = effectiveForm.submission()
+        if (submission.invalid.isNotEmpty()) {
+            updateEditor(request) {
+                it.copy(
+                    form = effectiveForm,
+                    invalidFields = submission.invalid,
+                    validationAttempt = it.validationAttempt + 1,
+                )
+            }
+            return
+        }
+        if (effectiveForm != form || editor.invalidFields.isNotEmpty()) {
+            updateEditor(request) { it.copy(form = effectiveForm, invalidFields = emptySet()) }
+        }
+        val replacement =
+            effectiveForm.edits.entries.singleOrNull {
+                val edit = it.value as? BrowserFieldEdit.File
+                edit?.operation == BrowserUserActionFileOperation.REPLACE
+            }
+        val phase =
+            if (replacement == null) BrowserActionOperation.Applying
+            else BrowserActionOperation.Uploading
+        run(request, phase) {
+            update(request) { it.copy(problem = null, editor = it.editor?.copy(problem = null)) }
+            if (replacement != null) {
+                val selection = replacement.value as BrowserFieldEdit.File
+                try {
+                    service.uploadFiles(request, replacement.key, selection.files)
+                } catch (error: ApiFailure) {
+                    if (!surfaceAccessFailure(request, error)) {
+                        pickerUnavailable(request)
+                        if (error is ApiFailure.Http && error.status == 409) {
+                            jobs.requestPending(request)
+                        }
+                    }
+                    return@run
+                } catch (_: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    pickerUnavailable(request)
+                    return@run
+                }
+            }
+            write(request, BrowserActionWrite.Apply) { service.apply(request, submission.body) }
+        }
+    }
+
+    fun cancel(request: BrowserUserActionRequest) {
+        if (current(request)?.canStart != true) return
+        run(request, BrowserActionOperation.Cancelling) {
+            write(request, BrowserActionWrite.Cancel) { service.cancel(request) }
+        }
+    }
+
+    fun continueRequest(request: BrowserUserActionRequest) {
+        val entry = currentEntry(request) ?: return
+        val action = entry.action ?: return
+        if (!entry.canContinue) return
+        run(request, BrowserActionOperation.FollowingUp) { deliver(request, action) }
+    }
+
+    private fun current(request: BrowserUserActionRequest): BrowserActionEntry? =
+        entries.value[request.token]?.takeIf { it.request == request }
+
+    private fun update(
+        request: BrowserUserActionRequest,
+        change: (BrowserActionEntry) -> BrowserActionEntry,
+    ) {
+        var previousEditor: BrowserActionEditor? = null
+        var nextEditor: BrowserActionEditor? = null
+        entries.update { current ->
+            val previous =
+                current[request.token]?.takeIf { it.request == request }
+                    ?: run {
+                        previousEditor = null
+                        nextEditor = null
+                        return@update current
+                    }
+            val next = change(previous)
+            previousEditor = previous.editor
+            nextEditor = next.editor
+            if (next == previous) current else current + (request.token to next)
+        }
+        clearDroppedTextInputs(previousEditor, nextEditor)
+    }
+
+    private fun clearDroppedTextInputs(
+        previous: BrowserActionEditor?,
+        next: BrowserActionEditor?,
+    ) {
+        if (previous == null || previous === next) return
+        val retained = next?.textInputs?.values?.toSet().orEmpty()
+        for (editor in previous.textInputs.values) {
+            if (editor !in retained) editor.clear()
+        }
+    }
+
+    private fun updateEditor(
+        request: BrowserUserActionRequest,
+        change: (BrowserActionEditor) -> BrowserActionEditor,
+    ) = update(request) { entry -> entry.copy(editor = entry.editor?.let(change)) }
+
+    private fun BrowserActionEntry.inUse() =
+        jobs.isVisible(request) || jobs.hasJob(request) || editor != null
+
+    private fun prune(request: BrowserUserActionRequest) {
+        val entry = current(request) ?: return
+        if (entry.inUse()) return
+        val evicted =
+            jobs.keyToEvict(request, retain = entry.action != null || entry.terminalProblem)
+                ?: return
+        entries.update { it - evicted.token }
+    }
+
+    private fun cancelEditorJob(request: BrowserUserActionRequest): Boolean {
+        val operation = current(request)?.operation
+        if (
+            operation != BrowserActionOperation.Preflight &&
+                operation != BrowserActionOperation.PickingFiles
+        ) {
+            return false
+        }
+        jobs.cancel(request, clearPending = false)
+        return true
+    }
+
+    private fun drainInvalidation(request: BrowserUserActionRequest) {
+        if (jobs.takePending(request) && request in jobs.visibleKeys) refresh(request)
+    }
+
+    private fun run(
+        request: BrowserUserActionRequest,
+        operation: BrowserActionOperation,
+        action: suspend CoroutineScope.() -> Unit,
+    ) {
+        if (retired || current(request) == null) return
+        jobs.launchExclusive(
+            key = request,
+            onStarted = { update(request) { it.copy(operation = operation) } },
+            onFinally = {
+                if (!retired) {
+                    update(request) { it.copy(operation = null) }
+                    returnedFiles.remove(request.token)?.let { (key, uris) ->
+                        pickFiles(request, key, uris)
+                    }
+                    prune(request)
+                    drainInvalidation(request)
+                }
+            },
+            work = action,
+        )
+    }
+
+    private fun refresh(request: BrowserUserActionRequest) {
+        if (retired || request !in jobs.visibleKeys) return
+        val current = entries.value[request.token]
+        if (current?.request != request) {
+            if (current != null) {
+                // A cached prompt must not pin the token once the last presentation closes.
+                if (current.inUse() || current.followup != FollowupState.Idle) return
+                jobs.clearPending(current.request)
+                jobs.keyToEvict(current.request, retain = false)
+            }
+            entries.update { it + (request.token to BrowserActionEntry(request)) }
+        } else if (reconcile(current)?.isSettled == true) {
+            return
+        }
+        if (jobs.hasJob(request)) {
+            jobs.requestPending(request)
+            return
+        }
+        run(request, BrowserActionOperation.Reading) {
+            update(request) {
+                if (it.problem == BrowserActionProblem.ReadFailed) it.copy(problem = null) else it
+            }
+            try {
+                val action =
+                    readWithBoundedRetry({ request in jobs.visibleKeys }) { service.read(request) }
+                currentCoroutineContext().ensureActive()
+                publishAction(request, action)
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                if (
+                    !surfaceAccessFailure(request, error) &&
+                        currentEntry(request)?.isSettled != true
+                ) {
+                    update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
+                }
+            } catch (_: BrowserActionMismatch) {
+                currentCoroutineContext().ensureActive()
+                unavailable(request)
+            }
+        }
+    }
+
+    private fun publishAction(request: BrowserUserActionRequest, action: BrowserUserAction) {
+        val callback = action.callback()
+        val recorded =
+            callback?.let { continuation.recorded(request.threadId, it.clientEventId) }
+                ?: if (callback != null && action.callbackDelivered == true) FollowupDelivery.Sent
+                else null
+        update(request) {
+            it.copy(
+                action = action,
+                problem = null,
+                editor = it.editor.takeIf { action.state == ActionState.PENDING },
+                followup =
+                    if (callback == null) FollowupState.Idle else it.followup.reconcile(recorded),
+            )
+        }
+    }
+
+    private suspend fun write(
+        request: BrowserUserActionRequest,
+        kind: BrowserActionWrite,
+        send: suspend () -> BrowserUserAction,
+    ) {
+        update(request) {
+            it.copy(
+                problem = null,
+                operation =
+                    if (kind == BrowserActionWrite.Apply) BrowserActionOperation.Applying
+                    else BrowserActionOperation.Cancelling,
+            )
+        }
+        val action =
+            try {
+                send()
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                if (
+                    kind == BrowserActionWrite.Apply &&
+                        error is ApiFailure.Http &&
+                        error.status == 409 &&
+                        error.code == "BROWSER_USER_ACTION_INVALID_VALUE"
+                ) {
+                    update(request) {
+                        it.copy(
+                            editor = it.editor?.copy(problem = BrowserEditorProblem.InvalidValue),
+                        )
+                    }
+                    return
+                }
+                if (surfaceAccessFailure(request, error)) {
+                    if (current(request)?.terminalProblem != true) {
+                        update(request) {
+                            it.copy(editor = null, problem = BrowserActionProblem.WriteFailed)
+                        }
+                    }
+                    return
+                }
+                val conflict = error is ApiFailure.Http && error.status == 409
+                update(request) {
+                    it.copy(
+                        editor =
+                            if (kind == BrowserActionWrite.Apply && !conflict) it.editor else null,
+                        problem = BrowserActionProblem.WriteFailed,
+                    )
+                }
+                if (conflict) jobs.requestPending(request)
+                return
+            } catch (_: BrowserActionMismatch) {
+                unavailable(request)
+                return
+            }
+        update(request) { it.copy(editor = null) }
+        publishAction(request, action)
+        if (action.state == kind.settled) deliver(request, action)
+    }
+
+    private suspend fun deliver(request: BrowserUserActionRequest, action: BrowserUserAction) {
+        val callback = action.callback() ?: return
+        val current = current(request) ?: return
+        if (!current.followup.canSend) return
+        update(request) {
+            it.copy(
+                operation = BrowserActionOperation.FollowingUp,
+                problem = null,
+                followup = FollowupState.Sending,
+            )
+        }
+        try {
+            val delivery =
+                continuation.send(
+                    threadId = request.threadId,
+                    actionId = callback.clientEventId,
+                    prompt =
+                        if (action.state == ActionState.SUCCEEDED) request.callbackPrompt
+                        else "The user cancelled the browser input request.",
+                    sortEventId = callback.sortEventId,
+                )
+            currentCoroutineContext().ensureActive()
+            val settled = delivery.toFollowupState()
+            update(request) { it.copy(followup = settled) }
+            if (settled == FollowupState.Sent) onAccepted(request.threadId)
+        } catch (error: ApiFailure) {
+            currentCoroutineContext().ensureActive()
+            val settled =
+                continuation.recorded(request.threadId, callback.clientEventId)?.toFollowupState()
+                    ?: FollowupState.Failed
+            update(request) { it.copy(followup = settled) }
+            if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+        }
+    }
+
+    private fun surfaceAccessFailure(
+        request: BrowserUserActionRequest,
+        error: ApiFailure,
+    ): Boolean {
+        if (error.isWorkspaceSessionFailure()) {
+            onSessionFailure(error)
+            return true
+        }
+        if (error !is ApiFailure.Http) return false
+        return when {
+            error.status == 410 -> {
+                update(request) {
+                    it.copy(
+                        editor = null,
+                        followup = FollowupState.Idle,
+                        problem = BrowserActionProblem.Expired,
+                    )
+                }
+                true
+            }
+            error.status == 403 ||
+                error.status == 404 ||
+                error.code == "BROWSER_USER_ACTION_UNAVAILABLE" -> {
+                unavailable(request)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun unavailable(request: BrowserUserActionRequest) {
+        update(request) {
+            BrowserActionEntry(
+                request,
+                operation = it.operation,
+                problem = BrowserActionProblem.Unavailable,
+            )
+        }
+    }
+
+    fun clear() {
+        retired = true
+        jobs.clear()
+        val previous = entries.getAndUpdate { emptyMap() }
+        previous.values.forEach { it.editor?.clearTextInputs() }
+        returnedFiles.clear()
+    }
+}

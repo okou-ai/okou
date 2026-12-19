@@ -459,16 +459,16 @@ class ConversationUrlScannerTest {
         val reset = "/subscriptions/$accountId/reset?idempotencyKey=$requestId"
 
         assertEquals(
-            ConversationActionBlock.WorkspaceAction(
+            ConversationActionBlock.BrowserAuthorization(
                 authorization,
-                ConversationWorkspaceRequest.Browser(token, threadId, null),
+                BrowserAuthorizationTarget(token, threadId, null),
             ),
             classifyConversationActionUrl(authorization, context),
         )
         assertEquals(
-            ConversationActionBlock.WorkspaceAction(
+            ConversationActionBlock.BrowserAuthorization(
                 callback,
-                ConversationWorkspaceRequest.Browser(token, threadId, "Check A + B"),
+                BrowserAuthorizationTarget(token, threadId, "Check A + B"),
             ),
             classifyConversationActionUrl(callback, context),
         )

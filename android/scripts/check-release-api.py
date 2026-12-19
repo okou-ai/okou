@@ -15,6 +15,7 @@ import sys
 SERVICES = (
     "ai.okou.android.api.generated.CanonicalApi",
     "ai.okou.android.api.generated.artifacts.ArtifactsApi",
+    "ai.okou.android.api.generated.browser.BrowserApi",
     "ai.okou.android.api.generated.connectors.ConnectorsApi",
     "ai.okou.android.api.generated.mail.MailApi",
     "ai.okou.android.api.generated.push.PushApi",

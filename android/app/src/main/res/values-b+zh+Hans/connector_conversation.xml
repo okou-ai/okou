@@ -10,7 +10,6 @@
     <string name="chat_connector_apply_failed">无法保存此请求。</string>
     <string name="chat_connector_saved">请求已保存</string>
     <string name="chat_connector_saving">正在保存请求…</string>
-    <string name="chat_connector_followup_failed">无法发送后续消息。</string>
     <string name="chat_connector_already_allowed">已允许</string>
     <string name="chat_connector_already_denied">已拒绝</string>
     <string name="chat_connector_grant_expires">访问权限于 %1$s 到期</string>

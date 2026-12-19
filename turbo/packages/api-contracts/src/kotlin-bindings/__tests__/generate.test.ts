@@ -9,6 +9,7 @@ import {
 } from "zod";
 import {
   generatedKotlinArtifactsRelativeDirectory,
+  generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinMailRelativeDirectory,
@@ -268,6 +269,12 @@ describe("selected Kotlin wire generation", () => {
     const artifactsModels = files.get(
       `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsModels.kt`,
     )!;
+    const browserApi = files.get(
+      `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,
+    )!;
+    const browserModels = files.get(
+      `${generatedKotlinBrowserRelativeDirectory}/BrowserModels.kt`,
+    )!;
     const connectorsApi = files.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
     )!;
@@ -346,6 +353,47 @@ describe("selected Kotlin wire generation", () => {
     expect(artifactsModels).toContain("sealed interface ArtifactDownload");
     expect(artifactsModels).toContain("data class ArtifactCatalog(");
     expect(artifactsModels).not.toContain("data object CanonicalTrue");
+
+    expect(browserApi).toContain(
+      "package ai.okou.android.api.generated.browser",
+    );
+    expect(browserApi).toContain("interface BrowserApi {");
+    expect(browserApi).toContain(
+      '@GET("/api/browser/user-actions/{requestToken}")',
+    );
+    expect(browserApi).toContain(
+      '@POST("/api/browser/user-actions/{requestToken}/preflight")',
+    );
+    expect(browserApi).toContain(
+      '@POST("/api/browser/user-actions/{requestToken}/files/prepare")',
+    );
+    expect(browserApi).toContain(
+      '@POST("/api/browser/user-actions/{requestToken}/apply")',
+    );
+    expect(browserApi).toContain(
+      '@POST("/api/browser/user-actions/{requestToken}/cancel")',
+    );
+    expect(browserApi).toContain(
+      '@GET("/api/chat-threads/{threadId}/browser")',
+    );
+    expect(browserApi).toContain(
+      '@GET("/api/browser/authorization-requests/{requestToken}")',
+    );
+    expect(browserApi).toContain(
+      '@POST("/api/browser/authorization-requests/{requestToken}/apply")',
+    );
+    expect(browserModels).toContain(
+      "package ai.okou.android.api.generated.browser",
+    );
+    expect(browserModels).toContain("data class BrowserUserActionResponse(");
+    expect(browserModels).toContain(
+      "data class BrowserUserActionApplyRequest(",
+    );
+    expect(browserModels).toContain("data class BrowserSessionResponse(");
+    expect(browserModels).toContain("data class BrowserSessionQuery(");
+    expect(browserModels).toContain("data class BrowserAuthorizationRequest(");
+    expect(browserModels).toContain("data class BrowserAuthorizationResult(");
+    expect(browserModels).not.toContain("data object CanonicalTrue");
 
     expect(connectorsApi).toContain(
       "package ai.okou.android.api.generated.connectors",
@@ -539,6 +587,8 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
     expect(coreApi).not.toContain("/api/artifact-references");
     expect(coreApi).not.toContain("/api/host/sites");
+    expect(coreApi).not.toContain("/api/browser/");
+    expect(coreApi).not.toContain("/api/chat-threads/{threadId}/browser");
     expect(coreApi).not.toContain("/api/connector-catalog");
     expect(coreApi).not.toContain("/api/connector-accounts");
     expect(coreApi).not.toContain("/api/connector-account-access");
@@ -561,6 +611,11 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data object CanonicalTrue");
     expect(coreModels).not.toContain("data class ArtifactCatalog(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");
+    expect(coreModels).not.toContain("data class BrowserUserActionResponse(");
+    expect(coreModels).not.toContain("data class BrowserSessionResponse(");
+    expect(coreModels).not.toContain("data class BrowserAuthorizationRequest(");
+    expect(coreModels).not.toContain("data class BrowserAuthorizationResult(");
+    expect(coreModels).not.toContain("data class BrowserSessionQuery(");
     expect(coreModels).not.toContain("data class ConnectorDiscovery(");
     expect(coreModels).not.toContain(
       "sealed interface CustomConnectorOauthStart",

@@ -71,4 +71,5 @@
     <string name="okou_action_edit">Editar</string>
     <string name="okou_label_password">Senha</string>
     <string name="okou_action_open">Abrir</string>
+    <string name="chat_connector_followup_failed">Não foi possível enviar a mensagem de acompanhamento.</string>
 </resources>

@@ -8,6 +8,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ConnectorAuthorizationCardStore
 import ai.okou.android.chat.ConnectorCardPhase
 import ai.okou.android.chat.browserSessionWire
+import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.share.IncomingShare
@@ -140,7 +141,7 @@ internal class ConversationCardStartupRootTest {
                     hasAnyAncestor(hasTestTag("browser-session-card")),
                 useUnmergedTree = true,
             )
-        val browserFailure = app.getString(R.string.conversation_browser_session_read_failed)
+        val browserFailure = app.getString(BrowserR.string.conversation_browser_session_read_failed)
         compose.waitUntilExactlyOneExists(waiting, 5_000)
         compose.onNode(waiting).assertExists()
         compose.onNodeWithTag("browser-session-skeleton", useUnmergedTree = true).assertExists()

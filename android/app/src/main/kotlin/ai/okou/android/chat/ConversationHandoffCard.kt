@@ -5,7 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -13,8 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-internal val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
@@ -64,7 +61,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 ActionStatusNote(R.string.handoff_wallet_check_failed)
             settledFollowup != null -> followupStatusCopy(settledFollowup)
             showFollowupFailed ->
-                ActionStatusNote(R.string.chat_connector_followup_failed, error = true)
+                ActionStatusNote(UiR.string.chat_connector_followup_failed, error = true)
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 ActionStatusNote(R.string.handoff_wallet_spend_pending)
             status == HandoffStatus.Pending ->

@@ -164,6 +164,7 @@ export type KotlinApiDomain =
   | "common"
   | "core"
   | "artifacts"
+  | "browser"
   | "connectors"
   | "mail"
   | "push"
@@ -457,29 +458,34 @@ const connectorBindings = [
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
+    domain: "browser",
     name: "browserUserAction",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.get,
   },
   {
+    domain: "browser",
     name: "preflightBrowserUserAction",
     request: "BrowserUserActionEmptyRequest",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.preflight,
   },
   {
+    domain: "browser",
     name: "prepareBrowserUserActionFileUpload",
     request: "BrowserUserActionFileUploadPrepareRequest",
     response: "BrowserUserActionFileUploadPrepareResponse",
     route: browserUserActionsContract.prepareFileUpload,
   },
   {
+    domain: "browser",
     name: "applyBrowserUserAction",
     request: "BrowserUserActionApplyRequest",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.apply,
   },
   {
+    domain: "browser",
     name: "cancelBrowserUserAction",
     request: "BrowserUserActionEmptyRequest",
     response: "BrowserUserActionResponse",
@@ -563,16 +569,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: mailContract.getAttachment,
   },
   {
+    domain: "browser",
     name: "browserSession",
     response: "BrowserSessionResponse",
     route: browserContract.get,
   },
   {
+    domain: "browser",
     name: "browserAuthorizationRequest",
     response: "BrowserAuthorizationRequest",
     route: browserAuthorizationRequestsContract.get,
   },
   {
+    domain: "browser",
     name: "applyBrowserAuthorizationRequest",
     request: "ApplyBrowserAuthorizationRequest",
     response: "BrowserAuthorizationResult",
@@ -1655,26 +1664,31 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...customConnectorTypeBindings,
   {
+    domain: "browser",
     name: "BrowserUserActionResponse",
     schema: browserUserActionsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionEmptyRequest",
     schema: browserUserActionsContract.preflight.body,
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionFileUploadPrepareRequest",
     schema: browserUserActionsContract.prepareFileUpload.body,
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionFileUploadPrepareResponse",
     schema: browserUserActionsContract.prepareFileUpload.responses[200],
     direction: "output",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionApplyRequest",
     schema: browserUserActionsContract.apply.body,
     direction: "input",
@@ -1735,6 +1749,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserSessionResponse",
     schema: browserContract.get.responses[200],
     readSchema: browserContract.get.responses[200]
@@ -1838,16 +1853,19 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "browser",
     name: "BrowserAuthorizationRequest",
     schema: browserAuthorizationRequestsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "browser",
     name: "ApplyBrowserAuthorizationRequest",
     schema: browserAuthorizationRequestsContract.apply.body,
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserAuthorizationResult",
     schema: browserAuthorizationRequestsContract.apply.responses[200],
     direction: "output",

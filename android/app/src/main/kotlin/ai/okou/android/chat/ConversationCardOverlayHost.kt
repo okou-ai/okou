@@ -169,6 +169,39 @@ internal fun RemoteDeviceConversationCard(
 }
 
 @Composable
+internal fun BrowserUserActionConversationCard(
+    request: BrowserUserActionRequest,
+    modifier: Modifier = Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.browserUserActions
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val entry = model.activeEntry(request)
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            request,
+            busy = entry?.operation != null || entry?.editor != null,
+            enabled =
+                entry != null &&
+                    !entry.terminalProblem &&
+                    entry.editor == null &&
+                    (entry.showsCheck || entry.canStart || entry.canContinue),
+        )
+    BrowserUserActionCard(
+        request = request,
+        entry = entry,
+        model = model,
+        modifier = modifier,
+        openFocusRequester = focus.requester,
+        onOpen = { focus.open(Browser(request)) },
+    )
+}
+
+@Composable
 private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
     val model = checkNotNull(cards.codexResets)
     val entry = model.activeEntry(target.request)

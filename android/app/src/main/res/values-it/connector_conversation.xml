@@ -10,7 +10,6 @@
     <string name="chat_connector_apply_failed">Impossibile salvare la richiesta.</string>
     <string name="chat_connector_saved">Richiesta salvata</string>
     <string name="chat_connector_saving">Salvataggio della richiesta…</string>
-    <string name="chat_connector_followup_failed">Impossibile inviare il messaggio di seguito.</string>
     <string name="chat_connector_already_allowed">Già consentito</string>
     <string name="chat_connector_already_denied">Già negato</string>
     <string name="chat_connector_grant_expires">L’accesso scade il %1$s</string>

@@ -239,7 +239,7 @@ private val bankingFormStatusLabels =
     listOf(
         R.string.banking_connecting,
         R.string.banking_revoking,
-        R.string.chat_connector_followup_failed,
+        UiR.string.chat_connector_followup_failed,
         R.string.banking_write_failed,
         R.string.banking_connect_start_failed,
         R.string.banking_revoke_failed,

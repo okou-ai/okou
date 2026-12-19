@@ -227,6 +227,7 @@ jobs:
           python3 android/scripts/check-jvm-test-counts.py
           android/core/api/build/test-results/test
           android/core/api-artifacts/build/test-results/test
+          android/core/api-browser/build/test-results/test
           android/core/api-common/build/test-results/test
           android/core/api-connectors/build/test-results/test
           android/core/api-mail/build/test-results/test
@@ -242,6 +243,7 @@ jobs:
           android/core/realtime/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/artifacts/build/test-results/testDebugUnitTest
+          android/feature/browser/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/mail/build/test-results/testDebugUnitTest
           android/feature/remote-devices/build/test-results/testDebugUnitTest
