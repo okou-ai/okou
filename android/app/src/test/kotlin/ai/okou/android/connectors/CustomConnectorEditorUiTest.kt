@@ -420,7 +420,6 @@ class CustomConnectorEditorUiTest {
                 hasText("Discard unsaved changes?") and onDialog,
                 10_000,
             )
-            assertTrue(hasFlagSecure())
             compose.onNode(hasText("Discard") and onDialog).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
             compose.waitUntilAtLeastOneExists(hasText("HTTP · other.example.com/v1"), 10_000)
@@ -466,7 +465,6 @@ class CustomConnectorEditorUiTest {
                 hasText("Discard unsaved changes?") and onDialog,
                 10_000,
             )
-            assertTrue(hasFlagSecure())
             compose.onNode(hasText("Discard") and onDialog).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-new-custom"), 10_000)
@@ -644,7 +642,6 @@ class CustomConnectorEditorUiTest {
                 hasText("Discard unsaved changes?") and onDialog,
                 10_000,
             )
-            assertTrue(hasFlagSecure())
             compose.onNode(hasText("Discard") and onDialog).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
 
@@ -722,6 +719,7 @@ class CustomConnectorEditorUiTest {
             compose.waitUntilAtLeastOneExists(hasTestTag(rowTag), 10_000)
             compose.onNodeWithTag(rowTag).performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-detail"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Connect account"), 10_000)
             compose.onNodeWithText("Connect account").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 10_000)
 

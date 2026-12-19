@@ -268,7 +268,12 @@ fun CustomConnectorAuthorizationSheet(
         actionStatusHeight = okouFormFooterAllowance(),
         actions = {
             OkouFormFooter(
-                statusLabels = customConnectorAuthorizationStatusLabels,
+                statusLabels =
+                    if (connector.authMode == CustomConnectorAuthMode.Automatic) {
+                        customConnectorAutomaticAuthorizationStatusLabels
+                    } else {
+                        customConnectorAuthorizationStatusLabels
+                    },
                 modifier = Modifier.testTag("connector-authorization-actions"),
                 status = {
                     if (idle) {
@@ -493,3 +498,19 @@ private val customConnectorAuthorizationStatusLabels =
             ConnectorProblem.VerificationNetwork,
         )
         .map(::connectorActionProblemMessage)
+
+private val customConnectorAutomaticAuthorizationStatusLabels =
+    customConnectorAuthorizationStatusLabels +
+        listOf(
+                ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid,
+                ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
+                ConnectorProblem.AutomaticOAuthAuthorizationUnsupported,
+                ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable,
+                ConnectorProblem.AutomaticOAuthClientRegistrationRejected,
+                ConnectorProblem.AutomaticOAuthClientRegistrationInvalid,
+                ConnectorProblem.AutomaticOAuthClientRegistrationConflict,
+                ConnectorProblem.AutomaticOAuthUnsafeUrl,
+                ConnectorProblem.AutomaticOAuthProviderUnavailable,
+                ConnectorProblem.AutomaticOAuthBindingChanged,
+            )
+            .map(::connectorActionProblemMessage)

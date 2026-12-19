@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="connector_title">Connectors</string>
     <string name="connector_discover">Discover</string>
     <string name="connector_connected">Connected</string>
@@ -249,8 +249,8 @@
     <string name="connector_custom_create_failed">Couldn’t create this custom connector. Your draft is kept.</string>
     <string name="connector_custom_edit_forbidden">You don’t have permission to edit this custom connector.</string>
     <string name="connector_custom_field_required">This field is required.</string>
-    <string name="connector_custom_field_too_long">Must be %1$d characters or fewer.</string>
-    <string name="connector_custom_oauth_scopes_too_many">Enter %1$d scopes or fewer.</string>
+    <string name="connector_custom_field_too_long" tools:ignore="PluralsCandidate">Must be %1$d characters or fewer.</string>
+    <string name="connector_custom_oauth_scopes_too_many" tools:ignore="PluralsCandidate">Enter %1$d scopes or fewer.</string>
     <string name="connector_custom_injection_secret_missing">Include {{secret}} in at least one header or query parameter.</string>
     <string name="connector_custom_oauth_secret_reenter_help">Enter the client secret to save these OAuth changes.</string>
     <string name="connector_custom_automatic_oauth_auth_response_invalid">The MCP server returned an unsupported authentication response. Check the server URL or authentication setup.</string>

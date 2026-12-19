@@ -208,9 +208,10 @@ internal fun CustomConnectorEditorScreen(
     }
     val activeKind = session.baseline?.kind ?: session.kind
     val prefixesFocusRequester = remember(session) { FocusRequester() }
-    LaunchedWhenInteractive(editorState.problem, activeKind) {
+    LaunchedWhenInteractive(editorState.problem, activeKind, editable) {
         if (
-            activeKind == CustomConnectorKind.Http &&
+            editable &&
+                activeKind == CustomConnectorKind.Http &&
                 editorState.problem == CustomConnectorSaveProblem.InvalidPrefix
         ) {
             prefixesFocusRequester.requestFocus()
