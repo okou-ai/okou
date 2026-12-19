@@ -110,7 +110,7 @@ internal fun Modifier.actionButtonFocusOutline(
             if (focused.value && keyboardMode) {
                 val width = 2.dp.toPx()
                 val horizontal = 2.dp.toPx()
-                // Material 3 filled buttons center a 40 dp pill inside a 48 dp touch target.
+                // Material 3 filled and outlined buttons center a 40 dp pill inside a 48 dp target.
                 val vertical =
                     if (insetForTouchTarget && size.height <= 48.dp.toPx() + 0.5f) {
                         6.dp.toPx()

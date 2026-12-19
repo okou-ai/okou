@@ -490,7 +490,7 @@ fun OkouActionButton(
             .actionButtonFocusOutline(
                 shape,
                 focusOutlineColor,
-                insetForTouchTarget = treatment == OkouActionTreatment.Primary,
+                insetForTouchTarget = treatment != OkouActionTreatment.Text,
             )
             .then(
                 if (pending)

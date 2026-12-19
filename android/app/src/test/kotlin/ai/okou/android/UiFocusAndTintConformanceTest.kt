@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ProjectListUiState
+import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
 import androidx.compose.foundation.background
@@ -321,6 +322,59 @@ class UiFocusAndTintConformanceTest {
         assertTrue(
             "Disabled ChatRow muted icon should use 38% onSurface opacity",
             hasColorNear(disabledRowPixels, expectedDisabled, xRange = mutedRegion),
+        )
+    }
+
+    @Test
+    fun customConnectorMarkRendersThemeAwareCategoricalMonogramInLightAndDarkModes() {
+        val dark = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(dark = dark.value) {
+                val colors = MaterialTheme.colorScheme
+                Box(Modifier.background(colors.surfaceVariant).padding(8.dp)) {
+                    CustomConnectorMark(
+                        id = "",
+                        displayName = "Alpha",
+                        iconDataUrl = null,
+                        size = 40.dp,
+                    )
+                }
+            }
+        }
+
+        // Empty ID deterministically hashes to categorical bucket 1 (0x811c9dc5 % 12 == 1).
+        val lightContainer = OkouCategoricalPalette.colorForIndex(1, dark = false)
+        val darkContainer = OkouCategoricalPalette.colorForIndex(1, dark = true)
+        val darkSurface = resolvePalette(OkouColorPalette.DEFAULT, dark = true).surface
+
+        val monogram = compose.onNodeWithTag("custom-connector-icon-monogram").assertIsDisplayed()
+        val lightPixels = monogram.captureToImage().toPixelMap()
+        assertTrue(
+            "Light-mode monogram should fill with light categorical swatch",
+            hasColorNear(lightPixels, lightContainer),
+        )
+        assertTrue(
+            "Light-mode monogram glyph should render in white",
+            hasColorNear(lightPixels, Color.White),
+        )
+        assertFalse(
+            "Light-mode monogram should not use dark categorical swatch",
+            hasColorNear(lightPixels, darkContainer),
+        )
+
+        compose.runOnIdle { dark.value = true }
+        val darkPixels = monogram.captureToImage().toPixelMap()
+        assertTrue(
+            "Dark-mode monogram should fill with dark categorical swatch",
+            hasColorNear(darkPixels, darkContainer),
+        )
+        assertTrue(
+            "Dark-mode monogram glyph should render in dark theme surface ink",
+            hasColorNear(darkPixels, darkSurface),
+        )
+        assertFalse(
+            "Dark-mode monogram must not render white ink over bright pastel swatch",
+            hasColorNear(darkPixels, Color.White),
         )
     }
 
