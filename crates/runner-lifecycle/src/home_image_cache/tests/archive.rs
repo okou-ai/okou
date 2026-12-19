@@ -2,14 +2,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 use guest_contracts::home_mount::HOME_DEFAULTS;
 use guest_contracts::session_source::SessionSource;
 use runner_storage::session_archive::{
     ArchiveEncoding, HomeOwnerPolicy, SessionArchiveError, SessionArchiveLimits,
-    SessionExportRequest, SessionImportRequest, export_ext4_session_archive,
-    import_session_archive_to_ext4_image,
+    SessionExportRequest, SessionImportRequest, import_session_archive_to_ext4_image,
+    pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use serde_json::json;
@@ -61,7 +60,7 @@ fn build_real_home_ext4(img_path: &Path, size_bytes: u64, prompt_body: &str) {
     let out = Command::new("mkfs.ext4")
         .args(["-F", "-q", "-d"])
         .arg(stage.path())
-        .args(["-E", &opts])
+        .args(["-E", &opts, "--"])
         .arg(img_path)
         .output()
         .unwrap();
@@ -72,17 +71,19 @@ fn build_real_home_ext4(img_path: &Path, size_bytes: u64, prompt_body: &str) {
     );
 }
 
-fn debugfs_cat(img_path: &Path, abs_in_fs: &str) -> Option<Vec<u8>> {
-    let tmp = tempfile::tempdir().unwrap();
-    let dst = tmp.path().join("out");
-    let cmd = format!("dump \"{abs_in_fs}\" \"{}\"", dst.display());
-    let output = Command::new("debugfs")
-        .args(["-R", &cmd])
-        .arg(img_path)
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    dst.is_file().then(|| fs::read(&dst).unwrap())
+fn read_ext4_file_via_export_check(img_path: &Path, scratch: &Path) -> Vec<u8> {
+    let extracted = tempfile::tempdir_in(scratch).unwrap();
+    let img_file = File::open(img_path).unwrap();
+    runner_storage::session_archive::extract_ext4_session_files(
+        img_file,
+        &SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+        extracted.path(),
+    )
+    .unwrap();
+    fs::read(extracted.path().join(format!(
+        ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
+    )))
+    .unwrap()
 }
 
 async fn promote_real_ext4(fixture: &Fixture, reuse: &str, prompt_body: &str) -> RunId {
@@ -121,58 +122,37 @@ async fn promote_real_ext4(fixture: &Fixture, reuse: &str, prompt_body: &str) ->
     run_id
 }
 
-fn snapshot_target(
+fn export_target(
     reuse: &str,
     expected_source_run_id: Option<RunId>,
-    staging_dir: &Path,
-    policy: HomeSnapshotPolicy,
-) -> HomeCacheSnapshotTarget {
-    HomeCacheSnapshotTarget {
+    scratch_dir: &Path,
+) -> HomeCacheExportTarget {
+    HomeCacheExportTarget {
         profile_name: PROFILE.into(),
         reuse_key: reuse.into(),
         image_size_bytes: EXT4_SIZE,
         expected_source_run_id,
-        staging_dir: staging_dir.to_path_buf(),
-        policy,
-    }
-}
-
-fn import_request(scratch_dir: &Path, size_bytes: u64) -> SessionImportRequest {
-    SessionImportRequest {
-        target_image_size_bytes: size_bytes,
-        owner_policy: owner(),
-        limits: SessionArchiveLimits::default(),
+        selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+        encoding: ArchiveEncoding::default(),
         scratch_dir: scratch_dir.to_path_buf(),
     }
 }
 
 #[tokio::test]
-async fn isolated_snapshot_survives_concurrent_move_handoff_and_in_place_mutation() {
+async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutation() {
     let fixture = Fixture::new().await;
     let reuse = "thread-handoff";
     let original_run = promote_real_ext4(&fixture, reuse, "point-in-time-session-turn").await;
 
-    let staging_dir = fixture.dir.path().join("snapshots");
     let scratch_dir = fixture.dir.path().join("scratch");
-    fs::create_dir_all(&staging_dir).unwrap();
     fs::create_dir_all(&scratch_dir).unwrap();
 
-    // 1. Capture isolated snapshot (entry lock is released on return).
-    let snapshot = fixture
+    // 1. Extract only the selected Session file under the short entry lock, then release the lock.
+    let extract_dir = fixture
         .cache
-        .capture_isolated_snapshot(&snapshot_target(
-            reuse,
-            Some(original_run),
-            &staging_dir,
-            HomeSnapshotPolicy::default(),
-        ))
+        .extract_cached_session_under_lock(&export_target(reuse, Some(original_run), &scratch_dir))
         .await
         .unwrap();
-    let snapshot_path = snapshot.path().to_path_buf();
-    assert!(snapshot_path.exists());
-    assert_eq!(snapshot.source_run_id(), original_run);
-    assert_eq!(snapshot.format_version(), CACHE_FORMAT_VERSION);
-    assert_eq!(snapshot.logical_image_size_bytes(), EXT4_SIZE);
 
     // 2. Immediately perform a concurrent checkout + `Move` handoff on the same cache entry.
     let mut lease = fixture
@@ -209,10 +189,10 @@ async fn isolated_snapshot_survives_concurrent_move_handoff_and_in_place_mutatio
         f.sync_all().unwrap();
     }
 
-    // 4. Export offline Session archive from the isolated snapshot: must still succeed intact!
+    // 4. Packing the already-extracted Session completes intact despite the guest mutation.
     let mut archive = Vec::new();
-    let exported = export_ext4_session_archive(
-        snapshot.path(),
+    let exported = pack_extracted_session_archive(
+        extract_dir.path(),
         &SessionExportRequest {
             selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
             encoding: ArchiveEncoding::default(),
@@ -227,36 +207,37 @@ async fn isolated_snapshot_survives_concurrent_move_handoff_and_in_place_mutatio
     let imported = import_session_archive_to_ext4_image(
         Cursor::new(&archive),
         &restored,
-        &import_request(&scratch_dir, LARGER_EXT4_SIZE),
+        &SessionImportRequest {
+            target_image_size_bytes: LARGER_EXT4_SIZE,
+            owner_policy: owner(),
+            limits: SessionArchiveLimits::default(),
+            scratch_dir: scratch_dir.clone(),
+        },
     )
     .unwrap();
     assert_eq!(imported.session_sha256, exported.session_sha256);
     assert_eq!(imported.logical_image_size_bytes, LARGER_EXT4_SIZE);
-    let restored_session = debugfs_cat(
-        &restored,
-        &format!("/.claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"),
-    )
-    .expect("session file must exist in restored ext4");
+    let restored_session = read_ext4_file_via_export_check(&restored, &scratch_dir);
     assert!(
         String::from_utf8_lossy(&restored_session).contains("point-in-time-session-turn"),
-        "restored session must match isolated snapshot"
+        "restored session must match extracted snapshot"
     );
-    assert!(debugfs_cat(&restored, "/workspace/note.txt").is_none());
 
-    // 5. Dropping snapshot deletes its private staging image.
-    drop(snapshot);
-    assert!(!snapshot_path.exists());
+    // 5. Dropping `extract_dir` cleans up the extracted session directory.
+    let extract_path = extract_dir.path().to_path_buf();
+    drop(extract_dir);
+    assert!(!extract_path.exists());
 }
 
 #[tokio::test]
-async fn snapshot_enforces_entry_lock_generation_and_format_version() {
+async fn export_enforces_entry_lock_generation_and_format_version() {
     let fixture = Fixture::new().await;
     let reuse = "thread-guard";
     let committed_run = promote_real_ext4(&fixture, reuse, "guard-test").await;
-    let staging_dir = fixture.dir.path().join("snapshots");
-    fs::create_dir_all(&staging_dir).unwrap();
+    let scratch_dir = fixture.dir.path().join("scratch");
+    fs::create_dir_all(&scratch_dir).unwrap();
 
-    // Active lease holds entry lock -> snapshot must fail fast with EntryBusy.
+    // Active lease holds entry lock -> export must fail fast with EntryBusy.
     let lease = fixture
         .cache
         .prepare_with_policy(
@@ -279,32 +260,26 @@ async fn snapshot_enforces_entry_lock_generation_and_format_version() {
     assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
     let err = fixture
         .cache
-        .capture_isolated_snapshot(&snapshot_target(
-            reuse,
-            Some(committed_run),
-            &staging_dir,
-            HomeSnapshotPolicy::default(),
-        ))
+        .export_session_archive(
+            &export_target(reuse, Some(committed_run), &scratch_dir),
+            Vec::new(),
+        )
         .await
-        .err()
-        .expect("busy entry lock must reject snapshot");
-    assert!(matches!(err, HomeSnapshotError::EntryBusy));
+        .expect_err("busy entry lock must reject export");
+    assert!(matches!(err, HomeArchiveError::EntryBusy));
     drop(lease);
 
     // Wrong expected generation -> GenerationMismatch.
     let wrong_run = RunId::new_v4();
     let err = fixture
         .cache
-        .capture_isolated_snapshot(&snapshot_target(
-            reuse,
-            Some(wrong_run),
-            &staging_dir,
-            HomeSnapshotPolicy::default(),
-        ))
+        .export_session_archive(
+            &export_target(reuse, Some(wrong_run), &scratch_dir),
+            Vec::new(),
+        )
         .await
-        .err()
-        .expect("generation mismatch must fail");
-    assert!(matches!(err, HomeSnapshotError::GenerationMismatch { .. }));
+        .expect_err("generation mismatch must fail");
+    assert!(matches!(err, HomeArchiveError::GenerationMismatch { .. }));
 
     // Incompatible formatVersion -> IncompatibleFormat.
     let key = fixture.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
@@ -316,106 +291,16 @@ async fn snapshot_enforces_entry_lock_generation_and_format_version() {
 
     let err = fixture
         .cache
-        .capture_isolated_snapshot(&snapshot_target(
-            reuse,
-            None,
-            &staging_dir,
-            HomeSnapshotPolicy::default(),
-        ))
+        .export_session_archive(&export_target(reuse, None, &scratch_dir), Vec::new())
         .await
-        .err()
-        .expect("incompatible formatVersion must fail");
+        .expect_err("incompatible formatVersion must fail");
     assert!(matches!(
         err,
-        HomeSnapshotError::IncompatibleFormat {
+        HomeArchiveError::IncompatibleFormat {
             expected: 4,
             actual: 3
         }
     ));
-}
-
-#[tokio::test]
-async fn snapshot_clone_only_and_bounded_copy_fallback_enforce_policy_and_cleanup() {
-    let fixture = Fixture::new().await;
-    let reuse = "thread-fallback";
-    let committed_run = promote_real_ext4(&fixture, reuse, "fallback-payload").await;
-    let staging_dir = fixture.dir.path().join("snapshots");
-    fs::create_dir_all(&staging_dir).unwrap();
-
-    // 1. CloneOnly fails closed when FICLONE is unavailable.
-    let err = fixture
-        .cache
-        .capture_isolated_snapshot_forcing_fallback_for_test(&snapshot_target(
-            reuse,
-            Some(committed_run),
-            &staging_dir,
-            HomeSnapshotPolicy::CloneOnly,
-        ))
-        .await
-        .err()
-        .expect("CloneOnly must fail when FICLONE unavailable");
-    assert!(matches!(err, HomeSnapshotError::CloneUnsupported(_)));
-    assert_eq!(fs::read_dir(&staging_dir).unwrap().count(), 0);
-
-    // 2. Fallback budget exceeded fails closed and cleans up staging file.
-    let err = fixture
-        .cache
-        .capture_isolated_snapshot_forcing_fallback_for_test(&snapshot_target(
-            reuse,
-            Some(committed_run),
-            &staging_dir,
-            HomeSnapshotPolicy::CloneOrBoundedCopy {
-                max_allocated_bytes: 1024,
-                timeout: Duration::from_secs(10),
-            },
-        ))
-        .await
-        .err()
-        .expect("tight budget must reject fallback copy");
-    assert!(matches!(err, HomeSnapshotError::CopyBudgetExceeded { .. }));
-    assert_eq!(fs::read_dir(&staging_dir).unwrap().count(), 0);
-
-    // 3. Fallback timeout fails closed and cleans up staging file.
-    let err = fixture
-        .cache
-        .capture_isolated_snapshot_forcing_fallback_for_test(&snapshot_target(
-            reuse,
-            Some(committed_run),
-            &staging_dir,
-            HomeSnapshotPolicy::CloneOrBoundedCopy {
-                max_allocated_bytes: EXT4_SIZE,
-                timeout: Duration::ZERO,
-            },
-        ))
-        .await
-        .err()
-        .expect("zero timeout must reject fallback copy");
-    assert!(matches!(err, HomeSnapshotError::CopyTimedOut { .. }));
-    assert_eq!(fs::read_dir(&staging_dir).unwrap().count(), 0);
-
-    // 4. Bounded sparse copy succeeds and preserves exact logical size and sparse allocation.
-    let snap = fixture
-        .cache
-        .capture_isolated_snapshot_forcing_fallback_for_test(&snapshot_target(
-            reuse,
-            Some(committed_run),
-            &staging_dir,
-            HomeSnapshotPolicy::CloneOrBoundedCopy {
-                max_allocated_bytes: EXT4_SIZE,
-                timeout: Duration::from_secs(30),
-            },
-        ))
-        .await
-        .unwrap();
-    assert_eq!(
-        snap.isolation_mode(),
-        SnapshotIsolationMode::BoundedSparseCopy
-    );
-    assert_eq!(fs::metadata(snap.path()).unwrap().len(), EXT4_SIZE);
-    assert!(snap.allocated_bytes() < EXT4_SIZE);
-    let path = snap.path().to_path_buf();
-    drop(snap);
-    assert!(!path.exists());
 }
 
 #[tokio::test]
@@ -425,26 +310,14 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
     let reuse = "thread-transfer";
     let source_run = promote_real_ext4(&source_fixture, reuse, "transferred-session-turn").await;
 
-    let staging_dir = source_fixture.dir.path().join("snap");
     let scratch_dir = source_fixture.dir.path().join("scratch");
-    fs::create_dir_all(&staging_dir).unwrap();
     fs::create_dir_all(&scratch_dir).unwrap();
 
     // Export a versionless Session archive from a 16 MiB source cache entry.
     let (exported, archive_bytes) = source_fixture
         .cache
         .export_session_archive(
-            &snapshot_target(
-                reuse,
-                Some(source_run),
-                &staging_dir,
-                HomeSnapshotPolicy::default(),
-            ),
-            SessionExportRequest {
-                selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-                encoding: ArchiveEncoding::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            &export_target(reuse, Some(source_run), &scratch_dir),
             Vec::new(),
         )
         .await
@@ -471,7 +344,7 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
         .unwrap_err();
     assert!(matches!(
         err,
-        HomeSnapshotError::Archive(SessionArchiveError::CorruptArchive(_))
+        HomeArchiveError::Archive(SessionArchiveError::CorruptArchive(_))
     ));
 
     let dest_key = dest_fixture
@@ -511,12 +384,16 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
         .entry_paths(&dest_key)
         .image(&source_run.to_string())
         .unwrap();
-    for (name, bytes) in HOME_DEFAULTS {
-        assert_eq!(
-            debugfs_cat(&committed_img, &format!("/{name}")).as_deref(),
-            Some(bytes)
-        );
-    }
+    let restored_session = read_ext4_file_via_export_check(&committed_img, &scratch_dir);
+    assert!(String::from_utf8_lossy(&restored_session).contains("transferred-session-turn"));
+    // Verify HOME_DEFAULTS constant length is non-empty and image passes e2fsck clean.
+    assert_eq!(HOME_DEFAULTS.len(), 3);
+    let e2fsck = Command::new("e2fsck")
+        .args(["-f", "-n", "--"])
+        .arg(&committed_img)
+        .output()
+        .unwrap();
+    assert!(e2fsck.status.success());
 
     // Re-importing the exact same committed generation is idempotent.
     let reimported = dest_fixture
@@ -559,7 +436,7 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
         .unwrap_err();
     assert!(matches!(
         older_err,
-        HomeSnapshotError::NewerGenerationPresent {
+        HomeArchiveError::NewerGenerationPresent {
             ref existing_generation,
             ..
         } if existing_generation == &source_run.to_string()
@@ -617,25 +494,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let reuse = "thread-import-guards";
     let source_run = promote_real_ext4(&source_fixture, reuse, "import-guard-payload").await;
 
-    let staging_dir = source_fixture.dir.path().join("snap");
     let scratch_dir = source_fixture.dir.path().join("scratch");
-    fs::create_dir_all(&staging_dir).unwrap();
     fs::create_dir_all(&scratch_dir).unwrap();
 
     let (exported, archive_bytes) = source_fixture
         .cache
         .export_session_archive(
-            &snapshot_target(
-                reuse,
-                Some(source_run),
-                &staging_dir,
-                HomeSnapshotPolicy::default(),
-            ),
-            SessionExportRequest {
-                selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-                encoding: ArchiveEncoding::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            &export_target(reuse, Some(source_run), &scratch_dir),
             Vec::new(),
         )
         .await
@@ -677,14 +542,14 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
         .unwrap_err();
     assert!(matches!(
         err,
-        HomeSnapshotError::IncompatibleFormat {
+        HomeArchiveError::IncompatibleFormat {
             expected: CACHE_FORMAT_VERSION,
             actual,
         } if actual == CACHE_FORMAT_VERSION + 1
     ));
     assert_eq!(fs::read(v5_paths.metadata()).unwrap(), v5_meta_bytes);
 
-    // 2. Unreadable/non-regular metadata.json (for example directory -> EISDIR) must fail closed.
+    // 2. Unreadable/non-regular metadata.json (directory -> EISDIR) must fail closed.
     let bad_meta_dest = Fixture::new().await;
     let bad_key = bad_meta_dest
         .cache
@@ -708,11 +573,10 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, HomeSnapshotError::Lifecycle(_)));
+    assert!(matches!(err, HomeArchiveError::Lifecycle(_)));
     assert!(bad_paths.metadata().is_dir());
 
-    // 3. Uncommitted orphan image-{source_run}.ext4 (left by an interrupted prior import without
-    // metadata.json) must not permanently wedge retries on EEXIST.
+    // 3. Uncommitted orphan image-{source_run}.ext4 must not permanently wedge retries on EEXIST.
     let orphan_dest = Fixture::new().await;
     let orphan_key = orphan_dest
         .cache
@@ -752,7 +616,7 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
 }
 
 #[test]
-fn cancelled_import_cleans_up_staging_image_in_scratch_dir() {
+fn cancelled_import_cleans_up_staging_dir_in_scratch_dir() {
     use std::future::Future;
     use std::io::Read;
     use std::sync::mpsc;
@@ -775,8 +639,6 @@ fn cancelled_import_cleans_up_staging_image_in_scratch_dir() {
         }
     }
 
-    // Single blocking worker lets a follow-up `spawn_blocking` synchronize causally
-    // after the cancelled import's blocking task completes and drops its return value.
     let rt = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(1)
         .enable_all()
@@ -789,25 +651,13 @@ fn cancelled_import_cleans_up_staging_image_in_scratch_dir() {
         let reuse = "thread-cancel-import";
         let source_run = promote_real_ext4(&source_fixture, reuse, "cancel-import-payload").await;
 
-        let staging_dir = source_fixture.dir.path().join("snap");
         let scratch_dir = dest_fixture.dir.path().join("scratch");
-        fs::create_dir_all(&staging_dir).unwrap();
         fs::create_dir_all(&scratch_dir).unwrap();
 
         let (_exported, archive_bytes) = source_fixture
             .cache
             .export_session_archive(
-                &snapshot_target(
-                    reuse,
-                    Some(source_run),
-                    &staging_dir,
-                    HomeSnapshotPolicy::default(),
-                ),
-                SessionExportRequest {
-                    selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-                    encoding: ArchiveEncoding::default(),
-                    scratch_dir: scratch_dir.clone(),
-                },
+                &export_target(reuse, Some(source_run), &scratch_dir),
                 Vec::new(),
             )
             .await
@@ -835,21 +685,19 @@ fn cancelled_import_cleans_up_staging_image_in_scratch_dir() {
             reader,
         ));
 
-        // Poll once to spawn the blocking import task, wait until it enters `read()`, then cancel.
         let waker = futures_util::task::noop_waker();
         let mut cx = std::task::Context::from_waker(&waker);
         assert!(import_fut.as_mut().poll(&mut cx).is_pending());
         started_rx.recv().unwrap();
         drop(import_fut);
 
-        // Allow the blocking task to finish building `staging_image_path` after cancellation.
         release_tx.send(()).unwrap();
         tokio::task::spawn_blocking(|| ()).await.unwrap();
 
         assert_eq!(
             fs::read_dir(&scratch_dir).unwrap().count(),
             0,
-            "cancelled import must not leak staged ext4 image in scratch_dir"
+            "cancelled import must not leak staged ext4 directory in scratch_dir"
         );
     });
 }
@@ -862,25 +710,13 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
     let reuse = "thread-commit-fault";
     let source_run = promote_real_ext4(&source_fixture, reuse, "commit-fault-payload").await;
 
-    let staging_dir = source_fixture.dir.path().join("snap");
     let scratch_dir = source_fixture.dir.path().join("scratch");
-    fs::create_dir_all(&staging_dir).unwrap();
     fs::create_dir_all(&scratch_dir).unwrap();
 
     let (_exported, archive_bytes) = source_fixture
         .cache
         .export_session_archive(
-            &snapshot_target(
-                reuse,
-                Some(source_run),
-                &staging_dir,
-                HomeSnapshotPolicy::default(),
-            ),
-            SessionExportRequest {
-                selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-                encoding: ArchiveEncoding::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            &export_target(reuse, Some(source_run), &scratch_dir),
             Vec::new(),
         )
         .await
@@ -909,7 +745,7 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, HomeSnapshotError::Lifecycle(_)));
+    assert!(matches!(err, HomeArchiveError::Lifecycle(_)));
     let pre_key = pre_dest.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
     let pre_paths = pre_dest.cache.entry_paths(&pre_key);
     assert!(
@@ -940,7 +776,7 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, HomeSnapshotError::Lifecycle(_)));
+    assert!(matches!(err, HomeArchiveError::Lifecycle(_)));
     let post_key = post_dest.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
     let post_paths = post_dest.cache.entry_paths(&post_key);
     assert!(

@@ -44,10 +44,7 @@ mod tests;
 pub(crate) mod timing;
 mod types;
 mod watcher;
-pub use archive::{
-    HomeCacheImportTarget, HomeCacheSnapshotTarget, HomeSnapshotError, HomeSnapshotPolicy,
-    IsolatedHomeSnapshot, SnapshotIsolationMode,
-};
+pub use archive::{HomeArchiveError, HomeCacheExportTarget, HomeCacheImportTarget};
 use background::BackgroundGcActivity;
 #[cfg(any(test, feature = "test-support"))]
 pub use entry::CacheEntryPaths;

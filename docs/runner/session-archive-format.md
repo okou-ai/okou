@@ -10,9 +10,10 @@ implemented in `crates/runner-storage/src/session_archive/` and integrated with
   the validated native CLI Session file at its canonical `/home/user`-relative
   path, keeping remote storage independent of `HomeImageCache` `formatVersion`
   upgrades and configured Home disk sizes.
-- **No host loopback mounts or running source Guest:** offline export inspects
-  an isolated point-in-time ext4 snapshot through strictly read-only `debugfs`
-  on a single allowlisted path, without `mount -o loop`.
+- **No host loopback mounts or running source Guest:** offline export reads only
+  the selected canonical Session file (plus optional Antigravity SQLite
+  sidecars) directly from an inactive ext4 image descriptor via pure-Rust
+  read-only `ext4-view`, without `mount -o loop`.
 - **Cold-Home parity on restore:** import re-validates the Session through
   shared `SessionSource::copy_to` validation (`guest-contracts` `session-files`
   feature), seeds `guest_contracts::home_mount::HOME_DEFAULTS` (`.bashrc`,
@@ -35,9 +36,10 @@ bytes:
   path exceeds ustar `prefix`/`name` limits (such as long Pi filenames or
   reverted Codex rollout names), when file size exceeds 8 GiB, or when `mtime`
   exceeds octal bounds. Supports `path`, `size`, and `mtime`; rejects duplicate
-  or unsupported PAX keys.
+  or unsupported PAX keys and GNU long-name overrides.
 - **Single regular file entry (`0o600`, preserved `mtime`):** path must match
-  one of the four canonical Home-relative CLI Session layouts:
+  one of the four canonical Home-relative CLI Session layouts defined in
+  `guest_contracts::session_files`:
   - Claude Code: `.claude/projects/-home-user-workspace/<session-id>.jsonl`
   - Codex: `.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`
   - Pi: `.pi/agent/sessions/--home-user-workspace--/<file>.jsonl`
@@ -56,25 +58,23 @@ Encoding independence: changing `ArchiveEncoding` (`zstd_level`, `zstd_workers`)
 changes compressed framing only; decoding produces identical Session bytes and
 metadata.
 
-## 3. Snapshot isolation and export
+## 3. Lock-scoped extraction and export
 
-1. **`HomeImageCache::capture_isolated_snapshot`:** acquires the entry lock
-   non-blockingly (`EntryBusy` if an active Run, handoff, promotion, or GC holds
-   it), validates canonical `metadata.json` (`formatVersion == 4`) and pinned
-   generation identity, and isolates an immutable snapshot before releasing the
-   lock:
-   - Prefers Linux `ioctl(FICLONE)` CoW reflink cloning (`O(1)`).
-   - Under `HomeSnapshotPolicy::CloneOrBoundedCopy` (default), falls back on
-     non-reflink filesystems to a `SEEK_DATA`/`SEEK_HOLE` sparse copy bounded by
-     `max_allocated_bytes` (default `512 MiB`) and `timeout` (default `30s`).
-     Strict callers may select `HomeSnapshotPolicy::CloneOnly`.
-2. **Offline extraction and validation (`export_ext4_session_archive` /
-   `export_directory_session_archive`):**
-   - For ext4 input: validates the 1 KiB ext4 superblock (magic, CRC32C,
-     `!EXT4_ERROR_FS`, `!INCOMPAT_RECOVER`, exact geometry matching file size),
-     verifies canonical ancestor directories and single-link regular target via
-     read-only `debugfs`, and extracts only the selected Session file (plus
-     optional Antigravity `-wal`/`-journal`) with `dump -p` preserving `mtime`.
+1. **Short-lock extraction (`HomeImageCache::export_session_archive`):**
+   acquires the entry lock non-blockingly (`EntryBusy` if an active Run,
+   handoff, promotion, or GC holds it), validates canonical `metadata.json`
+   (`formatVersion == 4`) and pinned generation identity, reads only the
+   selected Session file (plus optional Antigravity `-wal`/`-journal`) directly
+   from the pinned ext4 descriptor via `ext4-view` into a private `0o700`
+   directory under `scratch_dir`, revalidates the pinned image path, and
+   releases the entry lock immediately.
+2. **Unlocked validation and streaming (`pack_extracted_session_archive` /
+   `export_ext4_session_archive`):**
+   - Pre-validates the 1 KiB ext4 superblock (regular file, aligned length,
+     magic, `!EXT4_ERROR_FS`, `!INCOMPAT_RECOVER`, exact geometry matching file
+     size) before `ext4-view` loads and verifies metadata CRC32C checksums,
+     verifies canonical ancestor directories and regular target without
+     following symlinks, and preserves `mtime`.
    - Validates and consolidates the Session via `SessionSource::copy_to` (no
      size cap or pruning policy), then streams the single file into the
      `.tar.zst` output while computing `compressed_bytes` and
@@ -82,36 +82,40 @@ metadata.
 
 ## 4. Validated restore and atomic cache publication
 
-`import_session_archive_to_ext4_image` decodes the bounded `.tar.zst` stream,
-rejects non-regular entries, path traversal, extra entries, bad checksums,
-non-zero padding, and trailing bytes, infers `SessionSource` from the canonical
-path (plus Pi's first nonblank JSONL header record), re-validates through
-`SessionSource::copy_to`, seeds `HOME_DEFAULTS` and empty `workspace/`, formats
-a clean sparse ext4 image via `mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`,
-verifies the superblock, `fsync`s the image, and publishes atomically via
-`renameat2(RENAME_NOREPLACE)`.
+`import_session_archive_to_ext4_image` decodes the bounded `.tar.zst` stream
+with `tar::Archive`, rejects non-regular entries, path traversal, extra entries,
+bad checksums, oversized/unsupported PAX headers, GNU long-name overrides, and
+trailing bytes, infers `SessionSource` via
+`guest_contracts::session_files::parse_canonical_session_path` (plus Pi's first
+nonblank JSONL header record), re-validates through `SessionSource::copy_to`,
+seeds `HOME_DEFAULTS` and empty `workspace/`, formats a clean sparse ext4 image
+via
+`mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`,
+verifies the superblock and `Ext4::load`, `fsync`s the image, and publishes
+atomically via `renameat2(RENAME_NOREPLACE)`.
 
 `HomeImageCache::import_session_archive` runs all decoding, validation, and
-`mkfs.ext4 -d` work outside the entry lock inside `target.scratch_dir`, then
-acquires the entry lock briefly to commit `image-{sourceRunId}.ext4` and
+`mkfs.ext4 -d` work outside the entry lock inside a private `0o700` staging
+directory under `target.scratch_dir`, then acquires the entry lock briefly to
+commit `image-{sourceRunId}.ext4` (reusing `HomeImageCache`'s pinned-image
+`move_noreplace` and `EXDEV` `sparse_copy_pinned` primitives) and
 `metadata.json` with empty `storageFingerprints` (idempotent on matching
 committed `sourceRunId`; fails closed with `NewerGenerationPresent`,
 `IncompatibleFormat` on `formatVersion > 4`, or unreadable metadata; clears
-uncommitted regular orphan images on retry; handles cross-device `EXDEV` via a
-lock-protected sparse copy and `fsync`).
+uncommitted regular orphan images on retry).
 
 ## 5. Failure outcomes
 
-| Error variant                               | Meaning                                                                             | Published state                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------- |
-| `SessionArchiveError::InvalidInput`         | Invalid target size, missing parent directory, or unprivileged UID mismatch         | None                              |
-| `SessionArchiveError::CorruptExt4`          | Bad ext4 magic, geometry mismatch, `EXT4_ERROR_FS`, or superblock CRC32C failure    | None                              |
-| `SessionArchiveError::DirtyExt4Journal`     | Source ext4 superblock has `INCOMPAT_RECOVER` set                                   | None                              |
-| `SessionArchiveError::CorruptArchive`       | Bad zstd/tar framing, non-regular or extra entry, bad checksum/padding, or trailing | Temp files removed; target absent |
-| `SessionArchiveError::SessionValidation`    | Non-canonical path, unsafe target, or source-format validation failure              | Temp files removed; target absent |
-| `SessionArchiveError::LimitExceeded`        | Stream exceeded compressed, decompressed, or Session byte limits                    | Temp files removed; target absent |
-| `SessionArchiveError::ToolError`            | `debugfs` or `mkfs.ext4` exited non-zero, reported error, or timed out              | Staging removed                   |
-| `HomeSnapshotError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                            | Existing cache entry untouched    |
-| `HomeSnapshotError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                      | Existing cache entry untouched    |
-| `HomeSnapshotError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation         | Existing cache entry preserved    |
-| `HomeSnapshotError::IncompatibleFormat`     | Cached `metadata.json` uses a different `formatVersion`                             | Existing cache entry preserved    |
+| Error variant                              | Meaning                                                                          | Published state                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------- | --------------------------------- |
+| `SessionArchiveError::InvalidInput`        | Invalid target size, missing parent directory, or unprivileged UID mismatch      | None                              |
+| `SessionArchiveError::CorruptExt4`         | Bad ext4 magic, geometry mismatch, `EXT4_ERROR_FS`, or metadata/checksum failure | None                              |
+| `SessionArchiveError::DirtyExt4Journal`    | Source ext4 superblock has `INCOMPAT_RECOVER` set                                | None                              |
+| `SessionArchiveError::CorruptArchive`      | Bad zstd/tar framing, non-regular or extra entry, bad checksum/PAX, or trailing  | Temp files removed; target absent |
+| `SessionArchiveError::SessionValidation`   | Non-canonical path, unsafe target, or source-format validation failure           | Temp files removed; target absent |
+| `SessionArchiveError::LimitExceeded`       | Stream exceeded compressed, decompressed, or Session byte limits                 | Temp files removed; target absent |
+| `SessionArchiveError::ToolError`           | `mkfs.ext4` exited non-zero or timed out                                         | Staging removed                   |
+| `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                         | Existing cache entry untouched    |
+| `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                   | Existing cache entry untouched    |
+| `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation      | Existing cache entry preserved    |
+| `HomeArchiveError::IncompatibleFormat`     | Cached `metadata.json` uses a different `formatVersion`                          | Existing cache entry preserved    |
