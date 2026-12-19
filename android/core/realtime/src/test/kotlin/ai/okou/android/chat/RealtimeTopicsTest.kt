@@ -12,6 +12,17 @@ class RealtimeTopicsTest {
     private val otherThreadId = "11111111-1111-4111-8111-111111111111"
 
     @Test
+    fun automationInvalidationsCoalesceWithoutInvalidatingChatHistory() {
+        val first = checkNotNull(chatChanges("chatThreadAutomationsChanged:$threadId"))
+        val second = checkNotNull(chatChanges("chatThreadAutomationsChanged:$otherThreadId"))
+        assertEquals(
+            ChatChanges(automationThreads = setOf(threadId, otherThreadId)),
+            first + second,
+        )
+        assertNull(chatChanges("chatThreadAutomationsChanged:bad-id"))
+    }
+
+    @Test
     fun walletInvalidationRequiresTheActiveWorkspace() {
         assertEquals(
             ChatChanges(wallet = true),

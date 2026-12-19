@@ -11,7 +11,7 @@ live in [Conversation cards](conversation-cards.md), email review in
 
 Use a small Material 3 `TopAppBar` with Back, title, an optional subtitle, and
 end actions (Queue when non-empty, then More listing `Find messages`,
-`Chat resources`, eligible `Share conversation`, divider, and management
+`Chat resources`, `Automations`, eligible `Share conversation`, divider, and management
 actions).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
@@ -401,7 +401,7 @@ Opens from More via [250ms slide-over](../shared/motion.md#page-transitions-and-
 (`768dp` cap) using
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
 (`40dp` leading tile, `24dp` trailing icon) in section order: `Artifacts`
-(newest-first with tail pagination), `Origin`, `Workflows`, and `Related chats`.
+(newest-first with tail pagination), `Origin`, `Previously triggered workflows`, and `Related chats`.
 Display persisted per-chat cache immediately and sync on open. Show full empty
 only when every section is confirmed empty (`No artifacts yet` if only
 Artifacts is empty); report section refresh failures on confirmed content via
@@ -409,7 +409,39 @@ the Resources Snackbar without discarding existing rows. Returning from a
 preview restores and focuses the opening artifact (or nearest surviving row /
 Back button if removed).
 
+The workflow section reflects earlier triggers in the conversation. A
+workflow can remain here after its automation is removed.
+
+## Chat automations
+
+In an existing chat, More → `Automations` opens a
+[detail page](../shared/motion.md#page-transitions-and-predictive-back)
+with Back and the title `Automations`. Keep the list pane on wide screens.
+Show only the signed-in member's rules that deliver to this chat, including
+paused rules and those that have never run. A chat watched by a trigger may
+differ from the delivery chat.
+
+Group by workflow in server order. Use the workflow name as a heading and
+the [automation row](workflows.md#automations) for each rule. Include the
+last run when available. Use the
+[ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+per chat, loading only when the page opens. Show the full-page empty state
+when no rules deliver here.
+
+- `View rule` opens the workflow's Automations tab at that rule for management
+  and connection recovery. Back returns to the originating row, then the
+  original chat with its draft and reading position intact.
+- `Run now` submits a single run, even when paused. Keep the action in place
+  while pending. Confirm queueing with a Snackbar. Leave schedule and status
+  unchanged. Follow progress in the existing conversation and queue. When
+  submission is uncertain, direct the user to check the chat before retrying.
+- System-managed rules are read-only.
+
 ## Verification
+
+- Check that a paused, never-run rule appears in Automations without any
+  trigger in Chat resources. Verify rule targeting, Back, single submission
+  and recovery on narrow and wide screens with large text.
 
 - Verify `New chat` → confirmed chat promotion without flicker, model/Project
   subtitle truncation priority, and model-change / next-run notices.

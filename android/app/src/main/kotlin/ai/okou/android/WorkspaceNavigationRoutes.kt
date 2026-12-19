@@ -210,6 +210,7 @@ internal sealed interface WorkspaceDetailPage {
     data class Resources(
         val threadId: String,
         val retainedPreviewVisit: ArtifactPreviewVisit? = null,
+        val automations: Boolean = false,
     ) : WorkspaceDetailPage
 
     data class InlineArtifact(

@@ -142,6 +142,18 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response()).setResponseCode(201)
             }
+            "/api/chat-threads/$CHAT_PERSONAL/workflow-automations" ->
+                jsonResponse(
+                    listOf(
+                            chatRule(release(), schedule()),
+                            chatRule(release(), gmail()),
+                            chatRule(feedback(), schedule(id = "feedback", enabled = true)),
+                        )
+                        .joinToString(prefix = "[", postfix = "]"),
+                )
+            "/api/workflow-automations/weekday/run" ->
+                jsonResponse("""{"chatThreadId":"$CHAT_PERSONAL","runId":null}""")
+                    .setResponseCode(201)
             "/api/workflow-automations" -> {
                 val rules = buildList {
                     releaseRules().forEach { add(automationEntry(release(), it)) }
@@ -321,6 +333,15 @@ internal class WorkflowApiFixture(
     }
 
     private fun SharedSchedule.response() = schedule("shared-weekday", enabled, cron, timezone)
+
+    private fun chatRule(workflow: String, rule: String): String {
+        val summary =
+            Json.parseToJsonElement(workflow).jsonObject.filterKeys {
+                it in setOf("id", "name", "displayName", "description")
+            }
+        val bound = rule.replace(""""chatThreadId":null""", """"chatThreadId":"$CHAT_PERSONAL"""")
+        return bound.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
+    }
 
     private fun automationEntry(workflow: String, rule: String) =
         """{"workflow":$workflow,"automation":$rule}"""

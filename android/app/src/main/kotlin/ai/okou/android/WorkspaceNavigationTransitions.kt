@@ -356,6 +356,7 @@ internal fun dismissOverlaysNavigation(navigation: WorkspaceNavigation): Workspa
         search = SearchRoute.Closed,
         artifacts = null,
         chatResourcesId = null,
+        chatAutomations = false,
         chatArtifactLink = null,
         chatArtifactFocusKey = null,
         searchMessageAnchor = null,
@@ -933,6 +934,7 @@ internal fun resolveLinkReturnPage(
         return WorkspaceDetailPage.Resources(
             threadId = entry.threadId,
             retainedPreviewVisit = entry.preview.takeIf { entry.fromPreview },
+            automations = sourceNav.chatAutomations,
         )
     }
     val rawLink = sourceNav.chatArtifactLink
@@ -1024,6 +1026,7 @@ internal fun resolveWorkspaceDetailPage(
     resourcesId: String?,
     activeFindVisit: ConversationFindVisit?,
     mainDetailPage: WorkspaceDetailPage.Main,
+    chatAutomations: Boolean = false,
 ): WorkspaceDetailPage =
     when {
         activeHubDetailKind != null -> WorkspaceDetailPage.Hub(activeHubDetailKind)
@@ -1041,7 +1044,8 @@ internal fun resolveWorkspaceDetailPage(
                 draftPreviewVisit.composerTarget,
                 draftPreviewVisit,
             )
-        resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
+        resourcesId != null ->
+            WorkspaceDetailPage.Resources(resourcesId, automations = chatAutomations)
         activeFindVisit != null -> WorkspaceDetailPage.Find(activeFindVisit)
         else -> mainDetailPage
     }

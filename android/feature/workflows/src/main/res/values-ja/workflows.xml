@@ -3,6 +3,13 @@
     <string name="workflow_add_automation">自動化を追加</string>
     <string name="workflow_all">すべて</string>
     <string name="workflow_automations">自動化</string>
+    <string name="workflow_last_run">前回の実行 · %1$s</string>
+    <string name="workflow_view_rule">ルールを表示</string>
+    <string name="workflow_run_now">今すぐ実行</string>
+    <string name="workflow_queueing">キューに追加中</string>
+    <string name="workflow_queued">キューに追加しました</string>
+    <string name="workflow_run_rejected">この自動化を実行できませんでした。</string>
+    <string name="workflow_run_unconfirmed">実行を確認できませんでした。再試行する前にチャットを確認してください。</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">カレンダー ID</string>
     <string name="workflow_chat">チャット</string>

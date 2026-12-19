@@ -16,7 +16,7 @@
     <string name="chat_resources_related">संबंधित चैट</string>
     <string name="chat_resources_related_access_lost">संबंधित चैट अब उपलब्ध नहीं हैं</string>
     <string name="chat_resources_origin">स्रोत</string>
-    <string name="chat_resources_workflows">वर्कफ़्लो और ऑटोमेशन</string>
+    <string name="chat_resources_workflows">पहले ट्रिगर हुए वर्कफ़्लो</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">मैसेज</string>

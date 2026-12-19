@@ -236,11 +236,27 @@ internal data class WorkflowWriteIssue(
     val rejectedDraft: WorkflowEdit? = null,
 )
 
+internal data class ChatAutomationState(
+    val threadId: String? = null,
+    val rules: List<WorkflowAutomation>? = null,
+    val startedAt: TimeMark? = null,
+    val failure: WorkflowReadFailure? = null,
+    val pending: Set<String> = emptySet(),
+    val outcome: ChatRunOutcome? = null,
+)
+
+internal enum class ChatRunOutcome {
+    Queued,
+    Rejected,
+    Unconfirmed,
+}
+
 /** Confirmed data belongs to the authorized workspace and survives leaving the destination. */
 class WorkflowModel(
     service: WorkflowService,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
+    private val onRunAccepted: (String) -> Unit = {},
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val operations = service.operations
@@ -263,6 +279,14 @@ class WorkflowModel(
     private val connectionsRead = WorkflowRangeRead()
     private val details =
         TimedLruSnapshots<String, WorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
+    private val chatRules =
+        TimedLruSnapshots<String, List<WorkflowAutomation>>(
+            WORKFLOW_DETAIL_CACHE_CAPACITY,
+            readClock,
+        )
+    private val chat = MutableStateFlow(ChatAutomationState())
+    internal val chatAutomations = chat.asStateFlow()
+    private var chatRead: Job? = null
     private var detailLoad: Job? = null
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
@@ -349,7 +373,130 @@ class WorkflowModel(
         foreground = resumed
         scopeUpdates.value++
         // Foreground changes retain the current visit, including the active editor.
-        if (resumed) refresh() else stopReads()
+        if (resumed) {
+            refresh()
+            loadChatAutomations()
+        } else {
+            chatRead?.cancel()
+            stopReads()
+        }
+    }
+
+    fun showChatAutomations(threadId: String?) {
+        if (chat.value.threadId == threadId) return
+        chatRead?.cancel()
+        if (!visible) connectionsRead.cancel()
+        chat.value =
+            ChatAutomationState(
+                threadId = threadId,
+                rules = threadId?.takeIf { authorized() }?.let(chatRules::getFresh),
+                pending = chat.value.pending,
+            )
+        if (threadId != null && !connectionsRead.isFresh) {
+            mutable.value = mutable.value.copy(connections = null, connectionsFailure = null)
+        }
+        loadChatAutomations()
+    }
+
+    fun invalidateChatAutomations(threadId: String) {
+        if (chat.value.threadId != threadId) return
+        // A change published during an earlier read needs a newer snapshot.
+        chatRead?.cancel()
+        loadChatAutomations()
+    }
+
+    private fun loadChatAutomations() {
+        val threadId = chat.value.threadId ?: return
+        if (!foreground || !authorized() || chatRead?.isActive == true) return
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                chat.value =
+                    chat.value.copy(
+                        startedAt = markContentReadStart(readClock),
+                        failure = chat.value.failure.whileReading(chat.value.rules != null),
+                    )
+                retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
+                    val result = read { operations.chatAutomations(threadId) }
+                    if (!authorized() || chat.value.threadId != threadId) return@retryReads null
+                    val error = result.exceptionOrNull()
+                    when {
+                        error?.isAccessDeniedFailure() == true ||
+                            (error as? ApiFailure.Http)?.status == 404 -> {
+                            chatRules.remove(threadId)
+                            chat.value =
+                                chat.value.copy(
+                                    rules = null,
+                                    startedAt = null,
+                                    failure = WorkflowReadFailure.Unavailable,
+                                )
+                        }
+                        error != null -> return@retryReads error
+                        else -> {
+                            val rules = result.getOrThrow()
+                            chatRules.put(threadId, rules)
+                            chat.value =
+                                chat.value.copy(rules = rules, failure = null, startedAt = null)
+                            if (rules.any { it.source.connector != null }) loadConnections()
+                        }
+                    }
+                    null
+                }
+            }
+        chatRead = job
+        job.start()
+    }
+
+    internal fun runChatAutomation(threadId: String, ruleId: String) {
+        val current = chat.value
+        if (
+            !foreground ||
+                !authorized() ||
+                threadId != current.threadId ||
+                ruleId in current.pending
+        )
+            return
+        if (current.rules?.none { it.id == ruleId && it.official == null } != false) return
+        chat.value = current.copy(pending = current.pending + ruleId, outcome = null)
+        viewModelScope.launch {
+            // This command has no idempotency key. A lost response cannot be replayed.
+            val outcome =
+                try {
+                    val receipt = operations.runAutomation(ruleId)
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@launch
+                    onRunAccepted(receipt.chatThreadId)
+                    if (receipt.chatThreadId != threadId) invalidateChatAutomations(threadId)
+                    ChatRunOutcome.Queued
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@launch
+                    reportSessionFailure(error)
+                    if (error is ApiFailure.Http && error.status in setOf(403, 404, 409)) {
+                        chatRules.remove(threadId)
+                        if (chat.value.threadId == threadId) {
+                            chat.value = chat.value.copy(rules = null)
+                            invalidateChatAutomations(threadId)
+                        }
+                    }
+                    if (
+                        error.writeDidNotExecute() ||
+                            error is ApiFailure.Http && error.status == 409
+                    )
+                        ChatRunOutcome.Rejected
+                    else ChatRunOutcome.Unconfirmed
+                }
+            chat.value =
+                chat.value.copy(
+                    pending = chat.value.pending - ruleId,
+                    outcome = if (chat.value.threadId == threadId) outcome else chat.value.outcome,
+                )
+        }
+    }
+
+    internal fun clearChatRunOutcome() {
+        chat.value = chat.value.copy(outcome = null)
     }
 
     private fun stopReads(keepCatalog: Boolean = false) {
@@ -646,6 +793,7 @@ class WorkflowModel(
     }
 
     private fun clearAccess() {
+        chatRules.clear()
         catalogRead.invalidate()
         rulesRead.invalidate()
         connectionsRead.invalidate()
@@ -1136,6 +1284,9 @@ class WorkflowModel(
                 readsAfterWrite.clear()
             }
             details.clear()
+            chatRules.clear()
+            chatRead?.cancel()
+            chat.value = ChatAutomationState()
             mutable.value =
                 mutable.value.copy(
                     catalog = null,
