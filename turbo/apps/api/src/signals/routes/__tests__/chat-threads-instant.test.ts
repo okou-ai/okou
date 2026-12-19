@@ -3,7 +3,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { randomUUID } from "node:crypto";
 import { chatThreadInstantContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { object, uuid } from "zod";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
@@ -12,10 +11,7 @@ import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadInstantRoutes } from "../chat-threads-instant";
-import {
-  createChatEventsFixture,
-  okouTokenFromExecution,
-} from "./helpers/chat-events-fixture";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 
 const context = testContext();
@@ -24,10 +20,10 @@ const client = setupAppWithRoutes({ context, routes: chatThreadInstantRoutes })(
   chatThreadInstantContract,
 );
 
-test.each(["complete", "truncated", "pending"] as const)(
-  "only accepts an owned, complete Instant stream once (%s)",
+test(
+  "streams only visible status text with the owner’s recent context",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async (mode) => {
+  async () => {
     const requests: unknown[] = [];
     const opening = "The next step is";
     server.use(
@@ -40,9 +36,7 @@ test.each(["complete", "truncated", "pending"] as const)(
         const data = [
           { reasoning: "private" },
           { content: opening },
-          ...(requests.length === 1 || mode === "truncated"
-            ? [{ content: "🌿".repeat(320) }]
-            : [{ content: " to launch." }]),
+          { content: "🌿".repeat(320) },
         ]
           .map((delta) => {
             return "data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\n";
@@ -57,9 +51,15 @@ test.each(["complete", "truncated", "pending"] as const)(
         );
       }),
     );
-    const { actor } = await fixture.entitledNativeChatActor({
-      orgId: createUniqueStaffOrgIdFixture(),
-    });
+    const orgId = createUniqueStaffOrgIdFixture();
+    const { actor } = await fixture.entitledNativeChatActor({ orgId });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      {
+        [FeatureSwitchKey.InstantMode]: true,
+      },
+    );
     const first = await fixture.sendChatRun(actor, {
       prompt: "Prepare the launch plan",
     });
@@ -67,13 +67,20 @@ test.each(["complete", "truncated", "pending"] as const)(
     await fixture.completeChatRunOk(first.runId, execution.sandboxHeaders);
     await flushWaitUntilForTest();
     const prompt = "What happens next?";
-    const outsider = fixture.bdd.user({ orgId: actor.orgId });
+    const outsider = fixture.bdd.user({ orgId });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...outsider, orgId },
+      {
+        [FeatureSwitchKey.InstantMode]: true,
+      },
+    );
     const params = { id: first.threadId };
     await accept(
       client.preview({
         headers: fixture.sessionHeaders(outsider),
         params,
-        body: { text: prompt },
+        body: { text: prompt, firstMessage: false, inputId: randomUUID() },
       }),
       [404],
     );
@@ -81,7 +88,7 @@ test.each(["complete", "truncated", "pending"] as const)(
       client.preview({
         headers: fixture.sessionHeaders(actor),
         params,
-        body: { text: prompt },
+        body: { text: prompt, firstMessage: false, inputId: randomUUID() },
       }),
       [200],
     );
@@ -90,10 +97,15 @@ test.each(["complete", "truncated", "pending"] as const)(
         model: "deepseek/deepseek-v4.1-flash-1214",
         stream: true,
         reasoning: { enabled: false },
-        messages: expect.arrayContaining([
-          { role: "user", content: "Prepare the launch plan" },
-          { role: "user", content: prompt },
-        ]),
+        messages: [
+          { role: "system", content: expect.any(String) },
+          {
+            role: "user",
+            content: expect.stringMatching(
+              /Prepare the launch plan.*What happens next\?/,
+            ),
+          },
+        ],
       },
     ]);
     const stream: unknown = result.body;
@@ -106,128 +118,109 @@ test.each(["complete", "truncated", "pending"] as const)(
         JSON.stringify("🌿".repeat(300 - opening.length)) +
         "\n",
     );
-    const requestedId = randomUUID();
-    const candidate = await accept(
-      client.preview({
-        headers: fixture.sessionHeaders(actor),
-        params,
-        body: { text: prompt, streamEvents: true, inputId: requestedId },
-      }),
-      [200],
-    );
-    const bytes: unknown = candidate.body;
-    if (!(bytes instanceof Blob)) {
-      throw new Error("Expected stream");
-    }
-    const [frame] = (await bytes.text()).split("\n");
-    const { inputId, eventId } = object({
-      inputId: uuid(),
-      eventId: uuid(),
-    }).parse(JSON.parse(frame ?? ""));
-    expect(inputId).toBe(requestedId);
     const next = await fixture.sendChatRun(actor, {
-      clientEventId: inputId,
       threadId: first.threadId,
       prompt,
-      instantPreview: mode === "pending" ? "" : opening,
+      instantPreview: "Untrusted text from a legacy client",
     });
     const run = await fixture.runExecution(next.runId);
-    if (mode === "pending") {
-      expect(run.execution.prompt).not.toContain("Unverified Instant opening");
-      expect(run.execution.appendSystemPrompt).toContain("No text was ready");
-    } else {
-      expect(run.execution.prompt).toContain(opening);
-    }
     expect(run.execution.prompt).toContain(prompt);
-    expect(run.execution.appendSystemPrompt).toContain("okou wait");
-    expect(run.execution.appendSystemPrompt).toContain("okou finish");
-    const headers = {
-      authorization: "Bearer " + okouTokenFromExecution(run.execution),
-    };
-    if (mode === "truncated") {
-      await accept(
-        client.resolve({ headers, body: { action: "finish" } }),
-        [409],
-      );
-      await fixture.completeChatRunOk(next.runId, run.sandboxHeaders);
-      return;
-    }
-    const text = opening + " to launch.";
-    for (const action of ["wait", "finish"] as const) {
-      const resolved = await accept(
-        client.resolve({ headers, body: { action } }),
-        [200],
-      );
-      expect(resolved.body).toStrictEqual({ eventId, text });
-    }
-    await accept(
-      client.resolve({ headers, body: { action: "finish" } }),
-      [409],
+    expect(run.execution.prompt).not.toContain(
+      "Untrusted text from a legacy client",
     );
     await fixture.completeChatRunOk(next.runId, run.sandboxHeaders);
-    const history = await fixture.waitForThreadMessages(
-      actor,
-      first.threadId,
-      (items) => {
-        return items.some((e) => {
-          return e.runId === next.runId && e.eventType === "run.completed";
-        });
-      },
-    );
-    expect(
-      history.events.filter((e) => {
-        return e.runId === next.runId && e.eventType === "output.message";
-      }),
-    ).toMatchObject([{ id: eventId, content: text }]);
   },
 );
 
-test(
-  "non-staff cannot generate, inject or accept Instant replies in their own Web chat",
-  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const orgId = `org_${randomUUID()}`;
-    const { actor } = await fixture.entitledNativeChatActor({ orgId });
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId },
-      {
-        [FeatureSwitchKey.InstantMode]: true,
+test("a first send requires opt-in and can preview before thread creation without reading another chat", async () => {
+  const orgId = createUniqueStaffOrgIdFixture();
+  const { actor } = await fixture.entitledNativeChatActor({ orgId });
+  const requests: unknown[] = [];
+  const preview =
+    "A monthly price can hide a usage limit. Comparing both plans at the same usage makes the difference easier to see.";
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      requests.push(await request.json());
+      return new HttpResponse(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: preview } }] })}\n\ndata: [DONE]\n\n`,
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    }),
+  );
+  const headers = fixture.sessionHeaders(actor);
+  const params = { id: randomUUID() };
+  const inputId = randomUUID();
+  const text = "Compare these two plans";
+  const body = { text, inputId, firstMessage: true };
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId },
+    {
+      [FeatureSwitchKey.InstantMode]: false,
+    },
+  );
+  await accept(client.preview({ headers, params, body }), [403]);
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId },
+    {
+      [FeatureSwitchKey.InstantMode]: true,
+    },
+  );
+  await accept(
+    client.preview({
+      headers,
+      params,
+      body: { text, inputId, streamEvents: true },
+    }),
+    [409],
+  );
+  const response = await accept(
+    client.preview({ headers, params, body }),
+    [200],
+  );
+  const stream: unknown = response.body;
+  if (!(stream instanceof Blob)) {
+    throw new Error("Expected NDJSON bytes");
+  }
+  await expect(stream.text()).resolves.toBe(JSON.stringify(preview) + "\n");
+  expect(requests).toMatchObject([
+    {
+      stop: ["<skip>"],
+      messages: [
+        { role: "system", content: expect.stringContaining("90 characters") },
+        {
+          role: "user",
+          content: expect.stringContaining(
+            JSON.stringify({ history: [], request: text }),
+          ),
+        },
+      ],
+    },
+  ]);
+});
+
+test("a feature override cannot grant non-staff access to the preview provider", async () => {
+  const orgId = `org_${randomUUID()}`;
+  const { actor } = await fixture.entitledNativeChatActor({ orgId });
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId },
+    {
+      [FeatureSwitchKey.InstantMode]: true,
+    },
+  );
+  const denied = await accept(
+    client.preview({
+      headers: fixture.sessionHeaders(actor),
+      params: { id: randomUUID() },
+      body: {
+        text: "What is next?",
+        firstMessage: true,
+        inputId: randomUUID(),
       },
-    );
-    const first = await fixture.sendChatRun(actor, {
-      prompt: "Prepare an outline",
-    });
-    const execution = await fixture.runExecution(first.runId);
-    await fixture.completeChatRunOk(first.runId, execution.sandboxHeaders);
-    await flushWaitUntilForTest();
-    const params = { id: first.threadId };
-    const prompt = "What is next?";
-    const clientEventId = randomUUID();
-    await accept(
-      client.preview({
-        headers: fixture.sessionHeaders(actor),
-        params,
-        body: { text: prompt, streamEvents: true, inputId: clientEventId },
-      }),
-      [403],
-    );
-    const next = await fixture.sendChatRun(actor, {
-      threadId: first.threadId,
-      clientEventId,
-      prompt,
-      instantPreview: "Injected opening",
-    });
-    const run = await fixture.runExecution(next.runId);
-    expect(run.execution.prompt).toContain(prompt);
-    expect(run.execution.prompt).not.toContain("Injected opening");
-    expect(run.execution.appendSystemPrompt).not.toContain("okou wait");
-    const headers = {
-      authorization: "Bearer " + okouTokenFromExecution(run.execution),
-    };
-    for (const action of ["wait", "finish"] as const) {
-      await accept(client.resolve({ headers, body: { action } }), [403]);
-    }
-    await fixture.completeChatRunOk(next.runId, run.sandboxHeaders);
-  },
-);
+    }),
+    [403],
+  );
+  expect(denied.body.error.code).toBe("FORBIDDEN");
+});

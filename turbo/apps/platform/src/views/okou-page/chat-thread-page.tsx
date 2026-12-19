@@ -225,7 +225,6 @@ import {
   isWorkflowUserMessage,
   rendersUserBubble,
 } from "../../signals/chat-page/chat-event-display.ts";
-import { isTransientOutputMessage } from "../../signals/chat-page/chat-event-body-blocks.ts";
 import {
   fastModeEnabled,
   type RunModelChange,
@@ -308,7 +307,10 @@ import {
   type UserMessageRenderDocument,
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
-import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
+import {
+  INSTANT_PREVIEW_ID,
+  type ChatInputEvent,
+} from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
@@ -6940,14 +6942,8 @@ function PagedRunWorkAssistantContent({
   );
 }
 
-// An Instant preview has no Run clock yet. Persisted runless deliveries
-// also lack a Run ID but must never acquire a live work indicator.
-function isInstantPreview(event: EnrichedChatEvent | undefined): boolean {
-  return (
-    event !== undefined &&
-    event.runId === undefined &&
-    isTransientOutputMessage(event)
-  );
+function isInstantPreview(event: EnrichedChatEvent | undefined) {
+  return event?.id === INSTANT_PREVIEW_ID;
 }
 
 function PagedAssistantGroup({
@@ -7025,7 +7021,7 @@ function PagedAssistantGroup({
           )}
         </div>
       </div>
-      {!usesRunWorkPresentation ? (
+      {!usesRunWorkPresentation && !isInstantPreview(first) ? (
         <PagedGroupActions
           group={group}
           content={group.events
@@ -7054,6 +7050,16 @@ function PagedAssistantEventItem({
   thread: ChatPanelSignals;
   workHistory?: boolean;
 }) {
+  if (isInstantPreview(event)) {
+    return (
+      <div
+        data-chat-scroll-anchor-event-id={event.id}
+        className="min-w-0 text-[0.9375rem] leading-[1.7] whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]"
+      >
+        {event.content}
+      </div>
+    );
+  }
   const error = chatEventDisplayError(event);
   if (error) {
     return (
