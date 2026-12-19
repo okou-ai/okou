@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.workflows.ChatWorkflow
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
@@ -238,12 +239,14 @@ internal data class WorkflowWriteIssue(
 
 internal data class ChatAutomationState(
     val threadId: String? = null,
-    val rules: List<WorkflowAutomation>? = null,
+    val groups: Map<ChatWorkflow, List<WorkflowAutomation>>? = null,
     val startedAt: TimeMark? = null,
     val failure: WorkflowReadFailure? = null,
     val pending: Set<String> = emptySet(),
     val outcome: ChatRunOutcome? = null,
-)
+) {
+    val rules = groups?.values?.flatten()
+}
 
 internal enum class ChatRunOutcome {
     Queued,
@@ -280,7 +283,7 @@ class WorkflowModel(
     private val details =
         TimedLruSnapshots<String, WorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
     private val chatRules =
-        TimedLruSnapshots<String, List<WorkflowAutomation>>(
+        TimedLruSnapshots<String, Map<ChatWorkflow, List<WorkflowAutomation>>>(
             WORKFLOW_DETAIL_CACHE_CAPACITY,
             readClock,
         )
@@ -389,13 +392,26 @@ class WorkflowModel(
         chat.value =
             ChatAutomationState(
                 threadId = threadId,
-                rules = threadId?.takeIf { authorized() }?.let(chatRules::getFresh),
+                groups = threadId?.takeIf { authorized() }?.let(chatRules::getFresh),
                 pending = chat.value.pending,
             )
         if (threadId != null && !connectionsRead.isFresh) {
             mutable.value = mutable.value.copy(connections = null, connectionsFailure = null)
         }
         loadChatAutomations()
+    }
+
+    fun forgetChatAutomations(threadId: String) {
+        chatRules.remove(threadId)
+        if (chat.value.threadId == threadId) {
+            chatRead?.cancel()
+            chat.value =
+                ChatAutomationState(
+                    threadId = threadId,
+                    failure = WorkflowReadFailure.Unavailable,
+                    pending = chat.value.pending,
+                )
+        }
     }
 
     fun invalidateChatAutomations(threadId: String) {
@@ -422,20 +438,15 @@ class WorkflowModel(
                     when {
                         error?.isAccessDeniedFailure() == true ||
                             (error as? ApiFailure.Http)?.status == 404 -> {
-                            chatRules.remove(threadId)
-                            chat.value =
-                                chat.value.copy(
-                                    rules = null,
-                                    startedAt = null,
-                                    failure = WorkflowReadFailure.Unavailable,
-                                )
+                            forgetChatAutomations(threadId)
                         }
                         error != null -> return@retryReads error
                         else -> {
                             val rules = result.getOrThrow()
-                            chatRules.put(threadId, rules)
+                            val groups = rules.groupBy { checkNotNull(it.workflow) }
+                            chatRules.put(threadId, groups)
                             chat.value =
-                                chat.value.copy(rules = rules, failure = null, startedAt = null)
+                                chat.value.copy(groups = groups, failure = null, startedAt = null)
                             if (rules.any { it.source.connector != null }) loadConnections()
                         }
                     }
@@ -455,7 +466,7 @@ class WorkflowModel(
                 ruleId in current.pending
         )
             return
-        if (current.rules?.none { it.id == ruleId && it.official == null } != false) return
+        if (current.rules?.any { it.id == ruleId && it.official == null } != true) return
         chat.value = current.copy(pending = current.pending + ruleId, outcome = null)
         viewModelScope.launch {
             // This command has no idempotency key. A lost response cannot be replayed.
@@ -476,7 +487,7 @@ class WorkflowModel(
                     if (error is ApiFailure.Http && error.status in setOf(403, 404, 409)) {
                         chatRules.remove(threadId)
                         if (chat.value.threadId == threadId) {
-                            chat.value = chat.value.copy(rules = null)
+                            chat.value = chat.value.copy(groups = null)
                             invalidateChatAutomations(threadId)
                         }
                     }
@@ -740,6 +751,9 @@ class WorkflowModel(
         previouslyKnown.addAll(details.keys)
         selected?.let(previouslyKnown::add)
         val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
+        if (removed.isNotEmpty()) {
+            chatRules.updateValues { _, groups -> groups.filterKeys { it.id !in removed } }
+        }
         for (id in removed) {
             details.remove(id)
             rulesRead.pending?.updates?.set(id, null)
@@ -857,6 +871,9 @@ class WorkflowModel(
                             (error as? ApiFailure.Http)?.status == 404 ||
                             detail?.official != null -> {
                             recordDetailUpdate(id, null, sequence)
+                            chatRules.updateValues { _, groups ->
+                                groups.filterKeys { it.id != id }
+                            }
                             details.remove(id)
                             val current = mutable.value
                             mutable.value =
@@ -1208,6 +1225,19 @@ class WorkflowModel(
         if (selectedMatches && toggles.any { it.value.phase.needsReadback }) details.remove(id)
         else details.put(id, detail)
         val update = WorkflowDirectoryUpdate(detail)
+        // Keep the full list's cache age while applying confirmed changes on return from
+        // management.
+        chatRules.updateValues { threadId, groups ->
+            if (groups.keys.none { it.id == id }) return@updateValues groups
+            val bound = detail.automations.filter { it.chatThreadId == threadId }
+            val owner = ChatWorkflow(id, detail.name, detail.displayName, detail.description)
+            buildMap {
+                for ((workflow, rules) in groups) {
+                    if (workflow.id != id) put(workflow, rules)
+                    else if (bound.isNotEmpty()) put(owner, bound)
+                }
+            }
+        }
         // The directory read may complete after the user has left this detail.
         recordDetailUpdate(id, update, sequence)
         val catalog =

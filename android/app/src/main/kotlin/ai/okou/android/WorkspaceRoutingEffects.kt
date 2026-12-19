@@ -995,7 +995,10 @@ internal fun WorkspaceNavigationEffects(
         hub.workspaceActive,
     ) {
         if (hub.workspaceActive && session.conversationMissing) {
-            if (inlineArtifactLink != null) actions.closeResources()
+            if (state.navigation.chatAutomations) {
+                state.navigation.chatResourcesId?.let { workflows?.forgetChatAutomations(it) }
+                actions.closeResources()
+            } else if (inlineArtifactLink != null) actions.closeResources()
             else if (draftPreviewVisit != null) composer?.closeDraftPreview(restoreFocus = false)
         }
     }
