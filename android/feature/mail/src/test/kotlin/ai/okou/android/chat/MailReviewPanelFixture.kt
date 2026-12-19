@@ -179,7 +179,7 @@ abstract class MailReviewPanelFixture {
         }
     }
 
-    protected inline fun withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
+    protected fun withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
         withTouchModeDisabled {
             if (recreate) compose.activityRule.scenario.recreate()
             block()

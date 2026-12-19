@@ -70,7 +70,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             compose.runOnIdle { assertEquals(3, fixture.reads.size) }
         } finally {
             refreshGate.complete(Unit)
-            compose.runOnIdle { fixture.close() }
+            compose.runOnUiThread { fixture.close() }
         }
     }
 
