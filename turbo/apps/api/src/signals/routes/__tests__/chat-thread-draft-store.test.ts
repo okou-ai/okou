@@ -356,3 +356,28 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   await expect(draftThreadIds(member)).resolves.not.toContain(id);
   expect((await accept(readDraft(member, id), [200])).body.sync?.epoch).toBe(0);
 });
+
+test("a send clears the last autosave and a repeated receipt preserves the next thread draft", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const { sync } = (await accept(readDraft(member, id), [200])).body;
+  const receipt = { sync, draftUserMessage: null, sent: true };
+  await accept(
+    syncDraft(member, id, { sync, draftUserMessage: textDocument("First") }),
+    [200],
+  );
+  const sent = await accept(syncDraft(member, id, receipt), [200]);
+  expect(sent.body.sync.epoch).toBe(1);
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+
+  const next = textDocument("Next");
+  await accept(
+    syncDraft(member, id, { sync: sent.body.sync, draftUserMessage: next }),
+    [200],
+  );
+  await accept(syncDraft(member, id, receipt), [200]);
+  const draft = (await accept(readDraft(member, id), [200])).body;
+  expect(draft.draftUserMessage).toStrictEqual(next);
+  expect(draft.sync?.epoch).toBe(1);
+});

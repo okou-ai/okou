@@ -277,17 +277,6 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
     }),
     [200],
   );
-  const preserved = (await readDraft(member)).body;
-  expect(preserved.draftUserMessage).toStrictEqual(textDocument("，补充"));
-  expect(preserved.sync?.epoch).toBe(cleared.sync?.epoch);
-  await accept(
-    syncDraft(member, {
-      sync: preserved.sync,
-      draftUserMessage: null,
-      sent: true,
-    }),
-    [200],
-  );
   context.mocks.ably.publish.mockClear();
   await write("stale");
   expect(context.mocks.ably.publish).toHaveBeenCalledWith(
