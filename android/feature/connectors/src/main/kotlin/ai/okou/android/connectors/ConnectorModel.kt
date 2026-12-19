@@ -146,6 +146,9 @@ class ConnectorModel(
     val isForeground: Boolean
         get() = foreground
 
+    val isSessionAuthorized: Boolean
+        get() = authorized()
+
     fun hasPendingPermissionChanges(): Boolean =
         uiState.value.permissionSavePlan(wallClock.now()) != null
 
@@ -221,7 +224,7 @@ class ConnectorModel(
     private val authorization: ConnectorAuthorizationController =
         ConnectorAuthorizationController(
             service = service,
-            reads = reads,
+            scope = viewModelScope,
             mutableState = mutableState,
             clock = clock,
             authorized = authorized,

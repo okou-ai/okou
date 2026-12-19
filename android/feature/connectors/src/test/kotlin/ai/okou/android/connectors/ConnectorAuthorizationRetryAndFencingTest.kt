@@ -6,6 +6,7 @@ import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
 import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
 import ai.okou.android.CONNECTOR_EXTERNAL_EXAMPLE
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
+import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
@@ -15,6 +16,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
@@ -594,9 +597,12 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 val browser = pending.action?.authorization as ConnectorAuthorization.Browser
                 model.openBrowser { true }
 
+                assertTrue(model.isSessionAuthorized)
                 authorized = false
+                assertFalse(model.isSessionAuthorized)
                 assertFalse(model.onNativeAuthorizationReturn(browser.attemptId))
                 runCurrent()
+                assertNull(model.uiState.value.action)
                 assertEquals(0, fixture.oauthCompletionRequests.get())
 
                 model.customAuthorization.open(
@@ -605,6 +611,101 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                     null,
                 )
                 assertNull(model.customAuthorization.state.value)
+            }
+        }
+
+    @Test
+    fun midFlightSessionRevocationSkipsReceiptReadbackAndClearsBothBuiltInAndCustom() =
+        runTest(timeout = 15.seconds) {
+            var builtinAuthorized = true
+            val manualGate = CountDownLatch(1)
+            withVirtualModel(
+                CONNECTOR_MANUAL_EXAMPLE,
+                includeGrantExamples = true,
+                authorized = { builtinAuthorized },
+                configure = { it.manualReplyGate = manualGate },
+            ) { fixture, model ->
+                try {
+                    model.startAuthorization(null, "manual", mapOf("workspace" to "example"))
+                    runCurrent()
+                    withContext(Dispatchers.IO) {
+                        assertTrue(fixture.manualReplyStarted.await(10, TimeUnit.SECONDS))
+                    }
+                    builtinAuthorized = false
+                } finally {
+                    manualGate.countDown()
+                }
+                model.uiState.first { it.action == null }
+                advanceTimeBy(60_000)
+                runCurrent()
+                assertEquals(1L, fixture.manualAccountReadStarted.count)
+                assertNull(model.uiState.value.action)
+            }
+
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val valuesStarted = CountDownLatch(1)
+            val valuesGate = CountDownLatch(1)
+            val customReadbackCount = AtomicInteger()
+            try {
+                MockWebServer().use { server ->
+                    server.dispatcher =
+                        object : Dispatcher() {
+                            override fun dispatch(request: RecordedRequest): MockResponse {
+                                val path = checkNotNull(request.requestUrl).encodedPath
+                                return when (path) {
+                                    "/api/custom-connectors/$customId/values" -> {
+                                        valuesStarted.countDown()
+                                        valuesGate.await()
+                                        jsonResponse(
+                                            """{"id":"$customId","slug":"_crm","displayName":"CRM","kind":"http","prefixTemplates":[],"iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"headerInjections":[],"connectionId":"$customConnectionId"}""",
+                                        )
+                                    }
+                                    "/api/connector-accounts/$customConnectionId" -> {
+                                        customReadbackCount.incrementAndGet()
+                                        jsonResponse(customAccountJson())
+                                    }
+                                    else -> MockResponse().setResponseCode(404)
+                                }
+                            }
+                        }
+                    server.start()
+                    ApiTransport(
+                            server.url("/"),
+                            { "fixture-token" },
+                            version = "1.0.0",
+                            allowLoopbackCleartext = true,
+                        )
+                        .use { transport ->
+                            var customAuthorized = true
+                            val auth =
+                                CustomConnectorAuthorization(
+                                    ConnectorService(transport) {},
+                                    backgroundScope,
+                                    onSessionFailure = { throw AssertionError(it) },
+                                    clock = testTimeSource,
+                                    authorized = { customAuthorized },
+                                )
+                            auth.open(customConnector(CustomConnectorAuthMode.Manual), null, null)
+                            try {
+                                auth.submitValues(mapOf("api_token" to "secret-value"))
+                                runCurrent()
+                                withContext(Dispatchers.IO) {
+                                    assertTrue(valuesStarted.await(10, TimeUnit.SECONDS))
+                                }
+                                customAuthorized = false
+                            } finally {
+                                valuesGate.countDown()
+                            }
+                            auth.state.first { it == null }
+                            advanceTimeBy(60_000)
+                            runCurrent()
+                            assertEquals(0, customReadbackCount.get())
+                            assertNull(auth.state.value)
+                        }
+                }
+            } finally {
+                valuesGate.countDown()
+                Dispatchers.resetMain()
             }
         }
 
