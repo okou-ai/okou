@@ -447,15 +447,6 @@ const flushNewThreadDraft$ = command(
   },
 );
 
-function firstMessagePreview(
-  request: SendNewThreadMessageRequest,
-  enabled: boolean,
-) {
-  return enabled && !request.forward && !request.generationTemplate
-    ? "first"
-    : undefined;
-}
-
 const sendNewThreadMessage$ = command(
   async (
     { get, set },
@@ -571,10 +562,6 @@ const sendNewThreadMessage$ = command(
           sendRawEvent$,
           {
             clearDraft: cleared,
-            instant: firstMessagePreview(
-              request,
-              features[FeatureSwitchKey.InstantMode],
-            ),
             body: sendBody,
             direction,
             creation: createFirst

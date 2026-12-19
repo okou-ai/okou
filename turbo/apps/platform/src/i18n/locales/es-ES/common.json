@@ -2425,7 +2425,6 @@
       "viewLogs": "Ver registros de ejecución",
       "waitingIn": "Esperando",
       "workedFor": "Trabajo realizado durante {{duration}}",
-      "working": "Trabajando…",
       "workingFor": "Trabajando durante {{duration}}"
     },
     "sharing": {

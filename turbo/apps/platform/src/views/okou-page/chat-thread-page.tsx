@@ -307,10 +307,7 @@ import {
   type UserMessageRenderDocument,
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
-import {
-  INSTANT_PREVIEW_ID,
-  type ChatInputEvent,
-} from "../../signals/chat-page/chat-event-types.ts";
+import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
@@ -2778,17 +2775,12 @@ function modelChangeLabel(
 }
 
 function RunWorkSectionRow({
-  section,
-}: {
-  section: RunWorkSectionControl | null;
-}) {
-  const {
-    startTime,
-    endTime,
-    stepCount = 0,
-    expanded,
-    onToggle,
-  } = section ?? {};
+  startTime,
+  endTime,
+  stepCount,
+  expanded,
+  onToggle,
+}: RunWorkSectionControl) {
   const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -2803,36 +2795,30 @@ function RunWorkSectionRow({
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
-        {startTime === undefined ? (
-          t(($) => {
-            return $.chat.run.working;
-          })
-        ) : (
-          <ElapsedTime
-            className="tabular-nums"
-            startTime={startTime}
-            endTime={endTime}
-          >
-            {(elapsedTime) => {
-              const duration = formatCompactDuration(
-                Math.max(1, Math.round(elapsedTime / 1000)),
-              );
-              return endTime === undefined
-                ? t(
-                    ($) => {
-                      return $.chat.run.workingFor;
-                    },
-                    { duration },
-                  )
-                : t(
-                    ($) => {
-                      return $.chat.run.workedFor;
-                    },
-                    { duration },
-                  );
-            }}
-          </ElapsedTime>
-        )}
+        <ElapsedTime
+          className="tabular-nums"
+          startTime={startTime}
+          endTime={endTime}
+        >
+          {(elapsedTime) => {
+            const duration = formatCompactDuration(
+              Math.max(1, Math.round(elapsedTime / 1000)),
+            );
+            return endTime === undefined
+              ? t(
+                  ($) => {
+                    return $.chat.run.workingFor;
+                  },
+                  { duration },
+                )
+              : t(
+                  ($) => {
+                    return $.chat.run.workedFor;
+                  },
+                  { duration },
+                );
+          }}
+        </ElapsedTime>
         {collapsible ? (
           <>
             <span aria-hidden>·</span>
@@ -6778,7 +6764,7 @@ function RunWorkSectionContent({
         data-chat-run-work-history
         className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
       >
-        <RunWorkSectionRow section={section} />
+        <RunWorkSectionRow {...section} />
         {showHistory ? (
           <div
             data-chat-run-work-history-list
@@ -6894,10 +6880,6 @@ function PagedRunWorkAssistantContent({
   );
 }
 
-function isInstantPreview(event: EnrichedChatEvent | undefined) {
-  return event?.id === INSTANT_PREVIEW_ID;
-}
-
 function PagedAssistantGroup({
   group,
   thread,
@@ -6957,9 +6939,6 @@ function PagedAssistantGroup({
             !nameLine && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
           )}
         >
-          {isInstantPreview(first) ? (
-            <RunWorkSectionRow section={null} />
-          ) : null}
           {usesRunWorkPresentation ? (
             <PagedRunWorkAssistantContent
               group={group}
@@ -6973,7 +6952,7 @@ function PagedAssistantGroup({
           )}
         </div>
       </div>
-      {!usesRunWorkPresentation && !isInstantPreview(first) ? (
+      {!usesRunWorkPresentation ? (
         <PagedGroupActions
           group={group}
           content={group.events
@@ -7002,16 +6981,6 @@ function PagedAssistantEventItem({
   thread: ChatPanelSignals;
   workHistory?: boolean;
 }) {
-  if (isInstantPreview(event)) {
-    return (
-      <div
-        data-chat-scroll-anchor-event-id={event.id}
-        className="min-w-0 text-[0.9375rem] leading-[1.7] whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]"
-      >
-        {event.content}
-      </div>
-    );
-  }
   const error = chatEventDisplayError(event);
   if (error) {
     return (

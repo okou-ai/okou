@@ -2949,7 +2949,7 @@ function restoreChatClipboardPayload({
 }
 
 function useComposerDraftChange(signals: ComposerSignals): () => void {
-  const saveDraft = useSet(signals.draftChanged$);
+  const saveDraft = useSet(signals.draft.save$);
   const pageSignal = useGet(pageSignal$);
   return () => {
     detach(saveDraft(pageSignal), Reason.DomCallback);

@@ -2660,7 +2660,6 @@ function createRunTracking({
 // ---------------------------------------------------------------------------
 
 interface MessageCommandsDeps {
-  readonly inPlace: boolean;
   readonly threadId: string;
   readonly modelSelectionForSend$: Command<
     Promise<ModelSelectionForSend>,
@@ -2679,8 +2678,6 @@ interface MessageCommandsDeps {
 }
 
 function createThreadSubmitMessageSignal({
-  inPlace,
-  liveRunIds$,
   threadId,
   modelSelectionForSend$,
   draft,
@@ -2755,11 +2752,6 @@ function createThreadSubmitMessageSignal({
           kind: "input",
           delivery: action === "queue" ? "queue" : "run",
           suggestionDirection,
-          instant:
-            features[FeatureSwitchKey.InstantMode] &&
-            !inPlace &&
-            action === "send" &&
-            !get(liveRunIds$).length,
           prompt: result.prompt,
           hasTextContent: result.hasTextContent,
           userMessage,
@@ -2997,7 +2989,6 @@ function createThreadComposerSignalsWithContext(
       loadDraft$: noOpComposerDraftAction$,
     };
   const messageActions = createThreadMessageActions({
-    inPlace: context.inPlace === true,
     threadId,
     modelSelectionForSend$,
     queuedEvents$: chatEvents.queuedEvents$,

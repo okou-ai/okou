@@ -2366,7 +2366,6 @@
       "viewLogs": "查看运行日志",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
-      "working": "处理中…",
       "workingFor": "已工作 {{duration}}"
     },
     "sharing": {
