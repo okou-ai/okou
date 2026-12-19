@@ -188,12 +188,6 @@ impl Dir {
         }
     }
 
-    /// Borrow the underlying directory file descriptor.
-    #[must_use]
-    pub fn as_file(&self) -> &File {
-        &self.0
-    }
-
     /// Unlink a direct non-directory child relative to this pinned directory.
     pub fn unlink_child_file(&self, name: &OsStr) -> io::Result<()> {
         unlink_child(&self.0, name, AtFlags::empty())

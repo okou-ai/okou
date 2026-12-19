@@ -359,7 +359,11 @@ fn copy_verified_ext4_regular_file(
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&dest)?;
-    let copied = io::copy(&mut src, &mut dst)?;
+    let copied = io::copy(&mut src, &mut dst).map_err(|error| {
+        error
+            .downcast::<Ext4Error>()
+            .map_or_else(SessionArchiveError::Io, map_ext4_read_error)
+    })?;
     if copied != meta.len() {
         return Err(SessionArchiveError::Invalid(format!(
             "ext4 session file {} size mismatch: expected {}, read {copied}",
