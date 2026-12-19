@@ -78,6 +78,20 @@ and payload. A matching persistent event settles either a sending or a failed
 prompt, even if the HTTP response arrives later. Refreshing the page discards
 both kinds of local state and reloads the authoritative history.
 
+### Realtime notification scope
+
+Each subscription declares its scope. Chat activity and Plan updates use
+`threadActivityChanged:<threadId>` on `user-org:<userId>:<orgId>`. OAuth chat
+readers can subscribe to that exact channel.
+
+Other member updates such as wallet and connector changes use
+`user-org:<userId>:<orgId>:member`, which requires a separate capability.
+When one operation affects several memberships, notify each affected pair.
+Generation jobs return their own channel and a token scoped to that job.
+
+Only personal Get Started progress uses `user:<userId>` across workspaces.
+Organization-wide events such as queue changes use `org:<orgId>`.
+
 ### Session Output Streaming
 
 Sandbox runs can publish assistant text deltas through the session-output

@@ -31,6 +31,7 @@ import {
   createImageRun,
   tokenRequest,
 } from "./helpers/public-image-run";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -474,10 +475,14 @@ test(
   async () => {
     const image = await activeImage();
     const { body } = await accept(image.submit(), [202]);
+    const channelName = `user-org:${image.userId}:${image.orgId}:generation:${body.generationId}`;
     expect(body).toMatchObject({
       status: "queued",
-      realtime: { channelName: `user:${image.userId}` },
+      realtime: { channelName },
     });
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ capability: { [channelName]: ["subscribe"] } }),
+    );
     await image.cancelRun();
     const afterCancel = await accept(image.submit(), [403]);
     expect(afterCancel.body).toStrictEqual({
@@ -488,6 +493,12 @@ test(
     });
     expect(image.requests).toHaveLength(1);
     await image.settle(body.generationId, successfulImage());
+    expect(
+      channelsPublishedTo(
+        context.mocks,
+        `built-in-generation:${body.generationId}`,
+      ),
+    ).toStrictEqual([channelName]);
     await expect(
       readGeneration(image, body.generationId, image.session()),
     ).resolves.toMatchObject({

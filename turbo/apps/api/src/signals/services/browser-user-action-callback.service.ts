@@ -19,7 +19,7 @@ export const notifyBrowserUserActionCallback$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const [callback] = await get(db$)
-      .select({ requestTokenHash: browserUserActionRequests.requestTokenHash })
+      .select({ orgId: browserUserActionRequests.orgId })
       .from(browserUserActionRequests)
       .where(
         and(
@@ -40,7 +40,10 @@ export const notifyBrowserUserActionCallback$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (callback) {
-      await publishBrowserUserActionChangedSafely(args.userId, args.threadId);
+      await publishBrowserUserActionChangedSafely(
+        { userId: args.userId, orgId: callback.orgId },
+        args.threadId,
+      );
     }
   },
 );

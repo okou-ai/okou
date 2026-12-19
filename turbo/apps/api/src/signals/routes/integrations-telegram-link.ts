@@ -18,7 +18,7 @@ import {
   isOfficialTelegramBotId,
 } from "../external/telegram-official";
 import { sendMessage } from "../external/telegram-client";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { logger } from "../../lib/log";
 import { tapError } from "../utils";
 import {
@@ -161,8 +161,11 @@ function noLinkedTelegramAccountResponse() {
   };
 }
 
-async function publishTelegramUserChanged(userId: string): Promise<void> {
-  await publishUserSignal([userId], "telegram:changed");
+async function publishTelegramUserChanged(owner: {
+  readonly userId: string;
+  readonly orgId: string;
+}): Promise<void> {
+  await publishMemberSignal(owner, "telegram:changed");
 }
 
 const unlinkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -185,7 +188,7 @@ const unlinkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       return noLinkedTelegramAccountResponse();
     }
 
-    await publishTelegramUserChanged(auth.userId);
+    await publishTelegramUserChanged(auth);
     signal.throwIfAborted();
     return { status: 204 as const, body: undefined };
   }

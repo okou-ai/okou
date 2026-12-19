@@ -154,7 +154,7 @@ internal class AblyRealtimeConnection(
     private var connection = RealtimePhase.Connecting
     private val attachments =
         linkedMapOf(
-            "user:$userId" to RealtimePhase.Connecting,
+            "user-org:$userId:$workspaceId:member" to RealtimePhase.Connecting,
             "user-org:$userId:$workspaceId" to RealtimePhase.Connecting,
         )
     private val tokens =

@@ -121,6 +121,7 @@ export const watchWhatsappConnection$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "agentphone:changed",
         loopCommand$: refreshWhatsappFromChange$,
       },

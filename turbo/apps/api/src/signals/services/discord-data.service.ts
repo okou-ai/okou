@@ -399,12 +399,7 @@ export const selectDiscordDmBinding$ = command(
     const [selected] = await set(commitDiscordDmSelection$, binding, signal);
     if (selected) {
       // Committed preferences publish before observing post-commit cancellation.
-      await publishDiscordChanged([
-        selected.userId,
-        ...bindings.map((candidate) => {
-          return candidate.userId;
-        }),
-      ]);
+      await publishDiscordChanged(bindings);
     }
     signal.throwIfAborted();
     return selected !== undefined;
@@ -461,25 +456,47 @@ const commitDiscordBindingDisconnect$ = command(
     );
     // Consumed consent receipts are not pending attempts. Revoke only this exact
     // connection; the exclusion index releases ownership with that same DELETE.
+    const disconnected = db.$with("disconnected_discord_binding").as(
+      db
+        .delete(discordOrgConnections)
+        .where(
+          and(
+            eq(discordOrgConnections.id, args.connectionId),
+            eq(discordOrgConnections.discordUserId, args.discordUserId),
+            eq(
+              discordOrgConnections.userId,
+              db.select({ userId: candidate.userId }).from(candidate),
+            ),
+            eq(
+              discordOrgConnections.id,
+              db
+                .select({ connectionId: candidate.connectionId })
+                .from(candidate),
+            ),
+            gte(db.select({ count: count() }).from(revoked), 0),
+          ),
+        )
+        .returning({
+          userId: discordOrgConnections.userId,
+          discordUserId: discordOrgConnections.discordUserId,
+        }),
+    );
+    // The statement snapshot includes the removed binding and every workspace
+    // whose list of DM choices just changed. A failed DELETE produces no rows.
     return await db
-      .with(candidate, revoked)
-      .delete(discordOrgConnections)
-      .where(
+      .with(candidate, revoked, disconnected)
+      .select({
+        userId: discordOrgConnections.userId,
+        orgId: discordOrgConnections.orgId,
+      })
+      .from(disconnected)
+      .innerJoin(
+        discordOrgConnections,
         and(
-          eq(discordOrgConnections.id, args.connectionId),
-          eq(discordOrgConnections.discordUserId, args.discordUserId),
-          eq(
-            discordOrgConnections.userId,
-            db.select({ userId: candidate.userId }).from(candidate),
-          ),
-          eq(
-            discordOrgConnections.id,
-            db.select({ connectionId: candidate.connectionId }).from(candidate),
-          ),
-          gte(db.select({ count: count() }).from(revoked), 0),
+          eq(discordOrgConnections.userId, disconnected.userId),
+          eq(discordOrgConnections.discordUserId, disconnected.discordUserId),
         ),
-      )
-      .returning({ userId: discordOrgConnections.userId });
+      );
   },
 );
 
@@ -487,11 +504,7 @@ export const disconnectDiscordBinding$ = command(
   async ({ set }, args: DiscordBindingDisconnect, signal: AbortSignal) => {
     const rows = await set(commitDiscordBindingDisconnect$, args, signal);
     // Committed changes publish before observing a post-commit cancellation.
-    await publishDiscordChanged(
-      rows.map((row) => {
-        return row.userId;
-      }),
-    );
+    await publishDiscordChanged(rows);
     signal.throwIfAborted();
     return rows.length > 0;
   },

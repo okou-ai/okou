@@ -684,6 +684,7 @@ export function createMailDraftSignals(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: reloadOnConnectorChange$,
       },
@@ -763,6 +764,7 @@ export function createMailDraftCardSignalsRegistry(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: onConnectorNotice$,
       },

@@ -70,7 +70,7 @@ import {
   publishComputerUseAccessChangedSafely,
   publishComputerUseAccessRevokedSafely,
   publishRemoteDevicesChangedSafely,
-  publishUserSignal,
+  publishMemberSignal,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -404,7 +404,7 @@ const applyServiceChange$ = command(
     await publishRemoteDevicesChangedSafely(owner);
     signal.throwIfAborted();
     if (change.action === "approve") {
-      await publishChatThreadDetailChangedSafely(owner.userId, change.threadId);
+      await publishChatThreadDetailChangedSafely(owner, change.threadId);
     }
     signal.throwIfAborted();
     return { status: 200 as const, body: changed };
@@ -527,7 +527,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     supportedCapabilities: deleted.supportedCapabilities,
     connectionGeneration: deleted.generation,
   });
-  await publishUserSignal([owner.userId], "computerUseHostsChanged");
+  await publishMemberSignal(owner, "computerUseHostsChanged");
   signal.throwIfAborted();
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();

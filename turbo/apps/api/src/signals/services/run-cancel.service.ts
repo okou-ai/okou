@@ -76,7 +76,7 @@ export const dispatchCancelSideEffects$ = command(
     }
     await Promise.all([
       result.chatThreadId !== null
-        ? publishDesktopShellAuthorizationChangedSafely(result.userId)
+        ? publishDesktopShellAuthorizationChangedSafely(result)
         : Promise.resolve(),
       publishRunnerCancellation(result, signal),
       publishRunQueueChangedForOrgSafely(result.orgId),

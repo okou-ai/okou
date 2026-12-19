@@ -82,6 +82,7 @@ export const subscribeAgentPhoneChanged$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "agentphone:changed",
         loopCommand$: onAgentPhoneChanged$,
       },

@@ -93,7 +93,7 @@ test("teams-connect-page-009 a visibility return reconciles the pending installa
 
 test("teams-connect-page-010 an installation notification after attachment reaches the Teams launch page", async () => {
   const subscription = context.mocks.ably.deferSubscribeOnChannel(
-    "user:test-user-123",
+    "user-org:test-user-123:org_default:member",
     "teams:changed",
   );
   mockTeams(context, { pendingInstallation: true });

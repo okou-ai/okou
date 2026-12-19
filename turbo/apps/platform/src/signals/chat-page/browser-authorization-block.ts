@@ -112,6 +112,7 @@ export function createBrowserAuthorizationCardSignalsRegistry(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "desktopShellAuthorizationChanged",
         loopCommand$: invalidate$,
       },

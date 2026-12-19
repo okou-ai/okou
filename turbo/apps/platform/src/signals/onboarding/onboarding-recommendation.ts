@@ -52,6 +52,7 @@ export const watchOnboardingRecommendation$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "onboardingRecommendationChanged",
         loopCommand$: invalidateOnboardingRecommendation$,
       },

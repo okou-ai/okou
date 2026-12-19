@@ -1,3 +1,4 @@
+import { memberChannelName } from "@okouai/api-contracts/validators/realtime";
 import {
   NODE_RENDEZVOUS_CAPABILITY,
   NODE_V3_PRESENCE,
@@ -228,23 +229,17 @@ function getUserOrgChannelName(userId: string, orgId: string): string {
   return `user-org:${userId}:${orgId}`;
 }
 
-export function getBuiltInGenerationEventName(generationId: string): string {
+function getBuiltInGenerationEventName(generationId: string): string {
   return `built-in-generation:${generationId}`;
 }
 
-async function createPlatformUserRealtimeToken(
-  userId: string,
-): Promise<Ably.TokenRequest> {
-  const channelName = getUserChannelName(userId);
-  const tokenRequest = await ablyClient().auth.createTokenRequest({
-    capability: {
-      [channelName]: ["subscribe"],
-    },
-    ttl: 60 * 60 * 1000,
-    clientId: userId,
-  });
-  L.debug(`Generated platform realtime token for user:${userId}`);
-  return tokenRequest;
+export interface RealtimeMember {
+  readonly orgId: string;
+  readonly userId: string;
+}
+
+function generationChannelName(owner: RealtimeMember, generationId: string) {
+  return `${getUserOrgChannelName(owner.userId, owner.orgId)}:generation:${generationId}`;
 }
 
 /** OAuth chat readers cannot subscribe to global user, organization or remote-control signals. */
@@ -302,6 +297,7 @@ function platformRealtimeCapability(
   };
   if (orgId !== undefined) {
     capability[foregroundChannelName(userId, orgId)] = ["presence"];
+    capability[memberChannelName(userId, orgId)] = ["subscribe"];
     capability[getOrgChannelName(orgId)] = ["subscribe"];
     capability[getUserOrgChannelName(userId, orgId)] = ["subscribe"];
     capability[sessionOutputChannelName(userId, orgId, "*")] = ["subscribe"];
@@ -583,14 +579,31 @@ export async function publishComputerUsePipeWake(
 }
 
 export async function createBuiltInGenerationRealtimeSubscription(
-  userId: string,
+  owner: RealtimeMember,
   generationId: string,
 ): Promise<BuiltInGenerationRealtimeSubscription> {
+  const channelName = generationChannelName(owner, generationId);
   return {
-    channelName: getUserChannelName(userId),
+    channelName,
     eventName: getBuiltInGenerationEventName(generationId),
-    tokenRequest: await createPlatformUserRealtimeToken(userId),
+    tokenRequest: await ablyClient().auth.createTokenRequest({
+      capability: { [channelName]: ["subscribe"] },
+      ttl: 60 * 60 * 1000,
+      clientId: owner.userId,
+    }),
   };
+}
+
+export function publishGenerationChanged(
+  owner: RealtimeMember,
+  generationId: string,
+  payload: unknown,
+) {
+  return scheduleSignal(
+    generationChannelName(owner, generationId),
+    getBuiltInGenerationEventName(generationId),
+    payload,
+  );
 }
 
 export async function createRunnerGroupRealtimeToken(
@@ -606,30 +619,46 @@ export async function createRunnerGroupRealtimeToken(
   return tokenRequest;
 }
 
-async function publishUserSignalNow(
-  userIds: readonly string[],
+async function publishSignalNow(
+  channelName: string,
   topic: string,
   payload: unknown,
-): Promise<void> {
-  const client = ablyClient();
-  await Promise.all(
-    userIds.map(async (userId) => {
-      const channel = client.channels.get(getUserChannelName(userId));
-      await channel.publish(topic, payload);
-    }),
-  );
-  L.debug(`Published "${topic}" to ${userIds.length} user(s)`);
+) {
+  await ablyClient().channels.get(channelName).publish(topic, payload);
+  L.debug(`Published "${topic}" to ${channelName}`);
 }
 
-async function publishChatDatabaseSignalNow(
-  target: { readonly userId: string; readonly orgId: string },
+// Only register background work here. Provider latency must not delay the mutation.
+function scheduleSignal(
+  channelName: string,
   topic: string,
   payload: unknown,
 ): Promise<void> {
-  const channelName = getUserOrgChannelName(target.userId, target.orgId);
-  const client = ablyClient();
-  await client.channels.get(channelName).publish(topic, payload);
-  L.debug(`Published "${topic}" to ${channelName}`);
+  waitUntil(bestEffort(publishSignalNow(channelName, topic, payload)));
+  return Promise.resolve();
+}
+
+export function publishMemberSignal(
+  target: RealtimeMember,
+  topic: string,
+  payload: unknown = null,
+) {
+  return scheduleSignal(
+    memberChannelName(target.userId, target.orgId),
+    topic,
+    payload,
+  );
+}
+
+export async function publishMembersSignal(
+  orgId: string,
+  userIds: readonly string[],
+  topic: string,
+  payload: unknown = null,
+) {
+  for (const userId of new Set(userIds)) {
+    await publishMemberSignal({ orgId, userId }, topic, payload);
+  }
 }
 
 export async function publishSessionOutputDelta(
@@ -649,8 +678,11 @@ export function publishChatDatabaseSignal(
   topic: string,
   payload: unknown = null,
 ): Promise<void> {
-  waitUntil(bestEffort(publishChatDatabaseSignalNow(target, topic, payload)));
-  return Promise.resolve();
+  return scheduleSignal(
+    getUserOrgChannelName(target.userId, target.orgId),
+    topic,
+    payload,
+  );
 }
 
 export function publishMailDraftChangedSafely(
@@ -681,44 +713,36 @@ export function publishWorkspacesChangedSafely(target: {
   return publishChatDatabaseSignal(target, workspacesChangedEvent);
 }
 
-/**
- * Schedule a per-user invalidation/notification signal.
- *
- * Platform clients subscribe via the existing /api/realtime/token
- * endpoint and receive events published by the API backend. Ably delivery is
- * best-effort: callers only wait for the background work to be registered, so
- * a delayed or rejected publish cannot fail the business operation.
- */
-export function publishUserSignal(
-  userIds: readonly string[],
-  topic: string,
-  payload: unknown = null,
-): Promise<void> {
-  waitUntil(bestEffort(publishUserSignalNow(userIds, topic, payload)));
-  return Promise.resolve();
+/** Personal Get Started eligibility spans all of a user's workspaces. */
+export function publishPersonalRewardsChanged(userId: string) {
+  return scheduleSignal(
+    getUserChannelName(userId),
+    GET_STARTED_REWARDS_CHANGED_EVENT,
+    null,
+  );
 }
 
-export async function publishUserPreferenceChangedForUserSafely(
-  userId: string,
+export async function publishUserPreferenceChangedSafely(
+  target: RealtimeMember,
   kinds: UserPreferenceChangedPayload["kinds"],
 ): Promise<void> {
-  await publishUserSignal([userId], "userPreferenceChanged", {
+  await publishMemberSignal(target, "userPreferenceChanged", {
     kinds,
   } satisfies UserPreferenceChangedPayload);
 }
 
 /** Account notices contain no account identity or credentials. */
 export function publishPersonalModelProvidersChangedSafely(
-  userId: string,
+  target: RealtimeMember,
 ): Promise<void> {
-  return publishUserSignal([userId], "runModelsChanged");
+  return publishMemberSignal(target, "runModelsChanged");
 }
 
 /** The onboarding ready step re-reads its recommendation job on this notice. */
 export function publishOnboardingRecommendationChangedSafely(
-  userId: string,
+  target: RealtimeMember,
 ): Promise<void> {
-  return publishUserSignal([userId], "onboardingRecommendationChanged");
+  return publishMemberSignal(target, "onboardingRecommendationChanged");
 }
 
 function publishOrgSignalSafely(orgId: string, topic: string): Promise<void> {
@@ -793,10 +817,10 @@ export function publishChatThreadReadCursorUpdatedSafely(
  * The catalog is server-owned, so every open client re-fetches it instead of
  * trying to reconstruct the new entry from the notification payload.
  */
-export function publishPresentationTemplatesChangedForUserSafely(
-  userId: string,
+export function publishPresentationTemplatesChangedForMemberSafely(
+  target: RealtimeMember,
 ): Promise<void> {
-  return publishUserSignal([userId], "presentationTemplatesChanged");
+  return publishMemberSignal(target, "presentationTemplatesChanged");
 }
 
 export function publishPresentationTemplatesChangedForOrgSafely(
@@ -807,9 +831,9 @@ export function publishPresentationTemplatesChangedForOrgSafely(
 
 /** Re-read authorization card eligibility after a committed thread/run change. */
 export function publishDesktopShellAuthorizationChangedSafely(
-  userId: string,
+  target: RealtimeMember,
 ): Promise<void> {
-  return publishUserSignal([userId], "desktopShellAuthorizationChanged");
+  return publishMemberSignal(target, "desktopShellAuthorizationChanged");
 }
 
 /**
@@ -817,10 +841,10 @@ export function publishDesktopShellAuthorizationChangedSafely(
  * request from that client. The client re-fetches the authoritative detail.
  */
 export function publishChatThreadDetailChangedSafely(
-  userId: string,
+  target: RealtimeMember,
   threadId: string,
 ): Promise<void> {
-  return publishUserSignal([userId], `chatThreadDetailChanged:${threadId}`);
+  return publishMemberSignal(target, `chatThreadDetailChanged:${threadId}`);
 }
 
 /**
@@ -828,16 +852,16 @@ export function publishChatThreadDetailChangedSafely(
  * changed (allowed or denied from any client: chat permission card,
  * permission-allow page, or settings dialog). Chat threads subscribe to this
  * topic and invalidate all rendered permission cards at once — grants are few
- * and re-fetching them is cheap, so a single user-level signal beats
+ * and re-fetching them is cheap, so a single member-level signal beats
  * per-permission topics. Payload is intentionally empty.
  *
  * Best-effort: a failed publish must not fail the grant mutation that
  * triggers it.
  */
 export function publishConnectorPermissionUpdatedSafely(
-  userId: string,
+  target: RealtimeMember,
 ): Promise<void> {
-  return publishUserSignal([userId], "connectorPermissionUpdated");
+  return publishMemberSignal(target, "connectorPermissionUpdated");
 }
 
 /**
@@ -846,9 +870,9 @@ export function publishConnectorPermissionUpdatedSafely(
  * empty so subscribers reload their authoritative policies.
  */
 export function publishConnectorAccountAccessChangedSafely(
-  userId: string,
+  target: RealtimeMember,
 ): Promise<void> {
-  return publishUserSignal([userId], "connectorAccountAccessChanged");
+  return publishMemberSignal(target, "connectorAccountAccessChanged");
 }
 
 /**
@@ -856,10 +880,10 @@ export function publishConnectorAccountAccessChangedSafely(
  * re-fetches the persisted request state after this best-effort signal.
  */
 export function publishBrowserUserActionChangedSafely(
-  userId: string,
+  target: RealtimeMember,
   threadId: string,
 ): Promise<void> {
-  return publishUserSignal([userId], `browserUserActionChanged:${threadId}`);
+  return publishMemberSignal(target, `browserUserActionChanged:${threadId}`);
 }
 
 /**
@@ -870,14 +894,14 @@ export function publishBrowserUserActionChangedSafely(
  * Best-effort: a failed publish must not fail browser resume or reclamation.
  */
 export function publishBrowserSessionChangedSafely(
-  userId: string,
+  target: RealtimeMember,
   browser: {
     readonly threadId: string;
     readonly operationId?: string;
   },
 ): Promise<void> {
   const payload: BrowserSessionChangedPayload = browser;
-  return publishUserSignal([userId], "browserSessionChanged", payload);
+  return publishMemberSignal(target, "browserSessionChanged", payload);
 }
 
 /** Bound the provider operation itself; the durable job owns retries and cancellation. */
@@ -893,7 +917,6 @@ const rewardProjectionClient = singleton(() => {
 /** Await provider acceptance so the durable projection job owns retry, not waitUntil. */
 export async function publishGetStartedProgressChanged(
   target: {
-    readonly actorUserId: string;
     readonly beneficiaryUserId: string | null;
     readonly orgId: string;
     readonly rewardTarget: "user" | "org";
@@ -912,7 +935,7 @@ export async function publishGetStartedProgressChanged(
   } else {
     const published = await Promise.allSettled([
       client.channels
-        .get(getUserChannelName(target.actorUserId))
+        .get(getOrgChannelName(target.orgId))
         .publish(GET_STARTED_REWARDS_CHANGED_EVENT, null),
       client.channels
         .get(getOrgChannelName(target.orgId))
@@ -1001,7 +1024,7 @@ export async function notifyInvoiceRewardChanged(
   userId: string | null,
 ): Promise<void> {
   if (userId) {
-    await publishUserSignal([userId], GET_STARTED_REWARDS_CHANGED_EVENT);
+    await publishPersonalRewardsChanged(userId);
   } else {
     await publishOrgSignal(orgId, GET_STARTED_REWARDS_CHANGED_EVENT);
   }

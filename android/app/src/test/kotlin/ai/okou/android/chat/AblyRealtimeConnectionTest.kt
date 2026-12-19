@@ -27,25 +27,25 @@ import org.robolectric.annotation.Config
 class AblyRealtimeConnectionTest {
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val runId = "99999999-9999-4999-8999-999999999999"
-    private val userChannel = "user:user-a"
+    private val memberChannel = "user-org:user-a:org-a:member"
     private val userOrgChannel = "user-org:user-a:org-a"
     private val outputTarget = RunOutputTarget(threadId, runId, 1)
     private val outputChannel = "run-output:user-a:org-a:$runId"
 
     @Test
-    fun userChannelRoutesConnectorAndBillingChangesAlongsideMailAndResync() =
+    fun memberChannelRoutesConnectorAndBillingChangesAlongsideMailAndResync() =
         withAblyConnection { remote, sdk ->
             val connected = sdk.state.value
             val customId = "44444444-4444-4444-8444-444444444444"
-            remote.output(userChannel, "connector:changed", """{"connectorSlug":"github"}""")
-            remote.output(userChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
+            remote.output(memberChannel, "connector:changed", """{"connectorSlug":"github"}""")
+            remote.output(memberChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
             remote.output(
-                userChannel,
+                memberChannel,
                 "connector:changed",
                 """{"customConnectorId":"${customId.uppercase()}"}""",
             )
-            remote.message(userChannel, "connectorPermissionUpdated")
-            remote.message(userChannel, "billing:changed")
+            remote.message(memberChannel, "connectorPermissionUpdated")
+            remote.message(memberChannel, "billing:changed")
             sdk.state.first { it.revision >= connected.revision + 5 }
 
             assertEquals(
@@ -86,7 +86,7 @@ class AblyRealtimeConnectionTest {
                 entered.await()
                 remote.outputBurst(outputChannel, runId, (1..100).map { runOutputWire(it) })
                 val revision = sdk.state.value.revision
-                remote.message(userChannel, "threadListChanged")
+                remote.message(userOrgChannel, "threadListChanged")
                 sdk.state.first { it.revision > revision }
                 release.complete(Unit)
                 delivered.await()
@@ -168,9 +168,9 @@ class AblyRealtimeConnectionTest {
     fun realSdkTracksBothAttachmentsInvalidationsRenewalAndOwnedClose() =
         withAblyConnection(attachInitial = false, awaitClosed = true) { remote, sdk ->
             val channels = setOf(remote.attachments.receive(), remote.attachments.receive())
-            assertEquals(setOf(userChannel, userOrgChannel), channels)
+            assertEquals(setOf(memberChannel, userOrgChannel), channels)
             val connection = sdk.state.first { it.revision > 0 }
-            remote.attach(userChannel)
+            remote.attach(memberChannel)
             val partial = sdk.state.first { it.revision > connection.revision }
             assertEquals(RealtimePhase.Connecting, partial.phase)
             remote.attach(userOrgChannel)
@@ -183,7 +183,7 @@ class AblyRealtimeConnectionTest {
                 ChatChanges(messageThreads = setOf(threadId)),
                 sdk.takeObservation().changes,
             )
-            remote.message(userChannel, "browserUserActionChanged:$threadId")
+            remote.message(memberChannel, "browserUserActionChanged:$threadId")
             val browserChange = sdk.state.first { it.revision > changed.revision }
             assertEquals(
                 ChatChanges(browserUserActionThreads = setOf(threadId)),
@@ -221,12 +221,12 @@ class AblyRealtimeConnectionTest {
                     "mailDraftChanged:$second",
                 )
             topics.forEach { remote.message(userOrgChannel, it) }
-            remote.message(userChannel, "connectorAccountAccessChanged")
-            remote.message(userChannel, "connectorPermissionUpdated")
-            remote.message(userChannel, "runModelsChanged")
-            remote.message(userChannel, "bankingAccessChanged")
-            remote.output(userChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
-            remote.output(userChannel, "browserSessionChanged", """{"threadId":"$threadId"}""")
+            remote.message(memberChannel, "connectorAccountAccessChanged")
+            remote.message(memberChannel, "connectorPermissionUpdated")
+            remote.message(memberChannel, "runModelsChanged")
+            remote.message(memberChannel, "bankingAccessChanged")
+            remote.output(memberChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
+            remote.output(memberChannel, "browserSessionChanged", """{"threadId":"$threadId"}""")
             val revision = baseline + topics.size + 6
             sdk.state.first { it.revision >= revision }
             assertEquals(

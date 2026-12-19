@@ -195,7 +195,7 @@ export const mountAuditPermissions$ = onRef(
     ]) {
       set(
         setAblyInvalidationLoop$,
-        { topic, invalidations: [invalidateConnectors$] },
+        { scope: "member", topic, invalidations: [invalidateConnectors$] },
         signal,
       );
     }

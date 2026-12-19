@@ -173,7 +173,7 @@ test("settings-wallet-012 forbidden activity displays an error while the wallet 
 
 test("realtime-011 Link settings handle member notifications before and after reconnect", async () => {
   const source = context.mocks.ably;
-  const channel = "user:test-user-123";
+  const channel = "user-org:test-user-123:org_default:member";
   const topic = "wallet:changed";
   const subscription = source.deferSubscribeOnChannel(channel, topic);
   let status = linkStatus("not-connected");

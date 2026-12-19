@@ -24,13 +24,13 @@ const receiveArtifactNotice$ = command(
   },
 );
 
-/** One listener on the existing user channel covers every retained Project. */
+/** One listener on the member channel covers every retained Project. */
 export const subscribeProjectArtifactCandidates$ = command(
   ({ set }, signal: AbortSignal): void => {
     set(
       setAblyPayloadLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: null,
         includeMessage: true,
         loopCommand$: receiveArtifactNotice$,

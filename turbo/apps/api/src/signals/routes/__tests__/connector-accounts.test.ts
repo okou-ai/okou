@@ -308,7 +308,7 @@ describe("connector account lifecycle routes", () => {
     );
     const target = custom(connector.id);
     const notice = {
-      channel: `user:${owner.userId}`,
+      channel: `user-org:${owner.userId}:${owner.orgId}:member`,
       payload: { customConnectorId: connector.id },
     };
     const values = [

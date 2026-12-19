@@ -220,6 +220,7 @@ describe("AUTH-02: platform realtime token", () => {
     ).toStrictEqual({
       [`user:${orgUser.userId}`]: ["subscribe"],
       [`user-org:${orgUser.userId}:${orgUser.orgId}`]: ["subscribe"],
+      [`user-org:${orgUser.userId}:${orgUser.orgId}:member`]: ["subscribe"],
       [`user-org-foreground:${orgUser.userId}:${orgUser.orgId}`]: ["presence"],
       [`org:${orgUser.orgId}`]: ["subscribe"],
       [`run-output:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],

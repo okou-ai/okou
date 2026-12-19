@@ -35,7 +35,7 @@ import {
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { safeJsonParse } from "../utils";
 import {
   fetchFinicityJson,
@@ -305,7 +305,7 @@ const replacePendingConnectSession$ = command(
         "The banking connection changed while the request was starting",
       );
     }
-    await publishUserSignal([args.owner.userId], "bankingAccessChanged");
+    await publishMemberSignal(args.owner, "bankingAccessChanged");
     return result.session;
   },
 );
@@ -314,7 +314,7 @@ const failConnectSession$ = command(
   async (
     { set },
     sessionId: string,
-    userId: string,
+    owner: BankingOwner,
     error: UserErrorResponse,
     signal: AbortSignal,
   ): Promise<UserErrorResponse> => {
@@ -324,7 +324,7 @@ const failConnectSession$ = command(
       .set({ status: "failed", completedAt: failedAt, updatedAt: failedAt })
       .where(eq(bankingConnectSessions.id, sessionId));
     signal.throwIfAborted();
-    await publishUserSignal([userId], "bankingAccessChanged");
+    await publishMemberSignal(owner, "bankingAccessChanged");
     signal.throwIfAborted();
     return error;
   },
@@ -404,7 +404,7 @@ export const startBankingConnectSession$ = command(
       return await set(
         failConnectSession$,
         session.id,
-        args.owner.userId,
+        args.owner,
         providerBody,
         signal,
       );
@@ -421,7 +421,7 @@ export const startBankingConnectSession$ = command(
       return await set(
         failConnectSession$,
         session.id,
-        args.owner.userId,
+        args.owner,
         providerResult,
         signal,
       );
@@ -431,7 +431,7 @@ export const startBankingConnectSession$ = command(
       return await set(
         failConnectSession$,
         session.id,
-        args.owner.userId,
+        args.owner,
         userError(
           502,
           "FINICITY_INVALID_RESPONSE",
@@ -524,7 +524,7 @@ export const saveBankingGrant$ = command(
         set: { ...grantFields, updatedAt: nowDate() },
       });
 
-    await publishUserSignal([args.owner.userId], "bankingAccessChanged");
+    await publishMemberSignal(args.owner, "bankingAccessChanged");
     return {
       status: 200 as const,
       body: await set(bankingManagementStatusBody$, args.owner),
@@ -549,7 +549,7 @@ export const revokeBankingGrant$ = command(
           ),
         );
       if ((revoked.rowCount ?? 0) > 0) {
-        await publishUserSignal([args.owner.userId], "bankingAccessChanged");
+        await publishMemberSignal(args.owner, "bankingAccessChanged");
       }
     }
     return {
@@ -973,7 +973,7 @@ export const handleFinicityWebhook$ = command(
     );
     signal.throwIfAborted();
     if (eventType === "added" || eventType === "done") {
-      await publishUserSignal([row.session.userId], "bankingAccessChanged");
+      await publishMemberSignal(row.session, "bankingAccessChanged");
     }
 
     return { kind: "ok" };

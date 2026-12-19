@@ -156,6 +156,7 @@ export const subscribePermissionUpdate$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "connectorPermissionUpdated",
         loopCommand$: onPermissionUpdated$,
       },

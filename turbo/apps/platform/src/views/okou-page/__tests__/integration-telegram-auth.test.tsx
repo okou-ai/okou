@@ -366,7 +366,7 @@ test("telegram-oauth-connect-015 A connected card keeps its status while a realt
 test("telegram-oauth-connect-014 A membership update during subscription attachment is read back on Works", async () => {
   botState(context);
   const sub = context.mocks.ably.deferSubscribeOnChannel(
-    "user:test-user-123",
+    "user-org:test-user-123:org_default:member",
     "telegram:changed",
   );
   await openTelegram(context, "/works");

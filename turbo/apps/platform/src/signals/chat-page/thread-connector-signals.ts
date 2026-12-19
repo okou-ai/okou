@@ -141,14 +141,18 @@ export function createThreadConnectorSignals() {
     );
     set(
       setAblyPayloadLoop$,
-      { topic: "connector:changed", loopCommand$: changed$ },
+      { scope: "member", topic: "connector:changed", loopCommand$: changed$ },
       signal,
     );
   });
   const subscribeAccess$ = command(({ set }, signal: AbortSignal) => {
     set(
       setAblyLoop$,
-      { topic: "connectorAccountAccessChanged", loopCommand$: accessChanged$ },
+      {
+        scope: "member",
+        topic: "connectorAccountAccessChanged",
+        loopCommand$: accessChanged$,
+      },
       signal,
     );
   });

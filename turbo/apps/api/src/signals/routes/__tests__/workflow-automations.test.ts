@@ -1094,7 +1094,7 @@ describe("okou workflow automations", () => {
         context.mocks,
         `chatThreadAutomationsChanged:${threadId}`,
       ),
-    ).toContain(`user:${actor.userId}`);
+    ).toContain(`user-org:${actor.userId}:${actor.orgId}:member`);
 
     const [threadMeta, threadListAfter] = await Promise.all([
       accept(

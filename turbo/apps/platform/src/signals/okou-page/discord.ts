@@ -217,6 +217,7 @@ export const watchDiscordConnection$ = command(
     set(
       setAblyInvalidationLoop$,
       {
+        scope: "member",
         topic: "discord:changed",
         invalidations: [reloadDiscordOrg$],
       },

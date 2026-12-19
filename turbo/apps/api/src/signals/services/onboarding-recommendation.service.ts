@@ -749,7 +749,7 @@ const settleJobAttempt$ = command(
     );
     signal.throwIfAborted();
     if (attempt.ok) {
-      await publishOnboardingRecommendationChangedSafely(job.userId);
+      await publishOnboardingRecommendationChangedSafely(job);
       signal.throwIfAborted();
       return;
     }
@@ -766,7 +766,7 @@ const settleJobAttempt$ = command(
     );
     signal.throwIfAborted();
     persistenceSignal.throwIfAborted();
-    await publishOnboardingRecommendationChangedSafely(job.userId);
+    await publishOnboardingRecommendationChangedSafely(job);
     signal.throwIfAborted();
   },
 );

@@ -177,7 +177,7 @@ describe("presentation template publish", () => {
     });
     await flushWaitUntilForTest();
     expect(channelsPublishedTo(context.mocks, CHANGED)).toContain(
-      `user:${member.userId}`,
+      `user-org:${member.userId}:${member.orgId}:member`,
     );
 
     const api = templatesApi();
@@ -375,7 +375,7 @@ describe("presentation template publish", () => {
     );
     await flushWaitUntilForTest();
     expect(channelsPublishedTo(context.mocks, CHANGED)).toStrictEqual([
-      `user:${owner.userId}`,
+      `user-org:${owner.userId}:${owner.orgId}:member`,
     ]);
 
     const elsewhere = bdd.user({ userId: owner.userId });

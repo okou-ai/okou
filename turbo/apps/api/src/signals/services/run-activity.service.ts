@@ -39,6 +39,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
           .select({
             runId: activeAgentRuns.runId,
             userId: activeAgentRuns.userId,
+            orgId: activeAgentRuns.orgId,
             chatThreadId: activeAgentRuns.chatThreadId,
           })
           .from(activeAgentRuns)
@@ -86,7 +87,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
       );
       for (const row of outcome.value.silent) {
         if (row.chatThreadId !== null && releasedRunIds.has(row.runId)) {
-          await publishDesktopShellAuthorizationChangedSafely(row.userId);
+          await publishDesktopShellAuthorizationChangedSafely(row);
           signal.throwIfAborted();
         }
       }

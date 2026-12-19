@@ -146,7 +146,7 @@ const onSlackChanged$ = command(async ({ get, set }, signal: AbortSignal) => {
 /** Keep Slack workspace status current across surfaces via invalidation only. */
 export const subscribeSlackChanged$ = command(
   ({ set }, signal: AbortSignal): void => {
-    for (const scope of ["user", "org"] as const) {
+    for (const scope of ["member", "org"] as const) {
       set(
         setAblyInvalidationLoop$,
         {
@@ -172,6 +172,7 @@ export const watchSlackConnection$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "slack:changed",
         loopCommand$: onSlackChanged$,
       },

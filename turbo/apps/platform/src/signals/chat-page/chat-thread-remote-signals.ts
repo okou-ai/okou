@@ -117,7 +117,7 @@ function changedModelSettingsPatch(args: {
 type ChatRealtimeSubscription =
   | {
       readonly kind: "invalidate";
-      readonly scope?: "credential" | "user";
+      readonly scope: "credential" | "member";
       readonly topic: string;
       readonly invalidations: RealtimeInvalidationCommands;
     }
@@ -201,6 +201,7 @@ export const subscribeChatThreadRealtime$ = command(
       },
       {
         kind: "invalidate",
+        scope: "member",
         topic: `chatThreadAutomationsChanged:${threadId}`,
         invalidations: invalidations.automations,
       },
@@ -227,9 +228,7 @@ export const subscribeChatThreadRealtime$ = command(
         set(
           setAblyInvalidationLoop$,
           {
-            ...(subscription.scope === undefined
-              ? {}
-              : { scope: subscription.scope }),
+            scope: subscription.scope,
             topic: subscription.topic,
             invalidations: subscription.invalidations,
             options,
@@ -241,6 +240,7 @@ export const subscribeChatThreadRealtime$ = command(
       set(
         setAblyLoop$,
         {
+          scope: "member",
           topic: subscription.topic,
           loopCommand$: subscription.loopCommand$,
           options,

@@ -7,7 +7,7 @@ import { nowDate } from "../../lib/time";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import {
   verifyClerkComputerUseMembership,
   verifyClerkComputerUseSession,
@@ -172,10 +172,13 @@ const refreshComputerUseHostSession$ = command(
         .update(computerUseHosts)
         .set({ status: "offline", updatedAt: now })
         .where(condition)
-        .returning({ userId: computerUseHosts.userId });
+        .returning({
+          userId: computerUseHosts.userId,
+          orgId: computerUseHosts.orgId,
+        });
       signal.throwIfAborted();
       if (stopped) {
-        await publishUserSignal([stopped.userId], "computerUseHostsChanged");
+        await publishMemberSignal(stopped, "computerUseHostsChanged");
       }
       return null;
     }

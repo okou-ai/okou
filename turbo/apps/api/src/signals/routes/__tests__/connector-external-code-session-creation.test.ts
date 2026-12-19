@@ -431,7 +431,7 @@ describe("Builtin external-code session creation", () => {
     await completeWithCode(owner, reconnectSession, "AWS-BAD");
     const changeEvents = () => {
       return countPublishedTo(context.mocks, {
-        channel: `user:${owner.userId}`,
+        channel: `user-org:${owner.userId}:${owner.orgId}:member`,
         topic: "connector:changed",
       });
     };

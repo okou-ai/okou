@@ -801,7 +801,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     if (!result.ok) {
       throw result.error;
     }
-    await publishPersonalModelProvidersChangedSafely(args.userId);
+    await publishPersonalModelProvidersChangedSafely(args);
     signal.throwIfAborted();
     return result.value;
   },
