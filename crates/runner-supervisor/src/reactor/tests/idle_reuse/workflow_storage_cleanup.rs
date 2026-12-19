@@ -15,12 +15,6 @@ async fn workflow_storage_paths_are_cleaned_after_finalization_and_exact_reuse()
         when.method(httpmock::Method::PUT);
         then.status(204);
     });
-    api.mock(|when, then| {
-        when.method(httpmock::Method::POST)
-            .path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .json_body(serde_json::json!({"success": true, "id": "test"}));
-    });
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     let (config, env) = mock_run_config_with_overrides_and_api_url(
         test_profiles(),

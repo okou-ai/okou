@@ -125,12 +125,6 @@ const expectedBindings = [
   },
   {
     method: "POST",
-    path: "/api/webhooks/run/telemetry",
-    rustModulePath: ["webhooks", "run", "telemetry"],
-    rustConstName: "SEND",
-  },
-  {
-    method: "POST",
     path: "/api/webhooks/run/storages/prepare",
     rustModulePath: ["webhooks", "run", "storages", "prepare"],
     rustConstName: "PREPARE",

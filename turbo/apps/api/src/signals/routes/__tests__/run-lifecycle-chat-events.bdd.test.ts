@@ -19,7 +19,6 @@ import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/use
 import {
   webhookCompleteContract,
   webhookEventsContract,
-  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -35,7 +34,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
-import { now, nowDate, withMockNowForTest } from "../../../lib/time";
+import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
@@ -48,7 +47,6 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -134,10 +132,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: webhooksAgentCompleteRoutes,
   });
-  const webhookTelemetryApi = setupAppWithRoutes({
-    context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
-  })(webhookTelemetryContract);
 
   function sessionHeaders(actor: ApiTestUser) {
     routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
@@ -1187,41 +1181,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           [409],
         );
         expect(conflictingCold.status).toBe(409);
-
-        const telemetry = await accept(
-          webhookTelemetryApi.send({
-            headers: sandboxHeaders,
-            body: {
-              runId: run.runId,
-              sandboxOperations: [
-                {
-                  ts: nowDate().toISOString(),
-                  action_type: "sandbox_ready",
-                  duration_ms: 42,
-                  success: true,
-                  runner_startup_path: "cold",
-                },
-              ],
-            },
-          }),
-          [200],
-        );
-        expect(telemetry.status).toBe(200);
-
-        const afterTelemetryBlank = await reportStartup(
-          run.runId,
-          "blank",
-          sandboxHeaders,
-          [204],
-        );
-        expect(afterTelemetryBlank.status).toBe(204);
-        const afterTelemetryCold = await reportStartup(
-          run.runId,
-          "cold",
-          sandboxHeaders,
-          [409],
-        );
-        expect(afterTelemetryCold.status).toBe(409);
 
         const completed = await completeStartupRun(run);
         expect(completed.body).toStrictEqual({

@@ -715,12 +715,7 @@ fn initialize_execution_telemetry(
     pre_spawn_timing: Option<RunnerPreSpawnTiming>,
 ) -> (RunnerSpawnTiming, JobTelemetry) {
     let spawn_timing = RunnerSpawnTiming::start(pre_spawn_timing);
-    let mut telemetry = JobTelemetry::new(
-        config.http.clone(),
-        context.run_id,
-        context.sandbox_token.clone(),
-        config.runner_hostname.clone(),
-    );
+    let mut telemetry = JobTelemetry::for_context(config, context);
     telemetry.set_first_run(context.is_first_run);
     spawn_timing.record_acceptance_to_executor_start(&mut telemetry);
     record_api_latency("api_to_sandbox_start", context, &mut telemetry);

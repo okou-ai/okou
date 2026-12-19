@@ -110,15 +110,6 @@ async fn full_cached_home_is_replaced_with_current_inputs_and_only_final_cold_re
             .json_body(serde_json::json!({"sandboxStartupPath":"home"}));
         then.status(204);
     });
-    let startup = api.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/telemetry")
-            .body_includes("runner_sandbox_startup")
-            .body_includes("sandboxPrepareFallback")
-            .body_includes("bootstrap_home_disk_full")
-            .body_includes(r#""runner_startup_path":"cold""#);
-        then.status(200);
-    });
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.push_private_write_files_result(Err(sandbox_write_file_error(
         "No space left on device (os error 28)",
@@ -172,7 +163,6 @@ async fn full_cached_home_is_replaced_with_current_inputs_and_only_final_cold_re
     telemetry.flush().await;
     cold.assert_calls_async(1).await;
     home.assert_calls_async(0).await;
-    startup.assert_calls_async(1).await;
     let next = cache
         .prepare(HomeImagePrepareRequest {
             identity: HomeImageLeaseIdentity {

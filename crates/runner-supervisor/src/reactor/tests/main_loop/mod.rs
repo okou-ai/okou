@@ -20,5 +20,4 @@ mod startup;
 mod startup_catalog;
 mod startup_inventory;
 mod startup_report;
-mod telemetry;
 mod usage_flush;

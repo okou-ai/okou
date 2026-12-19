@@ -299,11 +299,7 @@ async fn metrics_records_evidence_and_cancels_an_outstanding_capture() {
     let mut peer = async_peer(peer);
     let temp = tempfile::tempdir().unwrap();
     let paths = crate::paths::GuestPaths::from_runtime_dir(temp.path().join("runtime"));
-    let telemetry = crate::telemetry::Telemetry::spawn_for_paths(
-        "evidence-metrics".into(),
-        &paths,
-        crate::http::HttpClient::new().unwrap(),
-    );
+    let telemetry = crate::telemetry::Telemetry::spawn_for_paths(&paths, false);
     let sources = crate::metrics::MetricsSources::new(PathBuf::from("/proc/stat"), None)
         .with_evidence(containment.clone(), telemetry.incident_reporter());
     let shutdown = tokio_util::sync::CancellationToken::new();

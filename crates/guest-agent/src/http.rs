@@ -287,7 +287,6 @@ struct ApiUrls {
     session_output: String,
     complete: String,
     heartbeat: String,
-    telemetry: String,
     storage_prepare: String,
     storage_commit: String,
 }
@@ -519,10 +518,6 @@ impl HttpClient {
         ))
     }
 
-    pub(crate) fn telemetry_url(&self) -> Result<&str, AgentError> {
-        Ok(&self.api_config()?.urls.telemetry)
-    }
-
     pub(crate) fn storage_prepare_url(&self) -> Result<&str, AgentError> {
         Ok(&self.api_config()?.urls.storage_prepare)
     }
@@ -570,7 +565,6 @@ impl ApiUrls {
             session_output: urls::session_output_url(base_url),
             complete: urls::complete_url(base_url),
             heartbeat: urls::heartbeat_url(base_url),
-            telemetry: urls::telemetry_url(base_url),
             storage_prepare: urls::storage_prepare_url(base_url),
             storage_commit: urls::storage_commit_url(base_url),
         }
@@ -817,23 +811,6 @@ impl HttpClient {
     ) -> Result<Option<Value>, AgentError> {
         self.post_json_bytes_with_timeout(url, body, max_attempts, None)
             .await
-    }
-
-    /// Send one best-effort ordinary telemetry request under its dedicated
-    /// ingest-derived budget, including connection and response-body reads.
-    pub(crate) async fn post_telemetry(
-        &self,
-        body: &impl Serialize,
-    ) -> Result<Option<Value>, AgentError> {
-        self.post_json_bytes_with_timeout(
-            self.telemetry_url()?,
-            Bytes::from(serde_json::to_vec(body)?),
-            1,
-            Some(Duration::from_millis(
-                api_contracts::generated::constants::runners::AGENT_TELEMETRY_HTTP_TIMEOUT_MS,
-            )),
-        )
-        .await
     }
 
     async fn post_json_bytes_with_timeout(

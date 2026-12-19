@@ -219,7 +219,7 @@ async fn respond(
                 }
                 Ok(Reply::Json(json!({"success": true, "versionId": typed.version_id, "storageName": "workspace", "size": typed.files.iter().map(|f| f.size).sum::<u64>(), "fileCount": typed.files.len()})))
             }
-            "/api/webhooks/run/events" | "/api/webhooks/run/heartbeat" | "/api/webhooks/run/telemetry" => Ok(Reply::Json(json!({}))),
+            "/api/webhooks/run/events" | "/api/webhooks/run/heartbeat" => Ok(Reply::Json(json!({}))),
             _ => Err(io::Error::other(format!("unexpected native synthetic route: {path}")).into()),
         }
     }.await;

@@ -460,18 +460,18 @@ async fn https_single_attempt_502_retires_pool_for_subsequent_calls() {
     )
     .await;
 
-    let telemetry_client = server.client();
-    let heartbeat_client = telemetry_client.clone();
+    let first_client = server.client();
+    let heartbeat_client = first_client.clone();
 
-    let telemetry_err = telemetry_client
-        .post_telemetry(&serde_json::json!({ "metrics": [] }))
+    let first_err = first_client
+        .post_json(
+            first_client.heartbeat_url().unwrap(),
+            &serde_json::json!({"runId":"run-1"}),
+            1,
+        )
         .await
-        .expect_err("single-attempt telemetry should surface 502");
-    assert!(
-        telemetry_err
-            .to_string()
-            .contains("failed after 1 attempts")
-    );
+        .expect_err("single-attempt request should surface 502");
+    assert!(first_err.to_string().contains("failed after 1 attempts"));
 
     // Next call on a cloned HttpClient must immediately use the replacement pool (conn #2).
     let heartbeat = heartbeat_client

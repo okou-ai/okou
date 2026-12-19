@@ -677,7 +677,7 @@ async def test_streamed_api_allow_on_disconnected_server_selects_request_host(
         host="104.21.16.1",
         sni="api.okou.ai",
         method="POST",
-        path="/api/webhooks/run/telemetry",
+        path="/api/webhooks/run/events",
         request_headers=headers(
             ("Host", "API.OKOU.AI.:443"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
@@ -727,7 +727,7 @@ async def test_streamed_api_allow_on_disconnected_server_blocks_when_ssl_insecur
         host="104.21.16.1",
         sni="api.okou.ai",
         method="POST",
-        path="/api/webhooks/run/telemetry",
+        path="/api/webhooks/run/events",
         request_headers=headers(
             ("Host", "api.okou.ai"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),

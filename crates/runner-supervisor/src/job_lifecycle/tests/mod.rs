@@ -12,7 +12,7 @@ use sandbox::SandboxId;
 use runner_lifecycle::active_runs::ActiveRuns;
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
-use runner_provider::{ExecutionJob, HttpClient, HttpClientConfig, JobCandidate, JobProvider};
+use runner_provider::{ExecutionJob, JobCandidate, JobProvider};
 use runner_types::ids::RunId;
 use runner_types::types::HeartbeatState;
 
@@ -586,14 +586,7 @@ async fn completed_claimed_run_settles_after_reporting_and_records_release() {
         finalized: Arc::new(tokio::sync::Notify::new()),
         report_release: Some(Arc::new(tokio::sync::Notify::new())),
     };
-    let http = HttpClient::new(HttpClientConfig {
-        api_url: "http://localhost".into(),
-        vercel_bypass: None,
-        client_session_id: "completion-test".to_owned(),
-        runner_version: env!("CARGO_PKG_VERSION"),
-    })
-    .unwrap();
-    let telemetry = JobTelemetry::new(http, run_id, "completion-token".to_owned(), None);
+    let telemetry = JobTelemetry::new(run_id, None);
     let finalized = move || async move {
         FinalizedJob {
             finalization_ready: FinalizationReady::new(BudgetOwnership::active(
@@ -666,14 +659,7 @@ async fn assert_dropped_completion_keeps_recovery_status(poll_finalization: bool
         finalized: Arc::new(tokio::sync::Notify::new()),
         report_release: None,
     };
-    let http = HttpClient::new(HttpClientConfig {
-        api_url: "http://localhost".into(),
-        vercel_bypass: None,
-        client_session_id: "completion-drop-test".to_owned(),
-        runner_version: env!("CARGO_PKG_VERSION"),
-    })
-    .unwrap();
-    let telemetry = JobTelemetry::new(http, run_id, "completion-token".to_owned(), None);
+    let telemetry = JobTelemetry::new(run_id, None);
     let constructions = Arc::new(AtomicUsize::new(0));
     let construction_count = Arc::clone(&constructions);
     let entered = Arc::new(tokio::sync::Notify::new());

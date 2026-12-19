@@ -1,4 +1,5 @@
 mod debug_events;
+mod telemetry;
 use super::{Run, Runtime};
 use async_trait::async_trait;
 use runner_rpc_proto::ResponseReader;

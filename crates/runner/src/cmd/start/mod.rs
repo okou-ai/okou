@@ -594,7 +594,7 @@ async fn run_start_observed(
             runtime_dir: paths.mitmdump_runtime_dir(),
             runtime_lock_path: paths.mitmdump_runtime_lock(),
             api_url: Some(server.url.clone()),
-            client_session_id: runner_client_session_id,
+            client_session_id: runner_client_session_id.clone(),
             client_version: env!("CARGO_PKG_VERSION"),
         },
         crate::ADDON_FILES,
@@ -712,17 +712,22 @@ async fn run_start_observed(
         if let Some(browser) = browser {
             runtime = runtime.with_browser(browser);
         }
+        runtime.telemetry = runner_remote::telemetry::Sink::from_env(runner_client_session_id);
         runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
         runtime
     });
     let host_telemetry = if args.local {
         None
     } else {
-        Some(runner_executor::telemetry::JobTelemetry::new_runner(
-            http.clone(),
-            server.token.clone(),
-            hostname.clone(),
-        ))
+        guest_rpc
+            .as_ref()
+            .and_then(|rpc| rpc.telemetry.clone())
+            .map(|sink| {
+                runner_executor::telemetry::JobTelemetry::new_runner(
+                    sink.for_runner(http.runner_version()),
+                    hostname.clone(),
+                )
+            })
     };
     let (provider, group_name, connector_runtime_sync): (
         Arc<dyn JobProvider>,
