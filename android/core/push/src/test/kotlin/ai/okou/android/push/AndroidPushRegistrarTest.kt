@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -20,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -529,8 +531,11 @@ class AndroidPushRegistrarTest {
                 releaseReconcile.countDown()
                 inFlightReconcile.join()
             } finally {
-                releaseReconcile.countDown()
-                scopeJob.cancelAndJoin()
+                try {
+                    releaseReconcile.countDown()
+                } finally {
+                    withContext(NonCancellable) { scopeJob.cancelAndJoin() }
+                }
             }
         }
     }
@@ -544,7 +549,7 @@ class AndroidPushRegistrarTest {
         try {
             block(scope)
         } finally {
-            job.cancelAndJoin()
+            withContext(NonCancellable) { job.cancelAndJoin() }
         }
     }
 

@@ -1124,38 +1124,41 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             val root = temporary.newFolder()
             val disk = testCache(root)
             val position = ConversationAnchor("event", 24f)
-            withRefreshedModel(service, chatCache = disk, settle = true) { model ->
-                model.cache.saveHistory(historyCheckpoint(CHAT_PERSONAL), 1234)
-                model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
-                model.cache.saveReadingAnchor(CHAT_IN_PROJECT, position)
-                model.history.open(model.singleThread)
-                assertNotNull(
-                    model.history.uiState.first { it.phase == HistoryPhase.Ready }.transcript,
-                )
-                assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
-                try {
-                    if (localRequest) {
-                        runRowAction(model, Action.Delete)
-                        assertNotNull(deletion)
-                    } else {
-                        // A snapshot omits hidden chats without revoking access.
-                        snapshot = chatSnapshot()
+            try {
+                withRefreshedModel(service, chatCache = disk, settle = true) { model ->
+                    model.cache.saveHistory(historyCheckpoint(CHAT_PERSONAL), 1234)
+                    model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
+                    model.cache.saveReadingAnchor(CHAT_IN_PROJECT, position)
+                    model.history.open(model.singleThread)
+                    assertNotNull(
+                        model.history.uiState.first { it.phase == HistoryPhase.Ready }.transcript,
+                    )
+                    assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
+                    try {
+                        if (localRequest) {
+                            runRowAction(model, Action.Delete)
+                            assertNotNull(deletion)
+                        } else {
+                            // A snapshot omits hidden chats without revoking access.
+                            snapshot = chatSnapshot()
+                            refreshList(model, settle = true)
+                            assertTrue(model.state.threads.isEmpty())
+                            deletion = deletedEvent(19, CHAT_PROJECT)
+                        }
+                        assertNotNull(model.history.uiState.value.transcript)
+                        assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
                         refreshList(model, settle = true)
                         assertTrue(model.state.threads.isEmpty())
-                        deletion = deletedEvent(19, CHAT_PROJECT)
+                        assertNull(model.history.uiState.value.transcript)
+                        assertNull(model.history.restoreReadingAnchor(CHAT_PERSONAL))
+                    } finally {
+                        response.complete(Unit)
                     }
-                    assertNotNull(model.history.uiState.value.transcript)
-                    assertEquals(position, model.history.restoreReadingAnchor(CHAT_PERSONAL))
-                    refreshList(model, settle = true)
-                    assertTrue(model.state.threads.isEmpty())
-                    assertNull(model.history.uiState.value.transcript)
-                    assertNull(model.history.restoreReadingAnchor(CHAT_PERSONAL))
-                } finally {
-                    response.complete(Unit)
+                    advanceUntilIdle()
                 }
-                advanceUntilIdle()
+            } finally {
+                withContext(NonCancellable) { disk.close() }
             }
-            disk.close()
             testCache(root).withLease {
                 assertNull(it.loadHistory(CHAT_PERSONAL))
                 assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
@@ -2875,7 +2878,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     assertEquals("0.3.0", failure.requirement.minimumSupportedVersion)
                     release(refresh)
                 } else {
-                    assertTrue(failures.isEmpty())
+                    assertEquals(400, (failures.single() as ApiFailure.Http).status)
                     release(refresh)
                     assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
                     assertTrue(Action.Pin in model.state.actionsFor(CHAT_IN_PROJECT))

@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -319,7 +321,7 @@ class HistoryWarmingTest {
                     freshHistory.close()
                 }
             } finally {
-                reopened.close()
+                withContext(NonCancellable) { reopened.close() }
             }
         }
 
@@ -1043,7 +1045,7 @@ internal fun withReadyChatListModel(
                     owners.clear()
                 }
             } finally {
-                cache.close()
+                withContext(NonCancellable) { cache.close() }
             }
         }
     } finally {

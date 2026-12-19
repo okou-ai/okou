@@ -254,65 +254,89 @@ abstract class SessionModelTestFixture {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val main = if (immediateMain) UnconfinedTestDispatcher(testScheduler) else dispatcher
         Dispatchers.setMain(main)
-        val store = ViewModelStore()
-        val resources = mutableListOf<Resource>()
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
-        val cacheDirectory = temporary.newFolder()
-        val cache = ChatCacheStore(context, cacheDirectory, dispatcher)
-        val journal =
-            ComposerJournalStore(context, journalDirectory ?: temporary.newFolder(), dispatcher)
-        val preferencesDirectory = temporary.newFolder()
-        val preferencesCache = MemberPreferencesCache({ preferencesDirectory }, dispatcher)
-        fun prefsStore(name: String) =
-            PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                temporary.newFolder().resolve(name)
-            }
-        val expansion = ProjectExpansionStore(prefsStore("project-expansion.preferences_pb"))
-        val defaultModelStore =
-            DefaultModelStore(prefsStore("default-model.preferences_pb"), backgroundScope)
-        val factory = WorkspaceSessionFactory { identity, tokens ->
-            Resource(identity, tokens, composerService).also {
-                configure(it)
-                resources += it
-            }
-        }
         try {
-            prepareCache(cacheDirectory)
-            preferencesCache.preparePreferences(preferencesDirectory)
-            val registrar = pushRegistrar()
-            val model =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            SessionModel(
-                                auth,
-                                factory,
-                                "https://api.okou.ai/",
-                                cache,
-                                drafts,
-                                journal,
-                                RunControlOwners(),
-                                preferencesCache,
-                                expansion,
-                                defaultModelStore,
-                                dispatcher,
-                                notificationTaps = notificationTaps,
-                                pushRegistrar = registrar,
-                                pushForeground = pushForeground,
-                                defaultWorkspaceName = defaultWorkspaceName,
+            val store = ViewModelStore()
+            val resources = mutableListOf<Resource>()
+            val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
+            try {
+                val cacheDirectory = temporary.newFolder()
+                val cache = ChatCacheStore(context, cacheDirectory, dispatcher)
+                try {
+                    val journal =
+                        ComposerJournalStore(
+                            context,
+                            journalDirectory ?: temporary.newFolder(),
+                            dispatcher,
+                        )
+                    try {
+                        val preferencesDirectory = temporary.newFolder()
+                        val preferencesCache =
+                            MemberPreferencesCache({ preferencesDirectory }, dispatcher)
+                        fun prefsStore(name: String) =
+                            PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                                temporary.newFolder().resolve(name)
+                            }
+                        val expansion =
+                            ProjectExpansionStore(prefsStore("project-expansion.preferences_pb"))
+                        val defaultModelStore =
+                            DefaultModelStore(
+                                prefsStore("default-model.preferences_pb"),
+                                backgroundScope,
                             )
+                        val factory = WorkspaceSessionFactory { identity, tokens ->
+                            Resource(identity, tokens, composerService).also {
+                                configure(it)
+                                resources += it
+                            }
                         }
-                    },
-                )[SessionModel::class.java]
-            block(model, resources)
+                        try {
+                            prepareCache(cacheDirectory)
+                            preferencesCache.preparePreferences(preferencesDirectory)
+                            val registrar = pushRegistrar()
+                            val model =
+                                ViewModelProvider(
+                                    store,
+                                    viewModelFactory {
+                                        initializer {
+                                            SessionModel(
+                                                auth,
+                                                factory,
+                                                "https://api.okou.ai/",
+                                                cache,
+                                                drafts,
+                                                journal,
+                                                RunControlOwners(),
+                                                preferencesCache,
+                                                expansion,
+                                                defaultModelStore,
+                                                dispatcher,
+                                                notificationTaps = notificationTaps,
+                                                pushRegistrar = registrar,
+                                                pushForeground = pushForeground,
+                                                defaultWorkspaceName = defaultWorkspaceName,
+                                            )
+                                        }
+                                    },
+                                )[SessionModel::class.java]
+                            block(model, resources)
+                        } finally {
+                            try {
+                                store.clear()
+                            } finally {
+                                runCurrent()
+                            }
+                        }
+                    } finally {
+                        withContext(NonCancellable) { journal.close() }
+                    }
+                } finally {
+                    withContext(NonCancellable) { cache.close() }
+                }
+            } finally {
+                withContext(NonCancellable) { drafts.close() }
+            }
         } finally {
-            store.clear()
-            cache.close()
-            drafts.close()
-            journal.close()
-            runCurrent()
             Dispatchers.resetMain()
         }
     }

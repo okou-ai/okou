@@ -883,18 +883,19 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         emptyMessages.assertIsDisplayed()
         emptyArt.assertIsDisplayed()
         partial.assertDoesNotExist()
-        compose.runOnIdle {
-            remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
-        }
-        advance(280)
-        emptyMessages.assertIsDisplayed()
-        emptyArt.assertIsDisplayed()
-        compose
-            .onNode(
+        val progress =
+            compose.onNode(
                 hasContentDescription("Searching…") and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
             )
-            .assertIsDisplayed()
+        compose.runOnIdle {
+            remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
+        }
+        progress.assertDoesNotExist()
+        advance(280)
+        emptyMessages.assertIsDisplayed()
+        emptyArt.assertIsDisplayed()
+        progress.assertIsDisplayed()
         failure.assertDoesNotExist()
         compose.runOnIdle {
             remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))

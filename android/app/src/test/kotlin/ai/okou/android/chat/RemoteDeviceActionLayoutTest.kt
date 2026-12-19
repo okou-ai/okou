@@ -367,8 +367,6 @@ class RemoteDeviceActionLayoutTest {
 
             Previous request: [Old approval]($computerUseUrl)
 
-            $legacyUrl
-
             | Shell | Computer Use |
             | --- | --- |
             | [Table shell]($shellUrl) | [Table computer use]($computerUseUrl) |
@@ -388,8 +386,8 @@ class RemoteDeviceActionLayoutTest {
             }
         }
         compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
-        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(3)
-        compose.onAllNodesWithText("Action unavailable").assertCountEquals(3)
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
+        compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
         compose.onAllNodesWithText(retiredMessage).assertCountEquals(2)
         compose.onNodeWithText("Continue authorization").assertDoesNotExist()
         compose.onNodeWithText("Previous request: Old approval").assertIsDisplayed()
@@ -398,6 +396,12 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText(computerUsePath).assertIsDisplayed()
         compose.onAllNodes(hasClickAction()).assertCountEquals(0)
         assertTrue(opened.isEmpty())
+
+        compose.runOnIdle { markdown = "legacy-remote" to legacyUrl }
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
+        compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
 
         compose.runOnIdle {
             markdown =
