@@ -1341,114 +1341,40 @@
         }
       }
     },
-    "Allow for 7 days": {
+    "Allow for %lld days": {
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "7 Tage zulassen" }
+          "stringUnit": { "state": "translated", "value": "%lld Tage zulassen" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Permitir durante 7 días" }
+          "stringUnit": { "state": "translated", "value": "Permitir durante %lld días" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Autoriser pendant 7 jours" }
+          "stringUnit": { "state": "translated", "value": "Autoriser pendant %lld jours" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "7 दिनों के लिए अनुमति दें" }
+          "stringUnit": { "state": "translated", "value": "%lld दिनों के लिए अनुमति दें" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan selama 7 hari" }
+          "stringUnit": { "state": "translated", "value": "Izinkan selama %lld hari" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti per 7 giorni" }
+          "stringUnit": { "state": "translated", "value": "Consenti per %lld giorni" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "7日間許可" }
+          "stringUnit": { "state": "translated", "value": "%lld日間許可" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "7일 동안 허용" }
+          "stringUnit": { "state": "translated", "value": "%lld일 동안 허용" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permitir por 7 dias" }
+          "stringUnit": { "state": "translated", "value": "Permitir por %lld dias" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "允许 7 天" }
+          "stringUnit": { "state": "translated", "value": "允许 %lld 天" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "允許 7 天" }
-        }
-      }
-    },
-    "Allow for 14 days": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "14 Tage zulassen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permitir durante 14 días" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autoriser pendant 14 jours" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "14 दिनों के लिए अनुमति दें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan selama 14 hari" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti per 14 giorni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "14日間許可" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "14일 동안 허용" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permitir por 14 dias" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "允许 14 天" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "允許 14 天" }
-        }
-      }
-    },
-    "Allow for 30 days": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "30 Tage zulassen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permitir durante 30 días" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autoriser pendant 30 jours" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "30 दिनों के लिए अनुमति दें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan selama 30 hari" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti per 30 giorni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "30日間許可" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "30일 동안 허용" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permitir por 30 dias" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "允许 30 天" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "允許 30 天" }
+          "stringUnit": { "state": "translated", "value": "允許 %lld 天" }
         }
       }
     },
@@ -3638,126 +3564,44 @@
         }
       }
     },
-    "7 days": {
+    "%lld days": {
       "extractionState": "manual",
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "7 Tage" }
+          "stringUnit": { "state": "translated", "value": "%lld Tage" }
         },
         "en": {
-          "stringUnit": { "state": "translated", "value": "7 days" }
+          "stringUnit": { "state": "translated", "value": "%lld days" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "7 días" }
+          "stringUnit": { "state": "translated", "value": "%lld días" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "7 jours" }
+          "stringUnit": { "state": "translated", "value": "%lld jours" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "7 दिन" }
+          "stringUnit": { "state": "translated", "value": "%lld दिन" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "7 hari" }
+          "stringUnit": { "state": "translated", "value": "%lld hari" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "7 giorni" }
+          "stringUnit": { "state": "translated", "value": "%lld giorni" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "7日間" }
+          "stringUnit": { "state": "translated", "value": "%lld日間" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "7일" }
+          "stringUnit": { "state": "translated", "value": "%lld일" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "7 dias" }
+          "stringUnit": { "state": "translated", "value": "%lld dias" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "7 天" }
+          "stringUnit": { "state": "translated", "value": "%lld 天" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "7 天" }
-        }
-      }
-    },
-    "14 days": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "14 Tage" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "14 days" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "14 días" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "14 jours" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "14 दिन" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "14 hari" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "14 giorni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "14日間" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "14일" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "14 dias" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "14 天" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "14 天" }
-        }
-      }
-    },
-    "30 days": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "30 Tage" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "30 days" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "30 días" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "30 jours" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "30 दिन" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "30 hari" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "30 giorni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "30日間" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "30일" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "30 dias" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "30 天" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "30 天" }
+          "stringUnit": { "state": "translated", "value": "%lld 天" }
         }
       }
     },

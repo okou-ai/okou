@@ -308,9 +308,9 @@ private struct RemoteDeviceApprovalCardContent: View {
     switch policy {
     case .oneHour: "1 hour"
     case .twentyFourHours: "24 hours"
-    case .sevenDays: "7 days"
-    case .fourteenDays: "14 days"
-    case .thirtyDays: "30 days"
+    case .sevenDays: "\(7) days"
+    case .fourteenDays: "\(14) days"
+    case .thirtyDays: "\(30) days"
     case .always: "Always"
     case .denied: "Deny"
     }

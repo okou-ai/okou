@@ -99,7 +99,7 @@ struct ConnectorAccountPolicyMenu: View {
     Menu {
       Button("Allow for 1 hour") { update(.allowHour) }
       Button("Allow for 24 hours") { update(.allowDay) }
-      Button("Allow for 7 days") { update(.allowWeek) }
+      Button("Allow for \(7) days") { update(.allowWeek) }
       Button("Allow always") { update(.allowAlways) }
       Divider()
       Button("Deny") { update(.deny) }
