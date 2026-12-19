@@ -1,5 +1,8 @@
 import {
   int,
+  gte,
+  lte,
+  optional,
   object,
   record,
   literal,
@@ -8,16 +11,19 @@ import {
   uuid,
   string,
   discriminatedUnion,
-} from "zod";
+} from "zod/mini";
 import { secureDesktopStream } from "./browser";
 import type { NodeTunnelStream } from "./session";
 
-const size = { cols: int().min(2).max(400), rows: int().min(2).max(160) };
+const size = {
+  cols: int().check(gte(2), lte(400)),
+  rows: int().check(gte(2), lte(160)),
+};
 const event = discriminatedUnion("type", [
   object({
     type: literal("list"),
     ids: array(uuid()),
-    titles: record(uuid(), string()).optional(),
+    titles: optional(record(uuid(), string())),
   }),
   object({ type: literal("snapshot"), id: uuid(), ...size }),
   object({ type: literal("size"), ...size }),

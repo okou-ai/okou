@@ -22,6 +22,7 @@ const options = {
   legalComments: "inline",
   define: { "import.meta.url": "location.href", "import.meta.env": "{}" },
   nodePaths: [resolve(app, "node_modules")],
+  alias: { "@libp2p/logger": resolve(here, "transport-log.ts") },
 };
 
 const worker = await build({

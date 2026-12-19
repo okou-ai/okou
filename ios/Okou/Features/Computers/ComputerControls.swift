@@ -25,20 +25,24 @@ struct ComputerTrackpad: View {
     .contentShape(Rectangle())
     .gesture(
       DragGesture(minimumDistance: 3)
-        .onChanged { value in
-          let translation = value.translation
-          let delta = CGSize(
-            width: translation.width - previous.width,
-            height: translation.height - previous.height)
-          previous = translation
-          input.send("move", delta: delta)
-        }
-        .onEnded { _ in previous = .zero }
+        .onChanged(move)
+        .onEnded(finish)
     )
     .onTapGesture { if controlling { input.send("click") } }
     .onLongPressGesture { if controlling { input.send("click", "right") } }
     .accessibilityElement(children: .combine)
   }
+
+  private func move(_ value: DragGesture.Value) {
+    let translation = value.translation
+    let delta = CGSize(
+      width: translation.width - previous.width,
+      height: translation.height - previous.height)
+    previous = translation
+    input.send("move", delta: delta)
+  }
+
+  private func finish(_ value: DragGesture.Value) { previous = .zero }
 }
 
 struct ComputerKeys: View {

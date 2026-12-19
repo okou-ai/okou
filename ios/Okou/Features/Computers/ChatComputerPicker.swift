@@ -9,7 +9,7 @@ struct ChatComputerPicker: View {
   @State private var preview: UUID?
   @State private var selection: ComputerSelection?
   @State private var input = ComputerInput()
-  @State private var frame = ComputerFrame()
+  @State private var previewState = ComputerFrame()
   @State private var retry = 0
 
   init(resources: RemoteDeviceResources) {
@@ -76,6 +76,8 @@ struct ChatComputerPicker: View {
     .refreshable { await resources.reload() }
   }
 
+  private func updatePreview(_ value: ComputerFrame) { previewState = value }
+
   private func readOnly(_ computer: ChatComputer, desktop: ChatComputer.Session) -> some View {
     ScrollView {
       VStack(spacing: OkouSpace.sm) {
@@ -86,20 +88,20 @@ struct ChatComputerPicker: View {
           if selection == nil {
             ComputerSurface(
               resources: resources, session: desktop, input: input,
-              watching: true, resume: ""
-            ) { frame = $0 }
+              watching: true, resume: "", changed: updatePreview
+            )
             .id(retry)
             .allowsHitTesting(false)
           }
-          if let failure = frame.failure {
+          if let failure = previewState.failure {
             VStack {
               Text(failure).foregroundStyle(OkouMediaColor.foreground)
               Button(computerText("Try again")) {
-                frame = ComputerFrame()
+                previewState = ComputerFrame()
                 retry += 1
               }
             }
-          } else if frame.phase == "connecting" {
+          } else if previewState.phase == "connecting" {
             ProgressView().tint(OkouMediaColor.foreground)
           }
         }
@@ -110,7 +112,7 @@ struct ChatComputerPicker: View {
           selection = ComputerSelection(computer: computer, mode: .desktop)
         }
         .buttonStyle(OkouButtonStyle(isPrimary: true))
-        .disabled(frame.phase != "watching")
+        .disabled(previewState.phase != "watching")
         if computer.canOpenTerminal {
           Button(computerText("Open terminal")) {
             preview = nil
@@ -126,7 +128,7 @@ struct ChatComputerPicker: View {
       ToolbarItem(placement: .topBarTrailing) {
         Button(computerText("Computers")) {
           preview = nil
-          frame = ComputerFrame()
+          previewState = ComputerFrame()
         }
       }
     }

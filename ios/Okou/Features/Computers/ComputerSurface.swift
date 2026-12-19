@@ -19,8 +19,9 @@ final class ComputerInput {
     var controller = window.rootViewController
     while let presented = controller?.presentedViewController { controller = presented }
     controller?.setNeedsUpdateOfSupportedInterfaceOrientations()
-    scene.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscape : .portrait)) {
-      [weak delegate, weak controller] _ in
+    let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
+    let geometry = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask)
+    scene.requestGeometryUpdate(geometry) { [weak delegate, weak controller] _ in
       delegate?.landscapeComputer = nil
       controller?.setNeedsUpdateOfSupportedInterfaceOrientations()
       failed()
@@ -33,7 +34,7 @@ final class ComputerInput {
     ]
     view?.callAsyncJavaScript(
       "window.computerInput?.(command)", arguments: ["command": command],
-      in: nil, contentWorld: .defaultClient, completionHandler: nil)
+      in: nil, in: .defaultClient, completionHandler: nil)
   }
 }
 
@@ -157,6 +158,7 @@ struct ComputerSurface: UIViewRepresentable {
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
       guard !started, !closed else { return }
       started = true
+      opening?.cancel()
       opening = Task { [weak self, weak view] in
         guard let self, let view else { return }
         do {
@@ -164,9 +166,12 @@ struct ComputerSurface: UIViewRepresentable {
           let data = try await surface.resources.authorize(session, pair: nil)
           try Task.checkCancellation()
           guard !closed else { return }
+          guard let authorization = String(data: data, encoding: .utf8) else {
+            throw APIClientError.incompatibleData
+          }
           var config =
             [
-              "mode": session.mode.rawValue, "authorization": String(decoding: data, as: UTF8.self),
+              "mode": session.mode.rawValue, "authorization": authorization,
               "resume": surface.resume,
               "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
                 as? String ?? "ios"
@@ -200,11 +205,15 @@ struct ComputerSurface: UIViewRepresentable {
         let task = Task { [surface] in
           try await surface.resources.authorize(surface.session, pair: sessionID)
         }
+        pairing?.cancel()
         pairing = task
         do {
           let data = try await task.value
           guard !closed else { return (nil, "Closed") }
-          return (String(decoding: data, as: UTF8.self), nil)
+          guard let value = String(data: data, encoding: .utf8) else {
+            throw APIClientError.incompatibleData
+          }
+          return (value, nil)
         } catch {
           fail(error)
           return (nil, "Pairing failed")
@@ -261,7 +270,7 @@ struct ComputerSurface: UIViewRepresentable {
       scripts.removeScriptMessageHandler(forName: "computer", contentWorld: .defaultClient)
       scripts.removeAllUserScripts()
       view.callAsyncJavaScript(
-        "window.stopComputer?.()", arguments: [:], in: nil, contentWorld: .defaultClient,
+        "window.stopComputer?.()", arguments: [:], in: nil, in: .defaultClient,
         completionHandler: nil)
       view.stopLoading()
     }

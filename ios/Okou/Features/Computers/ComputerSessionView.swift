@@ -9,7 +9,7 @@ struct ComputerSessionView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @State private var mode: ChatComputer.Mode
-  @State private var frame = ComputerFrame()
+  @State private var sessionState = ComputerFrame()
   @State private var input = ComputerInput()
   @State private var attempt = 0
   @State private var keyboard = false
@@ -46,19 +46,19 @@ struct ComputerSessionView: View {
           if mode == .terminal { terminalBanner }
         }
         screen
-        if frame.failure == nil {
+        if sessionState.failure == nil {
           if mode == .desktop && !wide {
             desktopTools
             if !keyboard {
-              ComputerTrackpad(input: input, controlling: frame.canType)
+              ComputerTrackpad(input: input, controlling: sessionState.canType)
                 .frame(height: max(100, min(232, proxy.size.height * 0.28)))
                 .padding(.horizontal, OkouSpace.lg)
             }
-          } else if mode == .terminal && frame.phase == "ready" {
+          } else if mode == .terminal && sessionState.phase == "ready" {
             terminalTools
           }
-          if keyboard, frame.canType {
-            ComputerKeys(input: input, mode: mode) { keyboard = false }
+          if keyboard, sessionState.canType {
+            ComputerKeys(input: input, mode: mode, close: hideKeyboard)
           }
         }
       }
@@ -96,7 +96,7 @@ struct ComputerSessionView: View {
       if phase == .background {
         keyboard = false
         suspended = true
-        frame = ComputerFrame(phase: "disconnected")
+        sessionState = ComputerFrame(phase: "disconnected")
       }
     }
     .privacySensitive()
@@ -120,12 +120,12 @@ struct ComputerSessionView: View {
         Text(status).okouSectionNote()
       }
       Spacer(minLength: 0)
-      if mode == .terminal, frame.phase == "ready" {
+      if mode == .terminal, sessionState.phase == "ready" {
         Button {
           sessions = true
         } label: {
           HStack(spacing: OkouSpace.xs) {
-            Text(frame.title(frame.current)).lineLimit(1)
+            Text(sessionState.title(sessionState.current)).lineLimit(1)
             OkouIcon("chevron-down", size: OkouIconSize.inline)
           }
           .font(.okou(.subheadline))
@@ -137,9 +137,9 @@ struct ComputerSessionView: View {
   }
 
   private var status: String {
-    if frame.failure != nil { return computerText("Disconnected") }
-    if frame.phase == "connecting" { return computerText("Connecting…") }
-    return frame.canType ? computerText("In control") : computerText("View only")
+    if sessionState.failure != nil { return computerText("Disconnected") }
+    if sessionState.phase == "connecting" { return computerText("Connecting…") }
+    return sessionState.canType ? computerText("In control") : computerText("View only")
   }
 
   private var screen: some View {
@@ -148,25 +148,21 @@ struct ComputerSessionView: View {
       if let session = computer.session(mode), !suspended {
         ComputerSurface(
           resources: resources, session: session, input: input,
-          watching: false, resume: resume
-        ) { value in
-          frame = value
-          if !value.canType { keyboard = false }
-          if !value.current.isEmpty { resume = value.current }
-        }
+          watching: false, resume: resume, changed: updateFrame
+        )
         .id(attempt)
-        .allowsHitTesting(mode == .desktop || frame.canType)
+        .allowsHitTesting(mode == .desktop || sessionState.canType)
       }
-      if let error = frame.failure {
+      if let error = sessionState.failure {
         VStack(spacing: OkouSpace.md) {
           Text(error).multilineTextAlignment(.center)
           Button(computerText("Reconnect")) { reconnect() }
             .buttonStyle(OkouButtonStyle(isPrimary: true))
         }
         .padding(OkouSpace.xl)
-      } else if frame.phase == "connecting" {
+      } else if sessionState.phase == "connecting" {
         ProgressView().tint(OkouMediaColor.foreground)
-      } else if mode == .terminal && frame.current.isEmpty {
+      } else if mode == .terminal && sessionState.current.isEmpty {
         Button(computerText("Terminal sessions")) { sessions = true }
       }
     }
@@ -179,26 +175,24 @@ struct ComputerSessionView: View {
         input.send("zoom")
         zoom.toggle()
       }
-      tool("terminal", computerText("Keyboard")) { keyboard.toggle() }.disabled(!frame.canType)
+      tool("terminal", computerText("Keyboard")) { keyboard.toggle() }.disabled(
+        !sessionState.canType)
       tool("maximize-2", computerText("Landscape")) { rotate(true) }
       tool(
-        frame.canType ? "lock" : "monitor",
-        frame.canType ? computerText("View only") : computerText("Control")
-      ) {
-        input.send("control")
-        zoom = false
-      }
+        sessionState.canType ? "lock" : "monitor",
+        sessionState.canType ? computerText("View only") : computerText("Control"),
+        action: toggleControl)
     }
-    .disabled(frame.phase == "connecting")
+    .disabled(sessionState.phase == "connecting")
     .padding(.horizontal, OkouSpace.md)
   }
 
   @ViewBuilder private var terminalBanner: some View {
-    if frame.phase == "ready", !frame.control, !frame.current.isEmpty {
+    if sessionState.phase == "ready", !sessionState.control, !sessionState.current.isEmpty {
       HStack {
         Text(computerText("Viewing this terminal")).font(.okou(.subheadline))
         Spacer()
-        Button(computerText("Take control")) { input.send("take", frame.current) }
+        Button(computerText("Take control")) { input.send("take", sessionState.current) }
           .buttonStyle(.bordered)
       }
       .padding(.horizontal, OkouSpace.lg)
@@ -209,7 +203,7 @@ struct ComputerSessionView: View {
     HStack {
       Button(computerText("New terminal")) { input.send("create") }
       Spacer()
-      if frame.canType {
+      if sessionState.canType {
         Button(computerText("Keyboard")) { keyboard.toggle() }
       }
     }
@@ -221,16 +215,16 @@ struct ComputerSessionView: View {
   private var terminalSessions: some View {
     NavigationStack {
       List {
-        ForEach(frame.ids, id: \.self) { id in
+        ForEach(sessionState.ids, id: \.self) { id in
           Button {
-            if id != frame.current { input.send("attach", id) }
+            if id != sessionState.current { input.send("attach", id) }
             sessions = false
           } label: {
             HStack {
               OkouIcon("terminal", size: OkouIconSize.standard)
-              Text(frame.title(id))
+              Text(sessionState.title(id))
               Spacer()
-              if id == frame.current { OkouIcon("check", size: OkouIconSize.standard) }
+              if id == sessionState.current { OkouIcon("check", size: OkouIconSize.standard) }
             }
           }
         }
@@ -239,10 +233,10 @@ struct ComputerSessionView: View {
             input.send("create")
             sessions = false
           }
-          if !frame.current.isEmpty {
+          if !sessionState.current.isEmpty {
             Button(computerText("End terminal"), role: .destructive) {
               sessions = false
-              end = frame.current
+              end = sessionState.current
             }
           }
         } footer: {
@@ -280,11 +274,24 @@ struct ComputerSessionView: View {
     .buttonStyle(.plain)
   }
 
+  private func hideKeyboard() { keyboard = false }
+
+  private func toggleControl() {
+    input.send("control")
+    zoom = false
+  }
+
+  private func updateFrame(_ value: ComputerFrame) {
+    sessionState = value
+    if !value.canType { keyboard = false }
+    if !value.current.isEmpty { resume = value.current }
+  }
+
   private func reconnect() {
     keyboard = false
     zoom = false
     suspended = false
-    frame = ComputerFrame()
+    sessionState = ComputerFrame()
     attempt += 1
   }
 

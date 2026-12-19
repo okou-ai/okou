@@ -62,35 +62,7 @@ struct ComputerDetails: View {
         }
       }
       if !computer.device.control.isEmpty {
-        Section {
-          Button {
-            choosingAccess = true
-          } label: {
-            HStack {
-              OkouIcon("shield-check", size: OkouIconSize.standard)
-              Text(computerText("Computer access"))
-              Spacer(minLength: 0)
-              TimelineView(.periodic(from: .now, by: 1)) { time in
-                Text(computer.access(at: time.date).title)
-                  .font(.okou(.subheadline))
-                  .foregroundStyle(OkouColor.mutedForeground)
-              }
-              OkouIcon("chevron-right", size: OkouIconSize.inline)
-                .foregroundStyle(OkouColor.mutedForeground)
-            }
-          }
-          .disabled(write?.saving == true)
-          .accessibilityIdentifier("computer-agent-access")
-        } header: {
-          Text(computerText("Agent access")).okouSectionHeader()
-        } footer: {
-          Text(
-            computerText(
-              "This setting applies to the agent across your chats. You can still use the computer yourself."
-            )
-          )
-          .okouSectionNote()
-        }
+        accessSection(computer)
       }
       Section {
         if let platform = computer.platform {
@@ -150,6 +122,38 @@ struct ComputerDetails: View {
       }
     } message: {
       Text("This permanently deletes the device and all its connections.")
+    }
+  }
+
+  private func accessSection(_ computer: ChatComputer) -> some View {
+    Section {
+      Button {
+        choosingAccess = true
+      } label: {
+        HStack {
+          OkouIcon("shield-check", size: OkouIconSize.standard)
+          Text(computerText("Computer access"))
+          Spacer(minLength: 0)
+          TimelineView(.periodic(from: .now, by: 1)) { time in
+            Text(computer.access(at: time.date).title)
+              .font(.okou(.subheadline))
+              .foregroundStyle(OkouColor.mutedForeground)
+          }
+          OkouIcon("chevron-right", size: OkouIconSize.inline)
+            .foregroundStyle(OkouColor.mutedForeground)
+        }
+      }
+      .disabled(write?.saving == true)
+      .accessibilityIdentifier("computer-agent-access")
+    } header: {
+      Text(computerText("Agent access")).okouSectionHeader()
+    } footer: {
+      Text(
+        computerText(
+          "This setting applies to the agent across your chats. You can still use the computer yourself."
+        )
+      )
+      .okouSectionNote()
     }
   }
 

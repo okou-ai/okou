@@ -3,9 +3,16 @@
   "compilerOptions": {
     "types": [],
     "paths": {
+      "@libp2p/interface": [
+        "../../../turbo/packages/core/node_modules/@libp2p/interface/dist/src/index.d.ts"
+      ],
       "@okouai/core/*": ["../../../turbo/packages/core/src/*"],
-      "@okouai/tunnel-wasm": ["../../../turbo/packages/tunnel-wasm/src/index.ts"],
-      "ghostty-web": ["../../../turbo/apps/platform/node_modules/ghostty-web/dist/index.d.ts"]
+      "@okouai/tunnel-wasm": [
+        "../../../turbo/packages/tunnel-wasm/src/index.ts"
+      ],
+      "ghostty-web": [
+        "../../../turbo/apps/platform/node_modules/ghostty-web/dist/index.d.ts"
+      ]
     }
   },
   "include": [

@@ -66,6 +66,9 @@ private struct ChatComposerContent: View {
         of: configuration.connectorSelection ?? configuration.modelSelection?.connectors))
   }
 
+  private func openAdd() { showsAddSheet = true }
+  private func openComputers() { showsComputers = true }
+
   private var isBusy: Bool { configuration.isBusy }
   private var showsProgress: Bool { configuration.showsProgress }
   private var canStop: Bool { configuration.canStop }
@@ -295,41 +298,10 @@ private struct ChatComposerContent: View {
             .accessibilityHidden(hidesEditor)
             .accessibilityIdentifier("message-input")
         } leading: {
-          HStack(spacing: 0) {
-            Button {
-              showsAddSheet = true
-            } label: {
-              OkouToolbarIcon("plus")
-                .frame(width: actionSize, height: actionSize)
-                .contentShape(Rectangle())
-                .overlay(alignment: .topTrailing) {
-                  if connectorSelection != nil && connectors.uncertain {
-                    OkouIcon("circle-alert", size: OkouIconSize.badge)
-                      .foregroundStyle(OkouStatusColor.warning)
-                  }
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Add attachments and tools")
-            .accessibilityValue(
-              connectorSelection != nil && connectors.uncertain
-                ? "Confirm connector settings before sending" : ""
-            )
-            .disabled(isBusy || needsUpgrade)
-            if computerResources != nil {
-              Button {
-                showsComputers = true
-              } label: {
-                OkouToolbarIcon("monitor")
-                  .frame(width: actionSize, height: actionSize)
-                  .contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
-              .accessibilityLabel(Text("Computers", tableName: "Computers"))
-              .accessibilityIdentifier("composer-computers")
-              .disabled(needsUpgrade)
-            }
-          }
+          ComposerLeadingActions(
+            uncertain: connectorSelection != nil && connectors.uncertain,
+            addDisabled: isBusy || needsUpgrade, needsUpgrade: needsUpgrade,
+            add: openAdd, computers: computerResources == nil ? nil : openComputers)
         } trailing: {
           trailingActions
         } bottomBar: {
@@ -673,6 +645,53 @@ private struct ComposerVoiceDraftChip: View {
       .disabled(isDisabled)
       .accessibilityLabel("Remove voice draft")
       .accessibilityIdentifier("remove-composer-voice-draft")
+    }
+  }
+}
+
+private struct ComposerLeadingActions: View {
+  let uncertain: Bool
+  let addDisabled: Bool
+  let needsUpgrade: Bool
+  let add: () -> Void
+  let computers: (() -> Void)?
+  private let actionSize = OkouControl.minimumTarget
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Button {
+        add()
+      } label: {
+        OkouToolbarIcon("plus")
+          .frame(width: actionSize, height: actionSize)
+          .contentShape(Rectangle())
+          .overlay(alignment: .topTrailing) {
+            if uncertain {
+              OkouIcon("circle-alert", size: OkouIconSize.badge)
+                .foregroundStyle(OkouStatusColor.warning)
+            }
+          }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Add attachments and tools")
+      .accessibilityValue(
+        uncertain
+          ? "Confirm connector settings before sending" : ""
+      )
+      .disabled(addDisabled)
+      if let computers {
+        Button {
+          computers()
+        } label: {
+          OkouToolbarIcon("monitor")
+            .frame(width: actionSize, height: actionSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Computers", tableName: "Computers"))
+        .accessibilityIdentifier("composer-computers")
+        .disabled(needsUpgrade)
+      }
     }
   }
 }
