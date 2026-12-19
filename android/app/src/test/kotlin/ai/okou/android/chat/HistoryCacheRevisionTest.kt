@@ -29,6 +29,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -456,7 +457,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             try {
                 withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
             } finally {
-                store.close()
+                withContext(NonCancellable) { store.close() }
             }
         sessionAndCloseStore(cache(driver, dir)) { lease, model ->
             val anchor = lease.saveWithAnchor(history(1..2))
@@ -965,7 +966,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         try {
             openLease(store).use { block(it) }
         } finally {
-            store.close()
+            withContext(NonCancellable) { store.close() }
         }
 
     protected fun sessionTest(

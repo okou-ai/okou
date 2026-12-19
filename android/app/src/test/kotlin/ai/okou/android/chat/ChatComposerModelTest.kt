@@ -359,35 +359,44 @@ internal abstract class ChatComposerModelTestFixture {
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val service = Service()
-        val store =
-            ComposerJournalStore(
-                ApplicationProvider.getApplicationContext(),
-                if (blockedDisk) temporary.newFile() else temporary.newFolder(),
-                storageDispatcher(dispatcher),
-                sendClock,
-                wallMillis,
-            )
-        val owners = mutableListOf<ViewModelStore>()
-        fun model(replace: Boolean, scope: WorkspaceIdentity): ChatComposerModel {
-            if (replace) owners.lastOrNull()?.clear()
-            val owner = ViewModelStore().also { owners += it }
-            return ViewModelProvider(
-                owner,
-                viewModelFactory {
-                    initializer {
-                        ChatComposerModel(service, store, scope, authorized, onFailure, {})
-                    }
-                },
-            )[ChatComposerModel::class.java]
-        }
         try {
-            action(service, store, ::model)
+            val service = Service()
+            val store =
+                ComposerJournalStore(
+                    ApplicationProvider.getApplicationContext(),
+                    if (blockedDisk) temporary.newFile() else temporary.newFolder(),
+                    storageDispatcher(dispatcher),
+                    sendClock,
+                    wallMillis,
+                )
+            val owners = mutableListOf<ViewModelStore>()
+            fun model(replace: Boolean, scope: WorkspaceIdentity): ChatComposerModel {
+                if (replace) owners.lastOrNull()?.clear()
+                val owner = ViewModelStore().also { owners += it }
+                return ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(service, store, scope, authorized, onFailure, {})
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+            }
+            try {
+                action(service, store, ::model)
+            } finally {
+                try {
+                    try {
+                        owners.forEach { it.clear() }
+                    } finally {
+                        service.gates.forEach { it.complete(Unit) }
+                        runCurrent()
+                    }
+                } finally {
+                    withContext(NonCancellable) { store.close() }
+                }
+            }
         } finally {
-            owners.forEach { it.clear() }
-            service.gates.forEach { it.complete(Unit) }
-            runCurrent()
-            store.close()
             Dispatchers.resetMain()
         }
     }

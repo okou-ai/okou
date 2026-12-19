@@ -189,7 +189,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
                     viewModels.forEach(ViewModelStore::clear)
                     runCurrent()
                 } finally {
-                    store.close()
+                    withContext(NonCancellable) { store.close() }
                 }
             } finally {
                 Dispatchers.resetMain()

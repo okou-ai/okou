@@ -21,10 +21,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -76,7 +78,7 @@ class ApiTransportAndEndpointsTest {
     }
 
     @Test
-    fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent() =
+    fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent() {
         runBlocking {
             InstructionsApiFixture().use { fixture ->
                 val initial = fixture.service.personalInstructions()
@@ -122,9 +124,10 @@ class ApiTransportAndEndpointsTest {
                 }
             }
         }
+    }
 
     @Test
-    fun aDisconnectedPutIsNotAutomaticallyReplayedAndAuthoritativeReadShowsItsCommit() =
+    fun aDisconnectedPutIsNotAutomaticallyReplayedAndAuthoritativeReadShowsItsCommit() {
         runBlocking {
             InstructionsApiFixture().use { fixture ->
                 val saved = fixture.service.personalInstructions()
@@ -142,6 +145,7 @@ class ApiTransportAndEndpointsTest {
                 )
             }
         }
+    }
 
     @Test
     fun retryAfterDoesNotRoundDownAValidServerDate() {
@@ -314,10 +318,14 @@ class ApiTransportAndEndpointsTest {
                         }
                     }
                 }
-                entered.await()
-                request.cancelAndJoin()
-                exited.await()
-                assertTrue(request.isCancelled)
+                try {
+                    entered.await()
+                    request.cancelAndJoin()
+                    exited.await()
+                    assertTrue(request.isCancelled)
+                } finally {
+                    withContext(NonCancellable) { request.cancelAndJoin() }
+                }
             }
         }
     }
