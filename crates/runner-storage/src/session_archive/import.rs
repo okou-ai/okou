@@ -451,8 +451,10 @@ fn classify_canonical_session_path(rel: &str) -> Result<CanonicalSessionPath, Se
             && year.len() == 4
             && year.bytes().all(|b| b.is_ascii_digit())
             && month.len() == 2
+            && month.bytes().all(|b| b.is_ascii_digit())
             && ("01"..="12").contains(month)
             && day.len() == 2
+            && day.bytes().all(|b| b.is_ascii_digit())
             && ("01"..="31").contains(day)
             && let Some(thread_id) = codex_rollout_thread_id(leaf)
         {

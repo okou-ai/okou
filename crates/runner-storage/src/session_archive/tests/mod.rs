@@ -703,7 +703,7 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         matches!(e, SessionArchiveError::CorruptArchive(_))
     });
 
-    // 10. Non-canonical / unsupported path
+    // 10. Non-canonical / unsupported path (including non-digit Codex month/day inside ASCII range)
     let unsupported_path = build_custom_tar_zst(|b| {
         let mut h = tar::Header::new_ustar();
         h.set_entry_type(tar::EntryType::Regular);
@@ -714,6 +714,22 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         b.append(&h, &b"hello"[..]).unwrap();
     });
     assert_rejects(unsupported_path, &base_import_req, |e| {
+        matches!(e, SessionArchiveError::SessionValidation(_))
+    });
+
+    let non_digit_codex_date = build_custom_tar_zst(|b| {
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path(format!(
+            ".codex/sessions/2026/0z/1z/rollout-2026-12-18T10-00-00-{plain_nodash}.jsonl"
+        ))
+        .unwrap();
+        h.set_mode(0o600);
+        h.set_size(rollout.len() as u64);
+        h.set_cksum();
+        b.append(&h, rollout.as_slice()).unwrap();
+    });
+    assert_rejects(non_digit_codex_date, &base_import_req, |e| {
         matches!(e, SessionArchiveError::SessionValidation(_))
     });
 

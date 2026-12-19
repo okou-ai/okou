@@ -320,7 +320,7 @@ pub(crate) fn extract_selected_session_from_ext4(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DebugfsEntryKind {
     Dir,
-    SingleLinkRegular,
+    SingleLinkRegular(u64),
     Other,
 }
 
@@ -392,7 +392,7 @@ fn dump_verified_ext4_session_file_checked_ancestors(
     dest_root: &Path,
     required: bool,
 ) -> Result<(), SessionArchiveError> {
-    match debugfs_stat(ext4_img, rel)? {
+    let expected_size = match debugfs_stat(ext4_img, rel)? {
         None if !required => return Ok(()),
         None => {
             return Err(SessionArchiveError::SessionValidation(format!(
@@ -400,14 +400,14 @@ fn dump_verified_ext4_session_file_checked_ancestors(
                 rel.display()
             )));
         }
-        Some(DebugfsEntryKind::SingleLinkRegular) => {}
+        Some(DebugfsEntryKind::SingleLinkRegular(size)) => size,
         Some(DebugfsEntryKind::Dir | DebugfsEntryKind::Other) => {
             return Err(SessionArchiveError::SessionValidation(format!(
                 "session path {} must be a single-link regular file",
                 rel.display()
             )));
         }
-    }
+    };
 
     let dest = dest_root.join(rel);
     if let Some(parent) = dest.parent() {
@@ -444,10 +444,23 @@ fn dump_verified_ext4_session_file_checked_ancestors(
             "debugfs dump failed: {err_line}"
         )));
     }
-    if !dest.is_file() {
-        return Err(SessionArchiveError::SessionValidation(format!(
-            "debugfs dump did not materialize {}",
+    let dest_meta = std::fs::symlink_metadata(&dest).map_err(|error| {
+        SessionArchiveError::SessionValidation(format!(
+            "debugfs dump did not materialize {}: {error}",
             rel.display()
+        ))
+    })?;
+    if !dest_meta.file_type().is_file() {
+        return Err(SessionArchiveError::SessionValidation(format!(
+            "debugfs dump did not materialize regular file {}",
+            rel.display()
+        )));
+    }
+    if dest_meta.len() != expected_size {
+        return Err(SessionArchiveError::ToolError(format!(
+            "debugfs dump size mismatch for {}: expected {expected_size} bytes, got {}",
+            rel.display(),
+            dest_meta.len()
         )));
     }
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600)).map_err(|error| {
@@ -547,6 +560,7 @@ fn debugfs_stat(
     let mut is_dir = false;
     let mut is_regular = false;
     let mut links: Option<u64> = None;
+    let mut size: Option<u64> = None;
     for line in out.stdout.lines() {
         if let Some(rest) = line.split("Type:").nth(1) {
             let ty = rest.split_whitespace().next().unwrap_or("");
@@ -556,6 +570,12 @@ fn debugfs_stat(
                 _ => return Ok(Some(DebugfsEntryKind::Other)),
             }
         }
+        if line.trim_start().starts_with("User:")
+            && let Some(rest) = line.split("Size:").nth(1)
+        {
+            let raw = rest.split_whitespace().next().unwrap_or("");
+            size = raw.parse::<u64>().ok();
+        }
         if let Some(rest) = line.split("Links:").nth(1) {
             let count = rest.split_whitespace().next().unwrap_or("");
             links = count.parse::<u64>().ok();
@@ -564,7 +584,12 @@ fn debugfs_stat(
     if is_dir {
         Ok(Some(DebugfsEntryKind::Dir))
     } else if is_regular && links == Some(1) {
-        Ok(Some(DebugfsEntryKind::SingleLinkRegular))
+        let byte_len = size.ok_or_else(|| {
+            SessionArchiveError::ToolError(
+                "debugfs stat output missing regular file Size field".into(),
+            )
+        })?;
+        Ok(Some(DebugfsEntryKind::SingleLinkRegular(byte_len)))
     } else if is_regular {
         Ok(Some(DebugfsEntryKind::Other))
     } else {
