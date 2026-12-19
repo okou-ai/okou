@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -60,7 +62,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -322,9 +323,11 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
         onDismiss = dismiss,
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = dismiss) {
-                    Text(stringResource(R.string.chat_attachment_done))
-                }
+                OkouActionButton(
+                    label = stringResource(R.string.chat_attachment_done),
+                    onClick = dismiss,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         },
         pinActions = true,
@@ -756,14 +759,15 @@ internal fun ChatAttachmentFilePreview(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (readyFile != null) {
-                    TextButton(
+                    OkouActionButton(
+                        label = stringResource(UiR.string.instructions_save),
                         onClick = {
                             if (
                                 documentSave.busy ||
                                     packageConfirmation.active ||
                                     currentReadyFile == null
                             ) {
-                                return@TextButton
+                                return@OkouActionButton
                             }
                             snackbar.currentSnackbarData?.dismiss()
                             if (
@@ -773,10 +777,10 @@ internal fun ChatAttachmentFilePreview(
                             }
                         },
                         enabled = actionsEnabled,
-                    ) {
-                        Text(stringResource(UiR.string.instructions_save))
-                    }
-                    TextButton(
+                        treatment = OkouActionTreatment.Text,
+                    )
+                    OkouActionButton(
+                        label = stringResource(MediaR.string.artifact_open_with),
                         onClick = {
                             packageConfirmation.request(safeFilename, contentType) {
                                 allowPackageInstall ->
@@ -812,11 +816,14 @@ internal fun ChatAttachmentFilePreview(
                             }
                         },
                         enabled = actionsEnabled,
-                    ) {
-                        Text(stringResource(MediaR.string.artifact_open_with))
-                    }
+                        treatment = OkouActionTreatment.Text,
+                    )
                 }
-                TextButton(onClick = close) { Text(stringResource(UiR.string.updates_close)) }
+                OkouActionButton(
+                    label = stringResource(UiR.string.updates_close),
+                    onClick = close,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         },
     ) {

@@ -6,8 +6,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -176,9 +174,12 @@ private fun BrowserActionButtons(
             val cancellingLabel = stringResource(BrowserR.string.browser_input_cancelling)
             val cancelling = entry.operation == BrowserActionOperation.Cancelling
             ConversationActionButtons {
-                Button(open, Modifier.focusRequester(focus), enabled = canStart) {
-                    Text(stringResource(BrowserR.string.browser_input_enter))
-                }
+                OkouActionButton(
+                    label = stringResource(BrowserR.string.browser_input_enter),
+                    onClick = open,
+                    modifier = Modifier.focusRequester(focus),
+                    enabled = canStart,
+                )
                 OkouActionButton(
                     label = if (cancelling) cancellingLabel else cancelLabel,
                     onClick = { model.cancel(request) },

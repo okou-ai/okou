@@ -16,6 +16,7 @@ import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsMenuTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
@@ -1340,26 +1341,28 @@ private fun CustomConnectorOAuthSection(
                         .testTag("custom-connector-oauth-client-secret"),
                 enabled = enabled,
                 trailingIcon = {
-                    IconButton(
-                        onClick = { showClientSecret = !showClientSecret },
-                        enabled = enabled,
-                        modifier = Modifier.testTag("custom-connector-oauth-secret-toggle"),
-                    ) {
-                        Icon(
-                            painter =
-                                painterResource(
-                                    if (showClientSecret) UiR.drawable.okou_ic_visibility_off
-                                    else UiR.drawable.okou_ic_visibility,
-                                ),
-                            contentDescription =
-                                stringResource(
-                                    if (showClientSecret) {
-                                        R.string.connector_custom_oauth_hide_secret
-                                    } else {
-                                        R.string.connector_custom_oauth_show_secret
-                                    },
-                                ),
-                        )
+                    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                        IconButton(
+                            onClick = { showClientSecret = !showClientSecret },
+                            enabled = enabled,
+                            modifier = Modifier.testTag("custom-connector-oauth-secret-toggle"),
+                        ) {
+                            Icon(
+                                painter =
+                                    painterResource(
+                                        if (showClientSecret) UiR.drawable.okou_ic_visibility_off
+                                        else UiR.drawable.okou_ic_visibility,
+                                    ),
+                                contentDescription =
+                                    stringResource(
+                                        if (showClientSecret) {
+                                            R.string.connector_custom_oauth_hide_secret
+                                        } else {
+                                            R.string.connector_custom_oauth_show_secret
+                                        },
+                                    ),
+                            )
+                        }
                     }
                 },
                 supportingText = secretSupporting,

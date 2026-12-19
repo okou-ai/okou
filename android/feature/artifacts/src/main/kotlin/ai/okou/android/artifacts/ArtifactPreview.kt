@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
@@ -18,7 +19,6 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.workspaceSearchFocusOutline
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -320,28 +320,30 @@ fun ArtifactPreview(
         afterHeader =
             browserUrl?.let { url ->
                 {
-                    OutlinedButton(
-                        onClick = {
-                            if (active) browserFocus.launch(context, url, onBrowserLaunchFailure)
-                        },
-                        modifier =
-                            Modifier.focusRequester(browserFocusRequester)
-                                .focusProperties { canFocus = active }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape),
-                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    ) {
-                        FlowRow(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(ButtonDefaults.IconSpacing),
-                            itemVerticalAlignment = Alignment.CenterVertically,
+                    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                        OutlinedButton(
+                            onClick = {
+                                if (active)
+                                    browserFocus.launch(context, url, onBrowserLaunchFailure)
+                            },
+                            modifier =
+                                Modifier.focusRequester(browserFocusRequester)
+                                    .focusProperties { canFocus = active }
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         ) {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_open_in_new),
-                                null,
-                                Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Text(stringResource(MediaR.string.artifact_open_website))
+                            FlowRow(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_open_in_new),
+                                    null,
+                                    Modifier.size(ButtonDefaults.IconSize),
+                                )
+                                Text(stringResource(MediaR.string.artifact_open_website))
+                            }
                         }
                     }
                 }
@@ -865,27 +867,28 @@ fun PreviewStatus(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (onOpenWith != null) {
-                    OutlinedButton(
-                        onClick = { if (openWithFocusable) onOpenWith() },
-                        enabled = openWithEnabled,
-                        modifier =
-                            Modifier.focusProperties { canFocus = openWithFocusable }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape)
-                                .testTag("artifact_open_with_button"),
-                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    ) {
-                        FlowRow(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(ButtonDefaults.IconSpacing),
-                            itemVerticalAlignment = Alignment.CenterVertically,
+                    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                        OutlinedButton(
+                            onClick = { if (openWithFocusable) onOpenWith() },
+                            enabled = openWithEnabled,
+                            modifier =
+                                Modifier.focusProperties { canFocus = openWithFocusable }
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("artifact_open_with_button"),
+                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         ) {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_open_in_new),
-                                null,
-                                Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Text(stringResource(MediaR.string.artifact_open_with))
+                            FlowRow(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_open_in_new),
+                                    null,
+                                    Modifier.size(ButtonDefaults.IconSize),
+                                )
+                                Text(stringResource(MediaR.string.artifact_open_with))
+                            }
                         }
                     }
                 }

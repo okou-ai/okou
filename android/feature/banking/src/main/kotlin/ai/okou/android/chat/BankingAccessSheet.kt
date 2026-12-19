@@ -14,7 +14,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -203,12 +202,12 @@ fun BankingAccessSheet(
             val revokingLabel = stringResource(BankingR.string.banking_revoking)
             ConversationActionButtons {
                 if (!showEditor)
-                    TextButton(
+                    OkouActionButton(
+                        label = stringResource(BankingR.string.banking_change),
                         onClick = { model.beginChange(key, activeGrant) },
                         enabled = enabled,
-                    ) {
-                        Text(stringResource(BankingR.string.banking_change))
-                    }
+                        treatment = OkouActionTreatment.Text,
+                    )
                 OkouActionButton(
                     label = if (revoking) revokingLabel else revokeLabel,
                     onClick = { model.beginRevoke(key, activeGrant) },

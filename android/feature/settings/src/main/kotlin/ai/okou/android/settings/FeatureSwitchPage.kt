@@ -1,15 +1,18 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
@@ -19,20 +22,19 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -57,35 +61,47 @@ fun FeatureSwitchToolbar(
     enabled: Boolean,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    var menu by remember(model) { mutableStateOf(false) }
+    val inputMode = LocalInputModeManager.current
+    val moreFocus = remember(model) { FocusRequester() }
     var confirm by remember(model) { mutableStateOf(false) }
+    var restoreMoreFocus by remember(model) { mutableStateOf(false) }
     val canChange = enabled && state.catalog.value != null && state.pending == null
+    LaunchedWhenInteractive(restoreMoreFocus, confirm) {
+        if (!restoreMoreFocus || confirm) return@LaunchedWhenInteractive
+        restoreMoreFocus = false
+        moreFocus.requestFocus()
+    }
     Box {
-        IconButton(
-            onClick = { menu = true },
-            modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_more_horiz),
-                stringResource(UiR.string.chat_more_actions),
-            )
+        SettingsMenuTrigger(
+            menu = { expanded, dismiss ->
+                WorkspaceMenu(
+                    expanded = expanded,
+                    items =
+                        if (!expanded) emptyList()
+                        else
+                            listOf(
+                                WorkspaceMenuItem(
+                                    stringResource(R.string.settings_feature_switches_reset),
+                                    enabled = canChange,
+                                ) {
+                                    restoreMoreFocus = inputMode.inputMode == InputMode.Keyboard
+                                    dismiss()
+                                    confirm = true
+                                },
+                            ),
+                    close = dismiss,
+                )
+            },
+        ) { trigger, open ->
+            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                IconButton(onClick = open, modifier = trigger.focusRequester(moreFocus)) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                        stringResource(UiR.string.chat_more_actions),
+                    )
+                }
+            }
         }
-        WorkspaceMenu(
-            expanded = menu,
-            items =
-                if (!menu) emptyList()
-                else
-                    listOf(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.settings_feature_switches_reset),
-                            enabled = canChange,
-                        ) {
-                            menu = false
-                            confirm = true
-                        },
-                    ),
-            close = { menu = false },
-        )
     }
     if (confirm) {
         OkouConfirmationDialog(

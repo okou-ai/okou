@@ -4,6 +4,8 @@ import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
@@ -45,14 +47,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -681,14 +681,7 @@ private fun UpdateAction(
     LaunchedWhenInteractive(showingProgress) {
         if (retainFocus) focus.requestFocus()
     }
-    val controlModifier =
-        modifier
-            .heightIn(min = updateActionMinHeight)
-            .then(focus.modifier)
-            .updateFocusOutline(
-                shape,
-                if (showingProgress) colors.onSurface else colors.onPrimary,
-            )
+    val controlModifier = modifier.heightIn(min = updateActionMinHeight).then(focus.modifier)
     if (progress != null) {
         val fraction = downloadPercent?.let { it / 100f }
         val disabledColors = ButtonDefaults.buttonColors()
@@ -697,6 +690,7 @@ private fun UpdateAction(
         val useDisabledColors = checking || waitingToInstall || (state.required && installing)
         Box(
             controlModifier
+                .updateFocusOutline(shape, colors.onSurface)
                 .focusable()
                 .clip(shape)
                 .background(
@@ -762,14 +756,12 @@ private fun UpdateAction(
                 R.string.updates_check_compatible to check
             else -> R.string.updates_check to check
         }
-    Button(
+    OkouActionButton(
+        label = stringResource(label),
         onClick = action,
         modifier = controlModifier,
-        shape = shape,
         contentPadding = contentPadding,
-    ) {
-        Text(stringResource(label), textAlign = TextAlign.Center)
-    }
+    )
 }
 
 private class UpdateControlFocus {
@@ -806,16 +798,13 @@ private fun rememberUpdateControlFocus(away: Boolean): UpdateControlFocus {
 
 @Composable
 private fun ActionText(label: String, action: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(
+    OkouActionButton(
+        label = label,
         onClick = action,
-        modifier =
-            modifier
-                .heightIn(min = updateActionMinHeight)
-                .updateFocusOutline(ButtonDefaults.shape, MaterialTheme.colorScheme.onSurface),
+        modifier = modifier.heightIn(min = updateActionMinHeight),
+        treatment = OkouActionTreatment.Text,
         contentPadding = updateActionPadding,
-    ) {
-        Text(label, textAlign = TextAlign.Center)
-    }
+    )
 }
 
 private val updateActionMinHeight = 48.dp

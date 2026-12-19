@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -473,13 +474,20 @@ fun OkouActionButton(
     treatment: OkouActionTreatment = OkouActionTreatment.Primary,
     layoutLabels: List<String> = emptyList(),
     retainDisabledFocus: Boolean = false,
-    contentPadding: PaddingValues =
-        if (treatment == OkouActionTreatment.Text) {
-            ButtonDefaults.TextButtonContentPadding
-        } else ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
+    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val pending = !enabled && retainDisabledFocus
+    val resolvedContentPadding =
+        contentPadding
+            ?: when {
+                leadingIcon != null && treatment == OkouActionTreatment.Text ->
+                    ButtonDefaults.TextButtonWithIconContentPadding
+                leadingIcon != null -> ButtonDefaults.ButtonWithIconContentPadding
+                treatment == OkouActionTreatment.Text -> ButtonDefaults.TextButtonContentPadding
+                else -> ButtonDefaults.ContentPadding
+            }
     val themeColors = MaterialTheme.colorScheme
     val shape =
         when (treatment) {
@@ -522,6 +530,13 @@ fun OkouActionButton(
                 Text(label, style = style, textAlign = TextAlign.Center)
             }
     }
+    val buttonContent: @Composable RowScope.() -> Unit = {
+        if (leadingIcon != null) {
+            leadingIcon()
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+        }
+        text()
+    }
     WithActionButtonRipple(suppressRipple = pending) {
         when (treatment) {
             OkouActionTreatment.Text -> {
@@ -538,8 +553,8 @@ fun OkouActionButton(
                     colors =
                         if (pending) colors.copy(contentColor = colors.disabledContentColor)
                         else colors,
-                    contentPadding = contentPadding,
-                    content = { text() },
+                    contentPadding = resolvedContentPadding,
+                    content = buttonContent,
                 )
             }
             OkouActionTreatment.Outline -> {
@@ -561,8 +576,8 @@ fun OkouActionButton(
                             )
                         else colors,
                     border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
-                    contentPadding = contentPadding,
-                    content = { text() },
+                    contentPadding = resolvedContentPadding,
+                    content = buttonContent,
                 )
             }
             OkouActionTreatment.Primary -> {
@@ -579,8 +594,8 @@ fun OkouActionButton(
                             )
                         else defaults,
                     elevation = if (pending) null else ButtonDefaults.buttonElevation(),
-                    contentPadding = contentPadding,
-                    content = { text() },
+                    contentPadding = resolvedContentPadding,
+                    content = buttonContent,
                 )
             }
         }

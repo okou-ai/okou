@@ -246,7 +246,9 @@ private fun WorkspaceSearchDirectoryCard(
                     painterResource(entry.icon),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = colors.onSecondaryContainer,
+                    tint =
+                        if (enabled) colors.onSecondaryContainer
+                        else colors.onSurface.copy(alpha = 0.38f),
                 )
             }
             Spacer(Modifier.height(4.dp))

@@ -10,6 +10,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -17,6 +18,7 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
@@ -61,20 +63,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,10 +81,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -476,20 +473,19 @@ private fun ForYouCardBody(
                 ForYouParagraph(card.content.rationale)
                 if (!direction) {
                     if (sourceId != null) {
-                        TextButton(
+                        val title = state.sourceTitles[sourceId]
+                        OkouActionButton(
+                            label =
+                                if (title == null) stringResource(R.string.for_you_source)
+                                else stringResource(R.string.for_you_source_named, title),
                             onClick = {
                                 focusReturn = ForYouFocusReturn.Source.takeIf { keyboard }
                                 model.act(card.id, ForYouAction.Source(sourceId))
                             },
-                            enabled = !state.busy,
                             modifier = Modifier.focusRequester(sourceFocus),
-                        ) {
-                            val title = state.sourceTitles[sourceId]
-                            Text(
-                                if (title == null) stringResource(R.string.for_you_source)
-                                else stringResource(R.string.for_you_source_named, title),
-                            )
-                        }
+                            enabled = !state.busy,
+                            treatment = OkouActionTreatment.Text,
+                        )
                     }
                     HorizontalDivider()
                     SuggestionActions(
@@ -518,20 +514,20 @@ private fun ForYouCardBody(
                 ForYouParagraph(
                     stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
                 )
-                OutlinedButton(
+                OkouActionButton(
+                    label = stringResource(R.string.for_you_credit_expiry_acknowledge),
                     onClick = { model.act(card.id, ForYouAction.DismissEvent) },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !state.busy,
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_check_circle),
-                        null,
-                        Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.for_you_credit_expiry_acknowledge))
-                }
+                    treatment = OkouActionTreatment.Outline,
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.ic_check_circle),
+                            null,
+                            Modifier.size(ButtonDefaults.IconSize),
+                        )
+                    },
+                )
             }
             is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
@@ -579,40 +575,43 @@ private fun SuggestionActions(
                     if (option.threadId == null) R.string.for_you_new_option
                     else R.string.for_you_draft_option,
                 )
-            ListItem(
-                onClick = { model.act(card.id, ForYouAction.Choose(option)) },
-                enabled = !state.busy,
-                supportingContent = { Text(option.description.ifBlank { actionLabel }) },
-                trailingContent =
-                    if (option.threadId == null) null
-                    else {
-                        {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_chevron_right),
-                                contentDescription = null,
-                            )
-                        }
-                    },
-                modifier =
-                    Modifier.fillMaxWidth().semantics {
-                        role = Role.Button
-                        if (option.description.isNotBlank())
-                            onClick(label = actionLabel, action = null)
-                    },
-            ) {
-                Text(option.label)
+            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                ListItem(
+                    onClick = { model.act(card.id, ForYouAction.Choose(option)) },
+                    enabled = !state.busy,
+                    supportingContent = { Text(option.description.ifBlank { actionLabel }) },
+                    trailingContent =
+                        if (option.threadId == null) null
+                        else {
+                            {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_chevron_right),
+                                    contentDescription = null,
+                                )
+                            }
+                        },
+                    modifier =
+                        Modifier.fillMaxWidth().semantics {
+                            role = Role.Button
+                            if (option.description.isNotBlank())
+                                onClick(label = actionLabel, action = null)
+                        },
+                ) {
+                    Text(option.label)
+                }
             }
         }
     }
     ForYouActionRow {
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.for_you_write),
             onClick = openDirection,
-            enabled = !state.busy,
             modifier = Modifier.focusRequester(directionFocus),
-        ) {
-            Text(stringResource(R.string.for_you_write))
-        }
-        TextButton(
+            enabled = !state.busy,
+            treatment = OkouActionTreatment.Text,
+        )
+        OkouActionButton(
+            label = stringResource(R.string.for_you_later),
             onClick = {
                 model.act(
                     card.id,
@@ -620,16 +619,15 @@ private fun SuggestionActions(
                 )
             },
             enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_later))
-        }
-        TextButton(
+            treatment = OkouActionTreatment.Text,
+        )
+        OkouActionButton(
+            label = stringResource(R.string.for_you_feedback),
             onClick = feedback,
-            enabled = !state.busy,
             modifier = Modifier.focusRequester(feedbackFocus),
-        ) {
-            Text(stringResource(R.string.for_you_feedback))
-        }
+            enabled = !state.busy,
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 
@@ -654,13 +652,14 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
             layoutLabels = listOf(enable, working),
+            retainDisabledFocus = state.busy,
         )
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.for_you_dismiss_reminder),
             onClick = { model.act(card.id, ForYouAction.DismissEvent) },
             enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_dismiss_reminder))
-        }
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 
@@ -704,15 +703,17 @@ private fun ForYouDirectionEditor(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = { model.closeDirection(direction.cardId) },
-                enabled = !state.busy,
-                modifier = Modifier.size(width = closeSize, height = closeHeight),
-            ) {
-                Icon(
-                    painterResource(UiR.drawable.okou_ic_close),
-                    stringResource(R.string.for_you_hide_editor),
-                )
+            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                IconButton(
+                    onClick = { model.closeDirection(direction.cardId) },
+                    enabled = !state.busy,
+                    modifier = Modifier.size(width = closeSize, height = closeHeight),
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        stringResource(R.string.for_you_hide_editor),
+                    )
+                }
             }
         }
         ChatComposerField(
@@ -761,44 +762,46 @@ private fun ForYouPager(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider(color = colors.outlineVariant)
-        Row(
-            Modifier.widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = { model.browse(cardId, -1) },
-                enabled = position > 1 && !state.pagingLocked,
+        WithButtonFocusOutline(colors.onSurface) {
+            Row(
+                Modifier.widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_chevron_left),
-                    stringResource(R.string.for_you_previous),
-                )
-            }
-            Box(
-                Modifier.weight(1f, fill = false).clearAndSetSemantics {
-                    contentDescription = positionDescription
-                },
-            ) {
-                Text(
-                    stringResource(R.string.for_you_position, position, count),
-                    Modifier.testTag("for_you_pager_position"),
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            IconButton(
-                onClick = { model.browse(cardId, 1) },
-                enabled = position < count && !state.pagingLocked,
-            ) {
-                Icon(
-                    painterResource(UiR.drawable.okou_ic_chevron_right),
-                    stringResource(R.string.for_you_next),
-                )
+                IconButton(
+                    onClick = { model.browse(cardId, -1) },
+                    enabled = position > 1 && !state.pagingLocked,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_left),
+                        stringResource(R.string.for_you_previous),
+                    )
+                }
+                Box(
+                    Modifier.weight(1f, fill = false).clearAndSetSemantics {
+                        contentDescription = positionDescription
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.for_you_position, position, count),
+                        Modifier.testTag("for_you_pager_position"),
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                IconButton(
+                    onClick = { model.browse(cardId, 1) },
+                    enabled = position < count && !state.pagingLocked,
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_chevron_right),
+                        stringResource(R.string.for_you_next),
+                    )
+                }
             }
         }
     }
@@ -861,26 +864,31 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         },
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = dismiss, enabled = !state.busy) {
-                    Text(stringResource(UiR.string.settings_cancel))
-                }
+                OkouActionButton(
+                    label = stringResource(UiR.string.settings_cancel),
+                    onClick = dismiss,
+                    enabled = !state.busy,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         },
     ) {
-        Column {
-            feedbackChoices.forEach { choice ->
-                ListItem(
-                    onClick = {
-                        model.act(cardId, ForYouAction.Respond(choice.kind, inPanel = true))
-                    },
-                    enabled = !state.busy,
-                    colors = reasonColors,
-                    leadingContent = {
-                        Icon(painterResource(choice.icon), contentDescription = null)
-                    },
-                    modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
-                ) {
-                    Text(stringResource(choice.label))
+        WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+            Column {
+                feedbackChoices.forEach { choice ->
+                    ListItem(
+                        onClick = {
+                            model.act(cardId, ForYouAction.Respond(choice.kind, inPanel = true))
+                        },
+                        enabled = !state.busy,
+                        colors = reasonColors,
+                        leadingContent = {
+                            Icon(painterResource(choice.icon), contentDescription = null)
+                        },
+                        modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
+                    ) {
+                        Text(stringResource(choice.label))
+                    }
                 }
             }
         }
