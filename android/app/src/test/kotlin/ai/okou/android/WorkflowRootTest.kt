@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -285,10 +286,13 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         app.fixture.additionalRules = fillerGithubRules(10)
         app.gate.countDown()
         awaitText("Personal chat").performClick()
-        val draft = "Review these changes before sending"
-        awaitTag("message_input").performTextInput(draft)
         val actions = hasContentDescription("Chat actions")
-        awaitNode(actions).performClick()
+        awaitNode(actions).assertIsDisplayed()
+        val draft = "Review these changes before sending"
+        val editor = hasTestTag("message_input") and hasSetTextAction() and isEnabled()
+        awaitNode(editor).performTextReplacement(draft)
+        waitExists(editor and hasText(draft))
+        node(actions).performClick()
         val path = "/api/chat-threads/$CHAT_PERSONAL/workflow-automations"
         assertEquals(0, requestCount(path))
         inMenu("Automations").performClick()
@@ -304,10 +308,10 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         back()
         awaitTag("chat_automation_list")
         awaitTag("chat_run_gmail").assertIsDisplayed()
+        await { requestCount(path, "GET") >= 2 }
         back()
         awaitNode(actions).assertIsDisplayed()
-        awaitTag("message_input").assertTextContains(draft)
-        assertTrue(requestCount(path, "GET") >= 2)
+        awaitNode(editor and hasText(draft)).assertIsDisplayed()
     }
 
     @Test
