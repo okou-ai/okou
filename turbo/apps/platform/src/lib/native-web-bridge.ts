@@ -312,7 +312,23 @@ function createAndroidRequestChannel() {
     signal.addEventListener("abort", onAbort, { once: true });
     pending.set(id, { deferred, cleanup });
     attachListener(host);
-    host.postMessage(JSON.stringify({ ...payload, id }));
+    // Run postMessage inside an async IIFE so synchronous throws settle cleanly
+    // without try/catch while still executing synchronously before any await.
+    const [postOutcome] = await Promise.allSettled([
+      (async () => {
+        host.postMessage(JSON.stringify({ ...payload, id }));
+        await Promise.resolve();
+      })(),
+    ]);
+    if (postOutcome.status === "rejected") {
+      pending.delete(id);
+      cleanup();
+      detachListenerIfIdle();
+      if (!deferred.settled()) {
+        deferred.reject(postOutcome.reason);
+      }
+      throw postOutcome.reason;
+    }
     const rawData = await deferred.promise;
     signal.throwIfAborted();
     return parseResponsePayload(rawData, dataSchema, payload.type);

@@ -240,6 +240,7 @@ test.each(["android", "apple"] as const)(
 
 test("embedded /elicitation MemberConfirmation delegates reverification to native bridge and refreshes token with forceRefresh", async () => {
   let reverifyAttempts = 0;
+  let currentToken = "native-jwt-initial";
   const host = installNativeHost({
     transport: "android",
     reverify: () => {
@@ -247,7 +248,10 @@ test("embedded /elicitation MemberConfirmation delegates reverification to nativ
       return reverifyAttempts > 1;
     },
     tokenForRequest: (req) => {
-      return req.forceRefresh ? "native-jwt-reverified" : "native-jwt-initial";
+      if (req.forceRefresh) {
+        currentToken = "native-jwt-reverified";
+      }
+      return currentToken;
     },
   });
 
@@ -326,7 +330,7 @@ test("embedded /elicitation MemberConfirmation delegates reverification to nativ
       return req.type === "getToken" && req.forceRefresh === true;
     }),
   ).toBeTruthy();
-  expect(answerAuthHeaders).toHaveLength(1);
+  expect(answerAuthHeaders).toStrictEqual(["Bearer native-jwt-reverified"]);
 });
 
 test("embedded /?settings=model skips onboarding redirect and notifies close on dismiss", async () => {

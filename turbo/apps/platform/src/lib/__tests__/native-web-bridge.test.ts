@@ -215,6 +215,18 @@ test("Android transport rejects invalid envelopes, invalid payloads, and timeout
   expect(host.listenerCount()).toBe(0);
 });
 
+test("Android transport cleans up pending entry and detaches listener when postMessage throws synchronously", async () => {
+  const host = installAndroidHost(() => {
+    throw new Error("WebView IPC unavailable");
+  });
+  const bridge = createNativeWebBridge();
+
+  await expect(bridge.getSession(context.signal)).rejects.toThrow(
+    "WebView IPC unavailable",
+  );
+  expect(host.listenerCount()).toBe(0);
+});
+
 test("Apple Promise transport supports object and JSON replies, error envelopes, and fire-and-forget notifications", async () => {
   const replySpy = vi.fn<(message: unknown) => Promise<unknown>>(
     (message: unknown) => {

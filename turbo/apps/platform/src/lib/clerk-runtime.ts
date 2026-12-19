@@ -110,8 +110,6 @@ function createNativeBridgeClerk(
   bridge: NativeWebBridge,
   sessionData: NativeWebSessionData,
 ): BrowserClerk {
-  const listeners = new Set<NativeBridgeClerkListener>();
-
   let organization: NativeBridgeClerkOrganization | null = null;
   if (sessionData.organization) {
     const activeOrg: NativeBridgeClerkOrganization = {
@@ -183,13 +181,10 @@ function createNativeBridgeClerk(
     user,
     organization,
     addListener: (listener, options) => {
-      listeners.add(listener);
       if (options?.skipInitialEmit !== true) {
         listener(resources());
       }
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => {};
     },
     setActive: (params) => {
       if (params && "organization" in params && params.organization === null) {
