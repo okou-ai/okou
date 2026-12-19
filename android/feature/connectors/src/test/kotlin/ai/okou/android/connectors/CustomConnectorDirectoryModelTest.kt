@@ -1364,7 +1364,7 @@ internal class CustomConnectorDirectoryModelTest {
                 assertTrue(expected.isError)
             }
 
-            // Provider unavailable (502 with error code) stays retryable and advances to Browser.
+            // Provider unavailable (502 with error code) stays retryable and succeeds on retry.
             fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
             model.customAuthorization.startOAuth()
             withTimeout(10.seconds) {
@@ -1376,17 +1376,11 @@ internal class CustomConnectorDirectoryModelTest {
             }
             fixture.customOAuthStartError = null
             model.customAuthorization.startOAuth()
-            val browserStep =
-                withTimeout(10.seconds) {
-                    model.customAuthorization.state
-                        .mapNotNull { it?.step as? CustomConnectorAuthorizationStep.Browser }
-                        .first()
-                }
-            assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
-            model.closeCustomAuthorization()
+            model.await { it.action?.result == ConnectorResult.Authorized }
+            withTimeout(10.seconds) { model.customAuthorization.state.first { it == null } }
 
             // Uncoded 502 still resolves to AuthorizationUnconfirmed and blocks duplicate start.
-            model.openCustomAuthorization(connectionId = null, addingAccount = false)
+            model.openCustomAuthorization(connectionId = null, addingAccount = true)
             fixture.customOAuthStartError = 502 to null
             val beforeUncoded = fixture.oauthStartRequests.get()
             model.customAuthorization.startOAuth()

@@ -609,6 +609,7 @@ class CustomConnectorEditorUiTest {
             )
             compose
                 .onNodeWithText("Include {{secret}} in at least one header or query parameter.")
+                .performScrollTo()
                 .assertIsDisplayed()
             val createButton =
                 compose.onNode(
