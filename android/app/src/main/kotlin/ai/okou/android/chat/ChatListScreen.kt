@@ -405,7 +405,7 @@ internal fun ChatListScreen(
                 }
     // Keep the original filter membership for the moving slot, but use the latest row content.
     val exitingUnreadIds =
-        if (state.filter == ChatListFilter.Unread) {
+        if (exiting.isNotEmpty() && state.filter == ChatListFilter.Unread) {
             exiting.values
                 .filter { it.action == ChatRowAction.MarkRead }
                 .mapTo(hashSetOf()) { it.thread.id }
@@ -1108,8 +1108,7 @@ internal fun ChatListScreen(
                                 }
                                 if (replacing) {
                                     Column(
-                                        Modifier.replacingChat(activeSwipe)
-                                            .clearAndSetSemantics {},
+                                        Modifier.replacingChat(activeSwipe).clearAndSetSemantics {},
                                     ) {
                                         NewProjectChatRow(newChatEnabled)
                                     }

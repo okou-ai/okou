@@ -2034,8 +2034,7 @@ internal abstract class ChatListInteractionFixture {
         animationScale: Float? = null,
         content: @Composable () -> Unit,
     ) {
-        val platformScale =
-            remember(animationScale) { animationScale?.let(::mutableFloatStateOf) }
+        val platformScale = remember(animationScale) { animationScale?.let(::mutableFloatStateOf) }
         val provided = buildList {
             add(LocalDensity provides Density(LocalDensity.current.density, fontScale))
             if (layoutDirection != null) add(LocalLayoutDirection provides layoutDirection)

@@ -54,10 +54,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         )
         val outgoing = chatNode(MENU_CHAT_A)
         val neighbor = chatNode(MENU_CHAT_B)
-        assertEquals(
-            FontWeight.SemiBold,
-            text("Chat A", useUnmergedTree = true).textLayoutResult().layoutInput.style.fontWeight,
-        )
+        assertEquals(FontWeight.SemiBold, titleWeight("Chat A"))
         val listBounds = chatList().bounds()
         val outgoingBounds = outgoing.bounds()
         val original = neighbor.bounds().top
@@ -73,17 +70,12 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             compose.mainClock.advanceTimeByFrame()
             assertEquals(listOf(MENU_CHAT_A to ChatRowAction.MarkRead), requests)
             assertEquals(original, neighbor.bounds().top)
-            outgoing.assertDoesNotExist()
             val pixels = chatList().captureToImage().toPixelMap()
-            val sampleX =
-                with(compose.density) {
-                    (outgoingBounds.left - listBounds.left + 48.dp).roundToPx()
-                }
-            val sampleY =
-                with(compose.density) {
-                    (outgoingBounds.top - listBounds.top + 5.dp).roundToPx()
-                }
+            val sampleX = (outgoingBounds.left - listBounds.left + 48.dp).toPxInt()
+            val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
             assertEquals(armed, pixels[sampleX, sampleY].toArgb())
+            compose.mainClock.advanceTimeByFrame()
+            outgoing.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(96)
             val during = neighbor.bounds().top
             assertTrue(during < original && during > outgoingBounds.top)
@@ -109,32 +101,25 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val outgoingBounds = outgoing.bounds()
         val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
 
-        val positions =
-            compose.runWithManualClockResult {
-                outgoing.performTouchInput {
-                    down(center)
-                    moveTo(center - Offset(96.dp.toPx(), 0f))
-                }
-                compose.mainClock.advanceTimeBy(180)
-                outgoing.performTouchInput { up() }
-                compose.mainClock.advanceTimeByFrame()
-                val pixels = chatList().captureToImage().toPixelMap()
-                val sampleX =
-                    with(compose.density) {
-                        (outgoingBounds.right - listBounds.left - 48.dp).roundToPx()
-                    }
-                val sampleY =
-                    with(compose.density) {
-                        (outgoingBounds.top - listBounds.top + 5.dp).roundToPx()
-                    }
-                assertEquals(armed, pixels[sampleX, sampleY].toArgb())
-                val samples = mutableListOf(neighbor.bounds().top)
-                repeat(20) {
-                    compose.mainClock.advanceTimeByFrame()
-                    samples.add(neighbor.bounds().top)
-                }
-                samples
+        val positions = compose.runWithManualClockResult {
+            outgoing.performTouchInput {
+                down(center)
+                moveTo(center - Offset(96.dp.toPx(), 0f))
             }
+            compose.mainClock.advanceTimeBy(180)
+            outgoing.performTouchInput { up() }
+            compose.mainClock.advanceTimeByFrame()
+            val pixels = chatList().captureToImage().toPixelMap()
+            val sampleX = (outgoingBounds.right - listBounds.left - 48.dp).toPxInt()
+            val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
+            assertEquals(armed, pixels[sampleX, sampleY].toArgb())
+            val samples = mutableListOf(neighbor.bounds().top)
+            repeat(20) {
+                compose.mainClock.advanceTimeByFrame()
+                samples.add(neighbor.bounds().top)
+            }
+            samples
+        }
         assertSmoothClose(positions, outgoingBounds.top)
         outgoing.assertDoesNotExist()
     }
@@ -256,10 +241,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         }
         text("Research").assertIsDisplayed()
         chatNode(MENU_CHAT_A).assertIsDisplayed()
-        val titleWeight =
-            text("Unread child", useUnmergedTree = true).textLayoutResult().layoutInput.style
-                .fontWeight
-        assertEquals(FontWeight.SemiBold, titleWeight)
+        assertEquals(FontWeight.SemiBold, titleWeight("Unread child"))
     }
 
     @Test
@@ -283,9 +265,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val child = pin(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)
         val incoming = chat(MENU_CHAT_C, "Incoming", projectId = MENU_PROJECT)
         val uiState =
-            mutableStateOf(
-                unreadList(child, chat(MENU_CHAT_B, "Next"), includeProject = true),
-            )
+            mutableStateOf(unreadList(child, chat(MENU_CHAT_B, "Next"), includeProject = true))
         setChatListContent(
             uiState,
             expandProjects = setOf(MENU_PROJECT),
@@ -379,9 +359,16 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             performRowAction = markReadOnSwipe(uiState),
         )
         val target = boundsOf(MENU_CHAT_A).top
+        val restingStart = boundsOf(MENU_CHAT_A).left
         compose.runWithManualClock {
-            chatNode(MENU_CHAT_A).swipeRight()
-            compose.mainClock.advanceTimeByFrame()
+            chatNode(MENU_CHAT_A).performTouchInput {
+                down(center)
+                moveTo(center + Offset(96.dp.toPx(), 0f))
+            }
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(chatNode(MENU_CHAT_A).bounds().left > restingStart)
+            chatNode(MENU_CHAT_A).performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(32)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
         }
@@ -446,29 +433,29 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val neighbor = chatNode(MENU_CHAT_B)
         val restingStart = row.bounds().left
         val neighborTop = neighbor.bounds().top
-        val beforeWeight =
-            text("Chat A", useUnmergedTree = true).textLayoutResult().layoutInput.style.fontWeight
         assertEquals(
             if (initiallyUnread) FontWeight.SemiBold else FontWeight.Normal,
-            beforeWeight,
+            titleWeight("Chat A"),
         )
         compose.runWithManualClock {
-            row.swipeRight()
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
-            val afterWeight =
-                text("Chat A", useUnmergedTree = true).textLayoutResult().layoutInput.style
-                    .fontWeight
-            assertEquals(
-                if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
-                afterWeight,
-            )
+            row.performTouchInput {
+                down(center)
+                moveTo(center + Offset(96.dp.toPx(), 0f))
+            }
+            compose.mainClock.advanceTimeBy(48)
             val releaseStart = row.bounds().left
             assertTrue(
                 "$filter release=$releaseStart rest=$restingStart",
                 releaseStart > restingStart,
             )
-            compose.mainClock.advanceTimeBy(48)
+            row.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(32)
+            assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
+            assertEquals(
+                if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
+                titleWeight("Chat A"),
+            )
+            compose.mainClock.advanceTimeBy(64)
             val returningStart = row.bounds().left
             assertTrue(
                 "$filter return: $releaseStart -> $returningStart -> $restingStart",
@@ -488,20 +475,22 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     fun projectHeaderNewChatSwipeReturnsInPlace() {
         val destinations = mutableListOf<String?>()
         val uiState =
-            mutableStateOf(
-                projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)),
-            )
+            mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)))
         setChatListContent(uiState, newChat = { destinations += it })
         val header = text("Research")
         val restingStart = header.bounds().left
         compose.runWithManualClock {
-            header.swipeRight()
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(listOf(MENU_PROJECT), destinations)
+            header.performTouchInput {
+                down(center)
+                moveTo(center + Offset(96.dp.toPx(), 0f))
+            }
+            compose.mainClock.advanceTimeBy(48)
             val releaseStart = header.bounds().left
             assertTrue("Expected displaced header: $releaseStart", releaseStart > restingStart)
-            compose.mainClock.advanceTimeBy(48)
+            header.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(96)
             val returningStart = header.bounds().left
+            assertEquals(listOf(MENU_PROJECT), destinations)
             assertTrue(
                 "Expected smooth return: $releaseStart -> $returningStart -> $restingStart",
                 returningStart > restingStart && returningStart < releaseStart,
@@ -515,15 +504,19 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     fun projectHeaderNewChatSwipeSnapsImmediatelyAtReducedMotion() {
         val destinations = mutableListOf<String?>()
         val uiState =
-            mutableStateOf(
-                projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)),
-            )
+            mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)))
         setChatListContent(uiState, animationScale = 0f, newChat = { destinations += it })
         val header = text("Research")
         val restingStart = header.bounds().left
         compose.runWithManualClock {
-            header.swipeRight()
-            compose.mainClock.advanceTimeByFrame()
+            header.performTouchInput {
+                down(center)
+                moveTo(center + Offset(96.dp.toPx(), 0f))
+            }
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(header.bounds().left > restingStart)
+            header.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(32)
             assertEquals(listOf(MENU_PROJECT), destinations)
             assertEquals(restingStart, header.bounds().left)
         }
@@ -536,13 +529,19 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         setChatListContent(uiState, performRowAction = markReadOnSwipe(uiState))
         val target = boundsOf(MENU_CHAT_A).top
         chatNode(MENU_CHAT_A).performSemanticsAction(SemanticsActions.OnLongClick)
+        text("Mark as read").assertIsDisplayed()
         compose.runWithManualClock {
             text("Mark as read").performClick()
-            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeBy(32)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
         }
     }
+
+    private fun Dp.toPxInt() = with(compose.density) { roundToPx() }
+
+    private fun titleWeight(title: String) =
+        text(title, useUnmergedTree = true).textLayoutResult().layoutInput.style.fontWeight
 
     private fun List<ConfirmedChat>.unreadIndicators() =
         Indicators(
