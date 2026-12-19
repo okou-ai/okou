@@ -225,10 +225,12 @@ internal fun OkouApp(
             cancelNotificationRouting = cancelNotificationRouting,
             authenticatedWebPolicy = config.authenticatedWebPolicy,
         )
+    val deviceSupportsAuthenticatedWeb =
+        remember(renderContext) { canOpenInAppAuthWeb(renderContext) }
     val authenticatedWebEnabled =
         config.authenticatedWebProfileStore != null &&
             config.authenticatedWebSessionScope != null &&
-            (config.authenticatedWebSupported ?: canOpenInAppAuthWeb(renderContext))
+            (config.authenticatedWebSupported ?: deviceSupportsAuthenticatedWeb)
     val authenticatedWebOpener =
         remember(
             authenticatedWebEnabled,

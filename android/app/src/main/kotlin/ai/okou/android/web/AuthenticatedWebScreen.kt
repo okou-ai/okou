@@ -674,6 +674,17 @@ internal class AuthenticatedWebAttempt(
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (url != null) consumePopupUrl(view, url)
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: RenderProcessGoneDetail,
+                ): Boolean {
+                    if (consumed) return true
+                    consumed = true
+                    transportWebViews.remove(view)
+                    view.destroy()
+                    return true
+                }
             }
         return popup
     }

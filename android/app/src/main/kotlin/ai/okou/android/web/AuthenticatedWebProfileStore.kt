@@ -45,12 +45,12 @@ internal class AndroidAuthenticatedWebProfileBackend(
     @UiThread
     override fun attachProfile(webView: WebView, profileName: String): Boolean =
         try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                false
-            } else {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                 ProfileStore.getInstance().getOrCreateProfile(profileName)
                 WebViewCompat.setProfile(webView, profileName)
                 true
+            } else {
+                false
             }
         } catch (_: AndroidRuntimeException) {
             false
@@ -60,37 +60,31 @@ internal class AndroidAuthenticatedWebProfileBackend(
 
     override suspend fun clearProfileStorage(profileName: String, deleteIfUnused: Boolean) {
         withContext(mainDispatcher) {
-            val profile =
-                try {
-                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                        return@withContext
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    val profile =
+                        ProfileStore.getInstance().getProfile(profileName) ?: return@withContext
+                    val cookieManager = profile.cookieManager
+                    suspendCancellableCoroutine { continuation ->
+                        cookieManager.removeAllCookies {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
                     }
-                    ProfileStore.getInstance().getProfile(profileName) ?: return@withContext
-                } catch (_: AndroidRuntimeException) {
-                    return@withContext
-                } catch (_: UnsupportedOperationException) {
-                    return@withContext
-                }
-            val cookieManager = profile.cookieManager
-            suspendCancellableCoroutine { continuation ->
-                cookieManager.removeAllCookies {
-                    if (continuation.isActive) continuation.resume(Unit)
-                }
-            }
-            cookieManager.flush()
-            profile.webStorage.deleteAllData()
-            if (deleteIfUnused) {
-                try {
-                    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                        ProfileStore.getInstance().deleteProfile(profileName)
+                    cookieManager.flush()
+                    profile.webStorage.deleteAllData()
+                    if (deleteIfUnused) {
+                        try {
+                            ProfileStore.getInstance().deleteProfile(profileName)
+                        } catch (_: IllegalStateException) {
+                            // A WebView is still attached; its cookies and storage have already
+                            // been wiped.
+                        }
                     }
-                } catch (_: IllegalStateException) {
-                    // A WebView is still attached; its cookies and storage have already been wiped.
-                } catch (_: AndroidRuntimeException) {
-                    // WebView provider became unavailable during cleanup.
-                } catch (_: UnsupportedOperationException) {
-                    // Multi-profile became unavailable during cleanup.
                 }
+            } catch (_: AndroidRuntimeException) {
+                // WebView provider unavailable during cleanup.
+            } catch (_: UnsupportedOperationException) {
+                // Multi-profile unavailable during cleanup.
             }
         }
     }

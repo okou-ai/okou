@@ -15,8 +15,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -215,7 +215,7 @@ class AuthenticatedWebScreenTest {
 
         // Commit destination page with Clerk handshake query param and verify title updates safely
         // while "Open in browser" strips Clerk parameters.
-        compose.runOnUiThread {
+        compose.runOnIdle {
             view.installedChrome?.onReceivedTitle(view, "https://clerk.okou.ai/secret")
             view.installedChrome?.onReceivedTitle(view, "Research browser")
             view.installedClient?.onPageCommitVisible(
@@ -223,6 +223,7 @@ class AuthenticatedWebScreenTest {
                 "$destination?__clerk_handshake=hs-1",
             )
             view.installedChrome?.onProgressChanged(view, 100)
+            Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasText("Research browser"), 5_000)
 
@@ -271,8 +272,9 @@ class AuthenticatedWebScreenTest {
 
         val eventsBeforeRetry = view.events.size
         val clearsBeforeRetry = backend.cleared.size
-        compose.runOnUiThread {
+        compose.runOnIdle {
             view.installedClient!!.onPageStarted(view, failedUrl, null)
+            Snapshot.sendApplyNotifications()
         }
         compose.waitUntil(5_000) {
             transferAttempts.get() == 2 && backend.cleared.size == clearsBeforeRetry + 1
@@ -285,10 +287,11 @@ class AuthenticatedWebScreenTest {
         )
 
         // A second failure must not loop; it transitions to the shared in-app error state.
-        compose.runOnUiThread {
+        compose.runOnIdle {
             assertTrue(
                 view.installedClient!!.shouldOverrideUrlLoading(view, mainFrameRequest(failedUrl)),
             )
+            Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         compose.onNodeWithText("Couldn’t load page.").assertIsDisplayed()
@@ -330,24 +333,26 @@ class AuthenticatedWebScreenTest {
         assertEquals(0, transferAttempts.get())
 
         val view = createdViews.first()
-        compose.runOnUiThread {
+        compose.runOnIdle {
             assertTrue(
                 view.installedClient!!.shouldOverrideUrlLoading(
                     view,
                     mainFrameRequest("https://app.okou.ai/sign-in"),
                 ),
             )
+            Snapshot.sendApplyNotifications()
         }
         compose.waitUntil(5_000) { transferAttempts.get() == 1 }
 
         // A second /sign-in redirect after SSO never exposes Web sign-in.
-        compose.runOnUiThread {
+        compose.runOnIdle {
             assertTrue(
                 view.installedClient!!.shouldOverrideUrlLoading(
                     view,
                     mainFrameRequest("https://app.okou.ai/sign-in"),
                 ),
             )
+            Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         assertEquals(1, transferAttempts.get())
@@ -388,7 +393,7 @@ class AuthenticatedWebScreenTest {
         assertTrue(createdViews[0].destroyed)
 
         val secondView = createdViews[1]
-        compose.runOnUiThread {
+        compose.runOnIdle {
             // Android deprecates external instantiation of RenderProcessGoneDetail; subclass it
             // directly to test WebViewClient.onRenderProcessGone recovery in Robolectric.
             @Suppress("DEPRECATION")
@@ -400,6 +405,7 @@ class AuthenticatedWebScreenTest {
                 }
             val handled = secondView.installedClient!!.onRenderProcessGone(secondView, detail)
             assertTrue(handled)
+            Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         compose.onNodeWithTag("authenticated-web-retry").performClick()
@@ -436,7 +442,7 @@ class AuthenticatedWebScreenTest {
 
         compose.waitUntil(5_000) { createdViews.isNotEmpty() }
         val mainView = createdViews.first()
-        compose.runOnUiThread {
+        compose.runOnIdle {
             assertTrue(
                 mainView.installedClient!!.shouldOverrideUrlLoading(
                     mainView,
@@ -461,6 +467,28 @@ class AuthenticatedWebScreenTest {
                 ),
             )
             assertTrue(popup.destroyed)
+
+            // Verify a popup transport whose renderer crashes is destroyed cleanly without crashing
+            // the host screen.
+            val crashTransport = mainView.WebViewTransport()
+            val crashMessage =
+                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = crashTransport }
+            assertTrue(
+                mainView.installedChrome!!.onCreateWindow(mainView, false, true, crashMessage),
+            )
+            val crashedPopup = crashTransport.webView as SpyWebView
+            @Suppress("DEPRECATION")
+            val crashDetail =
+                object : RenderProcessGoneDetail() {
+                    override fun didCrash(): Boolean = true
+
+                    override fun rendererPriorityAtExit(): Int = 0
+                }
+            assertTrue(
+                crashedPopup.installedClient!!.onRenderProcessGone(crashedPopup, crashDetail),
+            )
+            assertTrue(crashedPopup.destroyed)
+            Snapshot.sendApplyNotifications()
         }
         assertEquals(
             listOf(
@@ -497,20 +525,24 @@ class AuthenticatedWebScreenTest {
 
         compose.waitUntil(5_000) { createdViews.isNotEmpty() }
         val view = createdViews.first()
-        compose.runOnUiThread {
+        compose.runOnIdle {
             view.canGoBackOverride = true
             view.installedClient?.onPageFinished(view, destination.toString())
+            Snapshot.sendApplyNotifications()
         }
-        compose.waitUntil(5_000) { canGoBackReports.lastOrNull() == true }
+        compose.waitForIdle()
+        assertEquals(true, canGoBackReports.lastOrNull())
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(1, view.goBackCalls)
         assertEquals(0, closedCount)
 
-        compose.runOnUiThread {
+        compose.runOnIdle {
             view.installedClient?.onPageFinished(view, destination.toString())
+            Snapshot.sendApplyNotifications()
         }
-        compose.waitUntil(5_000) { canGoBackReports.lastOrNull() == false }
+        compose.waitForIdle()
+        assertEquals(false, canGoBackReports.lastOrNull())
 
         compose.onNodeWithContentDescription("Close").performClick()
         assertEquals(1, closedCount)
@@ -544,19 +576,29 @@ class AuthenticatedWebScreenTest {
         }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
-        compose
-            .onNodeWithContentDescription("Close")
-            .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
-        compose
-            .onNodeWithTag("authenticated-web-more-actions")
-            .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
+        val minTouchPx = with(compose.density) { 48.dp.roundToPx() }
+        val closeTouch =
+            compose
+                .onNodeWithContentDescription("Close")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .touchBoundsInRoot
+        assertTrue(closeTouch.width >= minTouchPx && closeTouch.height >= minTouchPx)
+        val moreTouch =
+            compose
+                .onNodeWithTag("authenticated-web-more-actions")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .touchBoundsInRoot
+        assertTrue(moreTouch.width >= minTouchPx && moreTouch.height >= minTouchPx)
         compose.onNodeWithText("Couldn’t load page.").assertIsDisplayed()
-        compose
-            .onNodeWithTag("authenticated-web-retry")
-            .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
+        val retryTouch =
+            compose
+                .onNodeWithTag("authenticated-web-retry")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .touchBoundsInRoot
+        assertTrue(retryTouch.height >= minTouchPx)
     }
 
     @Test

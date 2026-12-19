@@ -3,6 +3,10 @@ package ai.okou.android.web
 import android.webkit.WebView
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -41,6 +45,26 @@ class AuthenticatedWebProfileStoreTest {
         )
     }
 
+    private suspend fun withStore(
+        file: File,
+        backend: RecordingProfileBackend,
+        exercise: suspend (AuthenticatedWebProfileStore) -> Unit,
+    ) = coroutineScope {
+        val job = Job(coroutineContext[Job])
+        val storeScope = CoroutineScope(coroutineContext + job)
+        val store =
+            AuthenticatedWebProfileStore(
+                dataStore = PreferenceDataStoreFactory.create(scope = storeScope) { file },
+                backend = backend,
+                scope = storeScope,
+            )
+        try {
+            exercise(store)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
     @Test
     fun firstOpenClearsOrphanedProfileAndMatchingOwnerReusesSession() = runTest {
         val file = File(tempFolder.root, "auth-web-reuse.preferences_pb")
@@ -76,32 +100,35 @@ class AuthenticatedWebProfileStoreTest {
     fun accountOrOriginMismatchClearsProfileBeforeOpenAcrossStoreReopen() = runTest {
         val file = File(tempFolder.root, "auth-web-mismatch.preferences_pb")
         val firstBackend = RecordingProfileBackend()
-        val firstStore = createStore(file, firstBackend, this)
-        firstStore.recordAuthenticatedOwner(
-            AuthenticatedWebOwner("https://api.okou.ai", "user-1", "org-a"),
-        )
+        withStore(file, firstBackend) { firstStore ->
+            firstStore.recordAuthenticatedOwner(
+                AuthenticatedWebOwner("https://api.okou.ai", "user-1", "org-a"),
+            )
+        }
 
         // Simulate process death mid-sign-out followed by a different user opening WebView.
         val secondBackend = RecordingProfileBackend()
-        val secondStore = createStore(file, secondBackend, this)
-        val user2 = AuthenticatedWebOwner("https://api.okou.ai", "user-2", "org-x")
-        assertEquals(AuthenticatedWebLoadMode.TransferSso, secondStore.prepareForOpen(user2))
-        assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to false), secondBackend.cleared)
+        withStore(file, secondBackend) { secondStore ->
+            val user2 = AuthenticatedWebOwner("https://api.okou.ai", "user-2", "org-x")
+            assertEquals(AuthenticatedWebLoadMode.TransferSso, secondStore.prepareForOpen(user2))
+            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to false), secondBackend.cleared)
 
-        // Origin change for same userId also wipes isolated profile before loading.
-        secondStore.recordAuthenticatedOwner(user2)
-        val stagingUser2 = AuthenticatedWebOwner("https://staging-api.omby.ai", "user-2", "org-x")
-        assertEquals(
-            AuthenticatedWebLoadMode.TransferSso,
-            secondStore.prepareForOpen(stagingUser2),
-        )
-        assertEquals(
-            listOf(
-                AUTHENTICATED_WEB_PROFILE_NAME to false,
-                AUTHENTICATED_WEB_PROFILE_NAME to false,
-            ),
-            secondBackend.cleared,
-        )
+            // Origin change for same userId also wipes isolated profile before loading.
+            secondStore.recordAuthenticatedOwner(user2)
+            val stagingUser2 =
+                AuthenticatedWebOwner("https://staging-api.omby.ai", "user-2", "org-x")
+            assertEquals(
+                AuthenticatedWebLoadMode.TransferSso,
+                secondStore.prepareForOpen(stagingUser2),
+            )
+            assertEquals(
+                listOf(
+                    AUTHENTICATED_WEB_PROFILE_NAME to false,
+                    AUTHENTICATED_WEB_PROFILE_NAME to false,
+                ),
+                secondBackend.cleared,
+            )
+        }
     }
 
     @Test
