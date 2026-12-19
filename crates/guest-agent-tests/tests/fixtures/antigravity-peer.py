@@ -627,6 +627,15 @@ if mode == "executor-not-found":
     finish(session)
     sys.exit(0)
 
+if mode == "passive":
+    hook = hooks["okou-inner-voice"]["PreInvocation"][0]
+    assert hook["command"] == "/usr/local/bin/guest-tool-exec inner-voice"
+    with socket.socket(socket.AF_UNIX) as stream:
+        stream.connect(os.environ["OKOU_INNER_VOICE_SOCKET"])
+        # The selector races startup. Either an empty sample or the one
+        # published hint is valid, and neither should create a new ACP request.
+        assert stream.recv(1024) in (b"", b"Use GitHub.")
+
 if mode == "steer":
     send_update(
         session,

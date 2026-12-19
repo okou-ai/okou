@@ -14,6 +14,9 @@
 /// Guest root bootstrap, and exposed to managed CLI children.
 pub const CANONICAL_API_URL_ENV: &str = "OKOU_API_BACKEND_URL";
 
+/// Per-execution Unix socket for passive Inner Voice hooks inside the Guest.
+pub const INNER_VOICE_SOCKET_ENV: &str = "OKOU_INNER_VOICE_SOCKET";
+
 /// Stable run identifier used by guest-agent logs, telemetry, and runtime
 /// file path resolution.
 pub const RUN_ID_ENV: &str = "OKOU_RUN_ID";

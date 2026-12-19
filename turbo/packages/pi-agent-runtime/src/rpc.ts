@@ -11,6 +11,7 @@ import {
   parseValidatedPiSessionJsonl,
   validatePiSessionEntries,
 } from "./session-validation";
+import { attachPassiveVoice } from "./passive-voice";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
 import type { PiPreheatedResourceSnapshot } from "./api-types";
 import {
@@ -96,6 +97,7 @@ function createRuntimeFactory(args: {
 /** Run Pi's official AgentSession RPC host until stdin closes. */
 export async function runPiOfficialRpcMode(args: {
   readonly sessionRole?: "parent" | "child";
+  readonly passiveVoiceSocket?: string;
   readonly sessionId: string;
   readonly sessionDir: string;
   readonly cwd: string;
@@ -146,6 +148,9 @@ export async function runPiOfficialRpcMode(args: {
       });
     },
   );
+  if (args.sessionRole === "parent" && args.passiveVoiceSocket) {
+    attachPassiveVoice(runtime.session, args.passiveVoiceSocket);
+  }
   runtime.setBeforeSessionInvalidate(() => {
     const session = runtime.session;
     if (session.isStreaming || session.isCompacting || session.isRetrying) {

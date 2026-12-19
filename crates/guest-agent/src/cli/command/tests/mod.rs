@@ -193,3 +193,21 @@ fn claude_disallows_background_tools_even_without_configured_restrictions() {
         assert_claude_prompt_is_not_positional(&args, "test");
     }
 }
+
+#[tokio::test]
+async fn passive_claude_hooks_coexist_with_startup_recovery() {
+    let env = std::collections::HashMap::new();
+    let mut runtime =
+        crate::cli::tests::runtime_for_command_test(env::Framework::ClaudeCode, "hi", "", &env);
+    let voice = crate::cli::passive_voice::PassiveVoice::start(std::future::pending()).unwrap();
+    runtime.passive_voice = Some(&voice);
+    let args = build_claude_command_for_runtime(&runtime);
+    let settings: Value = serde_json::from_str(args.last().unwrap()).unwrap();
+    assert_eq!(settings["hooks"]["SessionStart"][0]["matcher"], "startup");
+    for event in ["UserPromptSubmit", "PostToolBatch"] {
+        assert_eq!(
+            settings["hooks"][event][0]["hooks"][0]["command"],
+            "/usr/local/bin/guest-tool-exec inner-voice"
+        );
+    }
+}

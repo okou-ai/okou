@@ -385,6 +385,9 @@ if [[ "$MODE" == "rootfs" ]]; then
   check_required_file_contains "$CODEX_TOOL_HOOK_DEST" \
     'command = "/usr/local/bin/guest-tool-exec hook"' \
     "Codex tool-containment hook"
+  check_required_file_contains "$CODEX_TOOL_HOOK_DEST" \
+    'command = "/usr/local/bin/guest-tool-exec inner-voice"' \
+    "Codex passive Inner Voice hook"
   check_required_tool_shim_symlink \
     "$TOOL_EXEC_SHIM_DIR" \
     "$TOOL_EXEC_BASH_SHIM_DEST" \

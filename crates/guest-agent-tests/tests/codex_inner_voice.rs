@@ -6,7 +6,7 @@ use serde_json::json;
 use std::time::Duration;
 
 #[tokio::test]
-async fn connector_whisper_steers_the_started_turn_without_a_user_event()
+async fn connector_discovery_completes_with_one_codex_prompt()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let home = tempfile::tempdir()?;
@@ -18,7 +18,7 @@ async fn connector_whisper_steers_the_started_turn_without_a_user_event()
             common::CodexAppServerEnvConfig {
                 run_id,
                 prompt: "Read a release",
-                scenario: Some("runtime-turn-started-before-steer"),
+                scenario: Some("runtime-turn-complete"),
                 resume_session_id: None,
             },
         )?;
@@ -60,10 +60,7 @@ async fn connector_whisper_steers_the_started_turn_without_a_user_event()
         .into_iter()
         .filter(|event| event["type"] == "mock.app_server.input")
         .collect::<Vec<_>>();
-    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs.len(), 1);
     assert_eq!(inputs[0]["text"], "Read a release");
-    assert_eq!(inputs[1]["kind"], "steered");
-    assert_eq!(inputs[1]["text"], hint);
-    assert!(inputs[1]["turn_request_client_user_message_id"].is_null());
     Ok(())
 }

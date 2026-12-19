@@ -53,6 +53,7 @@ export interface PiSandboxAgentConfig {
   /** guest-agent owns the sandbox operation log and opts this child in. */
   readonly reportPreparationTiming: boolean;
   readonly liveContext?: boolean;
+  readonly passiveVoiceSocket?: string;
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -112,6 +113,7 @@ export async function piSandboxAgentConfigFromEnv(
     });
     const config = {
       runId,
+      passiveVoiceSocket: env.OKOU_INNER_VOICE_SOCKET,
       continueSession: env.OKOU_PI_CONTINUE === "true",
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
@@ -173,6 +175,7 @@ export async function runPiSandboxAgentLoop(args: {
   const cwd = process.cwd();
   return await runPiOfficialRpcMode({
     sessionRole: "parent",
+    passiveVoiceSocket: args.config.passiveVoiceSocket,
     ...(args.config.liveContext
       ? {
           onContextReady(read) {

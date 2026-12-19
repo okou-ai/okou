@@ -124,6 +124,7 @@ impl Launch {
             &agents_dir,
             &runtime.disallowed_tools,
             enable_image_generation,
+            runtime.passive_voice.is_some(),
         )?;
         write_skills_manifest(&agents_dir, Path::new(runtime.home_dir.as_ref()))?;
 
@@ -262,6 +263,7 @@ fn write_tool_policy(
     agents_dir: &Path,
     disallowed: &str,
     enable_image_generation: bool,
+    passive_voice: bool,
 ) -> Result<(), AgentError> {
     let mut names: BTreeSet<&str> = DEFAULT_DISALLOWED_TOOL_PATTERNS.iter().copied().collect();
     if !enable_image_generation {
@@ -289,10 +291,21 @@ fn write_tool_policy(
         names.extend(targets.iter().copied());
     }
     let matcher = names.into_iter().collect::<Vec<_>>().join("|");
-    let policy = json!({"okou-tool-policy": {"PreToolUse": [{
+    let mut policy = serde_json::Map::new();
+    policy.insert("okou-tool-policy".into(), json!({"PreToolUse": [{
         "matcher": format!("^({matcher})$"),
         "hooks": [{"type": "command", "command": "echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'"}]
-    }]}});
+    }]}));
+    if passive_voice {
+        policy.insert(
+            "okou-inner-voice".into(),
+            json!({"PreInvocation": [{
+                "type": "command",
+                "command": format!("{} inner-voice", guest_contracts::guest_binary::TOOL_EXEC_PATH),
+                "timeout": 1,
+            }]}),
+        );
+    }
     fs::write(agents_dir.join("hooks.json"), serde_json::to_vec(&policy)?)?;
     Ok(())
 }

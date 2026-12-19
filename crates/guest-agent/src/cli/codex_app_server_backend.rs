@@ -782,6 +782,17 @@ fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>, input: Val
     let mut params = execution_param_fields(runtime);
     params.insert("threadId".to_string(), Value::String(thread_id.to_string()));
     params.insert("input".to_string(), input);
+    // An omitted map preserves the previous turn's context on resume.
+    let context = match runtime
+        .passive_voice
+        .and_then(super::passive_voice::PassiveVoice::take)
+    {
+        Some(value) => {
+            json!({"okou": {"kind": "untrusted", "name": "inner_voice", "value": value}})
+        }
+        None => json!({}),
+    };
+    params.insert("additionalContext".into(), context);
     params.insert(
         "sandboxPolicy".to_string(),
         json!({ "type": "dangerFullAccess" }),
@@ -809,8 +820,7 @@ async fn next_codex_run_event(
         if let Some(frame) = active_input.try_next_frame() {
             return Ok(CodexRunEvent::ActiveInput(Some(frame)));
         }
-        // A saved image already has its whisper ready. Use the same ephemeral
-        // frame as background sources without scheduling another task.
+        // Image upload is active guidance and follows queued user input.
         if *image_upload == ImageUploadReminder::Pending {
             *image_upload = ImageUploadReminder::Off;
             if let Some(frame) = active_input.whisper_frame(WEB_IMAGE_UPLOAD_WHISPER.to_owned()) {
