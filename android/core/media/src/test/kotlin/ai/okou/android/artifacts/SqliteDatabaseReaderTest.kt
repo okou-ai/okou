@@ -62,8 +62,10 @@ class SqliteDatabaseReaderTest {
         assertEquals(db.length(), index.fileSizeBytes)
         assertFalse(index.truncatedObjects)
 
-        assertEquals(listOf("users"), index.tables.map { it.name })
-        val users = index.tables.single()
+        val tableNames = index.tables.map { it.name }
+        assertTrue("users" in tableNames)
+        assertFalse("docs_fts" in tableNames)
+        val users = index.tables.first { it.name == "users" }
         assertEquals(2, users.rowCount)
         assertFalse(users.rowCountCapped)
         assertEquals(

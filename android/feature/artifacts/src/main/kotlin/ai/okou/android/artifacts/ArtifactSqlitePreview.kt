@@ -127,7 +127,7 @@ private fun sqliteObjectSubtitle(schemaObject: SqliteSchemaObject): String {
             schemaObject.hasMoreColumns ->
                 stringResource(
                     R.string.artifact_sqlite_column_count_capped,
-                    schemaObject.columns.size,
+                    numberFormat.format(schemaObject.columns.size),
                 )
             schemaObject.columns.isNotEmpty() ->
                 pluralStringResource(
@@ -190,8 +190,13 @@ fun ArtifactSqliteOverviewBody(
             color = colors.onSurfaceVariant,
         )
         if (index.truncatedObjects) {
+            val locale = LocalLocale.current.platformLocale
+            val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
             Text(
-                stringResource(R.string.artifact_sqlite_truncated_objects, index.objects.size),
+                stringResource(
+                    R.string.artifact_sqlite_truncated_objects,
+                    numberFormat.format(index.objects.size),
+                ),
                 modifier = Modifier.testTag("artifact_sqlite_truncated_objects"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
@@ -741,8 +746,13 @@ private fun SqliteSchemaSheet(
                 }
             }
             if (truncatedColumns) {
+                val locale = LocalLocale.current.platformLocale
+                val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
                 Text(
-                    stringResource(R.string.artifact_sqlite_truncated_columns, columns.size),
+                    stringResource(
+                        R.string.artifact_sqlite_truncated_columns,
+                        numberFormat.format(columns.size),
+                    ),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
@@ -802,7 +812,10 @@ private fun sqliteTableDetailSubtitle(
     val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val columnsPart =
         if (page.truncatedColumns) {
-            stringResource(R.string.artifact_sqlite_column_count_capped, page.columns.size)
+            stringResource(
+                R.string.artifact_sqlite_column_count_capped,
+                numberFormat.format(page.columns.size),
+            )
         } else {
             pluralStringResource(
                 R.plurals.artifact_sqlite_column_count,
@@ -831,18 +844,19 @@ private fun sqliteTableTruncationNotice(page: SqliteTablePage, canExport: Boolea
     val locale = LocalLocale.current.platformLocale
     val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val rowsLabel = numberFormat.format(page.rows.size)
+    val columnsLabel = numberFormat.format(page.columns.size)
     return when {
         page.truncatedRows && page.truncatedColumns && canExport ->
             stringResource(
                 R.string.artifact_sqlite_truncated_rows_and_columns_exportable,
                 rowsLabel,
-                page.columns.size,
+                columnsLabel,
             )
         page.truncatedRows && page.truncatedColumns ->
             stringResource(
                 R.string.artifact_sqlite_truncated_rows_and_columns,
                 rowsLabel,
-                page.columns.size,
+                columnsLabel,
             )
         page.truncatedRows && canExport ->
             stringResource(R.string.artifact_table_truncated_exportable, rowsLabel)
@@ -850,8 +864,8 @@ private fun sqliteTableTruncationNotice(page: SqliteTablePage, canExport: Boolea
         canExport ->
             stringResource(
                 R.string.artifact_sqlite_truncated_columns_exportable,
-                page.columns.size,
+                columnsLabel,
             )
-        else -> stringResource(R.string.artifact_sqlite_truncated_columns, page.columns.size)
+        else -> stringResource(R.string.artifact_sqlite_truncated_columns, columnsLabel)
     }
 }
