@@ -68,6 +68,7 @@ internal fun ChatArtifactLinkPreview(
     scopeTitle: String? = null,
     handleSystemBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
 ) {
     val resolvedScopeTitle =
         scopeTitle
@@ -109,6 +110,8 @@ internal fun ChatArtifactLinkPreview(
             scopeTitle = resolvedScopeTitle,
             openingMode = initialMode,
             chatReturn = chatReturn,
+            quoteHandler = quoteHandler,
+            forwardQuoteToDocumentOverlay = quoteHandler != null,
         )
     }
 }
@@ -130,6 +133,7 @@ internal fun ChatArtifactResources(
     handleRootBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
     retainedPreviewVisit: ArtifactPreviewVisit? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
 ) {
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val state by
@@ -277,6 +281,8 @@ internal fun ChatArtifactResources(
                     openingMode = entry.openingMode,
                     chatReturn = chatReturn,
                     retainedPreviewVisit = retainedPreviewVisit,
+                    quoteHandler = quoteHandler,
+                    forwardQuoteToDocumentOverlay = quoteHandler != null,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(

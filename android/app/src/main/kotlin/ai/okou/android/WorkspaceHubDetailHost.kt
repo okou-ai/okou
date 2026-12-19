@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.rememberHubArtifactQuoteHandler
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorUiState
@@ -241,6 +242,19 @@ internal fun WorkspaceHubDetailHost(
                 retainLivePageContent(interactive, frame.detailArtifactFromAllSearch)
             val retainedOpeningMode = retainLivePageContent(interactive, frame.openingHubMode)
             val artifactContent: @Composable () -> Unit = {
+                val hubQuoteHandler =
+                    models.artifacts?.let { artifactsModel ->
+                        rememberHubArtifactQuoteHandler(
+                            composer = models.composer,
+                            composerInput = models.composerInput,
+                            threadsState = models.threadsState,
+                            parseArtifact = artifactsModel.service::parseArtifact,
+                            onQuoteAccepted = { request ->
+                                state.platform.cancelNotificationRouting()
+                                actions.openArtifactSourceFromHub(request)
+                            },
+                        )
+                    }
                 ArtifactDetailPane(
                     model = models.artifacts,
                     page = previewVisit.page,
@@ -254,6 +268,7 @@ internal fun WorkspaceHubDetailHost(
                     onSource = actions::openArtifactSourceFromHub,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
                     chatReturn = chrome.hubChatReturn,
+                    quoteHandler = hubQuoteHandler,
                 )
             }
             if (retainedArtifactId != null) {

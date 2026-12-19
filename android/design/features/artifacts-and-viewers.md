@@ -88,6 +88,42 @@ list shifted).
   or replacement retires restricted previews immediately while leaving valid
   neighbors browsable.
 
+## Text-selection quoting into chat
+
+Eligible text-selectable previews—Markdown, source and configuration code,
+formatted JSON, plain text and logs (including truncated previews and raw-text
+fallbacks), CSV/TSV tables, and PDF documents—support quoting selected
+passages directly into the target conversation's
+[composer draft](composer.md#quoted-passages).
+
+- **Native selection menus only:** Never add a custom floating toolbar or
+  overlay. On reading-frame text, Markdown, code, JSON, and CSV/TSV previews,
+  prioritize `Quote` immediately after `Copy` (`Copy`, `Quote`, `Select all`,
+  and system text actions), keeping card headers and truncation notices outside
+  the quoted text. On PDF previews, append `Quote` to Android's native PDF
+  selection menu alongside native actions (`Copy`, `Select all`, and smart/link
+  actions when offered). Omit `Quote` whenever the trimmed selection is empty
+  or whitespace-only.
+- **Eligibility:** Show `Quote` only when the active preview has both a
+  confirmed server file identity and an authorized editable target
+  conversation: the enclosing chat for previews (and their single-level linked
+  document overlays) opened from a chat message or Conversation Resources, or
+  the authorized source chat for previews opened from the Artifacts catalog or
+  Workspace search. Hide `Quote` on extracted archive entries, unsent local or
+  restored draft attachments, published or external links without a server file
+  identity, revoked/unavailable previews, linked document overlays opened from
+  the Artifacts catalog or search, New Chat, For You, active share selection,
+  and drafts that are uneditable on Android.
+- **Draft handoff and Back behavior:** Tapping `Quote` appends the selected
+  passage verbatim with its artifact filename source (without modifying the
+  quoted text or adding synthetic page markers), clears the text selection,
+  and opens the target chat with the new quote's note editor focused and
+  scrolled into view. Quoting from an in-chat preview or Conversation
+  Resources closes the preview back to that chat without returning focus to
+  the opening card or overflow button; quoting from the Artifacts catalog or
+  Workspace search navigates to the source chat so System Back returns to the
+  exact artifact preview and reading position for multi-passage quoting.
+
 ## Document and archive viewers
 
 ### Markdown documents
@@ -305,6 +341,13 @@ presentation).
 - Verify continuous browsing across mixed media/documents/tables, horizontal
   boundary gesture handoff, recursive archive (`.zip`/`.tar`/`.tar.gz`/`.tgz`)
   drill-down and cleanup, and Markdown single-level overlay chaining.
+- Verify text-selection quoting (`Quote`) across Markdown, code/config,
+  formatted JSON, truncated plain text/logs, CSV/TSV tables, and PDFs: native
+  menu ordering without custom toolbars, whitespace-only omission, multi-quote
+  accumulation, chat-origin close-to-composer focus handoff, catalog/search
+  navigation with Back returning to the preserved preview position, and
+  omission on archive entries, local/draft attachments, unavailable/published
+  files, share mode, and uneditable drafts.
 - Verify image zoom/TalkBack custom actions, video paused-on-entry vs.
   immediate inline Play, playback speed menu (`0.5x–2x`), player-level mute
   (including pre-play toggle, per-item persistence across pager swipes, and
