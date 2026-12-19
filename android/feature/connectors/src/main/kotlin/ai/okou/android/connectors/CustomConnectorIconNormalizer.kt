@@ -132,7 +132,11 @@ internal fun normalizeCustomConnectorIconBytes(
         return CustomConnectorIconResult.Failure(error)
     }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    } catch (_: RuntimeException) {
+        return CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable)
+    }
     val rawWidth = bounds.outWidth
     val rawHeight = bounds.outHeight
     if (rawWidth <= 0 || rawHeight <= 0) {
@@ -159,8 +163,11 @@ internal fun normalizeCustomConnectorIconBytes(
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
     val source =
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
-            ?: return CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable)
+        try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+        } catch (_: RuntimeException) {
+            null
+        } ?: return CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable)
     var rendered: Bitmap? = null
     return try {
         val target = createBitmap(CUSTOM_CONNECTOR_ICON_SIZE, CUSTOM_CONNECTOR_ICON_SIZE)

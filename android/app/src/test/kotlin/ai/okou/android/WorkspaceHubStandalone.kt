@@ -294,7 +294,7 @@ internal fun WorkspaceHubStandalone(
             pendingConnectorEditorExit = action
             return false
         }
-        if (customEditor != null) connectors?.closeCustomEditor()
+        if (customEditor != null) connectors.closeCustomEditor()
         val current = workflowInput?.value
         if (current?.writing == true) return false
         if (current?.hasUnsavedEdits == true) {
@@ -371,13 +371,13 @@ internal fun WorkspaceHubStandalone(
         keyboard?.hide()
         if (connectorModelState?.value?.customEditor?.session?.isCreate == true) {
             pendingConnectorEditorExit = null
-            connectors?.closeCustomEditor()
+            connectors.closeCustomEditor()
             if (searchState.type == WorkspaceSearchType.Connectors) {
                 restoreCreateCustomFocus = true
                 if (!wide) {
                     enteredConnectorDirectory = true
                     enteredConnectorScope = connectorDirectory.scope
-                    connectors?.enterDirectoryTab(connectorDirectory.scope)
+                    connectors.enterDirectoryTab(connectorDirectory.scope)
                 }
             }
             return
