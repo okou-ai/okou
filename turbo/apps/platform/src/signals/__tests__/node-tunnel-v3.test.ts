@@ -9,6 +9,7 @@ import { setupPage } from "../../__tests__/page-helper.ts";
 import { now } from "../../lib/time.ts";
 import {
   acquireControl$,
+  browseNodeDirectories$,
   setPureBrowserIrohDialer$,
 } from "../node-tunnel-transport.ts";
 import { openBrowserStream$ } from "../open-browser-stream.ts";
@@ -26,6 +27,7 @@ function createFakeNativeLink(
     readonly nodeId: string;
     readonly endpointId: string;
     readonly streamGrants?: boolean;
+    readonly partialResponse?: string;
     readonly onOpenStream?: (header: Record<string, unknown>) => void;
   },
   signal: AbortSignal,
@@ -68,6 +70,7 @@ function createFakeNativeLink(
         return waiting.promise;
       };
       const closeCallbacks: (() => void)[] = [];
+      let response: ReadableStreamDefaultController<Uint8Array> | undefined;
       return Promise.resolve({
         readControl: next,
         readHeader: next,
@@ -96,14 +99,24 @@ function createFakeNativeLink(
         },
         body() {
           return {
-            readable: new ReadableStream<Uint8Array>(),
+            readable: new ReadableStream<Uint8Array>({
+              start(controller) {
+                response = controller;
+                if (options.partialResponse) {
+                  controller.enqueue(
+                    new TextEncoder().encode(options.partialResponse),
+                  );
+                }
+              },
+            }),
             writable: new WritableStream<Uint8Array>(),
             reset() {
               streams = Math.max(0, streams - 1);
             },
           };
         },
-        abort() {
+        abort(error) {
+          response?.error(error);
           streams = Math.max(0, streams - 1);
           for (const cb of closeCallbacks) {
             cb();
@@ -195,6 +208,40 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
       expect(onOpenStream).not.toHaveBeenCalled();
     },
   );
+
+  it("cancels a stalled file response without closing the shared control session", async () => {
+    allowControl();
+    await setupPage({ context, path: "/" });
+    const link = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        partialResponse: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{",
+      },
+      context.signal,
+    );
+    context.store.set(setPureBrowserIrohDialer$, () => {
+      return Promise.resolve({ link });
+    });
+    const lease = await context.store.set(
+      acquireControl$,
+      HOST_ID,
+      context.signal,
+    );
+    const result = await context.store.set(
+      browseNodeDirectories$,
+      HOST_ID,
+      null,
+      context.signal,
+    );
+    expect(result).toStrictEqual({ kind: "timeout" });
+    expect(link.streamCount).toBe(1);
+    const next = await lease.session.openStream("svc:meta", {
+      signal: context.signal,
+    });
+    next.reset("cancelled", "Done");
+    lease.release();
+  });
 
   it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {
     const openedStreams: Record<string, unknown>[] = [];

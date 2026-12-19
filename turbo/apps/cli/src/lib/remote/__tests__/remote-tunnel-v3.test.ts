@@ -131,6 +131,45 @@ describe("CLI Tunnel v3 native QUIC", () => {
     );
   });
 
+  it("stops renewing when the node confirms the same temporary access deadline", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("TMPDIR", await cli.directory());
+    const expiry = Math.floor(Date.now() / 1000) + 3;
+    const session = makeFakeSession(["svc:control"], "standalone", expiry);
+    let grants = 0;
+    server.use(
+      http.post(CONNECT_V3_URL, () => {
+        grants += 1;
+        return HttpResponse.json({
+          service: "control",
+          ticket: `ticket-${grants}`,
+          ticketExp: expiry,
+          target: {
+            nodeId: NODE_ID,
+            endpointId: ENDPOINT_ID,
+            relayUrls: [],
+            directAddrs: ["127.0.0.1:9000"],
+          },
+        });
+      }),
+    );
+    tunnel = await openCliTunnel({
+      service: "control",
+      connectionId: CONNECTION_ID,
+      services: ["svc:exec"],
+      dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
+    });
+
+    const daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    onTestFinished(daemon.close);
+    expect(await pingDaemon(daemon.socketPath)).toBe(true);
+    await session.closed;
+    expect(await pingDaemon(daemon.socketPath)).toBe(false);
+    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
+    expect(grants).toBe(2);
+  });
+
   it("keeps the current ticket and stops renewing when reauthorization is denied", async () => {
     const session = makeFakeSession(
       ["svc:control"],

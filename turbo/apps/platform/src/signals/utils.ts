@@ -570,7 +570,7 @@ function withCommandSignal<Args extends unknown[]>(
   return next;
 }
 
-async function awaitWithCallerAbort<T>(
+export async function awaitWithCallerAbort<T>(
   promise: Promise<T>,
   signal: AbortSignal,
 ): Promise<T> {

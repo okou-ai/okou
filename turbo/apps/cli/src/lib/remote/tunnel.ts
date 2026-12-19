@@ -144,8 +144,10 @@ function manageTunnel(
     void renew()
       .then(async (next) => {
         if (!renewing) return;
+        const previousExpiry = opened.welcome.ticketExp;
         await opened.reauth(next.ticket);
-        scheduleFromExpiry();
+        // A temporary grant caps the ticket. Only an extension needs another renewal.
+        if (opened.welcome.ticketExp > previousExpiry) scheduleFromExpiry();
       })
       .catch((error: unknown) => {
         if (!renewing) return;
