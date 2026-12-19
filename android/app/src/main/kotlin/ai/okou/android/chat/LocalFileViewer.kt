@@ -20,6 +20,7 @@ import ai.okou.android.artifacts.ArtifactZipArchiveBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
 import ai.okou.android.artifacts.ChatArtifactDocumentActions
+import ai.okou.android.artifacts.DisablePreviewFind
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -28,6 +29,9 @@ import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.MAX_ZIP_BYTES
 import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.PreviewAspectRatio
+import ai.okou.android.artifacts.PreviewFindController
+import ai.okou.android.artifacts.PreviewFindStore
+import ai.okou.android.artifacts.PreviewFindToolbarHost
 import ai.okou.android.artifacts.PreviewLoading
 import ai.okou.android.artifacts.PreviewStatus
 import ai.okou.android.artifacts.VideoViewerPage
@@ -50,6 +54,7 @@ import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.prepareArtifactDocumentPreview
 import ai.okou.android.artifacts.rememberLocalPreviewExport
+import ai.okou.android.artifacts.rememberPreviewFindController
 import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.requiresPackageInstallConfirmation
 import ai.okou.android.artifacts.shareOriginalFile
@@ -62,6 +67,8 @@ import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -71,6 +78,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +89,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import java.io.ByteArrayOutputStream
@@ -305,6 +314,12 @@ internal fun LocalFileViewer(
     val hasZipItems = items.any { it.kind == LocalFilePreviewKind.Zip }
     var zipStack by remember { mutableStateOf<List<ZipEntryOverlay>>(emptyList()) }
     var zipReturnFocus by remember { mutableStateOf<ZipReturnFocus?>(null) }
+    val rootFindStore = remember { PreviewFindStore() }
+    val zipFindStores = remember { mutableMapOf<Long, PreviewFindStore>() }
+    LaunchedEffect(zipStack) {
+        val activeIds = zipStack.mapTo(mutableSetOf()) { it.overlayId }
+        zipFindStores.keys.retainAll(activeIds)
+    }
     val currentZipStack by rememberUpdatedState(zipStack)
     val wideDetail = wide && !expandedState.value
     val mediaHost = context.applicationContext as? ArtifactMediaHost
@@ -463,6 +478,8 @@ internal fun LocalFileViewer(
             )
         var pdfPagingLocked by
             remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
+        val findPageKey = Pair(selectedItem.accessKey, selectedIndex)
+        val find = rememberPreviewFindController(pageKey = findPageKey, store = rootFindStore)
         val handleBack: () -> Unit = {
             export.cancelHandoff()
             onBack()
@@ -504,46 +521,57 @@ internal fun LocalFileViewer(
             activeKey = selectedItem.accessKey,
             expandedState = expandedState,
             toolbar = { fullWindow, toggle ->
-                ImageViewerToolbar(
-                    backLabel = UiR.string.back,
-                    onBack = handleBack,
+                PreviewFindToolbarHost(
+                    find = find,
                     wide = wide,
                     expanded = fullWindow,
-                    onExpand = toggle,
-                    saveEnabled = export.enabled,
-                    onSave =
-                        activeReadyFile?.let {
-                            {
-                                export.save(
-                                    selectedItem.accessKey,
-                                    selectedSafeFilename,
-                                    selectedMediaType,
-                                )
-                            }
-                        },
-                    onShare =
-                        activeReadyFile?.let {
-                            {
-                                val shareKey = selectedItem.accessKey
-                                export.share(shareKey) {
-                                    shareOriginalFile(
-                                        context = context,
-                                        filename = selectedSafeFilename,
-                                        contentType = selectedMediaType,
-                                        canCommit = { canCommitSelected(shareKey) },
-                                    ) { copy ->
-                                        copySelectedForHandoff(shareKey, copy)
+                    wideDetailInset = !selectedItem.kind.isFullViewport,
+                    resetKey = findPageKey,
+                ) { onFind ->
+                    ImageViewerToolbar(
+                        backLabel = UiR.string.back,
+                        onBack = handleBack,
+                        wide = wide,
+                        expanded = fullWindow,
+                        onExpand = toggle,
+                        saveEnabled = export.enabled,
+                        onSave =
+                            activeReadyFile?.let {
+                                {
+                                    export.save(
+                                        selectedItem.accessKey,
+                                        selectedSafeFilename,
+                                        selectedMediaType,
+                                    )
+                                }
+                            },
+                        onShare =
+                            activeReadyFile?.let {
+                                {
+                                    val shareKey = selectedItem.accessKey
+                                    export.share(shareKey) {
+                                        shareOriginalFile(
+                                            context = context,
+                                            filename = selectedSafeFilename,
+                                            contentType = selectedMediaType,
+                                            canCommit = { canCommitSelected(shareKey) },
+                                        ) { copy ->
+                                            copySelectedForHandoff(shareKey, copy)
+                                        }
                                     }
                                 }
-                            }
-                        },
-                    onSource = null,
-                    links = null,
-                    scopeTitle = scopeTitle,
-                    imageActions = selectedItem.kind == LocalFilePreviewKind.Image,
-                    wideDetailInset = !selectedItem.kind.isFullViewport,
-                    onOpenWith = openSelectedExternally,
-                )
+                            },
+                        onSource = null,
+                        links = null,
+                        restoreSourceFocus = find.pendingRestoreTriggerFocus,
+                        onSourceFocusRestored = find::consumeRestoreTriggerFocus,
+                        scopeTitle = scopeTitle,
+                        imageActions = selectedItem.kind == LocalFilePreviewKind.Image,
+                        wideDetailInset = !selectedItem.kind.isFullViewport,
+                        onOpenWith = openSelectedExternally,
+                        onFind = onFind,
+                    )
+                }
             },
         ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
             val item = items[index]
@@ -591,6 +619,7 @@ internal fun LocalFileViewer(
                             onLockPagingChanged = { locked ->
                                 if (index == selectedIndex) pdfPagingLocked = locked
                             },
+                            find = find.takeIf { index == selectedIndex },
                         )
                     LocalFilePreviewKind.Video ->
                         VideoViewerPage(
@@ -635,6 +664,7 @@ internal fun LocalFileViewer(
                             onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
                             openWithEnabled = export.enabled,
                             onFeedback = export::reportFeedback,
+                            find = find.takeIf { index == selectedIndex },
                             modifier = pageModifier,
                         )
                     LocalFilePreviewKind.Zip -> {
@@ -677,6 +707,7 @@ internal fun LocalFileViewer(
                                     if (unsafe) unsafeArchiveKeys + item.accessKey
                                     else unsafeArchiveKeys - item.accessKey
                             },
+                            find = find.takeIf { index == selectedIndex },
                             modifier = pageModifier,
                         )
                     }
@@ -731,6 +762,10 @@ internal fun LocalFileViewer(
                     },
                     canExportArchive = { canExport(entry.openerArtifactId) },
                     isCurrentOverlay = { zipStack.lastOrNull() === entry },
+                    findStore =
+                        if (zipStack.any { it.overlayId == entry.overlayId }) {
+                            zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() }
+                        } else null,
                 )
             } else {
                 rootViewer()
@@ -755,7 +790,16 @@ internal fun ModalLocalFileViewerDialog(
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    SettingsModal(onDismiss = onBack, fullScreen = true) { content() }
+    SettingsModal(onDismiss = onBack, fullScreen = true) {
+        val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
+        if (dialogBackOwner != null) {
+            CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides dialogBackOwner) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -958,6 +1002,7 @@ private fun LocalDocumentPreviewPage(
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
+    find: PreviewFindController?,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -1013,6 +1058,13 @@ private fun LocalDocumentPreviewPage(
         if ((loadState as? LocalDocumentLoadState.Ready)?.markdown != null) {
             rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
+    if (
+        active &&
+            loadState !is LocalDocumentLoadState.Loading &&
+            loadState !is LocalDocumentLoadState.Ready
+    ) {
+        DisablePreviewFind(find)
+    }
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
@@ -1040,6 +1092,8 @@ private fun LocalDocumentPreviewPage(
                     truncation = state.truncation,
                     canExport = canExport,
                     onCopyFeedback = onFeedback,
+                    active = active,
+                    find = find,
                 )
             LocalDocumentLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
@@ -1101,6 +1155,7 @@ private fun LocalZipPreviewPage(
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
     onUnsafeChanged: (Boolean) -> Unit,
+    find: PreviewFindController?,
     modifier: Modifier,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
@@ -1162,6 +1217,11 @@ private fun LocalZipPreviewPage(
         latestOnUnsafeChanged(nextState == LocalZipLoadState.Unsafe)
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalZipLoadState.Loading)
+    if (
+        active && loadState !is LocalZipLoadState.Loading && loadState !is LocalZipLoadState.Ready
+    ) {
+        DisablePreviewFind(find)
+    }
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
@@ -1188,6 +1248,7 @@ private fun LocalZipPreviewPage(
                     modifier = surface,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
                 )
             LocalZipLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }

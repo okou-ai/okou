@@ -95,4 +95,24 @@
     <string name="artifact_table_truncated_of_total">%2$s में से पहली %1$s पंक्तियाँ दिखाई जा रही हैं।</string>
     <string name="artifact_table_truncated_exportable">पहली %1$s पंक्तियाँ दिखाई जा रही हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
     <string name="artifact_table_truncated">पहली %1$s पंक्तियाँ दिखाई जा रही हैं।</string>
+    <string name="artifact_find_hint">प्रीव्यू में खोजें</string>
+    <string name="artifact_find_filter_files_hint">फ़ाइलें फ़िल्टर करें</string>
+    <string name="artifact_find_filter_rows_hint">पंक्तियाँ फ़िल्टर करें</string>
+    <string name="artifact_find_close">खोज बंद करें</string>
+    <string name="artifact_find_previous">पिछला मिलान</string>
+    <string name="artifact_find_next">अगला मिलान</string>
+    <string name="artifact_find_searching">खोज जारी है…</string>
+    <string name="artifact_find_no_matches">कोई मिलान नहीं</string>
+    <string name="artifact_find_no_matching_files">कोई मेल खाने वाली फ़ाइल नहीं</string>
+    <string name="artifact_find_no_matching_rows">कोई मेल खाने वाली पंक्ति नहीं</string>
+    <string name="artifact_find_match_position">%2$s में से मिलान %1$s</string>
+    <string name="artifact_find_match_position_capped">%2$s से अधिक में से मिलान %1$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%2$d में से %1$d फ़ाइल</item>
+        <item quantity="other">%2$d में से %1$d फ़ाइलें</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%2$d में से %1$d पंक्ति</item>
+        <item quantity="other">%2$d में से %1$d पंक्तियाँ</item>
+    </plurals>
 </resources>

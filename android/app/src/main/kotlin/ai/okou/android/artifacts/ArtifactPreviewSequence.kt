@@ -132,6 +132,7 @@ internal fun ArtifactPreviewSequence(
     chatReturn: ArtifactChatReturnChannel? = null,
     standalone: StandalonePreviewOptions? = null,
 ) {
+    val findStore = remember(visit) { PreviewFindStore() }
     val content: @Composable () -> Unit = {
         ArtifactPreviewSequenceContent(
             model = model,
@@ -149,6 +150,7 @@ internal fun ArtifactPreviewSequence(
             onReplaceDocumentVisit = onReplaceDocumentVisit,
             chatReturn = chatReturn,
             standalone = standalone,
+            findStore = findStore,
         )
     }
     if (allowDocumentOverlay && (standalone != null || visit.canHostDocumentOverlay)) {
@@ -175,6 +177,7 @@ private fun ArtifactPreviewSequenceContent(
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)?,
     chatReturn: ArtifactChatReturnChannel?,
     standalone: StandalonePreviewOptions?,
+    findStore: PreviewFindStore,
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
@@ -183,6 +186,8 @@ private fun ArtifactPreviewSequenceContent(
     val settledPage = pager.settledPage
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
+    val findPageKey = Triple(visit, settledPage, selected)
+    val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
     val effectiveSource = onSource.takeIf { allowDocumentOverlay }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val current by
@@ -373,32 +378,45 @@ private fun ArtifactPreviewSequenceContent(
                         model,
                         export.onLinkCopyFeedback,
                     ) { links ->
-                        ImageViewerToolbar(
-                            backLabel,
-                            onBack = {
-                                export.leavePreview()
-                                onBack()
-                            },
-                            wide,
-                            expanded,
-                            toggle,
-                            saveEnabled = !presentation && export.enabled,
-                            onSave = toolbarSave,
-                            onShare = toolbarShare,
-                            onSource = toolbarSource?.let { { openSource(it) } },
-                            links = links,
-                            restoreSourceFocus = restoreToolbarFocus,
-                            onSourceFocusRestored = {
-                                if (restoreSourceFocus && fullViewport) finishSourceReturn()
-                                if (browserFocus.returned) browserFocus.consume()
-                            },
-                            scopeTitle = scopeTitle,
-                            imageActions = image,
+                        PreviewFindToolbarHost(
+                            find = find,
+                            wide = wide,
+                            expanded = expanded,
                             wideDetailInset = !fullViewport,
-                            startupBackFocus = standalone?.startupBackFocus,
-                            onOpenInBrowser = onOpenInBrowser,
-                            onOpenWith = toolbarOpenWith,
-                        )
+                            resetKey = findPageKey,
+                        ) { onFind ->
+                            ImageViewerToolbar(
+                                backLabel,
+                                onBack = {
+                                    export.leavePreview()
+                                    onBack()
+                                },
+                                wide,
+                                expanded,
+                                toggle,
+                                saveEnabled = !presentation && export.enabled,
+                                onSave = toolbarSave,
+                                onShare = toolbarShare,
+                                onSource = toolbarSource?.let { { openSource(it) } },
+                                links = links,
+                                restoreSourceFocus =
+                                    restoreToolbarFocus || find.pendingRestoreTriggerFocus,
+                                onSourceFocusRestored = {
+                                    if (restoreSourceFocus && fullViewport) finishSourceReturn()
+                                    if (browserFocus.returned) browserFocus.consume()
+                                    if (find.pendingRestoreTriggerFocus) {
+                                        find.consumeRestoreTriggerFocus()
+                                    }
+                                },
+                                scopeTitle = scopeTitle,
+                                imageActions = image,
+                                wideDetailInset = !fullViewport,
+                                startupBackFocus = standalone?.startupBackFocus,
+                                onOpenInBrowser = onOpenInBrowser,
+                                onOpenWith = toolbarOpenWith,
+                                onFind = onFind,
+                            )
+                        }
                     }
                 },
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
@@ -525,6 +543,7 @@ private fun ArtifactPreviewSequenceContent(
                                 onPdfLockPagingChanged = { locked ->
                                     if (active) pdfPagingLocked = locked
                                 },
+                                find = find.takeIf { active },
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
@@ -661,6 +680,7 @@ private fun ArtifactPreviewSequenceContent(
                                 },
                                 onOpenWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,
+                                find = find.takeIf { active },
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {

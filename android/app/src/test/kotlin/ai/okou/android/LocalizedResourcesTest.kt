@@ -3,7 +3,9 @@ package ai.okou.android
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
 import ai.okou.android.connectors.formatConnectorPolicyDuration
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.content.Context
@@ -234,6 +236,58 @@ class LocalizedResourcesTest {
             val presets = presetIds.map(resources::getString)
             assertTrue(tag, presets.all(String::isNotBlank))
             assertEquals(tag, 6, presets.toSet().size)
+        }
+    }
+
+    @Test
+    fun previewFindStringsAndPluralsResolveAcrossAllSupportedLocales() {
+        val englishFind = resourcesFor("en-US").getString(MediaR.string.artifact_find)
+        val englishHint = resourcesFor("en-US").getString(ArtifactsR.string.artifact_find_hint)
+        val cases =
+            listOf(
+                Triple("en-US", "Find", "Find in preview"),
+                Triple("zh-Hans", "查找", "在预览中查找"),
+                Triple("zh-Hant", "尋找", "在預覽中尋找"),
+                Triple("de-DE", "Suchen", "In Vorschau suchen"),
+                Triple("es-ES", "Buscar", "Buscar en la vista previa"),
+                Triple("fr-FR", "Rechercher", "Rechercher dans l’aperçu"),
+                Triple("hi-IN", "खोजें", "प्रीव्यू में खोजें"),
+                Triple("id-ID", "Cari", "Cari di pratinjau"),
+                Triple("it-IT", "Cerca", "Cerca nell’anteprima"),
+                Triple("ja-JP", "検索", "プレビュー内を検索"),
+                Triple("ko-KR", "찾기", "미리보기에서 찾기"),
+                Triple("pt-BR", "Buscar", "Buscar na visualização"),
+            )
+        for ((tag, expectedFind, expectedHint) in cases) {
+            val resources = resourcesFor(tag)
+            val find = resources.getString(MediaR.string.artifact_find)
+            val hint = resources.getString(ArtifactsR.string.artifact_find_hint)
+            assertEquals(tag, expectedFind, find)
+            assertEquals(tag, expectedHint, hint)
+            if (tag != "en-US") {
+                assertTrue(tag, find != englishFind)
+                assertTrue(tag, hint != englishHint)
+            }
+            assertTrue(
+                tag,
+                resources.getString(ArtifactsR.string.artifact_find_no_matching_files).isNotBlank(),
+            )
+            assertTrue(
+                tag,
+                resources.getString(ArtifactsR.string.artifact_find_no_matching_rows).isNotBlank(),
+            )
+            assertTrue(
+                tag,
+                resources
+                    .getQuantityString(ArtifactsR.plurals.artifact_find_filtered_files, 3, 1, 3)
+                    .isNotBlank(),
+            )
+            assertTrue(
+                tag,
+                resources
+                    .getQuantityString(ArtifactsR.plurals.artifact_find_filtered_rows, 3, 1, 3)
+                    .isNotBlank(),
+            )
         }
     }
 }

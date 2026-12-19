@@ -93,4 +93,22 @@
     <string name="artifact_table_truncated_of_total">Menampilkan %1$s baris pertama dari %2$s.</string>
     <string name="artifact_table_truncated_exportable">Menampilkan %1$s baris pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
     <string name="artifact_table_truncated">Menampilkan %1$s baris pertama.</string>
+    <string name="artifact_find_hint">Cari di pratinjau</string>
+    <string name="artifact_find_filter_files_hint">Filter file</string>
+    <string name="artifact_find_filter_rows_hint">Filter baris</string>
+    <string name="artifact_find_close">Tutup pencarian</string>
+    <string name="artifact_find_previous">Hasil sebelumnya</string>
+    <string name="artifact_find_next">Hasil berikutnya</string>
+    <string name="artifact_find_searching">Sedang mencari…</string>
+    <string name="artifact_find_no_matches">Tidak ada hasil</string>
+    <string name="artifact_find_no_matching_files">Tidak ada file yang cocok</string>
+    <string name="artifact_find_no_matching_rows">Tidak ada baris yang cocok</string>
+    <string name="artifact_find_match_position">Hasil %1$s dari %2$s</string>
+    <string name="artifact_find_match_position_capped">Hasil %1$s dari lebih dari %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">%1$d dari %2$d file</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">%1$d dari %2$d baris</item>
+    </plurals>
 </resources>

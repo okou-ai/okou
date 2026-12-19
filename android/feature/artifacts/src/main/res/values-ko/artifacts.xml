@@ -93,4 +93,22 @@
     <string name="artifact_table_truncated_of_total">전체 %2$s 중 처음 %1$s행만 표시 중입니다.</string>
     <string name="artifact_table_truncated_exportable">처음 %1$s행만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
     <string name="artifact_table_truncated">처음 %1$s행만 표시 중입니다.</string>
+    <string name="artifact_find_hint">미리보기에서 찾기</string>
+    <string name="artifact_find_filter_files_hint">파일 필터링</string>
+    <string name="artifact_find_filter_rows_hint">행 필터링</string>
+    <string name="artifact_find_close">찾기 닫기</string>
+    <string name="artifact_find_previous">이전 일치 항목</string>
+    <string name="artifact_find_next">다음 일치 항목</string>
+    <string name="artifact_find_searching">검색 중…</string>
+    <string name="artifact_find_no_matches">일치 항목 없음</string>
+    <string name="artifact_find_no_matching_files">일치하는 파일이 없습니다</string>
+    <string name="artifact_find_no_matching_rows">일치하는 행이 없습니다</string>
+    <string name="artifact_find_match_position">%2$s개 중 %1$s번째 일치</string>
+    <string name="artifact_find_match_position_capped">%2$s개 초과 중 %1$s번째 일치</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">파일 %2$d개 중 %1$d개</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">%2$d행 중 %1$d행</item>
+    </plurals>
 </resources>

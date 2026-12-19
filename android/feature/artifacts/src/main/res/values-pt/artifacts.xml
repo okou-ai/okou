@@ -97,4 +97,26 @@
     <string name="artifact_table_truncated_of_total">Mostrando as primeiras %1$s linhas de %2$s.</string>
     <string name="artifact_table_truncated_exportable">Mostrando as primeiras %1$s linhas. Salve ou abra o arquivo para ver a tabela completa.</string>
     <string name="artifact_table_truncated">Mostrando as primeiras %1$s linhas.</string>
+    <string name="artifact_find_hint">Buscar na visualização</string>
+    <string name="artifact_find_filter_files_hint">Filtrar arquivos</string>
+    <string name="artifact_find_filter_rows_hint">Filtrar linhas</string>
+    <string name="artifact_find_close">Fechar busca</string>
+    <string name="artifact_find_previous">Correspondência anterior</string>
+    <string name="artifact_find_next">Próxima correspondência</string>
+    <string name="artifact_find_searching">Buscando…</string>
+    <string name="artifact_find_no_matches">Nenhuma correspondência</string>
+    <string name="artifact_find_no_matching_files">Nenhum arquivo correspondente</string>
+    <string name="artifact_find_no_matching_rows">Nenhuma linha correspondente</string>
+    <string name="artifact_find_match_position">Correspondência %1$s de %2$s</string>
+    <string name="artifact_find_match_position_capped">Correspondência %1$s de mais de %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%1$d de %2$d arquivo</item>
+        <item quantity="many">%1$d de %2$d arquivos</item>
+        <item quantity="other">%1$d de %2$d arquivos</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%1$d de %2$d linha</item>
+        <item quantity="many">%1$d de %2$d linhas</item>
+        <item quantity="other">%1$d de %2$d linhas</item>
+    </plurals>
 </resources>

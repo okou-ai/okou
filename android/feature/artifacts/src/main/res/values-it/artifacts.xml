@@ -97,4 +97,26 @@
     <string name="artifact_table_truncated_of_total">Visualizzazione delle prime %1$s righe di %2$s.</string>
     <string name="artifact_table_truncated_exportable">Visualizzazione delle prime %1$s righe. Salva o apri il file per la tabella completa.</string>
     <string name="artifact_table_truncated">Visualizzazione delle prime %1$s righe.</string>
+    <string name="artifact_find_hint">Cerca nell’anteprima</string>
+    <string name="artifact_find_filter_files_hint">Filtra file</string>
+    <string name="artifact_find_filter_rows_hint">Filtra righe</string>
+    <string name="artifact_find_close">Chiudi ricerca</string>
+    <string name="artifact_find_previous">Corrispondenza precedente</string>
+    <string name="artifact_find_next">Corrispondenza successiva</string>
+    <string name="artifact_find_searching">Ricerca in corso…</string>
+    <string name="artifact_find_no_matches">Nessuna corrispondenza</string>
+    <string name="artifact_find_no_matching_files">Nessun file corrispondente</string>
+    <string name="artifact_find_no_matching_rows">Nessuna riga corrispondente</string>
+    <string name="artifact_find_match_position">Corrispondenza %1$s di %2$s</string>
+    <string name="artifact_find_match_position_capped">Corrispondenza %1$s di più di %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%1$d di %2$d file</item>
+        <item quantity="many">%1$d di %2$d file</item>
+        <item quantity="other">%1$d di %2$d file</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%1$d di %2$d riga</item>
+        <item quantity="many">%1$d di %2$d righe</item>
+        <item quantity="other">%1$d di %2$d righe</item>
+    </plurals>
 </resources>
