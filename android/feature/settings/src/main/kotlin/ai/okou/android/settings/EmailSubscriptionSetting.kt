@@ -3,6 +3,8 @@ package ai.okou.android.settings
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -19,8 +21,6 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -154,15 +154,15 @@ private fun EmailSubscriptionSheet(
         if (confirmed != null) {
             if (!confirmed.canReceive) {
                 SettingsDetailStatus(stringResource(R.string.settings_email_unavailable))
-                TextButton(
+                OkouActionButton(
+                    label = stringResource(R.string.settings_email_check_address),
                     onClick = {
                         val restoreEmailFocus = inputMode.inputMode == InputMode.Keyboard
                         close()
                         openAccount(restoreEmailFocus)
                     },
-                ) {
-                    Text(stringResource(R.string.settings_email_check_address))
-                }
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         }
     }

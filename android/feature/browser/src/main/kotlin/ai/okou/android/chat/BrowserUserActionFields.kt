@@ -1,8 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.BrowserUserActionField as Field
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
@@ -38,11 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -225,17 +226,19 @@ private fun BrowserTextField(
             modifier = modifier,
             enabled = enabled,
             trailingIcon = {
-                IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
-                    Icon(
-                        painterResource(
-                            if (shown) UiR.drawable.okou_ic_visibility_off
-                            else UiR.drawable.okou_ic_visibility,
-                        ),
-                        stringResource(
-                            if (shown) UiR.string.browser_input_hide_password
-                            else UiR.string.browser_input_show_password,
-                        ),
-                    )
+                WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                    IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
+                        Icon(
+                            painterResource(
+                                if (shown) UiR.drawable.okou_ic_visibility_off
+                                else UiR.drawable.okou_ic_visibility,
+                            ),
+                            stringResource(
+                                if (shown) UiR.string.browser_input_hide_password
+                                else UiR.string.browser_input_show_password,
+                            ),
+                        )
+                    }
                 }
             },
             supportingText = issue,
@@ -458,22 +461,25 @@ private fun BrowserColorControls(
 ) {
     val current = field.control.colorValue ?: return
     val value = state.text.toString().lowercase(Locale.ROOT)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (swatch in browserSwatches) {
-            val description = stringResource(BrowserR.string.browser_input_color_choice, swatch)
-            IconToggleButton(
-                checked = value == swatch,
-                onCheckedChange = {
-                    state.setTextAndPlaceCursorAtEnd(swatch)
-                    change(BrowserFieldEdit.Text(swatch))
-                },
-                enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = description },
-            ) {
-                BrowserSwatch(swatch, selected = value == swatch)
+    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (swatch in browserSwatches) {
+                val description =
+                    stringResource(BrowserR.string.browser_input_color_choice, swatch)
+                IconToggleButton(
+                    checked = value == swatch,
+                    onCheckedChange = {
+                        state.setTextAndPlaceCursorAtEnd(swatch)
+                        change(BrowserFieldEdit.Text(swatch))
+                    },
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = description },
+                ) {
+                    BrowserSwatch(swatch, selected = value == swatch)
+                }
             }
         }
     }
@@ -514,16 +520,22 @@ private fun BrowserSwatch(hex: String, selected: Boolean = false) {
 
 @Composable
 private fun BrowserConfirmCurrent(enabled: Boolean, confirm: () -> Unit) {
-    TextButton(confirm, enabled = enabled) {
-        Text(stringResource(BrowserR.string.browser_input_confirm_current))
-    }
+    OkouActionButton(
+        label = stringResource(BrowserR.string.browser_input_confirm_current),
+        onClick = confirm,
+        enabled = enabled,
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 @Composable
 fun BrowserClearButton(enabled: Boolean, clear: () -> Unit) {
-    TextButton(clear, enabled = enabled) {
-        Text(stringResource(BrowserR.string.browser_input_clear))
-    }
+    OkouActionButton(
+        label = stringResource(BrowserR.string.browser_input_clear),
+        onClick = clear,
+        enabled = enabled,
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 @Composable
@@ -574,7 +586,12 @@ private fun BrowserFileField(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedButton(
+        OkouActionButton(
+            label =
+                stringResource(
+                    if (allowMultiple) BrowserR.string.browser_input_choose_files
+                    else BrowserR.string.browser_input_choose_file,
+                ),
             onClick = {
                 val types = browserPickerMimeTypes(field.control.accept)
                 try {
@@ -585,18 +602,15 @@ private fun BrowserFileField(
             },
             modifier = modifier,
             enabled = enabled,
-        ) {
-            Text(
-                stringResource(
-                    if (allowMultiple) BrowserR.string.browser_input_choose_files
-                    else BrowserR.string.browser_input_choose_file,
-                ),
-            )
-        }
+            treatment = OkouActionTreatment.Outline,
+        )
         if (observed.isNotEmpty() && edit != null && edit.operation != FileOperation.KEEP) {
-            TextButton({ change(BrowserFieldEdit.File(FileOperation.KEEP)) }, enabled = enabled) {
-                Text(stringResource(BrowserR.string.browser_input_keep_files))
-            }
+            OkouActionButton(
+                label = stringResource(BrowserR.string.browser_input_keep_files),
+                onClick = { change(BrowserFieldEdit.File(FileOperation.KEEP)) },
+                enabled = enabled,
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (!field.isRequired && shown.isNotEmpty()) {
             BrowserClearButton(enabled) { change(BrowserFieldEdit.File(FileOperation.CLEAR)) }

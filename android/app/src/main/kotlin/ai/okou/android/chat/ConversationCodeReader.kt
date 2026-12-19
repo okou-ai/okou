@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouMotion
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
@@ -34,7 +36,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -46,7 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -265,23 +265,17 @@ internal fun ConversationCodeCard(
                         .padding(start = 12.dp, end = 4.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    TextButton(
+                    OkouActionButton(
+                        label = stringResource(label),
                         onClick = {
-                            if (!latestInteractive) return@TextButton
+                            if (!latestInteractive) return@OkouActionButton
                             beforeResize?.invoke()
                             animateSource = true
                             sourceExpansion?.value = !sourceExpanded
                         },
-                        modifier =
-                            Modifier.focusProperties { canFocus = interactive }
-                                .updateFocusOutline(
-                                    CircleShape,
-                                    colors.onSurface,
-                                    keyboardOnly = true,
-                                ),
-                    ) {
-                        Text(stringResource(label))
-                    }
+                        modifier = Modifier.focusProperties { canFocus = interactive },
+                        treatment = OkouActionTreatment.Text,
+                    )
                 }
             }
             val retainSource = { if (diagram == null) sourceExpansion?.value = true }
@@ -371,15 +365,15 @@ private fun CodePreviewFooter(
         }
         val interactive = LocalDestinationInteractive.current
         val button: @Composable () -> Unit = {
-            TextButton(
-                open,
-                Modifier.focusRequester(focus)
-                    .focusProperties { canFocus = interactive }
-                    .onFocusChanged { if (it.isFocused) onFocus() }
-                    .updateFocusOutline(CircleShape, colors.onSurface, keyboardOnly = true),
-            ) {
-                Text(action)
-            }
+            OkouActionButton(
+                label = action,
+                onClick = open,
+                modifier =
+                    Modifier.focusRequester(focus)
+                        .focusProperties { canFocus = interactive }
+                        .onFocusChanged { if (it.isFocused) onFocus() },
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (countWidth + maxOf(48.dp, actionWidth) + 4.dp <= maxWidth) {
             Row(

@@ -581,7 +581,8 @@ val settingsRowRipple = ripple(enableFocusIndication = false)
 @Composable
 fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
     val shape = RoundedCornerShape(12.dp)
-    return updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
+    return clip(shape)
+        .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
         .clickable(
             interactionSource = null,
             indication = settingsRowRipple,

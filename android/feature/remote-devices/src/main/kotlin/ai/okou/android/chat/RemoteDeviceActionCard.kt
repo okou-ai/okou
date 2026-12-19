@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsSheet
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -219,12 +219,12 @@ fun RemoteDeviceApprovalCard(
                         retainDisabledFocus = approving || sending,
                     )
                     if (showAllowActions) {
-                        OutlinedButton(
+                        OkouActionButton(
+                            label = stringResource(UiR.string.settings_cancel),
                             onClick = { model.cancel(request) },
                             enabled = cardState.canCancel,
-                        ) {
-                            Text(stringResource(UiR.string.settings_cancel))
-                        }
+                            treatment = OkouActionTreatment.Outline,
+                        )
                     }
                 }
             }

@@ -4,6 +4,8 @@ import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionContent
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -37,13 +39,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -78,16 +78,15 @@ import kotlinx.coroutines.ensureActive
 internal fun ConversationShareSelectAll(visit: ConversationShareVisit) {
     val state by visit.state.collectAsStateWithLifecycle()
     val all = state.rows.isNotEmpty() && state.rows.size == state.selected.size
-    TextButton(
-        onClick = visit::toggleAll,
-        enabled = state.rows.isNotEmpty() && state.progress == null && state.panel == null,
-    ) {
-        Text(
+    OkouActionButton(
+        label =
             stringResource(
                 if (all) R.string.conversation_share_clear else R.string.conversation_share_all,
             ),
-        )
-    }
+        onClick = visit::toggleAll,
+        enabled = state.rows.isNotEmpty() && state.progress == null && state.panel == null,
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 @Composable
@@ -277,20 +276,19 @@ internal fun ConversationShareActions(
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(
+            OkouActionButton(
+                label = stringResource(R.string.conversation_share_preview),
                 onClick = {
                     restorePreviewFocus =
                         previewFocused && inputMode.inputMode == InputMode.Keyboard
                     visit.review()
                 },
-                enabled = state.selected.isNotEmpty() && state.progress == null,
                 modifier =
                     Modifier.focusRequester(previewFocus)
                         .onFocusChanged { previewFocused = it.isFocused }
                         .testTag("conversation_share_preview"),
-            ) {
-                Text(stringResource(R.string.conversation_share_preview))
-            }
+                enabled = state.selected.isNotEmpty() && state.progress == null,
+            )
         }
     }
     ConversationShareSheet(visit, workspaceName, onDone)
@@ -591,7 +589,8 @@ private fun ConversationShareResult(
             if (link.audience == ConversationShareVisibilityAudience.PRIVATE) {
                 ShareLinkNote(stringResource(R.string.conversation_share_private_hint))
             }
-            TextButton(
+            OkouActionButton(
+                label = stringResource(ArtifactsR.string.artifact_copy_link),
                 onClick = {
                     copyJob.launch(scope) {
                         val notice =
@@ -604,11 +603,11 @@ private fun ConversationShareResult(
                         reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
                     }
                 },
-            ) {
-                Text(stringResource(ArtifactsR.string.artifact_copy_link))
-            }
+                treatment = OkouActionTreatment.Text,
+            )
             if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
-                TextButton(
+                OkouActionButton(
+                    label = stringResource(ArtifactsR.string.artifact_share_link),
                     onClick = {
                         copyJob.cancel()
                         val intent =
@@ -634,18 +633,17 @@ private fun ConversationShareResult(
                             } else null,
                         )
                     },
-                ) {
-                    Text(stringResource(ArtifactsR.string.artifact_share_link))
-                }
+                    treatment = OkouActionTreatment.Text,
+                )
         }
-        TextButton(
+        OkouActionButton(
+            label = stringResource(ArtifactsR.string.artifact_manage_access),
             onClick = {
                 copyJob.cancel()
                 manage()
             },
-        ) {
-            Text(stringResource(ArtifactsR.string.artifact_manage_access))
-        }
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 

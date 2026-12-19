@@ -8,6 +8,8 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneFeedbackError
@@ -65,12 +67,10 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -1477,15 +1477,15 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
             bottomPadding = 0.dp,
         )
         if (group.more) {
-            TextButton(
+            OkouActionButton(
+                label = stringResource(R.string.chat_search_view_all),
                 onClick = onMore,
                 modifier =
-                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .workspaceSearchFocusOutline(ButtonDefaults.textShape)
-                        .semantics { contentDescription = moreLabel },
-            ) {
-                Text(stringResource(R.string.chat_search_view_all))
-            }
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
+                        contentDescription = moreLabel
+                    },
+                treatment = OkouActionTreatment.Text,
+            )
         }
     }
 }
@@ -1588,14 +1588,12 @@ private fun SearchEmpty(
         if (type == WorkspaceSearchType.All) null
         else {
             {
-                TextButton(
+                OkouActionButton(
+                    label = stringResource(R.string.chat_search_all_types),
                     onClick = { onSelectType(WorkspaceSearchType.All) },
-                    modifier =
-                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-                ) {
-                    Text(stringResource(R.string.chat_search_all_types))
-                }
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         }
     val emptyLabel =

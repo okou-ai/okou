@@ -85,7 +85,7 @@ fun WithButtonFocusOutline(
  * detachments without losing focus state on replay-0 interaction sources.
  */
 @Composable
-internal fun WithActionButtonRipple(
+fun WithActionButtonRipple(
     suppressRipple: Boolean,
     content: @Composable () -> Unit,
 ) {
@@ -97,7 +97,7 @@ internal fun WithActionButtonRipple(
 }
 
 @Composable
-internal fun Modifier.actionButtonFocusOutline(
+fun Modifier.actionButtonFocusOutline(
     shape: Shape,
     color: Color,
     insetForTouchTarget: Boolean = false,

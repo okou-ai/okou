@@ -62,7 +62,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -359,9 +358,12 @@ private fun SettingsWebAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TextButton(onClick = onClick, modifier = modifier) {
-        Text(label)
-    }
+    OkouActionButton(
+        label = label,
+        onClick = onClick,
+        modifier = modifier,
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
@@ -887,11 +889,11 @@ private fun ModelAccountResetSection(
             enabled = enabled,
             treatment = OkouActionTreatment.Text,
             layoutLabels = listOf(resetLabelText, resettingLabelText),
+            retainDisabledFocus = resetting,
             modifier =
                 Modifier.focusRequester(resetButtonFocus)
                     .onFocusChanged { onResetFocusChanged(it.isFocused) }
-                    .heightIn(min = 48.dp)
-                    .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
+                    .heightIn(min = 48.dp),
         )
     }
     SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)

@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -129,13 +127,12 @@ fun AssistantRecoveryPanel(
                 read.data?.let { RecoveryInformation(it) }
             }
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(destination.first),
                     onClick = {
                         if (isCurrentFailure()) destination.second()
                     },
-                ) {
-                    Text(stringResource(destination.first))
-                }
+                )
             }
         }
         return
@@ -171,15 +168,14 @@ fun AssistantRecoveryPanel(
         }
         ConversationFailureCard(failure) {
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(R.string.recovery_open_model_accounts),
                     onClick = { if (isCurrentFailure()) openModelAccounts(openFocused) },
                     modifier =
                         Modifier.focusRequester(openFocus).onFocusChanged {
                             openFocused = it.isFocused
                         },
-                ) {
-                    Text(stringResource(R.string.recovery_open_model_accounts))
-                }
+                )
             }
         }
         return
@@ -286,9 +282,11 @@ fun AssistantRecoveryPanel(
                 changeModel != null
         ) {
             ConversationActionButtons {
-                Button(onClick = changeModel, enabled = recoveryEnabled) {
-                    Text(stringResource(R.string.recovery_change_model))
-                }
+                OkouActionButton(
+                    label = stringResource(R.string.recovery_change_model),
+                    onClick = changeModel,
+                    enabled = recoveryEnabled,
+                )
             }
         }
         if (data != null) {
@@ -355,12 +353,14 @@ fun AssistantRecoveryPanel(
                     }
                     if (data.classification.canChangeModel && changeModel != null) {
                         val label = stringResource(R.string.recovery_change_model)
-                        if (data.canSend)
-                            OutlinedButton(onClick = changeModel, enabled = recoveryEnabled) {
-                                Text(label)
-                            }
-                        else
-                            Button(onClick = changeModel, enabled = recoveryEnabled) { Text(label) }
+                        OkouActionButton(
+                            label = label,
+                            onClick = changeModel,
+                            enabled = recoveryEnabled,
+                            treatment =
+                                if (data.canSend) OkouActionTreatment.Outline
+                                else OkouActionTreatment.Primary,
+                        )
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
                         val isCheckRetry =
