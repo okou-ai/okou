@@ -686,7 +686,7 @@ class VoiceGestureTest {
                 }
             }
         }
-        val button = desc(R.string.composer_send)
+        val button = desc(UiR.string.composer_send)
         val before = button.assertIsDisplayed().captureToImage().toPixelMap()
         button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val after = button.captureToImage().toPixelMap()
