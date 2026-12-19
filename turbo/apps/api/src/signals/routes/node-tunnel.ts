@@ -5,7 +5,10 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
-import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import type {
+  ComputerService,
+  RemoteService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
 import { command, computed } from "ccstate";
@@ -112,55 +115,47 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
-function selectedService(purpose?: "terminal" | "control" | "network") {
-  return purpose === "control" || purpose === "network" ? purpose : undefined;
-}
-
 const resolveNodeAccess$ = command(
   async (
     { get, set },
     connectionId: string,
     signal: AbortSignal,
     services: readonly RemoteService[],
-    options: {
-      purpose?: "terminal" | "control" | "network" | undefined;
-    } = {},
+    options:
+      | { kind: "dial" | "renew"; service: ComputerService }
+      | { kind: "grant" | "pair"; terminal: boolean },
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
-    const { purpose } = options;
-    const terminal = purpose === "terminal";
-    const service = selectedService(purpose);
-    const isBrowserSession = auth.tokenType === "session";
-    if (!isBrowserSession && auth.tokenType !== "agent") {
-      return { status: "denied", response: deviceAccessRequired };
-    }
-    const runId =
-      !isBrowserSession && auth.tokenType === "agent" ? auth.runId : null;
-    const access = isBrowserSession
-      ? await set(
-          resolveBrowserNodeAccess$,
-          {
-            orgId: auth.orgId,
-            userId: auth.userId,
-            targetHostId: connectionId,
-            terminal,
-            services,
-          },
-          signal,
-        )
-      : await set(
-          resolveGrantedNodeAccess$,
-          {
-            orgId: auth.orgId,
-            userId: auth.userId,
-            runId,
-            service,
-            terminal,
-            services,
-            targetHostId: connectionId.toLowerCase(),
-          },
-          signal,
-        );
+    const runId = auth.tokenType === "agent" ? auth.runId : null;
+    const params = {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      services,
+      established: options.kind === "renew" || options.kind === "grant",
+    };
+    const access =
+      auth.tokenType === "session"
+        ? await set(
+            resolveBrowserNodeAccess$,
+            {
+              ...params,
+              targetHostId: connectionId,
+              terminal: "terminal" in options && options.terminal,
+            },
+            signal,
+          )
+        : auth.tokenType === "agent" && "service" in options
+          ? await set(
+              resolveGrantedNodeAccess$,
+              {
+                ...params,
+                runId,
+                service: options.service,
+                targetHostId: connectionId.toLowerCase(),
+              },
+              signal,
+            )
+          : { status: "not_authorized" as const };
     signal.throwIfAborted();
     if (access.status === "not_found") {
       return {
@@ -365,7 +360,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     body.data.connectionId,
     signal,
     mapNodeTunnelServices(body.data.services),
-    { purpose: service },
+    { kind: renewEndpoint ? "renew" : "dial", service },
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -444,6 +439,7 @@ const authorizeInteractive$ = command(
     { get, set },
     connectionId: string,
     terminal: boolean,
+    kind: "grant" | "pair",
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
@@ -491,9 +487,7 @@ const authorizeInteractive$ = command(
       connectionId,
       signal,
       [terminal ? "exec" : "desktop"],
-      {
-        purpose: terminal ? "terminal" : undefined,
-      },
+      { kind, terminal },
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
@@ -523,6 +517,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     authorizeInteractive$,
     connectionId,
     operation === "terminal",
+    "grant",
     signal,
   );
   signal.throwIfAborted();
@@ -563,6 +558,7 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     authorizeInteractive$,
     body.data.connectionId,
     terminal,
+    "pair",
     signal,
   );
   signal.throwIfAborted();

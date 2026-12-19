@@ -449,9 +449,7 @@ describe("node tunnel routes", () => {
       supportedCapabilities: serviceCapabilities("node.terminal.v1"),
       irohTransport: transport,
     });
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: owner.userId }],
-    });
+    context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const sessionId = randomUUID();
     const before = Math.floor(now() / 1000);
@@ -1008,6 +1006,16 @@ describe("node tunnel routes", () => {
       [503],
     );
     expect(missingKeyConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
+    context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
+    const offline = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      }),
+      [409],
+    );
+    expect(offline.body.error.code).toBe("HOST_OFFLINE");
     const renew = (renewEndpoint: string) => {
       return nodeTunnelApi.connectV3({
         headers,
@@ -1028,6 +1036,11 @@ describe("node tunnel routes", () => {
       eid: identity.endpointId,
       scope: ["svc:control"],
     });
+
+    await computerUse.stopComputerUseHost(host.connection);
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const stopped = await accept(renew(identity.endpointId), [409]);
+    expect(stopped.body.error.code).toBe("HOST_OFFLINE");
   });
 
   it("grants configured CN2 relays and signed scopes by org entitlement regardless of country or target home", async () => {

@@ -272,7 +272,10 @@ export const computerUseHostAvailability$ = command(
     { set },
     host: AvailabilityHost,
     signal: AbortSignal,
-    options?: { sessions?: ReadonlyMap<string, Date | null> },
+    options?: {
+      sessions?: ReadonlyMap<string, Date | null>;
+      established?: boolean;
+    },
   ): Promise<HostAvailability> => {
     const authority = presenceAuthority(host);
     if (!authority) {
@@ -296,6 +299,11 @@ export const computerUseHostAvailability$ = command(
     }
     if (!authorization.value) {
       return { online: false };
+    }
+    // Renewal and stream authorization still require the current host authority.
+    // New dials and legacy pairing still check live Ably presence.
+    if (options?.established) {
+      return { online: true };
     }
     const span = trace
       .getTracer("computer-use")
@@ -929,7 +937,7 @@ function hostTransport(host: ComputerUseHostRow) {
 }
 
 interface NodeAccessParams {
-  readonly service?: ComputerService;
+  readonly established: boolean;
   readonly terminal?: boolean;
   readonly orgId: string;
   readonly userId: string;
@@ -972,7 +980,9 @@ const resolveOnlineTargetHost$ = command(
     if (!host) {
       return { status: "not_found" as const };
     }
-    const availability = await set(computerUseHostAvailability$, host, signal);
+    const availability = await set(computerUseHostAvailability$, host, signal, {
+      established: params.established,
+    });
     signal.throwIfAborted();
     if (!availability.online) {
       return { status: "host_offline" as const };
@@ -1000,7 +1010,10 @@ const resolveOnlineTargetHost$ = command(
 export const resolveGrantedNodeAccess$ = command(
   async (
     { set },
-    params: NodeAccessParams & { readonly runId: string | null },
+    params: NodeAccessParams & {
+      readonly runId: string | null;
+      readonly service: ComputerService;
+    },
     signal: AbortSignal,
   ): Promise<
     | {
@@ -1039,10 +1052,7 @@ export const resolveGrantedNodeAccess$ = command(
     };
     const device = await set(
       serviceDeadline$,
-      {
-        ...params,
-        runId: params.runId ?? undefined,
-      },
+      params,
       host.connectionGeneration,
       signal,
     );

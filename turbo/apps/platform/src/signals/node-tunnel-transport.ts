@@ -27,12 +27,12 @@ import type {
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
-import { waitLoopUntil } from "./utils.ts";
+import { IN_VITEST } from "../env.ts";
+import { awaitWithCallerAbort } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
-const NODE_REQUEST_TIMEOUT_MS = 16_000;
-const TIMED_OUT = Symbol("timed out");
+const NODE_REQUEST_TIMEOUT_MS = IN_VITEST ? 0 : 16_000;
 const TUNNEL_CLIENT = {
   kind: "web",
   version: __OKOU_APP_VERSION__,
@@ -216,11 +216,14 @@ const requestNodeFs$ = command(
       return { kind: "transport-error" };
     }
     const { session, release } = control.value;
-    const fetched = await fetchNodeJsonWithin(session, path, signal).finally(
-      release,
-    );
+    const deadline = AbortSignal.timeout(NODE_REQUEST_TIMEOUT_MS);
+    const request = AbortSignal.any([signal, deadline]);
+    // Abort the stream and bound the wait even if QUIC is still allocating it.
+    const [fetched] = await Promise.allSettled([
+      awaitWithCallerAbort(fetchNodeJson(session, path, request), request),
+    ]).finally(release);
     signal.throwIfAborted();
-    if (fetched === TIMED_OUT) {
+    if (deadline.aborted) {
       return { kind: "timeout" };
     }
     if (fetched.status === "rejected") {
@@ -233,49 +236,11 @@ const requestNodeFs$ = command(
   },
 );
 
-/**
- * `fetchNodeJson`, settled, or `TIMED_OUT` once `NODE_REQUEST_TIMEOUT_MS`
- * pass without an answer. The caller closes a timed-out session, which ends
- * the request; an answer ends the deadline at its next check.
- */
-async function fetchNodeJsonWithin(
-  session: NodeTunnelSession,
-  path: string,
-  signal: AbortSignal,
-): Promise<PromiseSettledResult<NodeJsonResponse> | typeof TIMED_OUT> {
-  const until = monotonicNow() + NODE_REQUEST_TIMEOUT_MS;
-  let answered = false;
-  async function request() {
-    const [result] = await Promise.allSettled([
-      fetchNodeJson(session, path, signal),
-    ]);
-    answered = true;
-    return result;
-  }
-  async function deadline(): Promise<typeof TIMED_OUT> {
-    await waitLoopUntil(
-      () => {
-        return answered || monotonicNow() >= until;
-      },
-      250,
-      signal,
-      { testIntervalMs: 0 },
-    );
-    return TIMED_OUT;
-  }
-  return await Promise.race([request(), deadline()]);
-}
-
-interface NodeJsonResponse {
-  readonly status: number;
-  readonly body: unknown;
-}
-
 async function fetchNodeJson(
   session: NodeTunnelSession,
   path: string,
   signal: AbortSignal,
-): Promise<NodeJsonResponse> {
+) {
   const response = await nodeTunnelFetch(session, "svc:fs", {
     method: "GET",
     path,
