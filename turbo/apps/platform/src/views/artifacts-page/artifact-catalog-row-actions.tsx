@@ -124,8 +124,6 @@ export function ArtifactCatalogRowActions({
         {artifact.chatReference && (
           <DropdownMenuItem
             onClick={() => {
-              dismiss();
-              // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
               detach(addToChat(artifact.id, pageSignal), Reason.DomCallback);
             }}
           >
