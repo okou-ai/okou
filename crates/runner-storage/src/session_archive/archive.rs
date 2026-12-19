@@ -127,7 +127,7 @@ pub fn pack_extracted_session_archive<W: Write>(
     let needs_pax_size = copy.bytes > MAX_USTAR_OCTAL_VALUE;
     let needs_pax_mtime = mtime_secs > MAX_USTAR_OCTAL_VALUE;
     hdr.set_mtime(if needs_pax_mtime { 0 } else { mtime_secs });
-    hdr.set_size(copy.bytes);
+    hdr.set_size(if needs_pax_size { 0 } else { copy.bytes });
 
     if needs_pax_path || needs_pax_size || needs_pax_mtime {
         let size_str = copy.bytes.to_string();
@@ -238,13 +238,13 @@ pub fn import_session_archive_to_ext4_image<R: Read>(
     );
 
     // Inspect the first raw 512-byte header before handing the stream to `tar::Archive`, so
-    // non-ustar extension headers (GNU LongName/LongLink, PAX global) and oversized PAX `x`
-    // payloads are rejected before `tar` allocates any extension buffer.
+    // non-ustar headers, non-file extension headers (GNU LongName/LongLink, PAX global), and
+    // oversized PAX `x` payloads are rejected before `tar` allocates any extension buffer.
     let mut first_block = [0u8; TAR_BLOCK_BYTES];
     decompressed
         .read_exact(&mut first_block)
         .map_err(|error| map_read_error(error, &limit_hit, "read first tar header"))?;
-    validate_first_tar_block(&first_block)?;
+    let expected_member_header_pos = validate_first_tar_block(&first_block)?;
 
     let work_dir = private_tempdir_in(&request.scratch_dir, "import scratch dir")?;
     let extract_dir = private_tempdir_in(work_dir.path(), "extract dir")?;
@@ -259,11 +259,31 @@ pub fn import_session_archive_to_ext4_image<R: Read>(
             .ok_or_else(|| SessionArchiveError::CorruptArchive("session archive is empty".into()))?
             .map_err(|error| map_read_error(error, &limit_hit, "read session tar entry"))?;
 
-        if entry.header().entry_type() != tar::EntryType::Regular {
+        if entry.raw_header_position() != expected_member_header_pos {
+            return Err(SessionArchiveError::CorruptArchive(
+                "unexpected extension header before session entry".into(),
+            ));
+        }
+        if entry.header().as_ustar().is_none()
+            || entry.header().entry_type() != tar::EntryType::Regular
+            || entry.header().as_old().linkflag[0] != b'0'
+        {
             return Err(SessionArchiveError::CorruptArchive(format!(
-                "session archive must contain a single regular file entry, got {:?}",
+                "session archive must contain a single POSIX ustar regular file entry, got {:?}",
                 entry.header().entry_type()
             )));
+        }
+        if entry.link_name_bytes().is_some() {
+            return Err(SessionArchiveError::CorruptArchive(
+                "regular session archive entry must not carry a linkname".into(),
+            ));
+        }
+        if entry.header().as_old().size[0] & 0x80 != 0
+            || entry.header().as_old().mtime[0] & 0x80 != 0
+        {
+            return Err(SessionArchiveError::CorruptArchive(
+                "non-POSIX binary numeric field in ustar header".into(),
+            ));
         }
 
         let pax = validate_pax_extensions(&mut entry)?;
@@ -494,16 +514,26 @@ pub fn import_session_archive_to_ext4_image<R: Read>(
     })
 }
 
-fn validate_first_tar_block(block: &[u8; TAR_BLOCK_BYTES]) -> Result<(), SessionArchiveError> {
+fn validate_first_tar_block(block: &[u8; TAR_BLOCK_BYTES]) -> Result<u64, SessionArchiveError> {
     if block.iter().all(|&b| b == 0) {
         return Err(SessionArchiveError::CorruptArchive(
             "session archive is empty".into(),
         ));
     }
     let header = tar::Header::from_byte_slice(block);
-    match header.entry_type() {
-        tar::EntryType::Regular => Ok(()),
-        tar::EntryType::XHeader => {
+    if header.as_ustar().is_none() {
+        return Err(SessionArchiveError::CorruptArchive(
+            "session archive must use POSIX ustar headers".into(),
+        ));
+    }
+    match header.as_old().linkflag[0] {
+        b'0' => Ok(0),
+        b'x' => {
+            if header.as_old().size[0] & 0x80 != 0 {
+                return Err(SessionArchiveError::CorruptArchive(
+                    "non-POSIX binary size in PAX header".into(),
+                ));
+            }
             let pax_size = header.entry_size().map_err(|error| {
                 SessionArchiveError::CorruptArchive(format!("read PAX header size: {error}"))
             })?;
@@ -512,10 +542,11 @@ fn validate_first_tar_block(block: &[u8; TAR_BLOCK_BYTES]) -> Result<(), Session
                     "PAX header size out of bounds".into(),
                 ));
             }
-            Ok(())
+            let pax_blocks = pax_size.div_ceil(TAR_BLOCK_BYTES as u64);
+            Ok((1 + pax_blocks) * TAR_BLOCK_BYTES as u64)
         }
         other => Err(SessionArchiveError::CorruptArchive(format!(
-            "unsupported initial tar entry type {other:?}"
+            "unsupported initial tar entry type {other:#04x}"
         ))),
     }
 }

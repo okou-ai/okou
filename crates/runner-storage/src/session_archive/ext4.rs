@@ -20,7 +20,7 @@ use guest_contracts::session_files::{
 use guest_contracts::session_source::SessionSource;
 use rustix::fs::{AtFlags, Gid, Uid};
 
-use super::{HomeOwnerPolicy, SessionArchiveError};
+use super::{DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError};
 
 const SUPERBLOCK_OFFSET: u64 = 1024;
 const SUPERBLOCK_LEN: usize = 1024;
@@ -109,7 +109,8 @@ pub fn extract_ext4_session_files(
     selected: &SessionSource,
     dest_root: &Path,
 ) -> Result<(), SessionArchiveError> {
-    let _image_len = validate_ext4_superblock_clean(&image_file)?;
+    let image_len = validate_ext4_superblock_clean(&image_file)?;
+    let max_extract_bytes = image_len.min(DEFAULT_MAX_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_load_error)?;
 
     let rel = match canonical_session_relative_path(selected).map_err(|error| {
@@ -151,14 +152,16 @@ pub fn extract_ext4_session_files(
     };
 
     verify_ext4_ancestors_are_dirs(&fs, &rel)?;
-    copy_verified_ext4_regular_file(&fs, &rel, dest_root, true)?;
+    copy_verified_ext4_regular_file(&fs, &rel, dest_root, true, max_extract_bytes)?;
 
     if matches!(selected, SessionSource::Antigravity(_)) {
-        for suffix in ["-wal", "-journal"] {
-            let mut sidecar = rel.as_os_str().to_owned();
-            sidecar.push(suffix);
-            copy_verified_ext4_regular_file(&fs, Path::new(&sidecar), dest_root, false)?;
-        }
+        let mut journal = rel.as_os_str().to_owned();
+        journal.push("-journal");
+        ensure_no_pending_ext4_journal(&fs, Path::new(&journal))?;
+
+        let mut wal = rel.as_os_str().to_owned();
+        wal.push("-wal");
+        copy_verified_ext4_regular_file(&fs, Path::new(&wal), dest_root, false, max_extract_bytes)?;
     }
 
     Ok(())
@@ -368,11 +371,31 @@ fn scan_ext4_codex_rollouts(
     Ok(())
 }
 
+fn ensure_no_pending_ext4_journal(fs: &Ext4, rel: &Path) -> Result<(), SessionArchiveError> {
+    let abs = ext4_abs_path(rel)?;
+    match fs.symlink_metadata(abs.as_str()) {
+        Err(Ext4Error::NotFound) => Ok(()),
+        Ok(meta) if !meta.file_type().is_regular_file() => {
+            Err(SessionArchiveError::SessionValidation(format!(
+                "session path {} must be a regular file",
+                rel.display()
+            )))
+        }
+        Ok(meta) if meta.len() != 0 => Err(SessionArchiveError::SessionValidation(format!(
+            "pending Antigravity rollback journal {} in ext4 image",
+            rel.display()
+        ))),
+        Ok(_) => Ok(()),
+        Err(error) => Err(map_ext4_read_error(error)),
+    }
+}
+
 fn copy_verified_ext4_regular_file(
     fs: &Ext4,
     rel: &Path,
     dest_root: &Path,
     required: bool,
+    max_extract_bytes: u64,
 ) -> Result<(), SessionArchiveError> {
     let abs = ext4_abs_path(rel)?;
     let meta = match fs.symlink_metadata(abs.as_str()) {
@@ -390,6 +413,19 @@ fn copy_verified_ext4_regular_file(
         return Err(SessionArchiveError::SessionValidation(format!(
             "session path {} must be a regular file",
             rel.display()
+        )));
+    }
+    if required && meta.len() == 0 {
+        return Err(SessionArchiveError::SessionValidation(format!(
+            "required session file {} is empty in ext4 image",
+            rel.display()
+        )));
+    }
+    if meta.len() > max_extract_bytes {
+        return Err(SessionArchiveError::LimitExceeded(format!(
+            "ext4 session file {} size ({} bytes) exceeds extraction limit ({max_extract_bytes} bytes)",
+            rel.display(),
+            meta.len()
         )));
     }
 

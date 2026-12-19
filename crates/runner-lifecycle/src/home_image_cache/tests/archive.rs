@@ -576,7 +576,8 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     assert!(matches!(err, HomeArchiveError::Lifecycle(_)));
     assert!(bad_paths.metadata().is_dir());
 
-    // 3. Uncommitted orphan image-{source_run}.ext4 must not permanently wedge retries on EEXIST.
+    // 3. Uncommitted orphan image-{source_run}.ext4 and metadata.json.tmp.{source_run} must not
+    // permanently wedge retries on EEXIST.
     let orphan_dest = Fixture::new().await;
     let orphan_key = orphan_dest
         .cache
@@ -585,6 +586,8 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     fs::create_dir_all(orphan_paths.entry_dir()).unwrap();
     let orphan_img = orphan_paths.image(&source_run.to_string()).unwrap();
     fs::write(&orphan_img, b"stale-uncommitted-orphan").unwrap();
+    let orphan_tmp_meta = orphan_paths.tmp_metadata(source_run);
+    fs::write(&orphan_tmp_meta, b"stale-uncommitted-metadata-tmp").unwrap();
 
     let imported = orphan_dest
         .cache
@@ -599,20 +602,116 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
                 limits: SessionArchiveLimits::default(),
                 scratch_dir: scratch_dir.clone(),
             },
-            Cursor::new(archive_bytes),
+            Cursor::new(archive_bytes.clone()),
         )
         .await
         .unwrap();
     assert_eq!(imported.session_sha256, exported.session_sha256);
     assert_eq!(fs::metadata(&orphan_img).unwrap().len(), EXT4_SIZE);
-    assert!(
-        orphan_dest
-            .cache
-            .read_valid_metadata(&orphan_paths.metadata(), PROFILE, reuse, EXT4_SIZE)
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert!(!orphan_tmp_meta.exists());
+    let committed_meta = orphan_dest
+        .cache
+        .read_valid_metadata(&orphan_paths.metadata(), PROFILE, reuse, EXT4_SIZE)
+        .await
+        .unwrap()
+        .expect("committed metadata must exist");
+    assert_eq!(committed_meta.last_completed_at, "2026-12-18T01:00:00.000Z");
+
+    // 4. Timestamp ordering compares RFC 3339 instants across precision & timezone offsets
+    // and rejects malformed completed_at timestamps up front.
+    let bad_ts_err = orphan_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: RunId::new_v4(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "not-a-timestamp".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        bad_ts_err,
+        HomeArchiveError::Archive(SessionArchiveError::InvalidInput(_))
+    ));
+
+    // Newer sub-second timestamp (`.500Z` > `.000Z`) must succeed even though `'.' < 'Z'` in ASCII.
+    let newer_run = RunId::new_v4();
+    orphan_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: newer_run,
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00.500Z".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+        )
+        .await
+        .unwrap();
+
+    // Older whole-second timestamp (`01:00:00Z` < `01:00:00.500Z`) must NOT overwrite the newer local Home.
+    let older_whole_sec_err = orphan_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: RunId::new_v4(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        older_whole_sec_err,
+        HomeArchiveError::NewerGenerationPresent {
+            ref existing_generation,
+            ..
+        } if existing_generation == &newer_run.to_string()
+    ));
+
+    // Equivalent instant in a non-UTC offset (`09:00:00.500+08:00` == `01:00:00.500Z`) must also reject.
+    let equal_offset_err = orphan_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: RunId::new_v4(),
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T09:00:00.500+08:00".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        equal_offset_err,
+        HomeArchiveError::NewerGenerationPresent {
+            ref existing_generation,
+            ..
+        } if existing_generation == &newer_run.to_string()
+    ));
 }
 
 #[test]
@@ -752,6 +851,28 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
         !pre_paths.image(&source_run.to_string()).unwrap().exists(),
         "uncommitted candidate image must be cleaned up on pre-rename failure"
     );
+    assert!(
+        !pre_paths.tmp_metadata(source_run).exists(),
+        "uncommitted metadata staging file must be cleaned up on pre-rename failure"
+    );
+    // Retrying the same generation immediately after the pre-rename fault must succeed cleanly.
+    pre_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: source_run,
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+        )
+        .await
+        .expect("retry after BeforeMetadataRename fault must succeed without EEXIST");
 
     // 2. Fault AFTER metadata rename -> committed candidate image must be preserved and reusable.
     let post_dest = Fixture::new().await;

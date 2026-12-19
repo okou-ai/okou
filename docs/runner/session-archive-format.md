@@ -74,7 +74,9 @@ metadata.
      magic, `!EXT4_ERROR_FS`, `!INCOMPAT_RECOVER`, exact geometry matching file
      size) before `ext4-view` loads and verifies metadata CRC32C checksums,
      verifies canonical ancestor directories and regular target without
-     following symlinks, and preserves `mtime`.
+     following symlinks, rejects non-empty Antigravity rollback journals and
+     files exceeding `min(image_len, DEFAULT_MAX_SESSION_BYTES)` before copying
+     to host scratch, and preserves `mtime`.
    - Validates and consolidates the Session via `SessionSource::copy_to` (no
      size cap or pruning policy), then streams the single file into the
      `.tar.zst` output while computing `compressed_bytes` and
@@ -83,9 +85,10 @@ metadata.
 ## 4. Validated restore and atomic cache publication
 
 `import_session_archive_to_ext4_image` decodes the bounded `.tar.zst` stream
-with `tar::Archive`, rejects non-regular entries, path traversal, extra entries,
-bad checksums, oversized/unsupported PAX headers, GNU long-name overrides, and
-trailing bytes, infers `SessionSource` via
+with `tar::Archive`, requires POSIX ustar headers (`b'0'`/`b'x'`, octal-only
+numeric fields, zero `linkname`), rejects non-regular entries, path traversal,
+extra entries, bad checksums, oversized/unsupported PAX headers, GNU
+long-name/long-link overrides, and trailing bytes, infers `SessionSource` via
 `guest_contracts::session_files::parse_canonical_session_path` (plus Pi's first
 nonblank JSONL header record), re-validates through `SessionSource::copy_to`,
 seeds `HOME_DEFAULTS` and empty `workspace/`, formats a clean sparse ext4 image
@@ -99,10 +102,12 @@ atomically via `renameat2(RENAME_NOREPLACE)`.
 directory under `target.scratch_dir`, then acquires the entry lock briefly to
 commit `image-{sourceRunId}.ext4` (reusing `HomeImageCache`'s pinned-image
 `move_noreplace` and `EXDEV` `sparse_copy_pinned` primitives) and
-`metadata.json` with empty `storageFingerprints` (idempotent on matching
-committed `sourceRunId`; fails closed with `NewerGenerationPresent`,
-`IncompatibleFormat` on `formatVersion > 4`, or unreadable metadata; clears
-uncommitted regular orphan images on retry).
+`metadata.json` with empty `storageFingerprints` and UTC millisecond-normalized
+RFC 3339 `lastCompletedAt` (idempotent on matching committed `sourceRunId`;
+compares parsed RFC 3339 instants and fails closed with
+`NewerGenerationPresent`, `IncompatibleFormat` on `formatVersion > 4`, or
+unreadable metadata; clears uncommitted regular orphan images and metadata
+staging files on retry).
 
 ## 5. Failure outcomes
 

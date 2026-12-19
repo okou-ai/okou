@@ -652,6 +652,46 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         SessionArchiveError::SessionValidation(_)
     ));
 
+    // 7b. Oversized sparse Session file and huge sparse Antigravity rollback journal rejected
+    // immediately without expanding sparse holes onto host scratch_dir.
+    let sparse_session_src = work.path().join("sparse-session-src");
+    let sparse_session_file = sparse_session_src.join(&claude_rel);
+    fs::create_dir_all(sparse_session_file.parent().unwrap()).unwrap();
+    {
+        let f = File::create(&sparse_session_file).unwrap();
+        f.set_len(128 * 1024 * 1024).unwrap();
+    }
+    let sparse_session_img = work.path().join("sparse-session.ext4");
+    build_ext4_image(&sparse_session_src, &sparse_session_img, size, owner());
+    assert!(matches!(
+        export_ext4_session_archive(&sparse_session_img, &export_req, &mut Vec::new()).unwrap_err(),
+        SessionArchiveError::LimitExceeded(_)
+    ));
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+
+    let sparse_journal_src = work.path().join("sparse-journal-src");
+    let sparse_agy_db =
+        sparse_journal_src.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));
+    fs::create_dir_all(sparse_agy_db.parent().unwrap()).unwrap();
+    Connection::open(&sparse_agy_db)
+        .unwrap()
+        .execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES (1);")
+        .unwrap();
+    let sparse_journal_file = sparse_journal_src.join(format!(
+        ".gemini/antigravity-cli/conversations/{AGY_ID}.db-journal"
+    ));
+    File::create(&sparse_journal_file)
+        .unwrap()
+        .set_len(128 * 1024 * 1024)
+        .unwrap();
+    let sparse_journal_img = work.path().join("sparse-journal.ext4");
+    build_ext4_image(&sparse_journal_src, &sparse_journal_img, size, owner());
+    assert!(matches!(
+        export_ext4_session_archive(&sparse_journal_img, &agy_req, &mut Vec::new()).unwrap_err(),
+        SessionArchiveError::SessionValidation(_)
+    ));
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+
     // Build one valid archive for mutation tests.
     let mut valid = Vec::new();
     export_ext4_session_archive(&base_img, &export_req, &mut valid).unwrap();
@@ -823,6 +863,103 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
     assert_rejects(chained_gnu_longname, &base_import_req, |e| {
         matches!(e, SessionArchiveError::CorruptArchive(_))
     });
+
+    // Chained XHeader(path) + GNULongName(same path) and XHeader + GNULongLink must be rejected.
+    let chained_same_path_longname = build_custom_tar_zst(|b| {
+        b.append_pax_extensions([("path", claude_rel.as_bytes())])
+            .unwrap();
+        let mut long_h = tar::Header::new_gnu();
+        long_h.set_entry_type(tar::EntryType::GNULongName);
+        let mut name_bytes = claude_rel.as_bytes().to_vec();
+        name_bytes.push(0);
+        long_h.set_size(name_bytes.len() as u64);
+        long_h.set_cksum();
+        b.append(&long_h, name_bytes.as_slice()).unwrap();
+
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path("session").unwrap();
+        h.set_mode(0o600);
+        h.set_size(claude_body.len() as u64);
+        h.set_cksum();
+        b.append(&h, claude_body.as_bytes()).unwrap();
+    });
+    assert_rejects(chained_same_path_longname, &base_import_req, |e| {
+        matches!(e, SessionArchiveError::CorruptArchive(_))
+    });
+
+    let chained_gnu_longlink = build_custom_tar_zst(|b| {
+        b.append_pax_extensions([("mtime", b"1700000000".as_slice())])
+            .unwrap();
+        let mut link_h = tar::Header::new_gnu();
+        link_h.set_entry_type(tar::EntryType::GNULongLink);
+        let link_bytes = b"/etc/passwd\0";
+        link_h.set_size(link_bytes.len() as u64);
+        link_h.set_cksum();
+        b.append(&link_h, &link_bytes[..]).unwrap();
+
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path(&claude_rel).unwrap();
+        h.set_mode(0o600);
+        h.set_size(claude_body.len() as u64);
+        h.set_cksum();
+        b.append(&h, claude_body.as_bytes()).unwrap();
+    });
+    assert_rejects(chained_gnu_longlink, &base_import_req, |e| {
+        matches!(e, SessionArchiveError::CorruptArchive(_))
+    });
+
+    // Non-ustar (GNU) regular header and regular header with linkname must be rejected.
+    let gnu_regular = build_custom_tar_zst(|b| {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path(&claude_rel).unwrap();
+        h.set_mode(0o600);
+        h.set_size(claude_body.len() as u64);
+        h.set_cksum();
+        b.append(&h, claude_body.as_bytes()).unwrap();
+    });
+    assert_rejects(gnu_regular, &base_import_req, |e| {
+        matches!(e, SessionArchiveError::CorruptArchive(_))
+    });
+
+    let regular_with_linkname = build_custom_tar_zst(|b| {
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path(&claude_rel).unwrap();
+        h.set_link_name("ignored-link").unwrap();
+        h.set_mode(0o600);
+        h.set_size(claude_body.len() as u64);
+        h.set_cksum();
+        b.append(&h, claude_body.as_bytes()).unwrap();
+    });
+    assert_rejects(regular_with_linkname, &base_import_req, |e| {
+        matches!(e, SessionArchiveError::CorruptArchive(_))
+    });
+
+    // Valid POSIX PAX `size` override with ustar octal size `0` must be accepted cleanly.
+    let pax_size_zero_ustar = build_custom_tar_zst(|b| {
+        let size_str = claude_body.len().to_string();
+        b.append_pax_extensions([("size", size_str.as_bytes())])
+            .unwrap();
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_path(&claude_rel).unwrap();
+        h.set_mode(0o600);
+        h.set_size(0);
+        h.set_cksum();
+        b.append(&h, claude_body.as_bytes()).unwrap();
+    });
+    let pax_size_target = out_dir.join("pax-size-ok.ext4");
+    let pax_imp = import_session_archive_to_ext4_image(
+        Cursor::new(pax_size_zero_ustar),
+        &pax_size_target,
+        &base_import_req,
+    )
+    .unwrap();
+    assert_eq!(pax_imp.stored_bytes, claude_body.len() as u64);
+    fs::remove_file(&pax_size_target).unwrap();
 
     // 16. Unsupported and duplicate PAX extensions rejected
     let unsupported_pax = build_custom_tar_zst(|b| {

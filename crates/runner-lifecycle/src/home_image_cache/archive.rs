@@ -199,12 +199,8 @@ impl HomeImageCache {
             }
         };
 
-        if metadata.format_version != CACHE_FORMAT_VERSION {
-            return Err(HomeArchiveError::IncompatibleFormat {
-                expected: CACHE_FORMAT_VERSION,
-                actual: metadata.format_version,
-            });
-        }
+        // `read_metadata_file` already enforces `format_version == CACHE_FORMAT_VERSION`, and
+        // `detect_incompatible_metadata_format` above translates any mismatch into `IncompatibleFormat`.
         if metadata.cache_scope != self.inner.cache_scope
             || metadata.profile_name != target.profile_name
             || metadata.reuse_key != target.reuse_key
@@ -289,6 +285,15 @@ impl HomeImageCache {
                 )),
             ));
         }
+        let target_completed_at = chrono::DateTime::parse_from_rfc3339(&target.completed_at)
+            .map_err(|error| {
+                HomeArchiveError::Archive(SessionArchiveError::InvalidInput(format!(
+                    "invalid RFC 3339 completed_at timestamp: {error}"
+                )))
+            })?
+            .with_timezone(&chrono::Utc);
+        let canonical_completed_at =
+            target_completed_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
         let import_request = SessionImportRequest {
             target_image_size_bytes: target.image_size_bytes,
@@ -388,7 +393,14 @@ impl HomeImageCache {
             if prev.image_generation == generation {
                 return Ok(imported);
             }
-            if prev.last_completed_at.as_str() >= target.completed_at.as_str() {
+            let prev_completed_at = chrono::DateTime::parse_from_rfc3339(&prev.last_completed_at)
+                .map_err(|_| {
+                    HomeArchiveError::Lifecycle(LifecycleError::Internal(
+                        "invalid cached lastCompletedAt RFC 3339 timestamp".into(),
+                    ))
+                })?
+                .with_timezone(&chrono::Utc);
+            if prev_completed_at >= target_completed_at {
                 return Err(HomeArchiveError::NewerGenerationPresent {
                     existing_generation: prev.image_generation.clone(),
                     existing_completed_at: prev.last_completed_at.clone(),
@@ -399,22 +411,15 @@ impl HomeImageCache {
         self.ensure_home_cache_entry_dir(&cache_key).await?;
         sync_directory(self.home_image_cache_dir()).await?;
 
-        // Clear any uncommitted regular orphan image left by an interrupted prior import of this
-        // same generation so retries do not wedge on `EEXIST`.
-        if let Ok(existing_meta) = tokio::fs::symlink_metadata(&candidate_path).await
-            && existing_meta.file_type().is_file()
-        {
-            match tokio::fs::remove_file(&candidate_path).await {
-                Ok(()) => {}
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => {
-                    return Err(HomeArchiveError::Io(format!(
-                        "remove uncommitted orphan home image {}: {err}",
-                        candidate_path.display()
-                    )));
-                }
-            }
-        }
+        // Clear any uncommitted regular orphan image or metadata staging file left by an
+        // interrupted prior import of this same generation so retries do not wedge on `EEXIST`.
+        remove_regular_orphan(&candidate_path, "uncommitted orphan home image").await?;
+        let tmp_metadata_path = paths.tmp_metadata(source_run_id);
+        remove_regular_orphan(
+            &tmp_metadata_path,
+            "uncommitted orphan metadata staging file",
+        )
+        .await?;
 
         // Atomically move the verified ext4 image into the immutable generation path.
         // On cross-device `EXDEV`, reuse `HomeImageCache`'s pinned sparse-copy primitive.
@@ -461,7 +466,7 @@ impl HomeImageCache {
             profile_name: target.profile_name,
             reuse_key: target.reuse_key,
             image_generation: generation,
-            last_completed_at: target.completed_at,
+            last_completed_at: canonical_completed_at,
             current_image: pinned.identity(),
             storage_fingerprints: StorageFingerprints::default(),
         };
@@ -482,6 +487,7 @@ impl HomeImageCache {
             )
             .await
         {
+            drop(metadata_pin);
             let proved_uncommitted = match self.read_metadata_file(&paths.metadata()).await {
                 Ok(committed) => committed.image_generation != metadata.image_generation,
                 Err(LifecycleError::Io(io_err)) if io_err.kind() == io::ErrorKind::NotFound => true,
@@ -489,6 +495,7 @@ impl HomeImageCache {
             };
             if proved_uncommitted {
                 let _ = tokio::fs::remove_file(&candidate_path).await;
+                let _ = tokio::fs::remove_file(&tmp_metadata_path).await;
             }
             return Err(HomeArchiveError::Lifecycle(error));
         }
@@ -507,6 +514,24 @@ impl HomeImageCache {
         drop(entry_lock);
         Ok(imported)
     }
+}
+
+async fn remove_regular_orphan(path: &Path, label: &str) -> Result<(), HomeArchiveError> {
+    if let Ok(existing_meta) = tokio::fs::symlink_metadata(path).await
+        && existing_meta.file_type().is_file()
+    {
+        match tokio::fs::remove_file(path).await {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(HomeArchiveError::Io(format!(
+                    "remove {label} {}: {err}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn detect_incompatible_metadata_format(metadata_path: &Path) -> Option<u32> {
