@@ -475,13 +475,27 @@ fun OkouActionButton(
     destructive: Boolean = false,
 ) {
     val pending = !enabled && retainDisabledFocus
+    val themeColors = MaterialTheme.colorScheme
+    val shape =
+        when (treatment) {
+            OkouActionTreatment.Text -> ButtonDefaults.textShape
+            OkouActionTreatment.Outline -> ButtonDefaults.outlinedShape
+            OkouActionTreatment.Primary -> ButtonDefaults.shape
+        }
+    val focusOutlineColor =
+        if (enabled && treatment == OkouActionTreatment.Primary) themeColors.onPrimary
+        else themeColors.onSurface
     val availability =
-        if (pending)
-            modifier.semantics {
-                disabled()
-                liveRegion = LiveRegionMode.Polite
-            }
-        else modifier
+        modifier
+            .pendingFocusOutline(shape, focusOutlineColor, active = pending)
+            .then(
+                if (pending)
+                    Modifier.semantics {
+                        disabled()
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                else Modifier,
+            )
     val activate = { if (enabled) onClick() }
     val style = MaterialTheme.typography.labelLarge
     val text: @Composable () -> Unit = {
@@ -499,62 +513,66 @@ fun OkouActionButton(
                 Text(label, style = style, textAlign = TextAlign.Center)
             }
     }
-    when (treatment) {
-        OkouActionTreatment.Text -> {
-            val colors =
-                if (destructive) {
-                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                } else ButtonDefaults.textButtonColors()
-            TextButton(
-                activate,
-                availability,
-                enabled = enabled || pending,
-                colors =
-                    if (pending) colors.copy(contentColor = colors.disabledContentColor)
-                    else colors,
-                contentPadding = contentPadding,
-                content = { text() },
-            )
-        }
-        OkouActionTreatment.Outline -> {
-            val colors =
-                if (destructive) {
-                    ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    )
-                } else ButtonDefaults.outlinedButtonColors()
-            OutlinedButton(
-                onClick = activate,
-                modifier = availability,
-                enabled = enabled || pending,
-                colors =
-                    if (pending)
-                        colors.copy(
-                            containerColor = colors.disabledContainerColor,
-                            contentColor = colors.disabledContentColor,
+    WithButtonFocusOutlineOrSuppressedRipple(focusOutlineColor, suppressRipple = pending) {
+        when (treatment) {
+            OkouActionTreatment.Text -> {
+                val colors =
+                    if (destructive) {
+                        ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
                         )
-                    else colors,
-                border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
-                contentPadding = contentPadding,
-                content = { text() },
-            )
-        }
-        OkouActionTreatment.Primary -> {
-            val defaults = ButtonDefaults.buttonColors()
-            Button(
-                onClick = activate,
-                modifier = availability,
-                enabled = enabled || pending,
-                colors =
-                    if (pending)
-                        defaults.copy(
-                            containerColor = defaults.disabledContainerColor,
-                            contentColor = defaults.disabledContentColor,
+                    } else ButtonDefaults.textButtonColors()
+                TextButton(
+                    activate,
+                    availability,
+                    enabled = enabled || pending,
+                    colors =
+                        if (pending) colors.copy(contentColor = colors.disabledContentColor)
+                        else colors,
+                    contentPadding = contentPadding,
+                    content = { text() },
+                )
+            }
+            OkouActionTreatment.Outline -> {
+                val colors =
+                    if (destructive) {
+                        ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
                         )
-                    else defaults,
-                contentPadding = contentPadding,
-                content = { text() },
-            )
+                    } else ButtonDefaults.outlinedButtonColors()
+                OutlinedButton(
+                    onClick = activate,
+                    modifier = availability,
+                    enabled = enabled || pending,
+                    colors =
+                        if (pending)
+                            colors.copy(
+                                containerColor = colors.disabledContainerColor,
+                                contentColor = colors.disabledContentColor,
+                            )
+                        else colors,
+                    border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
+                    contentPadding = contentPadding,
+                    content = { text() },
+                )
+            }
+            OkouActionTreatment.Primary -> {
+                val defaults = ButtonDefaults.buttonColors()
+                Button(
+                    onClick = activate,
+                    modifier = availability,
+                    enabled = enabled || pending,
+                    colors =
+                        if (pending)
+                            defaults.copy(
+                                containerColor = defaults.disabledContainerColor,
+                                contentColor = defaults.disabledContentColor,
+                            )
+                        else defaults,
+                    contentPadding = contentPadding,
+                    content = { text() },
+                )
+            }
         }
     }
 }

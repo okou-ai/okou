@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import android.content.res.Resources
 import android.text.format.DateFormat
@@ -222,21 +223,23 @@ internal fun ConversationCompletionRow(
         content = {
             ConversationFinishMark(completedAtMillis)
             if (followup != null && onFollowup != null) {
-                SuggestionChip(
-                    onClick = { onFollowup(followup.prompt) },
-                    label = {
-                        Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    },
-                    modifier = followupModifier.testTag("conversation_followup"),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    icon = {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_lightbulb),
-                            contentDescription = null,
-                            modifier = Modifier.size(SuggestionChipDefaults.IconSize),
-                        )
-                    },
-                )
+                WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+                    SuggestionChip(
+                        onClick = { onFollowup(followup.prompt) },
+                        label = {
+                            Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        },
+                        modifier = followupModifier.testTag("conversation_followup"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        icon = {
+                            Icon(
+                                painterResource(UiR.drawable.okou_ic_lightbulb),
+                                contentDescription = null,
+                                modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                            )
+                        },
+                    )
+                }
             }
         },
     ) { measurables, constraints ->

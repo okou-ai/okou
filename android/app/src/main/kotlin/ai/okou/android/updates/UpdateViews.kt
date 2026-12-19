@@ -204,7 +204,11 @@ internal fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
         modifier =
             Modifier.size(width = 48.dp, height = height)
                 .then(focus.modifier)
-                .updateFocusOutline(shape, colors.onBackground, keyboardOnly = true)
+                .updateFocusOutline(
+                    shape,
+                    if (action.activate != null) colors.onPrimary else colors.onSurface,
+                    keyboardOnly = true,
+                )
                 .semantics {
                     contentDescription = action.label
                     if (action.opensDetails) onClick(label = detailsLabel, action = null)

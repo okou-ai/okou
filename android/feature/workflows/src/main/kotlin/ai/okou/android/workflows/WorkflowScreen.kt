@@ -124,9 +124,6 @@ private const val WORKFLOW_CREATE_ERROR = "workflow_create_error"
 private const val WORKFLOW_GROUP_SHARED = "workflow_group_shared"
 private val workflowDirectoryListPadding = PaddingValues(bottom = workspaceHubListBottomPadding)
 
-// Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
-internal val WorkflowFilledActionFocusInset = 6.dp
-
 @Composable
 fun WorkflowScopeFilterButton(
     scope: WorkflowScope,
@@ -1333,7 +1330,6 @@ private fun WorkflowUseBar(
     onUse: (Boolean) -> Unit,
 ) {
     HorizontalDivider()
-    val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
             .padding(horizontal = workflowPaneHorizontalInset(wide))
@@ -1342,23 +1338,16 @@ private fun WorkflowUseBar(
     ) {
         if (notice != null) WorkflowNotice(notice, PaddingValues(bottom = 8.dp))
         val actionFocus = rememberWorkflowReturnFocus(restoreFocus, enabled, onFocusRestored)
-        WorkflowActionRipple(pending) {
-            OkouActionButton(
-                stringResource(R.string.workflow_use_in_chat),
-                { onUse(actionFocus.keyboardFocused) },
-                enabled = enabled && !pending,
-                retainDisabledFocus = enabled && pending,
-                modifier =
-                    actionFocus.modifier
-                        .updateFocusOutline(
-                            ButtonDefaults.shape,
-                            if (pending) colors.onBackground else colors.onPrimary,
-                            outlineInset = WorkflowFilledActionFocusInset,
-                        )
-                        .then(if (wide) Modifier else Modifier.fillMaxWidth())
-                        .testTag("workflow_use"),
-            )
-        }
+        OkouActionButton(
+            stringResource(R.string.workflow_use_in_chat),
+            { onUse(actionFocus.keyboardFocused) },
+            enabled = enabled && !pending,
+            retainDisabledFocus = enabled && pending,
+            modifier =
+                actionFocus.modifier
+                    .then(if (wide) Modifier else Modifier.fillMaxWidth())
+                    .testTag("workflow_use"),
+        )
     }
 }
 
@@ -1514,7 +1503,7 @@ internal fun WorkflowAction(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Unit) {
+private fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Unit) {
     // Pending actions retain the Material button's focus target and draw their own focus outline.
     CompositionLocalProvider(
         LocalRippleConfiguration provides if (pending) null else LocalRippleConfiguration.current,

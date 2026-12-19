@@ -20,9 +20,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,11 +36,13 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -255,5 +263,53 @@ class ComposerDestinationOverlayTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun enabledDestinationChipDrawsOnSecondaryContainerKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Column(Modifier.fillMaxSize().background(colors.surface)) {
+                        Box(Modifier.weight(1f).fillMaxWidth())
+                        ComposerDestinationOverlay(
+                            ComposerDestination("Research", UiR.drawable.okou_ic_folder, 0.dp) {},
+                        ) { cardAnchor ->
+                            Box(Modifier.fillMaxWidth().height(56.dp).then(cardAnchor))
+                        }
+                    }
+                }
+            }
+        }
+        val chip = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
+        chip.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = chip.captureToImage().toPixelMap()
+        assertTrue(
+            "Enabled destination InputChip should draw an onSecondaryContainer keyboard focus outline",
+            hasAddedColorPixels(before, after, colors.onSecondaryContainer.toArgb()),
+        )
+    }
+
+    private fun hasAddedColorPixels(
+        before: PixelMap,
+        after: PixelMap,
+        targetArgb: Int,
+    ): Boolean {
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }

@@ -95,4 +95,58 @@ class PaletteColorsTest {
             assertEquals(8, primaries.toSet().size)
         }
     }
+    @Test
+    fun categoricalPaletteAndDisabledFocusContainersMeetWcagContrastFloorsAcrossAllPalettes() {
+        fun contrast(foreground: Color, background: Color): Float {
+            val brighter = maxOf(foreground.luminance(), background.luminance())
+            val darker = minOf(foreground.luminance(), background.luminance())
+            return (brighter + 0.05f) / (darker + 0.05f)
+        }
+
+        for (dark in listOf(false, true)) {
+            for (palette in OkouColorPalette.entries) {
+                val colors = resolvePalette(palette, dark)
+                assertTrue(
+                    "$palette/$dark onPrimary vs primary",
+                    contrast(colors.onPrimary, colors.primary) >= 4.5f,
+                )
+                for (surface in
+                    listOf(
+                        colors.surface,
+                        colors.surfaceContainerLow,
+                        colors.surfaceContainerHigh,
+                    )) {
+                    val disabledContainer =
+                        colors.onSurface.copy(alpha = 0.12f).compositeOver(surface)
+                    assertTrue(
+                        "$palette/$dark onSurface vs disabled container",
+                        contrast(colors.onSurface, disabledContainer) >= 4.5f,
+                    )
+                }
+                val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
+                for (index in 0 until OkouCategoricalPalette.size) {
+                    val container = OkouCategoricalPalette.colorForIndex(index, dark)
+                    val textRatio = contrast(foreground, container)
+                    assertTrue(
+                        "$palette/$dark categorical[$index] text contrast $textRatio",
+                        textRatio >= 4.5f,
+                    )
+                    for (surface in
+                        listOf(
+                            colors.surface,
+                            colors.surfaceContainerLow,
+                            colors.surfaceContainer,
+                            colors.surfaceVariant,
+                            colors.secondaryContainer,
+                        )) {
+                        val containerRatio = contrast(container, surface)
+                        assertTrue(
+                            "$palette/$dark categorical[$index] container contrast $containerRatio",
+                            containerRatio >= 3.0f,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

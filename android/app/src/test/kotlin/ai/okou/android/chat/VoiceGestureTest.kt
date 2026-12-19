@@ -2,9 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -32,8 +34,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -41,6 +47,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isPopup
@@ -660,5 +667,44 @@ class VoiceGestureTest {
             step(80)
             overlay.assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun enabledComposerActionButtonDrawsOnPrimaryKeyboardFocusOutline() {
+        val keyboardMode =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        setThemedContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
+                Box(Modifier.background(colors.surface).padding(8.dp)) {
+                    ComposerActionButton({ null }, null, enabled = true, onSend = {})
+                }
+            }
+        }
+        val button = desc(R.string.composer_send)
+        val before = button.assertIsDisplayed().captureToImage().toPixelMap()
+        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = button.captureToImage().toPixelMap()
+        var added = false
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (
+                    after[x, y].toArgb() == colors.onPrimary.toArgb() &&
+                        before[x, y].toArgb() != colors.onPrimary.toArgb()
+                ) {
+                    added = true
+                    break
+                }
+            }
+            if (added) break
+        }
+        assertTrue(
+            "Enabled ComposerActionButton should draw an onPrimary keyboard focus outline",
+            added,
+        )
     }
 }

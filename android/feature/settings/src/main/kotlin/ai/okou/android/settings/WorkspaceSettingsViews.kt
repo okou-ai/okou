@@ -17,7 +17,6 @@ import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
@@ -870,20 +869,18 @@ private fun ModelAccountResetSection(
     val action: @Composable () -> Unit = {
         val resetLabelText = stringResource(R.string.settings_account_reset_action)
         val resettingLabelText = stringResource(R.string.settings_account_resetting)
-        WithButtonFocusOutline(colors.onSurface) {
-            OkouActionButton(
-                label = if (resetting) resettingLabelText else resetLabelText,
-                onClick = onRequestReset,
-                enabled = enabled,
-                treatment = OkouActionTreatment.Text,
-                layoutLabels = listOf(resetLabelText, resettingLabelText),
-                modifier =
-                    Modifier.focusRequester(resetButtonFocus)
-                        .onFocusChanged { onResetFocusChanged(it.isFocused) }
-                        .heightIn(min = 48.dp)
-                        .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        OkouActionButton(
+            label = if (resetting) resettingLabelText else resetLabelText,
+            onClick = onRequestReset,
+            enabled = enabled,
+            treatment = OkouActionTreatment.Text,
+            layoutLabels = listOf(resetLabelText, resettingLabelText),
+            modifier =
+                Modifier.focusRequester(resetButtonFocus)
+                    .onFocusChanged { onResetFocusChanged(it.isFocused) }
+                    .heightIn(min = 48.dp)
+                    .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
+        )
     }
     SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
     if (stacked) {

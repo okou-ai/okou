@@ -32,6 +32,14 @@ fun WithButtonFocusOutline(
     color: Color,
     inset: Dp = 1.dp,
     content: @Composable () -> Unit,
+) = WithButtonFocusOutlineOrSuppressedRipple(color, suppressRipple = false, inset = inset, content)
+
+@Composable
+internal fun WithButtonFocusOutlineOrSuppressedRipple(
+    color: Color,
+    suppressRipple: Boolean,
+    inset: Dp = 1.dp,
+    content: @Composable () -> Unit,
 ) {
     val theme =
         remember(inset) {
@@ -48,15 +56,29 @@ fun WithButtonFocusOutline(
     CompositionLocalProvider(
         LocalRippleThemeConfiguration provides theme,
         LocalRippleConfiguration provides
-            RippleConfiguration(
-                focus =
-                    RippleConfiguration.Focus.InsetRing(
-                        outerStrokeColor = color,
-                        innerStrokeColor = Color.Transparent,
-                    ),
-            ),
+            if (suppressRipple) null
+            else
+                RippleConfiguration(
+                    focus =
+                        RippleConfiguration.Focus.InsetRing(
+                            outerStrokeColor = color,
+                            innerStrokeColor = Color.Transparent,
+                        ),
+                ),
         content = content,
     )
+}
+
+@Composable
+internal fun Modifier.pendingFocusOutline(
+    shape: Shape,
+    color: Color,
+    active: Boolean,
+    outlineInset: Dp = 2.dp,
+): Modifier {
+    val focused = remember { mutableStateOf(false) }
+    return onFocusChanged { focused.value = it.isFocused }
+        .drawFocusOutline(shape, color, outlineInset) { active && focused.value }
 }
 
 /** Custom surfaces can draw an inset focus outline without clipping ripples or content. */
