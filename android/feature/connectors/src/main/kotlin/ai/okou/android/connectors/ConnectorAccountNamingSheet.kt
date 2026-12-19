@@ -49,8 +49,7 @@ internal fun connectorAccountNamingForm(
 ): RenameForm {
     val name = normalizedRenameName(input)
     val baseline = normalizedRenameName(confirmedDisplayName.orEmpty())
-    val error =
-        if (maxLength != null && name.length > maxLength) RenameFieldError.TooLong else null
+    val error = if (maxLength != null && name.length > maxLength) RenameFieldError.TooLong else null
     val canSave = enabled && name.isNotEmpty() && name != baseline && error == null
     return RenameForm(name = name, error = error, canSave = canSave)
 }

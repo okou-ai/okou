@@ -192,8 +192,7 @@ class LocalizedResourcesTest {
     @Test
     fun connectorAccountNamingPromptAndPresetsResolveAcrossAllSupportedLocales() {
         val englishTitle =
-            resourcesFor("en-US")
-                .getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
+            resourcesFor("en-US").getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
         val englishSkip = resourcesFor("en-US").getString(ConnectorsR.string.connector_name_skip)
         val cases =
             listOf(
@@ -221,8 +220,7 @@ class LocalizedResourcesTest {
             )
         for ((tag, expectedTitle, expectedSkip) in cases) {
             val resources = resourcesFor(tag)
-            val title =
-                resources.getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
+            val title = resources.getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
             val description =
                 resources.getString(ConnectorsR.string.connector_name_prompt_description)
             val skip = resources.getString(ConnectorsR.string.connector_name_skip)

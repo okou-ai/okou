@@ -282,13 +282,11 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
 
             model.submitRename(editor, "Work")
-            val afterNotFound =
-                model.await {
-                    model.renameEditor == null &&
-                        it.action == null &&
-                        it.accounts.data?.none { saved -> saved.id == CONNECTOR_GMAIL_ACCOUNT } ==
-                            true
-                }
+            val afterNotFound = model.await {
+                model.renameEditor == null &&
+                    it.action == null &&
+                    it.accounts.data?.none { saved -> saved.id == CONNECTOR_GMAIL_ACCOUNT } == true
+            }
             assertNull(afterNotFound.action)
             assertNull(model.renameEditor)
             assertEquals(1, fixture.renameRequests.get())

@@ -232,7 +232,7 @@ class ConnectorAccountNamingUiTest {
         val input = namingInput()
         val save = sheetButton("Save")
 
-        input.performTextReplacement("x".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1))
+        input.performTextReplacement("x".repeat(256))
         save.assertIsNotEnabled()
         sheetText("The account name exceeds the character limit of 255.").assertIsDisplayed()
 

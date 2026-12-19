@@ -380,8 +380,11 @@ fun ConnectorDetails(
                     } else {
                         // A newer edit typed during the write can match the prior baseline.
                         val baseline =
-                            if (renameEditor.postConnect) confirmedAccount?.displayName.orEmpty()
-                            else confirmedAccountLabel
+                            if (renameEditor.postConnect) {
+                                confirmedAccount?.let { it.displayName.orEmpty() }
+                            } else {
+                                confirmedAccountLabel
+                            }
                         baseline?.let { renameEditor.receive(it, readOnly = true) }
                         renameEditor.submitted = null
                         model.dismissAction()
