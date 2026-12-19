@@ -267,7 +267,7 @@ internal fun WorkflowRuleRow(
             )
             if (editable != null)
                 WorkflowEditorAction(
-                    UiR.string.action_edit,
+                    UiR.string.okou_action_edit,
                     enabled = actionsEnabled && !state.writing && pendingToggle == null,
                     restoreFocus = restoreEditorFocus,
                     onFocusRestored = onEditorFocusRestored,

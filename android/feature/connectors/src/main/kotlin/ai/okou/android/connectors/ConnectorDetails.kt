@@ -953,7 +953,7 @@ private fun CustomConnectorOverflowMenu(
                                 if (canEdit) {
                                     add(
                                         WorkspaceMenuItem(
-                                            label = stringResource(UiR.string.action_edit),
+                                            label = stringResource(UiR.string.okou_action_edit),
                                             onClick = {
                                                 dismiss()
                                                 onEdit()

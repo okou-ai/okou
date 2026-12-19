@@ -68,7 +68,7 @@
     <string name="access_duration_always">永久</string>
     <string name="access_allow">允許</string>
     <string name="access_deny">拒絕</string>
-    <string name="action_edit">編輯</string>
-    <string name="label_password">密碼</string>
-    <string name="action_open">開啟</string>
+    <string name="okou_action_edit">編輯</string>
+    <string name="okou_label_password">密碼</string>
+    <string name="okou_action_open">開啟</string>
 </resources>

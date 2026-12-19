@@ -68,7 +68,7 @@
     <string name="access_duration_always">हमेशा</string>
     <string name="access_allow">अनुमति दें</string>
     <string name="access_deny">अस्वीकार करें</string>
-    <string name="action_edit">संपादित करें</string>
-    <string name="label_password">पासवर्ड</string>
-    <string name="action_open">खोलें</string>
+    <string name="okou_action_edit">संपादित करें</string>
+    <string name="okou_label_password">पासवर्ड</string>
+    <string name="okou_action_open">खोलें</string>
 </resources>

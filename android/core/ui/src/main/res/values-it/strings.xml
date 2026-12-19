@@ -68,7 +68,7 @@
     <string name="access_duration_always">Sempre</string>
     <string name="access_allow">Consenti</string>
     <string name="access_deny">Nega</string>
-    <string name="action_edit">Modifica</string>
-    <string name="label_password">Password</string>
-    <string name="action_open">Apri</string>
+    <string name="okou_action_edit">Modifica</string>
+    <string name="okou_label_password">Password</string>
+    <string name="okou_action_open">Apri</string>
 </resources>

@@ -347,7 +347,7 @@ fun WorkflowDetailHost(
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
-                        if (editor != null) stringResource(UiR.string.action_edit)
+                        if (editor != null) stringResource(UiR.string.okou_action_edit)
                         else stringResource(R.string.workspace_workflows),
                     onBack = ::back,
                     backEnabled = !state.writing,

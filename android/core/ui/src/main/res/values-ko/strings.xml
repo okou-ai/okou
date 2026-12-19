@@ -68,7 +68,7 @@
     <string name="access_duration_always">항상</string>
     <string name="access_allow">허용</string>
     <string name="access_deny">거부</string>
-    <string name="action_edit">편집</string>
-    <string name="label_password">비밀번호</string>
-    <string name="action_open">열기</string>
+    <string name="okou_action_edit">편집</string>
+    <string name="okou_label_password">비밀번호</string>
+    <string name="okou_action_open">열기</string>
 </resources>

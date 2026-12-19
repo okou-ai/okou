@@ -478,7 +478,7 @@ private fun BasicAuthHelperSection(
                     testTag = "connector-basic-auth-username-$fieldKey",
                 )
                 ConnectorInput(
-                    label = stringResource(UiR.string.label_password),
+                    label = stringResource(UiR.string.okou_label_password),
                     state = draft.password,
                     readOnly = readOnly,
                     secret = true,

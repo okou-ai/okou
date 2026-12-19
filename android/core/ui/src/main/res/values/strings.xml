@@ -70,7 +70,7 @@
     <string name="access_duration_always" tools:ignore="UnusedResources">Always</string>
     <string name="access_allow" tools:ignore="UnusedResources">Allow</string>
     <string name="access_deny" tools:ignore="UnusedResources">Deny</string>
-    <string name="action_edit" tools:ignore="UnusedResources">Edit</string>
-    <string name="label_password" tools:ignore="UnusedResources">Password</string>
-    <string name="action_open" tools:ignore="UnusedResources">Open</string>
+    <string name="okou_action_edit" tools:ignore="UnusedResources">Edit</string>
+    <string name="okou_label_password" tools:ignore="UnusedResources">Password</string>
+    <string name="okou_action_open" tools:ignore="UnusedResources">Open</string>
 </resources>

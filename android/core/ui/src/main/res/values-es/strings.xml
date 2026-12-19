@@ -68,7 +68,7 @@
     <string name="access_duration_always">Siempre</string>
     <string name="access_allow">Permitir</string>
     <string name="access_deny">Denegar</string>
-    <string name="action_edit">Editar</string>
-    <string name="label_password">Contraseña</string>
-    <string name="action_open">Abrir</string>
+    <string name="okou_action_edit">Editar</string>
+    <string name="okou_label_password">Contraseña</string>
+    <string name="okou_action_open">Abrir</string>
 </resources>

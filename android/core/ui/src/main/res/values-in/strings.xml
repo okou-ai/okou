@@ -68,7 +68,7 @@
     <string name="access_duration_always">Selalu</string>
     <string name="access_allow">Izinkan</string>
     <string name="access_deny">Tolak</string>
-    <string name="action_edit">Edit</string>
-    <string name="label_password">Kata sandi</string>
-    <string name="action_open">Buka</string>
+    <string name="okou_action_edit">Edit</string>
+    <string name="okou_label_password">Kata sandi</string>
+    <string name="okou_action_open">Buka</string>
 </resources>

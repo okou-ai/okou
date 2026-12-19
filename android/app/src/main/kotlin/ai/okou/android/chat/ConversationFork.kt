@@ -59,7 +59,7 @@ internal fun ConversationForkHost(
         ?.takeIf { active }
         ?.let { id ->
             val message = stringResource(R.string.conversation_fork_created)
-            val action = stringResource(UiR.string.action_open)
+            val action = stringResource(UiR.string.okou_action_open)
             LaunchedEffect(id, snackbar) {
                 try {
                     if (
