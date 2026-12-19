@@ -176,7 +176,7 @@ class OptionsActionCardTest {
     }
 
     @Test
-    fun readFailureShowsNoteWhileKeepingControlsUsableAnd404ShowsUnavailable() {
+    fun readFailureShowsNoteWhileKeepingControlsUsable() {
         api.observe = { _, _ -> throw ApiFailure.Network(IOException("timeout")) }
         val request = optionsFixtureRequest()
         render(onFollowup = {}) { OptionsActionCard(request) }

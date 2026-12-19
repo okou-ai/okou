@@ -447,7 +447,7 @@ private fun extractOptionsSelection(
                 if (obj.stringField("type") == "text") obj.stringField("text") else null
             }
             ?.joinToString("\n")
-            ?.takeIf { it.isNotEmpty() } ?: row.content ?: return null
+            ?.takeIf { it.isNotEmpty() } ?: return null
     if ("```json\n" !in text || "\"optionId\"" !in text) return null
     val candidates = listOfNotNull(row.id, row.revokesId, origin?.id)
     return candidates.firstNotNullOfOrNull { candidate ->

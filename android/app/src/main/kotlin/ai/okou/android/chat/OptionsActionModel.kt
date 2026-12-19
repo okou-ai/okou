@@ -292,12 +292,10 @@ internal constructor(
             uiState?.takeIf { it.thread?.id.equals(key.threadId, ignoreCase = true) }?.transcript
                 ?: return TranscriptReceipt(delivery = null, selection = null)
         val normalizedId = key.requestId.lowercase(Locale.ROOT)
-        val delivery =
-            transcript.inputReceipts[key.requestId] ?: transcript.inputReceipts[normalizedId]
-        val selection =
-            transcript.optionsSelections[key.requestId]
-                ?: transcript.optionsSelections[normalizedId]
-        return TranscriptReceipt(delivery = delivery, selection = selection)
+        return TranscriptReceipt(
+            delivery = transcript.inputReceipts[normalizedId],
+            selection = transcript.optionsSelections[normalizedId],
+        )
     }
 
     private fun prune(key: OptionsReceiptKey) {
