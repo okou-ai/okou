@@ -220,7 +220,7 @@ private struct RemoteDeviceApprovalCardContent: View {
         if value.outcome == .requested && !choices.isEmpty {
           LabeledContent("Allow for") {
             Picker(
-              "Allow for",
+              "",
               selection: Binding(get: { value.duration }, set: { store.select($0) })
             ) {
               ForEach(choices, id: \.self) { option in
