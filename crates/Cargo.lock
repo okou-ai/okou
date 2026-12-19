@@ -4719,7 +4719,6 @@ dependencies = [
  "runner-host",
  "runner-types",
  "rusqlite",
- "rustix",
  "rustls",
  "sandbox",
  "sandbox-mock",

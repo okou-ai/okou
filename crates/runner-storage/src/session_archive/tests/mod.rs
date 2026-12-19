@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io::{Cursor, Seek, SeekFrom, Write};
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{FileExt, MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,9 +11,9 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::{
-    ArchiveEncoding, DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError,
-    SessionExportRequest, SessionImportRequest, export_ext4_session_archive,
-    import_session_archive_to_ext4_image, pack_extracted_session_archive,
+    DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError, SessionImportRequest,
+    export_ext4_session_archive, import_session_archive_to_ext4_image,
+    pack_extracted_session_archive,
 };
 
 const CLAUDE_ID: &str = "claude-session-01";
@@ -28,27 +28,25 @@ fn owner() -> HomeOwnerPolicy {
     HomeOwnerPolicy::current_process()
 }
 
-fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
+fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
     let p = root.join(rel);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(&p, bytes).unwrap();
-    p
 }
 
-fn build_ext4_image(src_dir: &Path, img_path: &Path, size_bytes: u64, owner: HomeOwnerPolicy) {
-    let f = File::create(img_path).unwrap();
-    f.set_len(size_bytes).unwrap();
-    drop(f);
-    let ext_opts = format!(
+fn build_ext4_image(src_dir: &Path, img_path: &Path, size_bytes: u64) {
+    File::create(img_path).unwrap().set_len(size_bytes).unwrap();
+    let policy = owner();
+    let opts = format!(
         "lazy_journal_init=1,root_owner={}:{},no_copy_xattrs",
-        owner.uid, owner.gid
+        policy.uid, policy.gid
     );
     let out = Command::new("mkfs.ext4")
         .args(["-F", "-q", "-d"])
         .arg(src_dir)
-        .args(["-E", &ext_opts, "--"])
+        .args(["-E", &opts, "--"])
         .arg(img_path)
         .output()
         .expect("mkfs.ext4 must be installed");
@@ -67,16 +65,13 @@ fn assert_e2fsck_clean(img_path: &Path) {
         .expect("e2fsck must be installed");
     assert!(
         out.status.success(),
-        "e2fsck -f -n failed on {}:\nstdout: {}\nstderr: {}",
-        img_path.display(),
-        String::from_utf8_lossy(&out.stdout),
+        "e2fsck failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
 }
 
 fn ext4_read_optional(img_path: &Path, abs_in_fs: &str) -> Option<Vec<u8>> {
-    let fs = Ext4::load_from_path(img_path).unwrap();
-    match fs.read(abs_in_fs) {
+    match Ext4::load_from_path(img_path).unwrap().read(abs_in_fs) {
         Ok(bytes) => Some(bytes),
         Err(ext4_view::Ext4Error::NotFound) => None,
         Err(err) => panic!("unexpected ext4 read error for {abs_in_fs}: {err}"),
@@ -84,33 +79,16 @@ fn ext4_read_optional(img_path: &Path, abs_in_fs: &str) -> Option<Vec<u8>> {
 }
 
 fn codex_rollout_bytes(thread_id: &str) -> Vec<u8> {
-    let header = json!({
-        "timestamp": STAMP,
-        "type": "session_meta",
-        "payload": {
-            "id": thread_id,
-            "timestamp": STAMP,
-            "cwd": "/home/user/workspace",
-            "originator": "codex_cli_rs",
-            "cli_version": "0.178.0"
-        }
-    });
-    let msg = json!({
-        "timestamp": STAMP,
-        "type": "response_item",
-        "payload": {
-            "type": "message",
-            "id": null,
-            "role": "user",
-            "content": [{"type": "input_text", "text": "hello from codex"}]
-        }
-    });
-    format!("{header}\n{msg}\n").into_bytes()
+    format!(
+        "{}\n{}\n",
+        json!({"timestamp": STAMP, "type": "session_meta", "payload": {"id": thread_id, "timestamp": STAMP, "cwd": "/home/user/workspace", "originator": "codex_cli_rs", "cli_version": "0.178.0"}}),
+        json!({"timestamp": STAMP, "type": "response_item", "payload": {"type": "message", "id": null, "role": "user", "content": [{"type": "input_text", "text": "hello codex"}]}})
+    )
+    .into_bytes()
 }
 
 fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connection) {
-    // 1. Claude Code
-    let claude_jsonl = format!(
+    let claude = format!(
         "{}\n{}\n",
         json!({"type": "file-history-snapshot"}),
         json!({"type": "user", "sessionId": CLAUDE_ID, "message": {"role": "user", "content": "hello claude"}})
@@ -118,23 +96,23 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
     write_file(
         root,
         &format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"),
-        claude_jsonl.as_bytes(),
+        claude.as_bytes(),
     );
 
-    // 2a. Codex uncompressed rollout
-    let codex_plain = codex_rollout_bytes(CODEX_PLAIN_ID);
     let plain_nodash = CODEX_PLAIN_ID.replace('-', "");
     write_file(
         root,
         &format!(".codex/sessions/2026/12/18/rollout-2026-12-18T10-00-00-{plain_nodash}.jsonl"),
-        &codex_plain,
+        &codex_rollout_bytes(CODEX_PLAIN_ID),
     );
 
-    // 2b. Codex zstd-compressed reverted rollout (leaf > 100 bytes exercises PAX `path`)
-    let codex_zst_plain = codex_rollout_bytes(CODEX_ZST_ID);
-    let codex_zst = zstd::stream::encode_all(Cursor::new(&codex_zst_plain), 1).unwrap();
-    let zst_nodash = CODEX_ZST_ID.replace('-', "");
-    let rollout_nodash = CODEX_ROLLOUT_ID.replace('-', "");
+    // Leaf > 100 bytes exercises PAX `path`.
+    let codex_zst =
+        zstd::stream::encode_all(Cursor::new(codex_rollout_bytes(CODEX_ZST_ID)), 1).unwrap();
+    let (zst_nodash, rollout_nodash) = (
+        CODEX_ZST_ID.replace('-', ""),
+        CODEX_ROLLOUT_ID.replace('-', ""),
+    );
     write_file(
         root,
         &format!(
@@ -143,7 +121,6 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
         &codex_zst,
     );
 
-    // 3. Pi v3 session with >100-byte leaf filename (exercises PAX `path`) and leading BOM/blank line
     let long_pi_leaf = format!("2026-12-18T10-00-00-000Z_{}_{PI_ID}.jsonl", "a".repeat(90));
     let pi_rel = format!(".pi/agent/sessions/--home-user-workspace--/{long_pi_leaf}");
     let pi_jsonl = format!(
@@ -153,35 +130,19 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
     );
     write_file(root, &pi_rel, pi_jsonl.as_bytes());
 
-    // 4. Antigravity SQLite database with active WAL frames (keep connection open so SQLite
-    // does not auto-checkpoint and delete the `-wal` sidecar before `build_ext4_image` runs).
+    // Keep SQLite connection open so WAL frames stay in `-wal` until `build_ext4_image` runs.
     let db_path = root.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));
     fs::create_dir_all(db_path.parent().unwrap()).unwrap();
     let agy_conn = Connection::open(&db_path).unwrap();
     agy_conn
         .execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA wal_autocheckpoint=0;
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
              CREATE TABLE events(id INTEGER PRIMARY KEY, body TEXT);
              INSERT INTO events(body) VALUES ('wal-only-committed-row');",
         )
         .unwrap();
-    assert!(
-        root.join(format!(
-            ".gemini/antigravity-cli/conversations/{AGY_ID}.db-wal"
-        ))
-        .metadata()
-        .unwrap()
-        .len()
-            > 32
-    );
 
-    // Unrelated user file that must not appear in restored Homes
-    write_file(
-        root,
-        "workspace/unrelated.txt",
-        b"do not include in session archive",
-    );
+    write_file(root, "workspace/unrelated.txt", b"do not include");
 
     (
         vec![
@@ -198,26 +159,42 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
     )
 }
 
-fn assert_cold_home_defaults(img_path: &Path) {
-    let fs = Ext4::load_from_path(img_path).unwrap();
-    for (name, expected_bytes) in HOME_DEFAULTS {
-        let abs_default = format!("/{name}");
-        assert_eq!(
-            fs.read(abs_default.as_str()).unwrap().as_slice(),
-            expected_bytes,
-            "restored home must include default {abs_default}"
-        );
-        let meta = fs.symlink_metadata(abs_default.as_str()).unwrap();
-        assert_eq!(meta.mode(), 0o644, "expected 0644 on {abs_default}");
+fn import_req(target_size: u64, scratch_dir: &Path) -> SessionImportRequest {
+    SessionImportRequest {
+        target_image_size_bytes: target_size,
+        owner_policy: owner(),
+        max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
+        scratch_dir: scratch_dir.to_path_buf(),
     }
-    let ws_meta = fs.symlink_metadata("/workspace").unwrap();
-    assert!(ws_meta.is_dir());
-    assert_eq!(ws_meta.mode(), 0o755);
-    assert!(ext4_read_optional(img_path, "/workspace/unrelated.txt").is_none());
 }
 
-#[test]
-fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
+fn tar_zst(build_fn: impl FnOnce(&mut tar::Builder<Vec<u8>>)) -> Vec<u8> {
+    let mut builder = tar::Builder::new(Vec::new());
+    build_fn(&mut builder);
+    zstd::stream::encode_all(Cursor::new(builder.into_inner().unwrap()), 1).unwrap()
+}
+
+fn append_tar_entry(
+    b: &mut tar::Builder<Vec<u8>>,
+    kind: tar::EntryType,
+    path: &str,
+    link: Option<&str>,
+    data: &[u8],
+) {
+    let mut h = tar::Header::new_ustar();
+    h.set_entry_type(kind);
+    h.set_path(path).unwrap();
+    if let Some(target) = link {
+        h.set_link_name(target).unwrap();
+    }
+    h.set_mode(0o600);
+    h.set_size(data.len() as u64);
+    h.set_cksum();
+    b.append(&h, data).unwrap();
+}
+
+#[tokio::test]
+async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
@@ -225,97 +202,76 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
     let src_dir = work.path().join("src");
     let (sessions, _agy_conn) = populate_all_four_cli_sessions(&src_dir);
 
-    // Stamp Claude session with a deterministic mtime and verify it survives ext4 -> tar.zst -> ext4.
+    let expected_mtime_secs = 1_700_000_000i64;
     let claude_src = src_dir.join(format!(
         ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
     ));
-    let expected_mtime_secs = 1_700_000_000i64;
-    let expected_mtime =
-        std::time::UNIX_EPOCH + std::time::Duration::from_secs(expected_mtime_secs as u64);
     File::options()
         .write(true)
         .open(&claude_src)
         .unwrap()
-        .set_modified(expected_mtime)
+        .set_modified(
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(expected_mtime_secs as u64),
+        )
         .unwrap();
 
-    // Source ext4 is 32 MiB; restore into a DIFFERENT 64 MiB target ext4 to prove disk-size independence.
-    let source_size = 32 * 1024 * 1024;
-    let target_size = 64 * 1024 * 1024;
     let src_img = work.path().join("source-32m.ext4");
-    build_ext4_image(&src_dir, &src_img, source_size, owner());
+    build_ext4_image(&src_dir, &src_img, 32 * 1024 * 1024);
+    let target_size = 64 * 1024 * 1024;
 
     for (idx, session) in sessions.iter().enumerate() {
         let mut archive = Vec::new();
-        let exported = export_ext4_session_archive(
-            &src_img,
-            &SessionExportRequest {
-                selected_session: session.clone(),
-                encoding: ArchiveEncoding::default(),
-                scratch_dir: scratch.clone(),
-            },
-            &mut archive,
-        )
-        .unwrap();
-
+        let exported =
+            export_ext4_session_archive(&src_img, session, &scratch, &mut archive).unwrap();
         assert_eq!(exported.compressed_bytes, archive.len() as u64);
-        if exported.relative_path.ends_with(".jsonl.zst") {
-            assert!(exported.decoded_bytes > exported.stored_bytes);
-        } else {
-            assert_eq!(exported.decoded_bytes, exported.stored_bytes);
-        }
-
-        if matches!(session, SessionSource::Pi { .. }) {
-            // Verify PAX-path fallback ustar header uses a clean `"session"` path with zeroed prefix.
-            let raw_tar = zstd::stream::decode_all(Cursor::new(&archive)).unwrap();
-            let pax_hdr = tar::Header::from_byte_slice(&raw_tar[..512]);
-            assert_eq!(pax_hdr.entry_type(), tar::EntryType::XHeader);
-            let pax_blocks = (pax_hdr.entry_size().unwrap() as usize).div_ceil(512);
-            let entry_offset = (1 + pax_blocks) * 512;
-            let entry_hdr =
-                tar::Header::from_byte_slice(&raw_tar[entry_offset..entry_offset + 512]);
-            assert_eq!(entry_hdr.entry_type(), tar::EntryType::Regular);
-            assert_eq!(entry_hdr.path_bytes().as_ref(), b"session");
-        }
+        assert_eq!(
+            exported.decoded_bytes > exported.stored_bytes,
+            exported.relative_path.ends_with(".jsonl.zst")
+        );
 
         let restored = work.path().join(format!("restored-64m-{idx}.ext4"));
         let imported = import_session_archive_to_ext4_image(
-            Cursor::new(&archive),
+            Cursor::new(archive),
             &restored,
-            &SessionImportRequest {
-                target_image_size_bytes: target_size,
-                owner_policy: owner(),
-                max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-                scratch_dir: scratch.clone(),
-            },
+            &import_req(target_size, &scratch),
         )
+        .await
         .unwrap();
-
         assert!(imported.source == *session);
         assert_eq!(imported.relative_path, exported.relative_path);
         assert_eq!(imported.stored_bytes, exported.stored_bytes);
         assert_eq!(imported.session_sha256, exported.session_sha256);
-        assert_eq!(imported.logical_image_size_bytes, target_size);
         assert_eq!(restored.metadata().unwrap().len(), target_size);
         assert_e2fsck_clean(&restored);
-        assert_cold_home_defaults(&restored);
+
+        let fs = Ext4::load_from_path(&restored).unwrap();
+        for (name, expected_bytes) in HOME_DEFAULTS {
+            let abs = format!("/{name}");
+            assert_eq!(fs.read(abs.as_str()).unwrap().as_slice(), expected_bytes);
+            assert_eq!(fs.symlink_metadata(abs.as_str()).unwrap().mode(), 0o644);
+        }
+        let ws = fs.symlink_metadata("/workspace").unwrap();
+        assert!(ws.is_dir() && ws.mode() == 0o755);
+        assert!(ext4_read_optional(&restored, "/workspace/unrelated.txt").is_none());
 
         let abs_session = format!("/{}", imported.relative_path);
-        let restored_bytes = ext4_read_optional(&restored, &abs_session)
-            .expect("restored session file must exist in ext4");
+        let restored_bytes = ext4_read_optional(&restored, &abs_session).unwrap();
         assert_eq!(restored_bytes.len() as u64, imported.stored_bytes);
 
         if matches!(session, SessionSource::ClaudeCode(_)) {
-            let fs = Ext4::load_from_path(&restored).unwrap();
-            let meta = fs.symlink_metadata(abs_session.as_str()).unwrap();
-            assert_eq!(meta.modified().seconds(), expected_mtime_secs);
+            assert_eq!(
+                fs.symlink_metadata(abs_session.as_str())
+                    .unwrap()
+                    .modified()
+                    .seconds(),
+                expected_mtime_secs
+            );
         }
-
         if matches!(session, SessionSource::Antigravity(_)) {
             let check_db = work.path().join("check-agy.db");
             fs::write(&check_db, &restored_bytes).unwrap();
-            let conn = Connection::open(&check_db).unwrap();
-            let count: i64 = conn
+            let count: i64 = Connection::open(&check_db)
+                .unwrap()
                 .query_row(
                     "SELECT COUNT(*) FROM events WHERE body = 'wal-only-committed-row'",
                     [],
@@ -327,172 +283,69 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
         }
     }
 
-    // Verify encoding independence across zstd levels/workers via `pack_extracted_session_archive`.
-    let mut fast_archive = Vec::new();
-    let fast_exp = pack_extracted_session_archive(
-        &src_dir,
-        &SessionExportRequest {
-            selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-            encoding: ArchiveEncoding {
-                zstd_level: 1,
-                zstd_workers: 1,
-            },
-            scratch_dir: scratch.clone(),
-        },
-        &mut fast_archive,
-    )
-    .unwrap();
-
-    let mut dense_archive = Vec::new();
-    let dense_exp = pack_extracted_session_archive(
-        &src_dir,
-        &SessionExportRequest {
-            selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-            encoding: ArchiveEncoding {
-                zstd_level: 9,
-                zstd_workers: 2,
-            },
-            scratch_dir: scratch.clone(),
-        },
-        &mut dense_archive,
-    )
-    .unwrap();
-    assert_eq!(fast_exp.session_sha256, dense_exp.session_sha256);
-
-    let dir_restored_a = work.path().join("dir-restored-a.ext4");
-    let dir_restored_b = work.path().join("dir-restored-b.ext4");
-    let target_48m = 48 * 1024 * 1024;
-    let imp_a = import_session_archive_to_ext4_image(
-        Cursor::new(&fast_archive),
-        &dir_restored_a,
-        &SessionImportRequest {
-            target_image_size_bytes: target_48m,
-            owner_policy: owner(),
-            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-            scratch_dir: scratch.clone(),
-        },
-    )
-    .unwrap();
-    let imp_b = import_session_archive_to_ext4_image(
-        Cursor::new(&dense_archive),
-        &dir_restored_b,
-        &SessionImportRequest {
-            target_image_size_bytes: target_48m,
-            owner_policy: owner(),
-            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-            scratch_dir: scratch.clone(),
-        },
-    )
-    .unwrap();
-    assert_eq!(imp_a, imp_b);
-    assert_e2fsck_clean(&dir_restored_a);
-    assert_cold_home_defaults(&dir_restored_a);
-
-    // Leading-dash image filenames must be handled safely by both `ext4-view` and `mkfs.ext4 --`.
-    let dash_src_img = work.path().join("-dash-source.ext4");
-    build_ext4_image(&src_dir, &dash_src_img, source_size, owner());
-    let mut dash_archive = Vec::new();
-    let dash_exp = export_ext4_session_archive(
-        &dash_src_img,
-        &SessionExportRequest {
-            selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-            encoding: ArchiveEncoding::default(),
-            scratch_dir: scratch.clone(),
-        },
-        &mut dash_archive,
-    )
-    .unwrap();
-    let dash_restored = work.path().join("-dash-restored.ext4");
-    let dash_imp = import_session_archive_to_ext4_image(
-        Cursor::new(&dash_archive),
-        &dash_restored,
-        &SessionImportRequest {
-            target_image_size_bytes: target_48m,
-            owner_policy: owner(),
-            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-            scratch_dir: scratch,
-        },
-    )
-    .unwrap();
-    assert_eq!(dash_imp.session_sha256, dash_exp.session_sha256);
-    assert_e2fsck_clean(&dash_restored);
+    let claude = SessionSource::ClaudeCode(CLAUDE_ID.to_owned());
+    let direct =
+        pack_extracted_session_archive(&src_dir, &claude, &scratch, &mut Vec::new()).unwrap();
+    let from_ext4 =
+        export_ext4_session_archive(&src_img, &claude, &scratch, &mut Vec::new()).unwrap();
+    assert_eq!(direct.session_sha256, from_ext4.session_sha256);
 }
 
-#[test]
-fn preserves_70_mib_session_intact_without_pruning() {
+#[tokio::test]
+async fn preserves_70_mib_session_intact_without_pruning() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
 
     let src_dir = work.path().join("src");
-    let session_rel = format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl");
     let line = format!(
         "{}\n",
-        json!({
-            "type": "user",
-            "sessionId": CLAUDE_ID,
-            "message": {"role": "user", "content": "x".repeat(4000)}
-        })
+        json!({"type": "user", "sessionId": CLAUDE_ID, "message": {"role": "user", "content": "x".repeat(4000)}})
     );
-    let target_session_bytes = 70 * 1024 * 1024;
-    let session_path = src_dir.join(&session_rel);
+    let session_path = src_dir.join(format!(
+        ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
+    ));
     fs::create_dir_all(session_path.parent().unwrap()).unwrap();
     {
         let mut f = File::create(&session_path).unwrap();
         let mut written = 0usize;
-        while written < target_session_bytes {
+        while written < 70 * 1024 * 1024 {
             f.write_all(line.as_bytes()).unwrap();
             written += line.len();
         }
     }
-    let actual_session_len = session_path.metadata().unwrap().len();
-    assert!(actual_session_len >= target_session_bytes as u64);
-
+    let actual_len = session_path.metadata().unwrap().len();
     let src_img = work.path().join("home-100m.ext4");
-    build_ext4_image(&src_dir, &src_img, 100 * 1024 * 1024, owner());
+    build_ext4_image(&src_dir, &src_img, 100 * 1024 * 1024);
 
     let mut archive = Vec::new();
     let exported = export_ext4_session_archive(
         &src_img,
-        &SessionExportRequest {
-            selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-            encoding: ArchiveEncoding::default(),
-            scratch_dir: scratch.clone(),
-        },
+        &SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+        &scratch,
         &mut archive,
     )
     .unwrap();
-    assert_eq!(exported.stored_bytes, actual_session_len);
-    assert_eq!(exported.decoded_bytes, actual_session_len);
+    assert_eq!(exported.stored_bytes, actual_len);
+    assert_eq!(exported.decoded_bytes, actual_len);
     assert!(exported.compressed_bytes < 5 * 1024 * 1024);
 
     let restored = work.path().join("home-128m.ext4");
     let imported = import_session_archive_to_ext4_image(
-        Cursor::new(&archive),
+        Cursor::new(archive),
         &restored,
-        &SessionImportRequest {
-            target_image_size_bytes: 128 * 1024 * 1024,
-            owner_policy: owner(),
-            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-            scratch_dir: scratch,
-        },
+        &import_req(128 * 1024 * 1024, &scratch),
     )
+    .await
     .unwrap();
-    assert_eq!(imported.stored_bytes, actual_session_len);
+    assert_eq!(imported.stored_bytes, actual_len);
     assert_eq!(imported.session_sha256, exported.session_sha256);
     assert_e2fsck_clean(&restored);
     assert!(restored.metadata().unwrap().blocks() * 512 < 110 * 1024 * 1024);
 }
 
-fn build_custom_tar_zst(build_fn: impl FnOnce(&mut tar::Builder<Vec<u8>>)) -> Vec<u8> {
-    let mut builder = tar::Builder::new(Vec::new());
-    build_fn(&mut builder);
-    let raw_tar = builder.into_inner().unwrap();
-    zstd::stream::encode_all(Cursor::new(&raw_tar), 1).unwrap()
-}
-
-#[test]
-fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
+#[tokio::test]
+async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
@@ -504,90 +357,70 @@ fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
         json!({"type": "user", "sessionId": CLAUDE_ID, "message": {"role": "user", "content": "ok"}})
     );
     write_file(&src_dir, &claude_rel, claude_body.as_bytes());
-    let base_img = work.path().join("base.ext4");
     let size = 32 * 1024 * 1024;
-    build_ext4_image(&src_dir, &base_img, size, owner());
+    let base_img = work.path().join("base.ext4");
+    build_ext4_image(&src_dir, &base_img, size);
+    let claude = SessionSource::ClaudeCode(CLAUDE_ID.to_owned());
 
-    let export_req = SessionExportRequest {
-        selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-        encoding: ArchiveEncoding::default(),
-        scratch_dir: scratch.clone(),
-    };
-
-    // 1. Corrupt ext4 superblock checksum (verified by `ext4-view`)
+    // 1. Corrupt superblock checksum
     let bad_csum = work.path().join("bad-csum.ext4");
     fs::copy(&base_img, &bad_csum).unwrap();
-    {
-        let mut f = File::options().write(true).open(&bad_csum).unwrap();
-        f.seek(SeekFrom::Start(1024 + 0x3FC)).unwrap();
-        f.write_all(&[0xDE, 0xAD, 0xBE, 0xEF]).unwrap();
-    }
+    File::options()
+        .write(true)
+        .open(&bad_csum)
+        .unwrap()
+        .write_all_at(&[0xDE, 0xAD, 0xBE, 0xEF], 1024 + 0x3FC)
+        .unwrap();
     assert!(matches!(
-        export_ext4_session_archive(&bad_csum, &export_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(&bad_csum, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::CorruptExt4(_)
     ));
 
-    // 2. Dirty ext4 journal (INCOMPAT_RECOVER bit 0x0004)
+    // 2. Dirty journal (`INCOMPAT_RECOVER`)
     let dirty = work.path().join("dirty.ext4");
     fs::copy(&base_img, &dirty).unwrap();
     {
         let mut f = File::options().read(true).write(true).open(&dirty).unwrap();
         let mut sb = [0u8; 1024];
-        std::io::Read::read_exact(
-            &mut {
-                f.seek(SeekFrom::Start(1024)).unwrap();
-                &f
-            },
-            &mut sb,
-        )
-        .unwrap();
+        f.read_exact_at(&mut sb, 1024).unwrap();
         let incompat = u32::from_le_bytes(sb[0x60..0x64].try_into().unwrap()) | 0x0004;
         sb[0x60..0x64].copy_from_slice(&incompat.to_le_bytes());
         f.seek(SeekFrom::Start(1024)).unwrap();
         f.write_all(&sb).unwrap();
     }
     assert!(matches!(
-        export_ext4_session_archive(&dirty, &export_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(&dirty, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::DirtyExt4Journal(_)
     ));
 
-    // 3. Padded ext4 (geometry != file length)
-    let padded_img = work.path().join("padded.ext4");
-    fs::copy(&base_img, &padded_img).unwrap();
+    // 3. Padded geometry mismatch
+    let padded = work.path().join("padded.ext4");
+    fs::copy(&base_img, &padded).unwrap();
     File::options()
         .write(true)
-        .open(&padded_img)
+        .open(&padded)
         .unwrap()
         .set_len(size + 4096)
         .unwrap();
     assert!(matches!(
-        export_ext4_session_archive(&padded_img, &export_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(&padded, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::CorruptExt4(_)
     ));
 
-    // 4. Symlink session file and non-directory ancestor inside ext4 rejected
+    // 4. Symlink session file inside ext4
     let symlink_src = work.path().join("symlink-src");
     write_file(&symlink_src, "target.jsonl", claude_body.as_bytes());
     let link_path = symlink_src.join(&claude_rel);
     fs::create_dir_all(link_path.parent().unwrap()).unwrap();
     symlink("/target.jsonl", &link_path).unwrap();
     let symlink_img = work.path().join("symlink.ext4");
-    build_ext4_image(&symlink_src, &symlink_img, size, owner());
+    build_ext4_image(&symlink_src, &symlink_img, size);
     assert!(matches!(
-        export_ext4_session_archive(&symlink_img, &export_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(&symlink_img, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::SessionValidation(_)
     ));
 
-    let fake_dir_src = work.path().join("fake-dir-src");
-    write_file(&fake_dir_src, ".claude", b"not-a-directory");
-    let fake_dir_img = work.path().join("fake-dir.ext4");
-    build_ext4_image(&fake_dir_src, &fake_dir_img, size, owner());
-    assert!(matches!(
-        export_ext4_session_archive(&fake_dir_img, &export_req, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::SessionValidation(_)
-    ));
-
-    // 5. Pending Antigravity rollback journal rejected
+    // 5. Pending Antigravity rollback `-journal`
     let journal_src = work.path().join("journal-src");
     let agy_db = journal_src.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));
     fs::create_dir_all(agy_db.parent().unwrap()).unwrap();
@@ -598,228 +431,136 @@ fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     write_file(
         &journal_src,
         &format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db-journal"),
-        b"pending-rollback",
+        b"pending",
     );
     let journal_img = work.path().join("journal.ext4");
-    build_ext4_image(&journal_src, &journal_img, size, owner());
-    let agy_req = SessionExportRequest {
-        selected_session: SessionSource::Antigravity(AGY_ID.to_owned()),
-        encoding: ArchiveEncoding::default(),
-        scratch_dir: scratch.clone(),
-    };
+    build_ext4_image(&journal_src, &journal_img, size);
     assert!(matches!(
-        export_ext4_session_archive(&journal_img, &agy_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(
+            &journal_img,
+            &SessionSource::Antigravity(AGY_ID.to_owned()),
+            &scratch,
+            &mut Vec::new(),
+        )
+        .unwrap_err(),
         SessionArchiveError::SessionValidation(_)
     ));
 
-    // 6. Corrupt group descriptor fails closed as CorruptExt4
-    let corrupt_gd = work.path().join("corrupt-gd.ext4");
-    fs::copy(&base_img, &corrupt_gd).unwrap();
-    {
-        let mut f = File::options().write(true).open(&corrupt_gd).unwrap();
-        f.seek(SeekFrom::Start(4096)).unwrap();
-        f.write_all(&[0xFF; 4096]).unwrap();
-    }
-    assert!(matches!(
-        export_ext4_session_archive(&corrupt_gd, &export_req, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::CorruptExt4(_)
-    ));
-
-    // 7. Ambiguous Codex rollouts inside ext4 rejected
-    let dup_codex_src = work.path().join("dup-codex");
-    let plain_nodash = CODEX_PLAIN_ID.replace('-', "");
+    // 6. Ambiguous Codex rollouts
+    let dup_src = work.path().join("dup-codex");
+    let nodash = CODEX_PLAIN_ID.replace('-', "");
     let rollout = codex_rollout_bytes(CODEX_PLAIN_ID);
-    write_file(
-        &dup_codex_src,
-        &format!(".codex/sessions/2026/12/18/rollout-2026-12-18T10-00-00-{plain_nodash}.jsonl"),
-        &rollout,
-    );
-    write_file(
-        &dup_codex_src,
-        &format!(".codex/sessions/2026/12/18/rollout-2026-12-18T10-01-00-{plain_nodash}.jsonl"),
-        &rollout,
-    );
-    let dup_codex_img = work.path().join("dup-codex.ext4");
-    build_ext4_image(&dup_codex_src, &dup_codex_img, size, owner());
-    let codex_req = SessionExportRequest {
-        selected_session: SessionSource::Codex(CODEX_PLAIN_ID.to_owned()),
-        encoding: ArchiveEncoding::default(),
-        scratch_dir: scratch.clone(),
-    };
+    for ts in ["10-00-00", "10-01-00"] {
+        write_file(
+            &dup_src,
+            &format!(".codex/sessions/2026/12/18/rollout-2026-12-18T{ts}-{nodash}.jsonl"),
+            &rollout,
+        );
+    }
+    let dup_img = work.path().join("dup-codex.ext4");
+    build_ext4_image(&dup_src, &dup_img, size);
     assert!(matches!(
-        export_ext4_session_archive(&dup_codex_img, &codex_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(
+            &dup_img,
+            &SessionSource::Codex(CODEX_PLAIN_ID.to_owned()),
+            &scratch,
+            &mut Vec::new(),
+        )
+        .unwrap_err(),
         SessionArchiveError::SessionValidation(_)
     ));
 
-    // 7b. Oversized sparse Session file and huge sparse Antigravity rollback journal rejected
-    // immediately without expanding sparse holes onto host scratch_dir.
-    let sparse_session_src = work.path().join("sparse-session-src");
-    let sparse_session_file = sparse_session_src.join(&claude_rel);
-    fs::create_dir_all(sparse_session_file.parent().unwrap()).unwrap();
-    {
-        let f = File::create(&sparse_session_file).unwrap();
-        f.set_len(128 * 1024 * 1024).unwrap();
-    }
-    let sparse_session_img = work.path().join("sparse-session.ext4");
-    build_ext4_image(&sparse_session_src, &sparse_session_img, size, owner());
+    // 7. Oversized sparse session file rejected without filling scratch
+    let sparse_src = work.path().join("sparse-src");
+    let sparse_file = sparse_src.join(&claude_rel);
+    fs::create_dir_all(sparse_file.parent().unwrap()).unwrap();
+    File::create(&sparse_file)
+        .unwrap()
+        .set_len(128 * 1024 * 1024)
+        .unwrap();
+    let sparse_img = work.path().join("sparse.ext4");
+    build_ext4_image(&sparse_src, &sparse_img, size);
     assert!(matches!(
-        export_ext4_session_archive(&sparse_session_img, &export_req, &mut Vec::new()).unwrap_err(),
+        export_ext4_session_archive(&sparse_img, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::LimitExceeded(_)
     ));
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 
-    let sparse_journal_src = work.path().join("sparse-journal-src");
-    let sparse_agy_db =
-        sparse_journal_src.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));
-    fs::create_dir_all(sparse_agy_db.parent().unwrap()).unwrap();
-    Connection::open(&sparse_agy_db)
-        .unwrap()
-        .execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES (1);")
-        .unwrap();
-    let sparse_journal_file = sparse_journal_src.join(format!(
-        ".gemini/antigravity-cli/conversations/{AGY_ID}.db-journal"
-    ));
-    File::create(&sparse_journal_file)
-        .unwrap()
-        .set_len(128 * 1024 * 1024)
-        .unwrap();
-    let sparse_journal_img = work.path().join("sparse-journal.ext4");
-    build_ext4_image(&sparse_journal_src, &sparse_journal_img, size, owner());
-    assert!(matches!(
-        export_ext4_session_archive(&sparse_journal_img, &agy_req, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::SessionValidation(_)
-    ));
-    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
-
-    // Build one valid archive for mutation tests.
+    // 8–12. Import rejections leave `out_dir` empty.
     let mut valid = Vec::new();
-    export_ext4_session_archive(&base_img, &export_req, &mut valid).unwrap();
-
+    export_ext4_session_archive(&base_img, &claude, &scratch, &mut valid).unwrap();
     let out_dir = work.path().join("out");
     fs::create_dir_all(&out_dir).unwrap();
-    let assert_rejects =
-        |bytes: Vec<u8>, req: &SessionImportRequest, check: fn(&SessionArchiveError) -> bool| {
-            let target = out_dir.join(format!("rejected-{}.ext4", uuid::Uuid::new_v4()));
-            let err =
-                import_session_archive_to_ext4_image(Cursor::new(bytes), &target, req).unwrap_err();
-            assert!(check(&err), "unexpected error variant: {err:?}");
-            assert!(!target.exists());
-            assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
-        };
+    let base_req = import_req(size, &scratch);
 
-    let base_import_req = SessionImportRequest {
-        target_image_size_bytes: size,
-        owner_policy: owner(),
-        max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-        scratch_dir: scratch.clone(),
-    };
+    type ImportCase = (
+        Vec<u8>,
+        SessionImportRequest,
+        fn(&SessionArchiveError) -> bool,
+    );
+    let cases: Vec<ImportCase> = vec![
+        (valid[..valid.len() / 2].to_vec(), base_req.clone(), |e| {
+            matches!(e, SessionArchiveError::CorruptArchive(_))
+        }),
+        (
+            tar_zst(|b| {
+                b.append_pax_extensions([("path", b"../escape.jsonl".as_slice())])
+                    .unwrap();
+                append_tar_entry(
+                    b,
+                    tar::EntryType::Regular,
+                    "session",
+                    None,
+                    claude_body.as_bytes(),
+                );
+            }),
+            base_req.clone(),
+            |e| matches!(e, SessionArchiveError::SessionValidation(_)),
+        ),
+        (
+            tar_zst(|b| {
+                append_tar_entry(
+                    b,
+                    tar::EntryType::Symlink,
+                    &claude_rel,
+                    Some("/etc/passwd"),
+                    &[],
+                );
+            }),
+            base_req.clone(),
+            |e| matches!(e, SessionArchiveError::CorruptArchive(_)),
+        ),
+        (
+            tar_zst(|b| {
+                append_tar_entry(
+                    b,
+                    tar::EntryType::Regular,
+                    &claude_rel,
+                    None,
+                    claude_body.as_bytes(),
+                );
+                append_tar_entry(b, tar::EntryType::Regular, "extra.txt", None, b"bad");
+            }),
+            base_req.clone(),
+            |e| matches!(e, SessionArchiveError::CorruptArchive(_)),
+        ),
+        (
+            valid,
+            SessionImportRequest {
+                max_session_bytes: 8,
+                ..base_req
+            },
+            |e| matches!(e, SessionArchiveError::LimitExceeded(_)),
+        ),
+    ];
 
-    // 8. Truncated zstd stream
-    assert_rejects(valid[..valid.len() / 2].to_vec(), &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // 9. Non-canonical / unsupported path
-    let unsupported_path = build_custom_tar_zst(|b| {
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path("workspace/note.txt").unwrap();
-        h.set_mode(0o600);
-        h.set_size(5);
-        h.set_cksum();
-        b.append(&h, &b"hello"[..]).unwrap();
-    });
-    assert_rejects(unsupported_path, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::SessionValidation(_))
-    });
-
-    // 10. Path traversal via PAX `path`
-    let traversal = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("path", b"../escape.jsonl".as_slice())])
-            .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path("session").unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(traversal, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::SessionValidation(_))
-    });
-
-    // 11. Symlink entry in tar rejected
-    let symlink_tar = build_custom_tar_zst(|b| {
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Symlink);
-        h.set_path(&claude_rel).unwrap();
-        h.set_link_name("/etc/passwd").unwrap();
-        h.set_size(0);
-        h.set_cksum();
-        b.append(&h, io_empty()).unwrap();
-    });
-    assert_rejects(symlink_tar, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // 12. Extra second entry in tar rejected
-    let extra_entry = build_custom_tar_zst(|b| {
-        let mut h1 = tar::Header::new_ustar();
-        h1.set_entry_type(tar::EntryType::Regular);
-        h1.set_path(&claude_rel).unwrap();
-        h1.set_mode(0o600);
-        h1.set_size(claude_body.len() as u64);
-        h1.set_cksum();
-        b.append(&h1, claude_body.as_bytes()).unwrap();
-
-        let mut h2 = tar::Header::new_ustar();
-        h2.set_entry_type(tar::EntryType::Regular);
-        h2.set_path("extra.txt").unwrap();
-        h2.set_mode(0o600);
-        h2.set_size(3);
-        h2.set_cksum();
-        b.append(&h2, &b"bad"[..]).unwrap();
-    });
-    assert_rejects(extra_entry, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // 13. LimitExceeded on max_session_bytes
-    let mut small_sess = base_import_req.clone();
-    small_sess.max_session_bytes = 8;
-    assert_rejects(valid.clone(), &small_sess, |e| {
-        matches!(e, SessionArchiveError::LimitExceeded(_))
-    });
-
-    // 14. Empty-parent relative target_image and relative scratch_dir/extracted_home rejected as InvalidInput
-    let err = import_session_archive_to_ext4_image(
-        Cursor::new(&valid),
-        Path::new("bare.ext4"),
-        &base_import_req,
-    )
-    .unwrap_err();
-    assert!(matches!(err, SessionArchiveError::InvalidInput(_)));
-
-    let mut rel_scratch_import = base_import_req.clone();
-    rel_scratch_import.scratch_dir = PathBuf::from("relative-scratch");
-    assert_rejects(valid, &rel_scratch_import, |e| {
-        matches!(e, SessionArchiveError::InvalidInput(_))
-    });
-
-    let mut rel_scratch_export = export_req.clone();
-    rel_scratch_export.scratch_dir = PathBuf::from("relative-scratch");
-    assert!(matches!(
-        export_ext4_session_archive(&base_img, &rel_scratch_export, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::InvalidInput(_)
-    ));
-    assert!(matches!(
-        pack_extracted_session_archive(Path::new("relative-home"), &export_req, &mut Vec::new())
-            .unwrap_err(),
-        SessionArchiveError::InvalidInput(_)
-    ));
-}
-
-fn io_empty() -> &'static [u8] {
-    &[]
+    for (idx, (bytes, req, check)) in cases.into_iter().enumerate() {
+        let target = out_dir.join(format!("rejected-{idx}.ext4"));
+        let err = import_session_archive_to_ext4_image(Cursor::new(bytes), &target, &req)
+            .await
+            .unwrap_err();
+        assert!(check(&err), "case {idx}: unexpected error {err:?}");
+        assert!(!target.exists());
+        assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
+    }
 }

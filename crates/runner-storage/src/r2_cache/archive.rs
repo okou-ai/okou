@@ -86,7 +86,7 @@ pub(super) fn pack_template_to_writer<W: Write>(writer: W, template: &Path) -> R
 /// - extra workers add memory (each gets its own input buffer)
 /// - upload-side concurrency is also 4, so going wider gives diminishing returns
 /// - tests run on possibly-small CI runners
-fn zstd_workers() -> u32 {
+pub(crate) fn zstd_workers() -> u32 {
     std::thread::available_parallelism()
         .map(|n| n.get().min(4) as u32)
         .unwrap_or(2)

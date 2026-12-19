@@ -33,10 +33,10 @@ implemented in `crates/runner-storage/src/session_archive/` and integrated with
 
 ## 2. Container format (`application/zstd`)
 
-Each archive is a single zstd frame (`window_log_max <= 27`, 128 MiB max window)
-wrapping a standard POSIX ustar tar stream (with standard PAX `path`/`size`
-extensions emitted automatically when needed) containing **exactly one regular
-file**:
+Each archive is a single zstd frame (level 3, `window_log_max <= 27` / 128 MiB
+max window) wrapping a standard POSIX ustar tar stream (with standard PAX
+`path`/`size` extensions emitted automatically when needed) containing
+**exactly one regular file**:
 
 - **Single regular file entry (`0o600`, preserved `mtime`):** path must match
   one of the four canonical Home-relative CLI Session layouts defined in
@@ -54,10 +54,6 @@ Safety ceilings:
 - `DEFAULT_MAX_SESSION_BYTES`: `4 GiB` (default `max_session_bytes` on import
   and sparse-file extraction ceiling on export)
 - `MAX_SESSION_ARCHIVE_ZSTD_WINDOW_LOG`: `27` (128 MiB max zstd decode window)
-
-Encoding independence: changing `ArchiveEncoding` (`zstd_level`, `zstd_workers`)
-changes compressed framing only; decoding produces identical Session bytes and
-metadata.
 
 ## 3. Lock-scoped extraction and export
 
@@ -89,26 +85,25 @@ metadata.
 stream with `tar::Archive`, checks that the archive contains exactly one
 non-empty regular file matching
 `guest_contracts::session_files::parse_canonical_session_path` within
-`max_session_bytes`, streams it directly into the staging directory while
+`max_session_bytes`, streams it directly into a private staging directory while
 hashing `session_sha256` and restoring `mtime`, verifies zstd frame completion,
 resolves `SessionSource` via `ParsedSessionPath::into_source` (reading Pi's
 first nonblank JSONL header record), seeds `HOME_DEFAULTS` and empty
-`workspace/`, formats a clean sparse ext4 image via
-`mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`,
-verifies the superblock and size, `fsync`s the image, and publishes atomically
-via `renameat2(RENAME_NOREPLACE)`.
+`workspace/`, applies `owner_policy`, and formats + `fsync`s a clean sparse ext4
+image via `mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`
+(executed through `runner_host::bounded_command::run_output_bounded`).
 
 `HomeImageCache::import_session_archive` runs all decoding and `mkfs.ext4 -d`
 work outside the entry lock inside a private `0o700` staging directory under
 `target.scratch_dir`, then acquires the entry lock briefly to commit
 `image-{sourceRunId}.ext4` (reusing `HomeImageCache`'s pinned-image
-`move_noreplace` and `EXDEV` `sparse_copy_pinned` primitives) and
-`metadata.json` with empty `storageFingerprints` and UTC millisecond-normalized
-RFC 3339 `lastCompletedAt` (idempotent on matching committed `sourceRunId`;
-compares parsed RFC 3339 instants and fails closed with
-`NewerGenerationPresent`, `IncompatibleFormat` on `formatVersion > 4`, or
-unreadable metadata; clears uncommitted regular orphan images and metadata
-staging files on retry).
+`move_noreplace`, `EXDEV` `sparse_copy_pinned`, and
+`retire_previous_generation_image` primitives) and `metadata.json` with empty
+`storageFingerprints` and UTC millisecond-normalized RFC 3339 `lastCompletedAt`
+(idempotent on matching committed `sourceRunId`; compares parsed RFC 3339
+instants and fails closed with `NewerGenerationPresent`, `IncompatibleFormat` on
+`formatVersion > 4`, or unreadable metadata; clears uncommitted regular orphan
+images and metadata staging files on retry).
 
 ## 5. Failure outcomes
 
@@ -120,7 +115,7 @@ staging files on retry).
 | `SessionArchiveError::CorruptArchive`      | Bad/truncated zstd or tar framing, non-regular, empty, or extra tar entry                  | Temp files removed; target absent |
 | `SessionArchiveError::SessionValidation`   | Non-canonical path, unsafe ext4 target, or source-format validation failure                | Temp files removed; target absent |
 | `SessionArchiveError::LimitExceeded`       | Export exceeded R2 object limit, or Session file exceeded `max_session_bytes`              | Temp files removed; target absent |
-| `SessionArchiveError::ToolError`           | `mkfs.ext4` exited non-zero, timed out, or produced mismatched image size                  | Staging removed                   |
+| `SessionArchiveError::ToolError`           | `mkfs.ext4` exited non-zero, timed out, or produced mismatched image size                  | Temp files removed; target absent |
 | `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                                   | Existing cache entry untouched    |
 | `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                             | Existing cache entry untouched    |
 | `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation                | Existing cache entry preserved    |

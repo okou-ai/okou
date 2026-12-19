@@ -1,16 +1,4 @@
 //! Offline versionless single-Session `.tar.zst` export and cold-Home ext4 restore.
-//!
-//! Each archive is a single-frame `.tar.zst` stored in private R2 containing one validated
-//! native CLI Session file at its canonical `/home/user`-relative path (preserving `mtime`).
-//!
-//! - **Export:** reads only the selected Session file (plus optional Antigravity SQLite `-wal`)
-//!   from an inactive ext4 image via pure-Rust read-only [`ext4_view`], validates and consolidates
-//!   it via shared `guest_contracts::session_source::SessionSource::copy_to`, and streams that
-//!   single file into `.tar.zst`.
-//! - **Import:** stream-decompresses the single-file `.tar.zst` via `tar::Archive`, checks the
-//!   canonical Session path and byte ceiling, seeds `guest_contracts::home_mount::HOME_DEFAULTS`
-//!   and an empty `workspace/`, formats a fresh sparse `home.ext4` via `mkfs.ext4 -d` at the
-//!   caller-selected disk size, and publishes it atomically.
 
 mod archive;
 mod ext4;
@@ -18,6 +6,8 @@ mod ext4;
 #[cfg(test)]
 mod tests;
 
+use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
 use guest_contracts::session_source::SessionSource;
@@ -45,10 +35,10 @@ pub const DEFAULT_MAX_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Typed failure outcomes for offline Session archive export and cold-Home ext4 restore.
 #[derive(Debug, Error)]
 pub enum SessionArchiveError {
-    /// Caller supplied invalid export or import parameters.
+    /// Invalid export or import parameters.
     #[error("invalid session archive request: {0}")]
     InvalidInput(String),
-    /// Source or materialized ext4 superblock/metadata is corrupt, truncated, or unsupported.
+    /// Source ext4 superblock or metadata is corrupt, truncated, or unsupported.
     #[error("corrupt or invalid ext4 home image: {0}")]
     CorruptExt4(String),
     /// Source ext4 image requires journal recovery (`INCOMPAT_RECOVER`).
@@ -68,36 +58,15 @@ pub enum SessionArchiveError {
     ToolError(String),
     /// Local host filesystem I/O failure.
     #[error("session archive I/O error: {0}")]
-    Io(String),
-}
-
-/// Zstd compression parameters for Session archive export.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ArchiveEncoding {
-    /// Zstd compression level (for example `1`..=`19`; default `3`).
-    pub zstd_level: i32,
-    /// Multi-threaded zstd worker count (`0` or `1` disables worker threads).
-    pub zstd_workers: u32,
-}
-
-impl Default for ArchiveEncoding {
-    fn default() -> Self {
-        let workers = std::thread::available_parallelism()
-            .map(|n| n.get().min(4) as u32)
-            .unwrap_or(2);
-        Self {
-            zstd_level: 3,
-            zstd_workers: workers,
-        }
-    }
+    Io(#[from] io::Error),
 }
 
 /// POSIX UID/GID applied when formatting a cold-equivalent ext4 Home image on restore.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HomeOwnerPolicy {
-    /// Root, `workspace`, shell defaults, and Session file UID inside the formatted ext4 image.
+    /// Owner UID inside the formatted ext4 image.
     pub uid: u32,
-    /// Root, `workspace`, shell defaults, and Session file GID inside the formatted ext4 image.
+    /// Owner GID inside the formatted ext4 image.
     pub gid: u32,
 }
 
@@ -124,50 +93,17 @@ impl Default for HomeOwnerPolicy {
     }
 }
 
-/// Parameters controlling an offline versionless Session `.tar.zst` export.
-#[derive(Clone)]
-pub struct SessionExportRequest {
-    /// Selected native CLI Session identity to extract and validate via `SessionSource::copy_to`.
-    pub selected_session: SessionSource,
-    /// Zstd compression parameters (decoded Session bytes are independent of these).
-    pub encoding: ArchiveEncoding,
-    /// Local private scratch directory for read-only extraction and validation staging.
-    pub scratch_dir: PathBuf,
-}
-
-impl std::fmt::Debug for SessionExportRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SessionExportRequest")
-            .field(
-                "selected_session_framework",
-                &self.selected_session.framework_name(),
-            )
-            .field("encoding", &self.encoding)
-            .finish_non_exhaustive()
-    }
-}
-
 /// Parameters controlling offline Session archive restore and fresh ext4 Home creation.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct SessionImportRequest {
-    /// Target logical ext4 image byte size (non-zero multiple of 4096; decoupled from source Home size).
+    /// Target logical ext4 image byte size (non-zero multiple of 4096).
     pub target_image_size_bytes: u64,
-    /// POSIX UID/GID applied inside the freshly formatted ext4 image (`1000:1000` in production).
+    /// POSIX UID/GID applied inside the freshly formatted ext4 image.
     pub owner_policy: HomeOwnerPolicy,
-    /// Maximum single Session file byte size accepted (default [`DEFAULT_MAX_SESSION_BYTES`]).
+    /// Maximum single Session file byte size accepted.
     pub max_session_bytes: u64,
     /// Local private scratch directory for staging before `mkfs.ext4`.
     pub scratch_dir: PathBuf,
-}
-
-impl std::fmt::Debug for SessionImportRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SessionImportRequest")
-            .field("target_image_size_bytes", &self.target_image_size_bytes)
-            .field("owner_policy", &self.owner_policy)
-            .field("max_session_bytes", &self.max_session_bytes)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Summary returned after exporting one versionless Session `.tar.zst` archive.
@@ -175,13 +111,13 @@ impl std::fmt::Debug for SessionImportRequest {
 pub struct SessionArchiveExport {
     /// Compressed `.tar.zst` byte length (for R2 `Content-Length`).
     pub compressed_bytes: u64,
-    /// Lowercase hex SHA-256 of the compressed `.tar.zst` bytes (for R2 `x-amz-checksum-sha256`).
+    /// Lowercase hex SHA-256 of the compressed `.tar.zst` bytes.
     pub compressed_sha256: String,
     /// Canonical `/home/user`-relative path stored inside the tar archive.
     pub relative_path: String,
-    /// Exact stored Session byte length (including `.zst` compression for compressed Codex rollouts).
+    /// Stored Session byte length.
     pub stored_bytes: u64,
-    /// Exact decoded Session byte length verified during source-format validation.
+    /// Decoded Session byte length verified during source-format validation.
     pub decoded_bytes: u64,
     /// Lowercase hex SHA-256 of the validated Session bytes as stored.
     pub session_sha256: String,
@@ -204,7 +140,7 @@ pub struct SessionArchiveImport {
     pub source: SessionSource,
     /// Canonical `/home/user`-relative path restored inside `home.ext4`.
     pub relative_path: String,
-    /// Exact stored Session byte length restored inside `home.ext4`.
+    /// Stored Session byte length restored inside `home.ext4`.
     pub stored_bytes: u64,
     /// Lowercase hex SHA-256 of the restored Session bytes as stored.
     pub session_sha256: String,
@@ -222,10 +158,29 @@ impl std::fmt::Debug for SessionArchiveImport {
     }
 }
 
-pub(crate) fn validate_absolute_dir_arg(
-    path: &Path,
-    label: &str,
-) -> Result<(), SessionArchiveError> {
+/// Private `0o700` scratch directory removed automatically on drop.
+pub struct ScratchDir(tempfile::TempDir);
+
+impl ScratchDir {
+    /// Create a new private `0o700` temporary directory inside an absolute normalized `parent`.
+    pub fn new_in(parent: &Path, prefix: &str) -> Result<Self, SessionArchiveError> {
+        validate_absolute_dir(parent, "scratch_dir")?;
+        Ok(Self(
+            tempfile::Builder::new()
+                .prefix(prefix)
+                .permissions(std::fs::Permissions::from_mode(0o700))
+                .tempdir_in(parent)?,
+        ))
+    }
+
+    /// Path to the created private temporary directory.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+pub(crate) fn validate_absolute_dir(path: &Path, label: &str) -> Result<(), SessionArchiveError> {
     if !path.is_absolute()
         || !path
             .components()
@@ -236,17 +191,6 @@ pub(crate) fn validate_absolute_dir_arg(
         )));
     }
     Ok(())
-}
-
-pub(crate) fn private_tempdir_in(
-    parent: &Path,
-    label: &str,
-) -> Result<tempfile::TempDir, SessionArchiveError> {
-    use std::os::unix::fs::PermissionsExt;
-    tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir_in(parent)
-        .map_err(|error| SessionArchiveError::Io(format!("create {label}: {error}")))
 }
 
 pub(crate) struct UnlinkFileOnDrop(Option<PathBuf>);
