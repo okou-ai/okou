@@ -684,6 +684,7 @@ internal abstract class RemoteDeviceActionFixture {
         }
         var batchesEnabled = true
         var directoryReads = 0
+        var directoryChangedCallbacks = 0
         val model = newOwner()
 
         fun newOwner(): RemoteDeviceActionModel {
@@ -698,6 +699,7 @@ internal abstract class RemoteDeviceActionFixture {
                     { onSessionFailure(it) },
                     batchEnabled = { batchesEnabled },
                     clock = clock,
+                    onDirectoryChanged = { directoryChangedCallbacks++ },
                 )
             ownerScope.launch { directoryChanges.collect { created.onDirectoryInvalidated() } }
             return created

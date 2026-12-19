@@ -317,6 +317,7 @@ class RemoteDeviceActionModel(
                         duration,
                         request.takeIf { it.batch != null },
                     )
+                    onDirectoryChanged()
                     val freshDevices =
                         try {
                             refreshDirectoryNow()
@@ -342,7 +343,6 @@ class RemoteDeviceActionModel(
                                 clock.now(),
                             ) == true)
                     ) {
-                        onDirectoryChanged()
                         settleGrant(request)
                     } else if (!publishRecorded(request)) {
                         updateEntry(request) { it.copy(approval = ApprovalState.Idle) }

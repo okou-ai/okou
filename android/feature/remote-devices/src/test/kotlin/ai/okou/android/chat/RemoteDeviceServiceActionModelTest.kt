@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
+import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -394,5 +395,22 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         fixture.allow(execReq)
         assertEquals(Status.Allowed, fixture.status(execReq))
         assertEquals(2, fixture.serviceGrants.size)
+        assertEquals(1, fixture.directoryChangedCallbacks)
     }
+
+    @Test
+    fun committedServiceApprovalNotifiesDirectoryChangedEvenWhenFollowupReadFails() =
+        runFixture { fixture ->
+            val execReq = serviceRequest(callbackPrompt = null)
+            fixture.servicePolicies =
+                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+            fixture.activate(execReq)
+            assertEquals(0, fixture.directoryChangedCallbacks)
+
+            fixture.readDirectory = { throw httpError(503, retryAfterSeconds = 0) }
+            fixture.allow(execReq)
+            assertEquals(1, fixture.serviceGrants.size)
+            assertEquals(1, fixture.directoryChangedCallbacks)
+            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+        }
 }

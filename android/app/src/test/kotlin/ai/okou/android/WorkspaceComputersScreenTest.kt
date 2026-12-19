@@ -38,7 +38,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -668,6 +671,7 @@ class WorkspaceComputersScreenTest {
     @Test
     fun updateActionDisablesWhilePresenceCheckingAndAllowsConfirmOnUnavailableProbe() {
         val presenceGate = CompletableDeferred<RemoteDeviceHostPresence>()
+        val actionsEnabled = mutableStateOf(true)
         val model =
             buildModel(
                 StubDirectoryService(
@@ -682,6 +686,7 @@ class WorkspaceComputersScreenTest {
                     computers = model,
                     initialComputerId = "dev-owned",
                     currentUserId = "user-1",
+                    actionsEnabled = actionsEnabled.value,
                 )
             }
         }
@@ -705,6 +710,12 @@ class WorkspaceComputersScreenTest {
             )
             .assertIsDisplayed()
         compose.onNodeWithTag("computer-update-info-sheet").assertDoesNotExist()
+        compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).assertIsEnabled()
+
+        // Losing workspace action readiness disables the open Update confirm button.
+        compose.runOnIdle { actionsEnabled.value = false }
+        compose.waitForIdle()
+        compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
     }
 
     @Test

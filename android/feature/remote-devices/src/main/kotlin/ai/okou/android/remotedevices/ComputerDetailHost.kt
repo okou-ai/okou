@@ -356,6 +356,7 @@ fun ComputerDetailHost(
                             software = device.software,
                             latestVersion = latestRelease,
                             canRemoteUpdate = canRemoteUpdate,
+                            confirmEnabled = actionsEnabled && !mutating,
                             onDismiss = { updateDialogOpen = false },
                             onConfirmRemoteUpdate = {
                                 updateDialogOpen = false
@@ -776,6 +777,7 @@ private fun ComputerUpdateModal(
     software: RemoteDeviceSoftwareInfo,
     latestVersion: String,
     canRemoteUpdate: Boolean,
+    confirmEnabled: Boolean,
     onDismiss: () -> Unit,
     onConfirmRemoteUpdate: () -> Unit,
 ) {
@@ -788,6 +790,7 @@ private fun ComputerUpdateModal(
             confirm = stringResource(R.string.computers_update_action),
             onDismiss = onDismiss,
             onConfirm = onConfirmRemoteUpdate,
+            confirmEnabled = confirmEnabled,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
