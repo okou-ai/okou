@@ -674,7 +674,6 @@ internal class SecondaryPageDirectionTest {
             page =
                 WorkspaceDetailPage.InlineArtifact(
                     stateKey = stateKey,
-                    ownerKey = key,
                     link = link,
                     opensImage = opensImage,
                 ),

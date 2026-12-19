@@ -156,7 +156,6 @@ internal class WorkspaceNavigationInvariantsTest {
             detailRoute(
                 WorkspaceDetailPage.InlineArtifact(
                     stateKey = "chat-artifact-link:art-1",
-                    ownerKey = baseMain.key,
                     link = "art-1",
                     threadId = chatA.id,
                 ),

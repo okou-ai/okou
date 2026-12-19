@@ -940,13 +940,11 @@ internal fun resolveLinkReturnPage(
         val resolvedVisit = entry.preview?.takeIf { it.initialLink == resolvedLink }
         if (rawLink == MermaidChatImageSource && resolvedVisit == null) return null
         val stateKey = sourceNav.inlineArtifactPageKey() ?: return null
-        val ownerPage = mainPage(WorkspaceTarget.Chat(entry.threadId))
         val opensImage =
             resolvedVisit?.opensImage
                 ?: (knownArtifactKind(resolvedLink, entry.threadId) == ArtifactKind.Image)
         return WorkspaceDetailPage.InlineArtifact(
             stateKey = stateKey,
-            ownerKey = ownerPage.key,
             link = resolvedLink,
             threadId = entry.threadId,
             visit = resolvedVisit,
@@ -1023,7 +1021,6 @@ internal fun resolveWorkspaceDetailPage(
         inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
             WorkspaceDetailPage.InlineArtifact(
                 inlineArtifactStateKey,
-                mainDetailPage.key,
                 inlineArtifactLink,
                 inlineArtifactThreadId,
                 inlineArtifactVisit,
@@ -1031,7 +1028,6 @@ internal fun resolveWorkspaceDetailPage(
             )
         draftPreviewVisit != null && !conversationMissing ->
             WorkspaceDetailPage.DraftPreview(
-                mainDetailPage.key,
                 draftPreviewVisit.composerTarget,
                 draftPreviewVisit,
             )

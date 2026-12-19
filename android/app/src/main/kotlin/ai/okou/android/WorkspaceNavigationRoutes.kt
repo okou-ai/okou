@@ -214,7 +214,6 @@ internal sealed interface WorkspaceDetailPage {
 
     data class InlineArtifact(
         val stateKey: String,
-        val ownerKey: Any,
         val link: String,
         val threadId: String? = null,
         val visit: ArtifactPreviewVisit? = null,
@@ -222,7 +221,6 @@ internal sealed interface WorkspaceDetailPage {
     ) : WorkspaceDetailPage
 
     data class DraftPreview(
-        val ownerKey: Any,
         val target: ComposerTarget,
         val visit: ChatDraftPreviewVisit,
     ) : WorkspaceDetailPage
