@@ -22,6 +22,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 REPO = "okou-ai/okou"
 ORIGIN = f"https://github.com/{REPO}.git"
 MAX_PREDECESSORS = 2
+ACTIONS_BOT_ID = 41898282
+ACTIONS_APP_ID = 15368
+RELEASE_MANIFEST = ".release-please-manifest.json"
 NAME = "sea-mini-1"
 WORKER = "ios-simulator.yml"
 TEST_STEP = "Build app and run isolated simulator tests"
@@ -105,7 +108,7 @@ def worker_parent(event):
     if (
         os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
         or os.environ["GITHUB_REF"] != "refs/heads/main"
-        or os.environ["GITHUB_ACTOR_ID"] != "41898282"
+        or os.environ["GITHUB_ACTOR_ID"] != str(ACTIONS_BOT_ID)
         or not re.fullmatch(r"[1-9][0-9]*", parent)
         or not re.fullmatch(SHA, head)
         or not re.fullmatch(SHA, main)
@@ -209,8 +212,55 @@ def native_job():
     return os.environ.get("GITHUB_JOB") == "select-native"
 
 
-def trusted_pr(entry, team, token):
-    if entry.actor not in team:
+def actions_bot(user):
+    return (
+        user["type"] == "Bot"
+        and user["id"] == ACTIONS_BOT_ID
+        and user["login"] == "github-actions[bot]"
+    )
+
+
+def verified_release(pr, token):
+    # The Actions account is shared by many workflows. Bind release-please's
+    # validation to the current signed head, even after a branch refresh.
+    if not (
+        actions_bot(pr["user"])
+        and pr["head"]["ref"] == "release-please--branches--main"
+        and pr["commits"] == 1
+    ):
+        return False
+    tip = pr["head"]["sha"]
+    commits = github(f"pulls/{pr['number']}/commits?per_page=2", token)
+    if not isinstance(commits, list) or len(commits) != 1:
+        return False
+    commit = commits[0]
+    if not (
+        commit["sha"] == tip
+        and actions_bot(commit["author"])
+        and commit["committer"]["login"] == "web-flow"
+        and commit["commit"]["message"] == "chore: release main"
+        and commit["commit"]["verification"]["verified"] is True
+    ):
+        return False
+    page = github(
+        f"commits/{tip}/check-runs?check_name=ci-gate-security&per_page=2", token
+    )
+    if page["total_count"] != 1 or len(page["check_runs"]) != 1:
+        return False
+    check = page["check_runs"][0]
+    return (
+        check["head_sha"] == tip
+        and check["name"] == "ci-gate-security"
+        and check["app"]["id"] == ACTIONS_APP_ID
+        and check["app"]["slug"] == "github-actions"
+        and check["status"] == "completed"
+        and check["conclusion"] == "success"
+        and check["output"]["title"] == "Release PR validation passed"
+    )
+
+
+def trusted_pr(entry, team, token, *, preceding=False):
+    if entry.actor not in team or entry.actor == str(ACTIONS_BOT_ID):
         return None
     pr = github(f"pulls/{entry.number}", token)
     if not (
@@ -221,7 +271,10 @@ def trusted_pr(entry, team, token):
         and pr["base"]["repo"]["full_name"] == REPO
         and pr["head"]["repo"]["full_name"] == REPO
         and re.fullmatch(SHA, pr["head"]["sha"])
-        and team_member(pr["user"], team, token)
+        and (
+            team_member(pr["user"], team, token)
+            or (preceding and verified_release(pr, token))
+        )
         and no_blocking_reviews(entry.number, token)
     ):
         return None
@@ -279,6 +332,24 @@ def simulator_files(entry, pr, token):
     )
 
 
+def release_metadata(path):
+    if path in {
+        RELEASE_MANIFEST,
+        "crates/Cargo.lock",
+        "turbo/apps/browser-extension/manifest.json",
+    }:
+        return True
+    return (
+        re.fullmatch(
+            r"crates/[^/]+/(?:Cargo\.toml|CHANGELOG\.md)"
+            r"|turbo/(?:apps|packages)/[^/]+/(?:package\.json|CHANGELOG\.md)"
+            r"|(?:android|desktop)/(?:version\.txt|CHANGELOG\.md)",
+            path,
+        )
+        is not None
+    )
+
+
 def native_paths(pr, token, preceding):
     # GitHub caps this endpoint at 3,000 files. Never infer safety from a prefix.
     count = pr["changed_files"]
@@ -286,6 +357,7 @@ def native_paths(pr, token, preceding):
         return None
     names = set()
     paths = set()
+    release = pr["user"]["type"] == "Bot"
     for offset in range(0, count, 100):
         url = f"pulls/{pr['number']}/files?per_page=100"
         if offset:
@@ -295,12 +367,20 @@ def native_paths(pr, token, preceding):
             return None
         for file in files:
             name = file["filename"]
+            if release and (
+                file["status"] != "modified"
+                or "previous_filename" in file
+                or not release_metadata(name)
+            ):
+                return None
             if name in names:
                 return None
             names.add(name)
             paths.add(name)
             if "previous_filename" in file:
                 paths.add(file["previous_filename"])
+    if release and RELEASE_MANIFEST not in paths:
+        return None
     if all(allowed_path(p, native=True, preceding=preceding) for p in paths):
         return paths
     return None
@@ -312,8 +392,9 @@ def native_chain(entry, main, team, token):
     while entry:
         if any(previous.number == entry.number for previous, _, _ in chain):
             return None
-        pr = trusted_pr(entry, team, token)
-        if not pr or not (paths := native_paths(pr, token, preceding=bool(chain))):
+        preceding = bool(chain)
+        pr = trusted_pr(entry, team, token, preceding=preceding)
+        if not pr or not (paths := native_paths(pr, token, preceding)):
             return None
         chain.append((entry, pr["head"]["sha"], paths))
         if entry.base == main:

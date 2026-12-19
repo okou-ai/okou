@@ -17,11 +17,11 @@ before activation. The labels alone do not enforce access control.
 1. Only the Linux selector receives Actions write access for dispatch and
    cancellation. It checks out the selector from protected main and pins the
    worker to that revision. Every queue entry must be a first-attempt squash
-   for an open, non-draft PR from this repository. Both author and queue actor
-   must be listed team members. Linux also checks current author write or
-   admin access. No approval is required. Outstanding change requests,
-   changed workflow pins, release resolution, changes to iOS build controls
-   or the runner, and uncertain eligibility keep the job hosted.
+   for an open, non-draft PR from this repository. The target author and every
+   queue actor must be listed team members. Linux checks current write or
+   admin access for each human author. No approval is required. Outstanding
+   change requests, changed workflow pins, release resolution, changes to iOS
+   build controls or the runner, and uncertain eligibility keep the job hosted.
 2. The selector dispatches the [worker](../../.github/workflows/ios-simulator.yml)
    on main once. It has 20 seconds to observe the matching job in progress
    on runner 21. Only that run receives a grant via a uniquely named artifact
@@ -61,6 +61,16 @@ include up to two earlier squashes between main and the target. Each earlier
 squash must match a unique iOS merge group run for that SHA and stay outside
 `ios/`. The team, review and protected path checks apply to every PR,
 including both sides of renames.
+
+Only an earlier PR can use the release-please author exception. Both checks
+verify the GitHub Actions bot identity, the same-repository
+`release-please--branches--main` branch, a single GitHub-verified bot commit
+and the [release security check](../../.github/scripts/release/pass-release-pr-ci-gates.sh)
+on that exact commit. The update must modify `.release-please-manifest.json`
+and may only modify existing non-iOS release metadata files. A missing or
+ambiguous check, a rename or a source file keeps the group on GitHub.
+Keep the bot out of both team lists. A bot-authored target or a bot queue
+actor still selects GitHub.
 
 Unrelated workflows, actions and scripts can accompany an iOS change.
 The [selector](../../ios/scripts/select-simulator-runner.py) protects iOS

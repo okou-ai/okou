@@ -33,6 +33,9 @@ WORKER = f"contents/.github/workflows/ios-simulator.yml?ref={BASE}"
 REVIEWS = "pulls/33/reviews?per_page=100"
 FILES = "pulls/33/files?per_page=100"
 CONFIG = f"contents/.github/workflows/ios.yml?ref={HEAD}"
+RELEASE_BOT = {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"}
+RELEASE_BRANCH = "release-please--branches--main"
+MANIFEST = ".release-please-manifest.json"
 
 
 class SelectionTests(unittest.TestCase):
@@ -271,6 +274,13 @@ class SelectionTests(unittest.TestCase):
         app = self.repo / self.item["filename"]
         app.parent.mkdir()
         app.write_text("original\n1\n2\n3\n4\nold\n")
+        # A string adds one file. A tuple updates several existing files together.
+        for change in prior_paths:
+            if isinstance(change, tuple):
+                for path in change:
+                    target = self.repo / path
+                    target.parent.mkdir(exist_ok=True, parents=True)
+                    target.write_text("1.0.0\n")
         self.git("add", ".")
         self.git("commit", "-qm", "common ancestor")
         fork = self.git("rev-parse", "HEAD")
@@ -280,11 +290,15 @@ class SelectionTests(unittest.TestCase):
         self.data[MAIN]["object"]["sha"] = self.job["head_sha"] = main
         self.data[WORKER.replace(BASE, main)] = self.data[WORKER]
 
-        for number, path in enumerate(prior_paths, 30):
+        for number, change in enumerate(prior_paths, 30):
             self.git("checkout", "-q", "--detach", main)
-            target = self.repo / path
-            target.parent.mkdir(exist_ok=True, parents=True)
-            target.write_text("addition\n")
+            files = []
+            for path in change if isinstance(change, tuple) else (change,):
+                target = self.repo / path
+                target.parent.mkdir(exist_ok=True, parents=True)
+                status = "modified" if target.exists() else "added"
+                target.write_text("1.0.1\n")
+                files.append({"filename": path, "status": status})
             self.git("add", ".")
             self.git("commit", "-qm", "earlier PR")
             tip = self.git("rev-parse", "HEAD")
@@ -296,10 +310,13 @@ class SelectionTests(unittest.TestCase):
             branch = f"gh-readonly-queue/main/pr-{number}-{base}"
             self.git("update-ref", f"refs/heads/{branch}", head)
             self.data[f"pulls/{number}"] = dict(
-                self.pr, number=number, head=dict(self.pr["head"], sha=tip)
+                self.pr,
+                number=number,
+                head=dict(self.pr["head"], sha=tip),
+                changed_files=len(files),
             )
             self.data[f"pulls/{number}/reviews?per_page=100"] = []
-            self.data[f"pulls/{number}/files?per_page=100"] = [{"filename": path}]
+            self.data[f"pulls/{number}/files?per_page=100"] = files
             run = dict(
                 self.parent,
                 head_branch=branch,
@@ -382,6 +399,97 @@ class SelectionTests(unittest.TestCase):
 
     def test_preceding_ios_cache_action_stays_hosted(self):
         self.queue(".github/actions/setup-ios-build-cache/publish/action.yml")
+        self.assert_hosted_and_guard_rejected()
+
+    def release_queue(self, *paths):
+        self.queue(paths)
+        pr = self.data["pulls/30"]
+        pr.update(user=RELEASE_BOT.copy(), commits=1)
+        pr["head"]["ref"] = RELEASE_BRANCH
+        tip = pr["head"]["sha"]
+        commit = {
+            "sha": tip,
+            "author": RELEASE_BOT.copy(),
+            "committer": {"login": "web-flow"},
+            "commit": {
+                "message": "chore: release main",
+                "verification": {"verified": True, "reason": "valid"},
+            },
+        }
+        self.data["pulls/30/commits?per_page=2"] = [commit]
+        check = {
+            "name": "ci-gate-security",
+            "head_sha": tip,
+            "app": {"slug": "github-actions", "id": 15368},
+            "status": "completed",
+            "conclusion": "success",
+            "output": {"title": "Release PR validation passed"},
+        }
+        key = f"commits/{tip}/check-runs?check_name=ci-gate-security&per_page=2"
+        self.data[key] = {"total_count": 1, "check_runs": [check]}
+        return pr, commit, self.data[key]
+
+    def test_verified_release_can_precede_a_team_build(self):
+        pr, commit, page = self.release_queue(
+            MANIFEST,
+            "crates/Cargo.lock",
+            "crates/runner/Cargo.toml",
+            "crates/runner/CHANGELOG.md",
+            "desktop/version.txt",
+            "turbo/apps/api/package.json",
+        )
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        run = self.data[self.lookup]["workflow_runs"][0]
+        check = page["check_runs"][0]
+        for obj, changes in (
+            (run, {"actor": RELEASE_BOT}),
+            (pr["user"], {"id": 99}),
+            (pr["user"], {"login": "different[bot]"}),
+            (pr["head"], {"ref": RELEASE_BRANCH + "-other"}),
+            (pr["head"], {"repo": {"full_name": "other/repo"}}),
+            (pr, {"commits": 2}),
+            (commit, {"sha": HEAD}),
+            (commit["author"], {"id": 99}),
+            (commit["committer"], {"login": "other"}),
+            (commit["commit"], {"message": "not a release"}),
+            (commit["commit"]["verification"], {"verified": False}),
+            (page, {"total_count": 0, "check_runs": []}),
+            (page, {"total_count": 2, "check_runs": [check, check]}),
+            (check, {"head_sha": HEAD}),
+            (check, {"conclusion": "failure"}),
+            (check["app"], {"id": 99}),
+            (check["output"], {"title": "Some other check"}),
+            (self.data, {"pulls/30/commits?per_page=2": []}),
+            (
+                self.data,
+                {
+                    "pulls/30/reviews?per_page=100": [
+                        {"user": {"id": 27}, "state": "CHANGES_REQUESTED"}
+                    ]
+                },
+            ),
+            (self.data["pulls/30/files?per_page=100"][0], {"status": "renamed"}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                self.assert_hosted_and_guard_rejected()
+
+    def test_release_with_an_ios_version_change_stays_hosted(self):
+        self.release_queue(MANIFEST, "ios/Config/Shared.xcconfig")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_release_with_unrelated_source_code_stays_hosted(self):
+        self.release_queue(MANIFEST, "turbo/apps/api/src/server.ts")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_release_without_a_manifest_update_stays_hosted(self):
+        self.release_queue("desktop/version.txt")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_release_bot_cannot_be_the_target(self):
+        self.queue()
+        self.pr.update(user=RELEASE_BOT, commits=1)
+        self.pr["head"]["ref"] = RELEASE_BRANCH
         self.assert_hosted_and_guard_rejected()
 
     def test_shared_ios_release_workflow_on_a_later_page_stays_hosted(self):
