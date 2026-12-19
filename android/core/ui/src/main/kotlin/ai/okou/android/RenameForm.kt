@@ -36,6 +36,9 @@ class RenameDraft(
     private val pristine: Boolean
         get() = canAdoptConfirmedForm(input.text.toString() != confirmed, input)
 
+    val isPristine: Boolean
+        get() = pristine
+
     fun receive(name: String, readOnly: Boolean = false): Boolean {
         if (name == confirmed) return false
         val replaceInput = !readOnly && pristine

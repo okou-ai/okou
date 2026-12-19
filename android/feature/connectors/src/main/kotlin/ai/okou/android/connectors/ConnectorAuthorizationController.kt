@@ -125,6 +125,7 @@ internal class ConnectorAuthorizationController(
     fun change(
         target: ConnectorAccountTarget,
         result: ConnectorResult,
+        onNotFound: (() -> Unit)? = null,
         write: suspend () -> Unit,
     ): Boolean {
         if (!canStart()) return false
@@ -133,8 +134,13 @@ internal class ConnectorAuthorizationController(
             result = result,
             onFailure = { error ->
                 when {
-                    error is ApiFailure.Http && error.status == 404 ->
+                    error is ApiFailure.Http && error.status == 404 -> {
                         target.connectionId?.let { cancelPolicyAccount(target.target, it) }
+                        if (onNotFound != null) {
+                            onNotFound()
+                            mutableState.update { it.copy(action = null) }
+                        }
+                    }
                     error.hasUncertainResponse() -> cancelPendingPolicy(target, result)
                 }
                 null
@@ -193,7 +199,7 @@ internal class ConnectorAuthorizationController(
                 method.grantKind == ConnectorAuthGrantKind.None ||
                 method.grantKind == ConnectorAuthGrantKind.Automatic
         runAuthorization(
-            action = ConnectorAction(target, startsAuthorization = true),
+            action = ConnectorAction(target, startsAuthorization = true, addedAccount = id == null),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize) },
         ) {
             // A directory read can observe the grant before its receipt reaches this action.
@@ -666,7 +672,11 @@ internal class ConnectorAuthorizationController(
             onConfirmed = { accounts ->
                 invalidateConnectionReads()
                 publishAccounts(target.target, accounts)
-                complete(ConnectorAccountTarget(target.target, receipt), ConnectorResult.Authorized)
+                complete(
+                    ConnectorAccountTarget(target.target, receipt),
+                    ConnectorResult.Authorized,
+                    addedAccount = target.connectionId == null,
+                )
                 if (isOpen()) {
                     refreshDirectory.refresh(browse = true)
                     refreshDetail()
@@ -871,10 +881,23 @@ internal class ConnectorAuthorizationController(
         )
     }
 
-    private fun complete(target: ConnectorAccountTarget, result: ConnectorResult) {
+    private fun complete(
+        target: ConnectorAccountTarget,
+        result: ConnectorResult,
+        addedAccount: Boolean = false,
+    ) {
         runner.resetTracking()
         cancelPendingPolicy(target, result)
-        mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
+        mutableState.update {
+            it.copy(
+                action =
+                    ConnectorAction(
+                        target,
+                        result = result,
+                        addedAccount = addedAccount,
+                    ),
+            )
+        }
         if (
             result == ConnectorResult.Authorized ||
                 result == ConnectorResult.Disconnected ||

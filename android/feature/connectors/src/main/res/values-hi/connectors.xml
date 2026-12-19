@@ -51,6 +51,15 @@
     <string name="connector_account_name">खाते का नाम</string>
     <string name="connector_rename_required">खाते का नाम डालें।</string>
     <string name="connector_rename_too_long">खाते के नाम में अधिकतम %1$d वर्ण हो सकते हैं।</string>
+    <string name="connector_name_prompt_title">अपने %1$s खाते को नाम दें</string>
+    <string name="connector_name_prompt_description">वैकल्पिक। आप इसका नाम कभी भी बदल सकते हैं।</string>
+    <string name="connector_name_skip">छोड़ें</string>
+    <string name="connector_name_preset_primary">प्राथमिक</string>
+    <string name="connector_name_preset_secondary">द्वितीयक</string>
+    <string name="connector_name_preset_personal">व्यक्तिगत</string>
+    <string name="connector_name_preset_work">कार्य</string>
+    <string name="connector_name_preset_customer">ग्राहक</string>
+    <string name="connector_name_preset_company">कंपनी</string>
     <string name="connector_disconnect">खाता डिस्कनेक्ट करें</string>
     <string name="connector_disconnect_title">क्या इस खाते को डिस्कनेक्ट करना है?</string>
     <string name="connector_disconnect_copy">इस खाते का इस्तेमाल करने वाली चैट और ऑटोमेशन के लिए दूसरा कनेक्शन चुनना पड़ सकता है। दूसरे खाते उपलब्ध रहेंगे।</string>

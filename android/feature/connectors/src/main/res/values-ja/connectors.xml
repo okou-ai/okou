@@ -51,6 +51,15 @@
     <string name="connector_account_name">アカウント名</string>
     <string name="connector_rename_required">アカウント名を入力してください。</string>
     <string name="connector_rename_too_long">アカウント名は%1$d文字以内で入力してください。</string>
+    <string name="connector_name_prompt_title">%1$s アカウントに名前を付ける</string>
+    <string name="connector_name_prompt_description">任意です。名前はいつでも変更できます。</string>
+    <string name="connector_name_skip">スキップ</string>
+    <string name="connector_name_preset_primary">メイン</string>
+    <string name="connector_name_preset_secondary">サブ</string>
+    <string name="connector_name_preset_personal">個人</string>
+    <string name="connector_name_preset_work">仕事</string>
+    <string name="connector_name_preset_customer">顧客</string>
+    <string name="connector_name_preset_company">会社</string>
     <string name="connector_disconnect">アカウントの接続を解除</string>
     <string name="connector_disconnect_title">このアカウントの接続を解除しますか？</string>
     <string name="connector_disconnect_copy">このアカウントを使うチャットや自動化では、別の接続を選ぶ必要がある場合があります。他のアカウントは引き続き利用できます。</string>

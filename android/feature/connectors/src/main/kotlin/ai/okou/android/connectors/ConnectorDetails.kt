@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 private enum class ConnectorPanel {
     Account,
     Authorize,
+    NameAccount,
     Share,
 }
 
@@ -155,6 +156,8 @@ fun ConnectorDetails(
             listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
         }
     val renameEditor = model.renameEditor?.takeIf { it.target.target == state.target }
+    val manualRenameEditor = renameEditor?.takeIf { !it.postConnect }
+    val postConnectNamingEditor = renameEditor?.takeIf { it.postConnect }
     val customAuthState by model.customAuthorization.state.collectAsStateWithLifecycle()
     val activeCustomAuth = customAuthState?.takeIf {
         ConnectorTarget.Custom(it.connector.id) == state.target
@@ -162,7 +165,8 @@ fun ConnectorDetails(
     var panel by remember {
         mutableStateOf(
             when {
-                renameEditor != null -> ConnectorPanel.Account
+                postConnectNamingEditor != null -> ConnectorPanel.NameAccount
+                manualRenameEditor != null -> ConnectorPanel.Account
                 activeCustomAuth != null -> ConnectorPanel.Authorize
                 else -> null
             },
@@ -270,6 +274,17 @@ fun ConnectorDetails(
         restoreActionFocus = renameFocus
     }
 
+    fun closePostConnectNaming(editor: ConnectorRenameEditor) {
+        model.closeRename(editor)
+        model.dismissAction()
+        panel = null
+        if (account != null) {
+            restoreAccountFocus = true
+        } else if (showsAddAccount && state.accounts.data != null) {
+            addFocus.requestFocus()
+        }
+    }
+
     val confirmingDisconnect = disconnectImpact != null
     val accountNotice = state.accounts.notice().takeIf { hasAccountContent }
     val detailNotice =
@@ -324,9 +339,25 @@ fun ConnectorDetails(
         if (showsMoreCustom) moreFocus.requestFocus()
     }
 
+    LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
+        if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
+            if (!busy) model.dismissAction()
+            panel = null
+            accountId = null
+            if (showsAddAccount && state.accounts.data != null) {
+                addFocus.requestFocus()
+            }
+        }
+    }
+
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
-    LaunchedWhenInteractive(action?.result, action?.busy, confirmedAccountLabel) {
+    LaunchedWhenInteractive(
+        action?.result,
+        action?.busy,
+        confirmedAccountLabel,
+        confirmedAccount?.displayName,
+    ) {
         if (action == null || action.busy) return@LaunchedWhenInteractive
         when (action.result) {
             ConnectorResult.Disconnected -> {
@@ -341,10 +372,17 @@ fun ConnectorDetails(
             ConnectorResult.Renamed -> {
                 if (renameEditor != null && renameEditor.target == action.target) {
                     if (renameEditor.matchesSubmitted) {
-                        returnFromRename(renameEditor)
+                        if (renameEditor.postConnect) {
+                            closePostConnectNaming(renameEditor)
+                        } else {
+                            returnFromRename(renameEditor)
+                        }
                     } else {
                         // A newer edit typed during the write can match the prior baseline.
-                        confirmedAccountLabel?.let { renameEditor.receive(it, readOnly = true) }
+                        val baseline =
+                            if (renameEditor.postConnect) confirmedAccount?.displayName.orEmpty()
+                            else confirmedAccountLabel
+                        baseline?.let { renameEditor.receive(it, readOnly = true) }
                         renameEditor.submitted = null
                         model.dismissAction()
                     }
@@ -359,8 +397,18 @@ fun ConnectorDetails(
                         panel = ConnectorPanel.Account
                         restoreActionFocus = primaryAccountFocus
                     } else {
-                        panel = null
-                        if (showsAddAccount) addFocus.requestFocus()
+                        val newConnectionId = action.target.connectionId
+                        if (
+                            action.addedAccount &&
+                                newConnectionId != null &&
+                                model.openPostConnectNaming(newConnectionId)
+                        ) {
+                            accountId = newConnectionId
+                            panel = ConnectorPanel.NameAccount
+                        } else {
+                            panel = null
+                            if (showsAddAccount) addFocus.requestFocus()
+                        }
                     }
                 }
                 model.dismissAction()
@@ -620,14 +668,14 @@ fun ConnectorDetails(
         }
     }
 
-    if (renameEditor != null) {
+    if (manualRenameEditor != null) {
         ConnectorRenameSheet(
-            renameEditor,
+            manualRenameEditor,
             confirmedLabel = confirmedAccountLabel,
             canModify = canModify && confirmedAccount != null,
-            action = action?.takeIf { it.target == renameEditor.target },
-            save = { model.submitRename(renameEditor, it) },
-            cancel = { if (!busy) returnFromRename(renameEditor) },
+            action = action?.takeIf { it.target == manualRenameEditor.target },
+            save = { model.submitRename(manualRenameEditor, it) },
+            cancel = { if (!busy) returnFromRename(manualRenameEditor) },
             readFeedback =
                 rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
         )
@@ -662,7 +710,7 @@ fun ConnectorDetails(
             onCancel = ::dismissPanel,
         )
     } else if (panel != null && entry != null) {
-        if (accountId != null && account == null) {
+        if (panel != ConnectorPanel.NameAccount && accountId != null && account == null) {
             SettingsSheet(
                 entry.name,
                 ::dismissPanel,
@@ -770,90 +818,119 @@ fun ConnectorDetails(
                             }
                         }
                     }
-                ConnectorPanel.Authorize ->
-                    if (entry.isCustom) {
-                        if (activeCustomAuth != null) {
-                            CustomConnectorAuthorizationSheet(
-                                authorization = model.customAuthorization,
-                                state = activeCustomAuth,
-                                cancel = ::dismissPanel,
-                            )
+                ConnectorPanel.Authorize,
+                ConnectorPanel.NameAccount -> {
+                    val sheetNotices =
+                        if (panel == ConnectorPanel.NameAccount || detail == null) {
+                            listOfNotNull(accountNotice)
                         } else {
-                            val titleAction =
-                                when {
-                                    account == null && accounts.isNotEmpty() ->
-                                        R.string.connector_add
-                                    account == null -> R.string.connector_connect
-                                    account.status == ConnectorAccountStatus.Reauthorize ->
-                                        R.string.connector_reauthorize
-                                    else -> R.string.connector_reconnect
-                                }
-                            SettingsSheet(
-                                stringResource(
-                                    R.string.connector_authorization,
-                                    stringResource(titleAction),
-                                    entry.name,
-                                ),
-                                ::dismissPanel,
-                                modifier = Modifier.testTag("connector-sheet"),
-                                pinActions = true,
-                                animateSize = true,
-                                fullScreenInShortWindow = true,
-                                dismissible = !busy,
-                                actions = {
-                                    OkouActionButton(
-                                        stringResource(UiR.string.settings_cancel),
-                                        ::dismissPanel,
-                                        enabled = !busy,
-                                        treatment = OkouActionTreatment.Outline,
+                            serviceNotices
+                        }
+                    val sheetReadFeedback =
+                        rememberConnectorReadFeedback(
+                            sheetNotices,
+                            announcements,
+                            policyFailureErrors,
+                        )
+                    val spec =
+                        when {
+                            panel == ConnectorPanel.NameAccount -> {
+                                val editor = postConnectNamingEditor
+                                if (editor != null) {
+                                    rememberConnectorAccountNamingSheetSpec(
+                                        editor = editor,
+                                        connectorName = entry.name,
+                                        identity = confirmedAccount?.identity,
+                                        confirmedDisplayName = confirmedAccount?.displayName,
+                                        canModify = canModify && confirmedAccount != null,
+                                        action = action?.takeIf { it.target == editor.target },
+                                        save = { model.submitRename(editor, it) },
+                                        skip = { if (!busy) closePostConnectNaming(editor) },
+                                        onRemoteNamed = { closePostConnectNaming(editor) },
+                                        readFeedback = sheetReadFeedback,
                                     )
-                                },
-                                feedback =
-                                    SettingsSheetFeedback(
-                                        rememberConnectorReadFeedback(
-                                            if (detail == null) listOfNotNull(accountNotice)
-                                            else serviceNotices,
-                                            announcements,
-                                            policyFailureErrors,
+                                } else null
+                            }
+                            entry.isCustom && activeCustomAuth != null ->
+                                rememberCustomConnectorAuthorizationSheetSpec(
+                                    authorization = model.customAuthorization,
+                                    state = activeCustomAuth,
+                                    cancel = ::dismissPanel,
+                                    readFeedback = sheetReadFeedback,
+                                )
+                            entry.isCustom -> {
+                                val completingCustomAuth =
+                                    action?.result == ConnectorResult.Authorized
+                                val loadingDismissible = !busy && !completingCustomAuth
+                                val titleAction =
+                                    when {
+                                        account == null && accounts.isNotEmpty() ->
+                                            R.string.connector_add
+                                        account == null -> R.string.connector_connect
+                                        account.status == ConnectorAccountStatus.Reauthorize ->
+                                            R.string.connector_reauthorize
+                                        else -> R.string.connector_reconnect
+                                    }
+                                ConnectorSheetSpec(
+                                    title =
+                                        stringResource(
+                                            R.string.connector_authorization,
+                                            stringResource(titleAction),
+                                            entry.name,
                                         ),
-                                        SettingsSheetFeedbackPlacement.OutsidePanel,
-                                        manageTimeout = false,
-                                    ),
-                            ) {
-                                ConnectorAuthorizationAccount(account?.label())
-                                if (detailFailure != null) {
-                                    ConnectorStatusBanner(
-                                        R.string.connector_load_failed,
-                                        error = true,
-                                    )
-                                } else if (rememberContentReadSkeleton(state.detail.startedAt)) {
-                                    ConnectorSkeleton(
-                                        stringResource(R.string.connector_loading),
-                                        rows = 1,
-                                        visible = true,
-                                    )
+                                    onDismiss = ::dismissPanel,
+                                    contentKey = "custom-loading:${entry.target.wireKey}",
+                                    dismissible = loadingDismissible,
+                                    feedback =
+                                        SettingsSheetFeedback(
+                                            sheetReadFeedback,
+                                            SettingsSheetFeedbackPlacement.OutsidePanel,
+                                            manageTimeout = false,
+                                        ),
+                                    actions = {
+                                        OkouActionButton(
+                                            stringResource(UiR.string.settings_cancel),
+                                            ::dismissPanel,
+                                            enabled = loadingDismissible,
+                                            treatment = OkouActionTreatment.Outline,
+                                        )
+                                    },
+                                ) {
+                                    ConnectorAuthorizationAccount(account?.label())
+                                    if (detailFailure != null) {
+                                        ConnectorStatusBanner(
+                                            R.string.connector_load_failed,
+                                            error = true,
+                                        )
+                                    } else if (
+                                        !completingCustomAuth &&
+                                            rememberContentReadSkeleton(state.detail.startedAt)
+                                    ) {
+                                        ConnectorSkeleton(
+                                            stringResource(R.string.connector_loading),
+                                            rows = 1,
+                                            visible = true,
+                                        )
+                                    }
                                 }
                             }
+                            else ->
+                                rememberBuiltinConnectorAuthorizationSheetSpec(
+                                    model = model,
+                                    service = entry.name,
+                                    detail = state.detail,
+                                    account = account,
+                                    addingAccount = accounts.isNotEmpty(),
+                                    canModify = canModify,
+                                    action = action,
+                                    cancel = ::dismissPanel,
+                                    readFeedback = sheetReadFeedback,
+                                )
                         }
-                    } else {
-                        ConnectorAuthorizationSheet(
-                            model = model,
-                            service = entry.name,
-                            detail = state.detail,
-                            account = account,
-                            addingAccount = accounts.isNotEmpty(),
-                            canModify = canModify,
-                            action = action,
-                            cancel = ::dismissPanel,
-                            readFeedback =
-                                rememberConnectorReadFeedback(
-                                    if (detail == null) listOfNotNull(accountNotice)
-                                    else serviceNotices,
-                                    announcements,
-                                    policyFailureErrors,
-                                ),
-                        )
+                    if (spec != null) {
+                        ConnectorSheetHost(spec)
                     }
+                }
                 ConnectorPanel.Share,
                 null -> Unit
             }

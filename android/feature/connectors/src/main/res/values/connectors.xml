@@ -51,6 +51,15 @@
     <string name="connector_account_name">Account name</string>
     <string name="connector_rename_required">Enter an account name.</string>
     <string name="connector_rename_too_long">The account name exceeds the character limit of %1$d.</string>
+    <string name="connector_name_prompt_title">Name your %1$s account</string>
+    <string name="connector_name_prompt_description">Optional. You can rename it anytime.</string>
+    <string name="connector_name_skip">Skip</string>
+    <string name="connector_name_preset_primary">Primary</string>
+    <string name="connector_name_preset_secondary">Secondary</string>
+    <string name="connector_name_preset_personal">Personal</string>
+    <string name="connector_name_preset_work">Work</string>
+    <string name="connector_name_preset_customer">Customer</string>
+    <string name="connector_name_preset_company">Company</string>
     <string name="connector_disconnect">Disconnect account</string>
     <string name="connector_disconnect_title">Disconnect this account?</string>
     <string name="connector_disconnect_copy">Chats and automations using this account may need to choose another connection. Other accounts remain available.</string>

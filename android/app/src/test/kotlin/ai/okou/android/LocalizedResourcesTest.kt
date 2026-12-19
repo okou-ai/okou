@@ -188,6 +188,56 @@ class LocalizedResourcesTest {
             resourcesFor("zh-Hant").getString(ConnectorsR.string.connector_access_timed, "7天"),
         )
     }
+
+    @Test
+    fun connectorAccountNamingPromptAndPresetsResolveAcrossAllSupportedLocales() {
+        val englishTitle =
+            resourcesFor("en-US")
+                .getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
+        val englishSkip = resourcesFor("en-US").getString(ConnectorsR.string.connector_name_skip)
+        val cases =
+            listOf(
+                Triple("en-US", "Name your Gmail account", "Skip"),
+                Triple("zh-Hans", "给你的Gmail账号起个名字", "跳过"),
+                Triple("zh-Hant", "給你的Gmail帳號起個名字", "跳過"),
+                Triple("de-DE", "Gmail-Konto benennen", "Überspringen"),
+                Triple("es-ES", "Asigna un nombre a tu cuenta de Gmail", "Omitir"),
+                Triple("fr-FR", "Nommer votre compte Gmail", "Ignorer"),
+                Triple("hi-IN", "अपने Gmail खाते को नाम दें", "छोड़ें"),
+                Triple("id-ID", "Beri nama akun Gmail Anda", "Lewati"),
+                Triple("it-IT", "Assegna un nome al tuo account Gmail", "Salta"),
+                Triple("ja-JP", "Gmail アカウントに名前を付ける", "スキップ"),
+                Triple("ko-KR", "Gmail 계정 이름 지정", "건너뛰기"),
+                Triple("pt-BR", "Nomeie sua conta do Gmail", "Pular"),
+            )
+        val presetIds =
+            listOf(
+                ConnectorsR.string.connector_name_preset_primary,
+                ConnectorsR.string.connector_name_preset_secondary,
+                ConnectorsR.string.connector_name_preset_personal,
+                ConnectorsR.string.connector_name_preset_work,
+                ConnectorsR.string.connector_name_preset_customer,
+                ConnectorsR.string.connector_name_preset_company,
+            )
+        for ((tag, expectedTitle, expectedSkip) in cases) {
+            val resources = resourcesFor(tag)
+            val title =
+                resources.getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
+            val description =
+                resources.getString(ConnectorsR.string.connector_name_prompt_description)
+            val skip = resources.getString(ConnectorsR.string.connector_name_skip)
+            assertEquals(tag, expectedTitle, title)
+            assertEquals(tag, expectedSkip, skip)
+            assertTrue(tag, description.isNotBlank())
+            if (tag != "en-US") {
+                assertTrue(tag, title != englishTitle)
+                assertTrue(tag, skip != englishSkip)
+            }
+            val presets = presetIds.map(resources::getString)
+            assertTrue(tag, presets.all(String::isNotBlank))
+            assertEquals(tag, 6, presets.toSet().size)
+        }
+    }
 }
 
 private fun resourcesFor(tag: String): Resources {

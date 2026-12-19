@@ -51,6 +51,15 @@
     <string name="connector_account_name">Nama akun</string>
     <string name="connector_rename_required">Masukkan nama akun.</string>
     <string name="connector_rename_too_long">Nama akun dapat berisi hingga %1$d karakter.</string>
+    <string name="connector_name_prompt_title">Beri nama akun %1$s Anda</string>
+    <string name="connector_name_prompt_description">Opsional. Anda dapat mengganti namanya kapan saja.</string>
+    <string name="connector_name_skip">Lewati</string>
+    <string name="connector_name_preset_primary">Utama</string>
+    <string name="connector_name_preset_secondary">Sekunder</string>
+    <string name="connector_name_preset_personal">Pribadi</string>
+    <string name="connector_name_preset_work">Kerja</string>
+    <string name="connector_name_preset_customer">Pelanggan</string>
+    <string name="connector_name_preset_company">Perusahaan</string>
     <string name="connector_disconnect">Putuskan akun</string>
     <string name="connector_disconnect_title">Putuskan hubungan akun ini?</string>
     <string name="connector_disconnect_copy">Chat dan otomatisasi yang memakai akun ini mungkin perlu memilih koneksi lain. Akun lainnya tetap tersedia.</string>
