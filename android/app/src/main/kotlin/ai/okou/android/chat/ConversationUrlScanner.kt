@@ -67,6 +67,13 @@ internal sealed interface ConversationActionBlock {
         override fun toString() = "Elicitation"
     }
 
+    data class Options(
+        override val originalUrl: String,
+        val request: OptionsActionRequest,
+    ) : ConversationActionBlock {
+        override fun toString() = "Options"
+    }
+
     data class BrowserUserAction(
         override val originalUrl: String,
         val request: BrowserUserActionRequest,
@@ -239,6 +246,10 @@ internal fun classifyConversationActionUrl(
     if (path.startsWith(ElicitationPath)) {
         val request = parseElicitationRequest(value, url, context.threadId) ?: return invalid
         return ConversationActionBlock.Elicitation(value, request)
+    }
+    if (path.startsWith(OptionsPath)) {
+        val request = parseOptionsRequest(value, url, context.threadId) ?: return invalid
+        return ConversationActionBlock.Options(value, request)
     }
     fun connector(action: ConnectorConversationAction) =
         ConversationActionBlock.Connector(

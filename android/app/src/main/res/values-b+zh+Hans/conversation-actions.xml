@@ -16,4 +16,9 @@
     <string name="conversation_reset_done">已重置 Codex 用量</string>
     <string name="conversation_reset_nothing">没有需要重置的用量。</string>
     <string name="conversation_reset_already_redeemed">此重置请求已经兑换。</string>
+    <string name="options_action_select_option">选项</string>
+    <string name="options_action_confirmed">已提交选择</string>
+    <string name="options_action_confirming">正在提交…</string>
+    <string name="options_action_read_failed">无法检查此请求，但仍可直接提交。</string>
+    <string name="options_action_write_failed">无法提交你的选择，请重试。</string>
 </resources>

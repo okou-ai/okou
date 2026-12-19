@@ -16,4 +16,9 @@
     <string name="conversation_reset_done">已重設 Codex 用量</string>
     <string name="conversation_reset_nothing">沒有需要重設的用量。</string>
     <string name="conversation_reset_already_redeemed">此重設請求已經兌換。</string>
+    <string name="options_action_select_option">選項</string>
+    <string name="options_action_confirmed">已提交選擇</string>
+    <string name="options_action_confirming">正在提交…</string>
+    <string name="options_action_read_failed">無法檢查這項請求，但仍可直接提交。</string>
+    <string name="options_action_write_failed">無法提交你的選擇，請重試。</string>
 </resources>

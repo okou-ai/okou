@@ -210,7 +210,10 @@ internal fun ConversationRoute(
     ScopedEntryLifecycleOwner(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
-        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+        CompositionLocalProvider(
+            LocalDestinationInteractive provides interactive,
+            LocalConversationFollowup provides onFollowup.takeIf { shareVisit == null },
+        ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =
                 controls?.history

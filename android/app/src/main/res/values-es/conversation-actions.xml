@@ -16,4 +16,9 @@
     <string name="conversation_reset_done">Uso de Codex restablecido</string>
     <string name="conversation_reset_nothing">No había uso que restablecer.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitud de restablecimiento ya se ha canjeado.</string>
+    <string name="options_action_select_option">Opción</string>
+    <string name="options_action_confirmed">Selección enviada</string>
+    <string name="options_action_confirming">Enviando…</string>
+    <string name="options_action_read_failed">No se pudo comprobar esta solicitud. Aún puedes enviarla.</string>
+    <string name="options_action_write_failed">No se pudo enviar tu selección. Inténtalo de nuevo.</string>
 </resources>

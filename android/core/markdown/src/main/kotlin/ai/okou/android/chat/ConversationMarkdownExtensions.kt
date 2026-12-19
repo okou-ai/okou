@@ -126,6 +126,14 @@ private val workspaceSearchMarkdownParsers =
         supportMath = true,
     )
 
+private val optionsPreviewMarkdownParsers =
+    CachedCjkMarkdownParsers(
+        conversationMarkdownExtensions,
+        IncludeSourceSpans.BLOCKS_AND_INLINES,
+        normalizeInlineHtml = false,
+        supportMath = true,
+    )
+
 fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.parse(source)
 
 fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
@@ -133,10 +141,14 @@ fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)
 
+fun parseOptionsPreviewMarkdownDocument(source: String): Node =
+    optionsPreviewMarkdownParsers.parse(source)
+
 fun parseConversationMarkdownDocumentWithLinks(
     source: String,
     relativePrefixes: List<String> = emptyList(),
     completeRelativePaths: List<String> = emptyList(),
+    normalizeInlineHtml: Boolean = true,
 ): Node {
     val cjkRepair = mayNeedCjkEmphasisRepair(source)
     val parseMath = source.mayContainMarkdownMath()
@@ -144,17 +156,20 @@ fun parseConversationMarkdownDocumentWithLinks(
         Parser.builder()
             .extensions(conversationMarkdownExtensions)
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
-            .customBlockParserFactory(ConversationLineBreakBlockFactory)
-            .apply { if (parseMath) supportMath(source) }
+            .apply {
+                if (normalizeInlineHtml) customBlockParserFactory(ConversationLineBreakBlockFactory)
+                if (parseMath) supportMath(source)
+            }
             .customInlineContentParserFactory(
                 ConversationMarkdownLinks(source, relativePrefixes, completeRelativePaths) {
-                    parseWorkspaceSearchMarkdownDocument(source)
+                    if (normalizeInlineHtml) parseWorkspaceSearchMarkdownDocument(source)
+                    else parseOptionsPreviewMarkdownDocument(source)
                 },
             )
     if (cjkRepair) builder.repairCjkDelimiters(source)
     val document = fixTaskListSourceSpans(builder.build().parse(source), source)
     if (parseMath && "\\|" in source) restoreMathTableSource(document, source)
-    if ('<' in source) normalizeSafeInlineHtml(document)
+    if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
     return document
 }
 

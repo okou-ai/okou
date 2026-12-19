@@ -16,4 +16,9 @@
     <string name="conversation_reset_done">Uso do Codex redefinido</string>
     <string name="conversation_reset_nothing">Não havia uso para redefinir.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitação de redefinição já foi resgatada.</string>
+    <string name="options_action_select_option">Opção</string>
+    <string name="options_action_confirmed">Seleção enviada</string>
+    <string name="options_action_confirming">Enviando…</string>
+    <string name="options_action_read_failed">Não foi possível verificar esta solicitação. Você ainda pode enviar.</string>
+    <string name="options_action_write_failed">Não foi possível enviar sua seleção. Tente novamente.</string>
 </resources>
