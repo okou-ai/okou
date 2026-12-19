@@ -1810,31 +1810,35 @@ class SessionModel(
         val requests = Channel<Unit>(Channel.CONFLATED)
         organizationRefreshRequests = requests
         organizationObserver = viewModelScope.launch {
-            launch {
+            val collector = launch {
                 chats.chatChanges.collect { changes ->
                     if (changes.organization || changes.billing) {
                         requests.trySend(Unit)
                     }
                 }
             }
-            for (ignored in requests) {
-                if (!current(ticket, snapshot)) break
-                try {
-                    val updated =
-                        readWithBoundedRetry({ current(ticket, snapshot) }) {
-                            owner.organization()
-                        }
+            try {
+                for (ignored in requests) {
                     if (!current(ticket, snapshot)) break
-                    val state = mutable.value
-                    val ready = state.ready ?: continue
-                    if (ready.organization != updated) {
-                        setUiState(state.copy(ready = ready.copy(organization = updated)))
+                    try {
+                        val updated =
+                            readWithBoundedRetry({ current(ticket, snapshot) }) {
+                                owner.organization()
+                            }
+                        if (!current(ticket, snapshot)) break
+                        val state = mutable.value
+                        val ready = state.ready ?: continue
+                        if (ready.organization != updated) {
+                            setUiState(state.copy(ready = ready.copy(organization = updated)))
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (workspaceFailure(ticket, snapshot, error)) break
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    if (workspaceFailure(ticket, snapshot, error)) break
                 }
+            } finally {
+                collector.cancel()
             }
         }
     }

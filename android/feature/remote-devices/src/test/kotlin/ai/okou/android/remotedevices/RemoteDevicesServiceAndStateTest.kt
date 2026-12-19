@@ -180,7 +180,7 @@ class RemoteDevicesServiceAndStateTest {
     }
 
     @Test
-    fun canonicalServiceTriggersReverifyOnlyOnAccessGrantsAndSharingExpansions() = runTest {
+    fun canonicalServiceDelegatesReverifyAndEncodesServiceAccessAndSharingRequests() = runTest {
         var reverifyCount = 0
         val resources =
             object : RemoteDeviceWorkspaceResources {
@@ -204,7 +204,11 @@ class RemoteDevicesServiceAndStateTest {
                             workspaceResources = resources,
                         )
 
-                    // Allow -> reverifies (HTTP 204)
+                    service.reverify()
+                    assertEquals(1, reverifyCount)
+
+                    // Allow request body encodes target service, action, and duration without
+                    // calling reverify inside the transport write.
                     server.enqueue(MockResponse().setResponseCode(204))
                     service.setServiceAccess(
                         deviceId,
@@ -219,7 +223,7 @@ class RemoteDevicesServiceAndStateTest {
                     assertEquals("7d", allowBody["expiresIn"]?.jsonPrimitive?.content)
                     assertEquals(1, reverifyCount)
 
-                    // Stop network -> does NOT reverify (HTTP 204)
+                    // Stop network encodes forward/ask (HTTP 204)
                     server.enqueue(MockResponse().setResponseCode(204))
                     service.setServiceAccess(
                         deviceId,
@@ -232,30 +236,23 @@ class RemoteDevicesServiceAndStateTest {
                     assertEquals("ask", stopBody["action"]?.jsonPrimitive?.content)
                     assertEquals(1, reverifyCount)
 
-                    // Sharing expansion -> reverifies; narrowing -> does NOT reverify (HTTP 204)
+                    // Sharing writes send the audience payload directly without re-entering
+                    // reverify.
                     server.enqueue(MockResponse().setResponseCode(204))
-                    service.setSharing(
-                        deviceId,
-                        RemoteDeviceSharingAudience.Organization,
-                        requireReverification = true,
-                    )
+                    service.setSharing(deviceId, RemoteDeviceSharingAudience.Organization)
                     assertEquals(
                         "/api/remote-devices/$deviceId/sharing",
                         server.requireRequest().path,
                     )
-                    assertEquals(2, reverifyCount)
+                    assertEquals(1, reverifyCount)
 
                     server.enqueue(MockResponse().setResponseCode(204))
-                    service.setSharing(
-                        deviceId,
-                        RemoteDeviceSharingAudience.Private,
-                        requireReverification = false,
-                    )
+                    service.setSharing(deviceId, RemoteDeviceSharingAudience.Private)
                     assertEquals(
                         "/api/remote-devices/$deviceId/sharing",
                         server.requireRequest().path,
                     )
-                    assertEquals(2, reverifyCount)
+                    assertEquals(1, reverifyCount)
                 }
         }
     }

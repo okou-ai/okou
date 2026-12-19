@@ -10,6 +10,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -39,6 +40,7 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.activeCloudChatRowKey
+import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -89,8 +91,7 @@ class WorkspaceComputersModalsScreenTest {
         private val devices: List<RemoteDeviceItem> = listOf(ownedDevice()),
         private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
         private val orgMembersHandler: (suspend () -> List<WorkspaceMemberSummary>)? = null,
-        private val setSharingHandler:
-            (suspend (String, RemoteDeviceSharingAudience, Boolean) -> Unit)? =
+        private val setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? =
             null,
         private val renameHandler: (suspend (String, String) -> String)? = null,
         private val deleteHandler: (suspend (String) -> Unit)? = null,
@@ -122,9 +123,8 @@ class WorkspaceComputersModalsScreenTest {
         override suspend fun setSharing(
             deviceId: String,
             audience: RemoteDeviceSharingAudience,
-            requireReverification: Boolean,
         ) {
-            setSharingHandler?.invoke(deviceId, audience, requireReverification)
+            setSharingHandler?.invoke(deviceId, audience)
         }
 
         override suspend fun renameDevice(deviceId: String, displayName: String): String =
@@ -219,7 +219,7 @@ class WorkspaceComputersModalsScreenTest {
                 buildModel(
                     FakeDirectoryService(
                         orgMembersHandler = { membersGate.await() },
-                        setSharingHandler = { _, _, _ ->
+                        setSharingHandler = { _, _ ->
                             if (failSave) {
                                 failSave = false
                                 throw ApiFailure.Http(503, "REVOCATION_PENDING", "pending", null)
@@ -579,6 +579,161 @@ class WorkspaceComputersModalsScreenTest {
                     .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
                     .assertIsDisplayed()
                     .assertIsNotFocused()
+            } finally {
+                compose.runOnUiThread { owners.clear() }
+            }
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h900dp")
+    fun wideOpenComputersSearchDoesNotStealFocusWhenUnrelatedChatIsDeleted() =
+        compose.withKeyboardInput {
+            val app = compose.activity.application as TestOkouApplication
+            val identity =
+                WorkspaceIdentity(
+                    "https://api.okou.ai",
+                    "user-1",
+                    "session-computers-wide",
+                    "org-computers-wide",
+                )
+            val json = Json { ignoreUnknownKeys = true }
+            var deletedEventId: String? = null
+            val chatService =
+                object : TestChatService() {
+                    override suspend fun chatEvents(since: Long?): ChatEvents =
+                        when {
+                            since == null ->
+                                json.decodeFromString(
+                                    """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Project chat")}],"hasMore":false}""",
+                                )
+                            deletedEventId != null && since < 24L ->
+                                json.decodeFromString(
+                                    """{"events":[${chatEventWire(id = checkNotNull(deletedEventId), seq = 24, thread = CHAT_IN_PROJECT, kind = "deleted", title = "Project chat")}],"hasMore":false}""",
+                                )
+                            else -> ChatEvents(emptyList(), false)
+                        }
+
+                    override suspend fun indicators() =
+                        Indicators(
+                            threads = mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
+                            unreadAt = emptyMap(),
+                        )
+
+                    override suspend fun deleteThread(threadId: String, eventId: String) {
+                        deletedEventId = eventId
+                    }
+
+                    override suspend fun historySnapshot(threadId: String) =
+                        throw ApiFailure.Http(
+                            404,
+                            "CHAT_EVENT_SNAPSHOT_NOT_FOUND",
+                            "Not archived",
+                            null,
+                        )
+
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ) = HistoryPage(emptyList(), HistoryCursor(null, 0L), false)
+
+                    override suspend fun threadDetail(threadId: String) =
+                        ThreadDetail(lastReadAt = null)
+
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ) = ReadState(lastReadAt = CHAT_DATE)
+                }
+            val cache = ChatCacheStore(app, temporary.newFolder(), Dispatchers.Unconfined)
+            val owners = ViewModelStore()
+            try {
+                val (chats, composer) =
+                    compose.runOnUiThread {
+                        val provider =
+                            ViewModelProvider(
+                                owners,
+                                viewModelFactory {
+                                    initializer {
+                                        ChatListModel(
+                                            chatService,
+                                            cache,
+                                            identity,
+                                            { true },
+                                            { throw it },
+                                            dispatcher = Dispatchers.Unconfined,
+                                        )
+                                    }
+                                    initializer {
+                                        ChatComposerModel(
+                                            TestChatComposerService(),
+                                            app.composerJournal,
+                                            identity,
+                                            { true },
+                                            {},
+                                            {},
+                                        )
+                                    }
+                                },
+                            )
+                        val list =
+                            provider[ChatListModel::class.java].apply {
+                                activityForegroundChanged(true)
+                            }
+                        list to provider[ChatComposerModel::class.java]
+                    }
+                val computers = buildModel(FakeDirectoryService())
+                compose.setContent {
+                    OkouTheme(false) {
+                        OkouApp(
+                            models =
+                                OkouAppModels(
+                                    chats = chats,
+                                    composer = composer,
+                                    computers = computers,
+                                ),
+                            host = OkouAppHost(settingsContent = { _, _, _, _ -> }),
+                            config =
+                                OkouAppConfig(
+                                    workspaceReady = true,
+                                    actionOrgId = identity.workspaceId,
+                                    actionUserId = identity.userId,
+                                ),
+                        )
+                    }
+                }
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    chats.uiState.value.threads.isNotEmpty() &&
+                        chats.uiState.value.indicators != null
+                }
+                compose.waitForIdle()
+
+                // Open an unrelated regular chat on the right pane, then open Search -> Computers
+                // on the left pane.
+                compose.onNodeWithText("Project chat").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithTag("workspace_search_entry").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithTag("search_directory_Computers").performClick()
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    compose
+                        .onAllNodesWithTag(computerRowKey("dev-owned"))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose.waitForIdle()
+
+                // Deleting the unrelated right-pane chat triggers returnToList() while Search is
+                // already Open on Computers; it must not hijack focus onto Computers rows.
+                compose.runOnIdle { chats.performRowAction(CHAT_IN_PROJECT, ChatRowAction.Delete) }
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    chats.uiState.value.threads.none { it.id == CHAT_IN_PROJECT }
+                }
+                compose.waitForIdle()
+                compose
+                    .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
+                    .assertIsDisplayed()
+                    .assertIsNotFocused()
+                compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsNotFocused()
             } finally {
                 compose.runOnUiThread { owners.clear() }
             }

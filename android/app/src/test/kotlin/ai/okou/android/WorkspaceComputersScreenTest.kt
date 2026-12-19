@@ -101,7 +101,8 @@ class WorkspaceComputersScreenTest {
             ),
         private val updateHandler: (suspend (String, String) -> Unit)? = null,
     ) : RemoteDeviceDirectoryService {
-        val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
+        var reverifyCalls = 0
+        val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
 
         override suspend fun listDevices(): List<RemoteDeviceItem> =
             listHandler?.invoke() ?: devices
@@ -120,6 +121,10 @@ class WorkspaceComputersScreenTest {
         override suspend fun cloudComputersUsage(): CloudComputersUsage =
             usageHandler?.invoke() ?: usage
 
+        override suspend fun reverify() {
+            reverifyCalls++
+        }
+
         override suspend fun setServiceAccess(
             deviceId: String,
             target: RemoteDeviceAccessTarget,
@@ -129,9 +134,8 @@ class WorkspaceComputersScreenTest {
         override suspend fun setSharing(
             deviceId: String,
             audience: RemoteDeviceSharingAudience,
-            requireReverification: Boolean,
         ) {
-            sharingCalls += Triple(deviceId, audience, requireReverification)
+            sharingCalls += deviceId to audience
         }
 
         override suspend fun renameDevice(deviceId: String, displayName: String): String =
@@ -541,14 +545,9 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         compose.waitForIdle()
 
+        assertEquals(1, service.reverifyCalls)
         assertEquals(
-            listOf(
-                Triple(
-                    "dev-owned",
-                    RemoteDeviceSharingAudience.Members(listOf("user-3")),
-                    true,
-                ),
-            ),
+            listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3"))),
             service.sharingCalls,
         )
     }

@@ -356,6 +356,9 @@ class RemoteDeviceDirectoryModel(
                 kind
             },
         ) {
+            if (choice is RemoteDevicePolicyChoice.Allow) {
+                service.reverify()
+            }
             retryUnexecutedWrite(canWrite = authorized) {
                 service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
             }
@@ -406,8 +409,11 @@ class RemoteDeviceDirectoryModel(
                 }
             },
         ) {
+            if (requireReverification) {
+                service.reverify()
+            }
             retryUnexecutedWrite(canWrite = authorized) {
-                service.setSharing(deviceId, audience, requireReverification)
+                service.setSharing(deviceId, audience)
             }
             updateConfirmedDevice(deviceId) { it.copy(sharing = audience) }
             onDirectoryMutated()

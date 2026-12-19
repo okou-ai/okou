@@ -716,6 +716,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val search = returnSearchRoute(state.navigation.search, state.listWidth != null)
         if (
             returningThreadId != null &&
+                state.navigation.search == SearchRoute.ReturnOnBack &&
                 search.isOpen &&
                 state.activeHubSearch.type == WorkspaceSearchType.Computers &&
                 state.computersDirectory.deviceId == null
