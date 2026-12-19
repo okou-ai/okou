@@ -5,6 +5,9 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
+import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_CODE
+import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID
+import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_STATE
 import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
@@ -154,6 +157,32 @@ class ConnectorServiceTest {
             val result = service.oauthCompletion("gmail", pending.attemptId)
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, result)
             assertTrue(service.accountIsConnected("gmail", requireNotNull(result)))
+        }
+    }
+
+    @Test
+    fun googleNativeOauthStartNegotiatesPayloadAndCompletesViaCallback() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            fixture.enableAndroidGoogleNative = true
+            val service = fixture.service
+            val method = service.detail("gmail").methods.single()
+            val pending =
+                service.start(
+                    ConnectorAccountTarget(ConnectorTarget.Builtin("gmail"), null),
+                    method,
+                    emptyMap(),
+                ) as ConnectorAuthorization.GoogleNative
+            assertEquals("oauth", pending.methodId)
+            assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
+            assertEquals(CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID, pending.serverClientId)
+            assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, pending.state)
+            assertTrue("https://www.googleapis.com/auth/gmail.modify" in pending.scopes)
+            service.completeGoogleNative("gmail", pending.state, CONNECTOR_GOOGLE_NATIVE_CODE)
+            assertEquals(
+                CONNECTOR_GMAIL_ACCOUNT,
+                service.oauthCompletion("gmail", pending.attemptId),
+            )
+            assertTrue(service.accountIsConnected("gmail", CONNECTOR_GMAIL_ACCOUNT))
         }
     }
 

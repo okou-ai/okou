@@ -11,6 +11,8 @@ import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.testAuthenticationState
+import ai.okou.android.withKeyboardInput
+import ai.okou.android.withTestFontScale
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Intent
@@ -50,7 +52,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -156,8 +157,8 @@ class UpdateRootTest {
     }
 
     @Test
-    fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() {
-        withKeyboardMode {
+    fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() =
+        compose.withKeyboardInput {
             val release = updateRelease("99.0.0")
             app.fixture.response = AndroidUpdates(null, release.copy(minimumSdk = 36))
             completeCheck()
@@ -187,36 +188,33 @@ class UpdateRootTest {
             updateDetailText("Retry download").assertIsEnabled()
             close.assertIsFocused()
         }
-    }
 
     @Test
-    fun updateToolbarRestoresKeyboardFocusAfterClosingDetails() {
-        withKeyboardMode {
-            compose.runOnIdle {
-                (app.authentication as TestAuthentication).state.value = testAuthenticationState()
-                app.fixture.response =
-                    AndroidUpdates(
-                        null,
-                        updateRelease("99.0.0").copy(minimumSdk = Build.VERSION.SDK_INT + 1L),
-                    )
-            }
-            completeCheck()
-            waitForState { it.available }
-
-            val toolbar =
-                compose.onNodeWithContentDescription(
-                    app.getString(R.string.updates_android_unsupported),
+    fun updateToolbarRestoresKeyboardFocusAfterClosingDetails() = compose.withKeyboardInput {
+        compose.runOnIdle {
+            (app.authentication as TestAuthentication).state.value = testAuthenticationState()
+            app.fixture.response =
+                AndroidUpdates(
+                    null,
+                    updateRelease("99.0.0").copy(minimumSdk = Build.VERSION.SDK_INT + 1L),
                 )
-            assertEquals(
-                app.getString(R.string.updates_title),
-                toolbar.fetchSemanticsNode().config[SemanticsActions.OnClick].label,
-            )
-            toolbar.focusAndEnter()
-            updateDetailsHeading().assertIsDisplayed()
-            updateDetailText("Close").focusAndEnter(verifyFocused = false)
-            updateDetailsHeading().assertDoesNotExist()
-            toolbar.assertIsFocused()
         }
+        completeCheck()
+        waitForState { it.available }
+
+        val toolbar =
+            compose.onNodeWithContentDescription(
+                app.getString(R.string.updates_android_unsupported),
+            )
+        assertEquals(
+            app.getString(R.string.updates_title),
+            toolbar.fetchSemanticsNode().config[SemanticsActions.OnClick].label,
+        )
+        toolbar.focusAndEnter()
+        updateDetailsHeading().assertIsDisplayed()
+        updateDetailText("Close").focusAndEnter(verifyFocused = false)
+        updateDetailsHeading().assertDoesNotExist()
+        toolbar.assertIsFocused()
     }
 
     @Test
@@ -265,7 +263,7 @@ class UpdateRootTest {
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         val originalFontScale = RuntimeEnvironment.getFontScale()
         try {
-            withKeyboardMode {
+            compose.withKeyboardInput {
                 allowInstallAndDiscoverUpdate()
                 openUpdateDetails()
                 updateDetailsHeading().assertIsDisplayed()
@@ -463,8 +461,8 @@ class UpdateRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w380dp-h320dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aRequiredUpdateCheckFailureKeepsTheReaderPositionAndFocus() {
-        withKeyboardMode(recreate = false) {
+    fun aRequiredUpdateCheckFailureKeepsTheReaderPositionAndFocus() =
+        compose.withKeyboardInput(recreate = false) {
             withFontScale(2f) {
                 val release = updateRelease("99.0.0").copy(minimumSdk = 36)
                 compose.runOnIdle {
@@ -524,7 +522,6 @@ class UpdateRootTest {
                 error.performScrollTo().assertIsDisplayed()
             }
         }
-    }
 
     @Test
     fun requiredPageShowsTheInstalledVersionAndAllowsImmediateCheckAndDownloadRetries() {
@@ -751,31 +748,29 @@ class UpdateRootTest {
     }
 
     @Test
-    fun installFocusFollowsItsSlotUntilTheUserMovesToClose() {
-        withKeyboardMode {
-            allowInstallAndDiscoverUpdate()
-            openUpdateDetails()
+    fun installFocusFollowsItsSlotUntilTheUserMovesToClose() = compose.withKeyboardInput {
+        allowInstallAndDiscoverUpdate()
+        openUpdateDetails()
 
-            updateDetailText("Download update").focusAndEnter()
-            finishDownload()
-            returnFrom(nextLaunch().requestCode)
-            val install = updateDetailText("Continue installation").assertIsFocused()
+        updateDetailText("Download update").focusAndEnter()
+        finishDownload()
+        returnFrom(nextLaunch().requestCode)
+        val install = updateDetailText("Continue installation").assertIsFocused()
 
-            val verification = CompletableDeferred<Unit>()
-            try {
-                compose.runOnIdle { app.fixture.heldRecovery = verification }
-                install.performKeyInput { pressKey(Key.Enter) }
-                updateDetailText("Waiting to install").assertIsFocused().performKeyInput {
-                    pressKey(Key.DirectionLeft)
-                }
-                val close = updateDetailText("Close").assertIsFocused()
-                verification.complete(Unit)
-                returnFrom(nextLaunch().requestCode)
-                install.assertIsEnabled()
-                close.assertIsFocused()
-            } finally {
-                verification.complete(Unit)
+        val verification = CompletableDeferred<Unit>()
+        try {
+            compose.runOnIdle { app.fixture.heldRecovery = verification }
+            install.performKeyInput { pressKey(Key.Enter) }
+            updateDetailText("Waiting to install").assertIsFocused().performKeyInput {
+                pressKey(Key.DirectionLeft)
             }
+            val close = updateDetailText("Close").assertIsFocused()
+            verification.complete(Unit)
+            returnFrom(nextLaunch().requestCode)
+            install.assertIsEnabled()
+            close.assertIsFocused()
+        } finally {
+            verification.complete(Unit)
         }
     }
 
@@ -801,27 +796,12 @@ class UpdateRootTest {
         assertNoPlatformLaunch()
     }
 
-    private fun withKeyboardMode(recreate: Boolean = true, block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            if (recreate) compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
-
-    private fun withFontScale(scale: Float, block: () -> Unit) {
-        val original = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(scale)
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            RuntimeEnvironment.setFontScale(original)
-        }
-    }
+    private fun withFontScale(scale: Float, block: () -> Unit) =
+        withTestFontScale(
+            scale,
+            recreate = { compose.activityRule.scenario.recreate() },
+            block = block,
+        )
 
     private fun waitForState(predicate: (UpdateUiState) -> Boolean) {
         compose.waitUntil(10_000) { predicate(app.updates.state.value) }

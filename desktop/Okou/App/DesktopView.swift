@@ -2,10 +2,6 @@ import AppKit
 import OkouCore
 import SwiftUI
 
-private let foreground = Color(red: 0.149, green: 0.133, blue: 0.114)
-private let muted = Color(red: 0.40, green: 0.44, blue: 0.52)
-private let brand = Color(red: 1, green: 0.647, blue: 0)
-
 struct DesktopView: View {
   static let titlebarExtension: CGFloat = 4
   @Environment(\.displayScale) private var displayScale
@@ -29,7 +25,7 @@ struct DesktopView: View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
         .overlay(alignment: .bottom) {
-          Rectangle().fill(foreground.opacity(0.1)).frame(height: 1 / displayScale)
+          Divider()
         }
       Group {
         if model.compatibility.required {
@@ -49,7 +45,6 @@ struct DesktopView: View {
           VStack(spacing: 0) {
             logsView
             footerBar.padding(.horizontal, 20)
-              .background(Color(red: 1, green: 0.996, blue: 0.992))
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.ready && model.windowMode == .settings {
@@ -66,13 +61,12 @@ struct DesktopView: View {
                 }
                 if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.circle")
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                     Text(error).frame(maxWidth: .infinity, alignment: .leading)
                     Button("Details") { model.showDiagnostics = true }
                   }.font(.system(size: 13)).padding(10)
-                    .foregroundStyle(Color(red: 0.57, green: 0.25, blue: 0.05))
                     .background(
-                      Color(red: 1, green: 0.984, blue: 0.922),
+                      Color.orange.opacity(0.12),
                       in: RoundedRectangle(cornerRadius: 7))
                 }
               }
@@ -85,16 +79,7 @@ struct DesktopView: View {
           }
         }
       }
-      .background(
-        LinearGradient(
-          colors: [
-            Color(red: 0.998, green: 0.997, blue: 0.996),
-            Color(red: 0.980, green: 0.961, blue: 0.953),
-          ], startPoint: .top, endPoint: .bottom)
-      )
     }
-    .font(.system(size: 14)).foregroundStyle(foreground)
-    .preferredColorScheme(.light)
     .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
     .sheet(isPresented: $model.showDiagnostics) { diagnostics }
   }
@@ -106,28 +91,27 @@ struct DesktopView: View {
         Text(
           "Computer Use is paused on this version. Okou will finish any current command, then install the update and restart automatically."
         )
-        .foregroundStyle(muted).multilineTextAlignment(.center).lineSpacing(4)
+        .foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(4)
         if let minimum = model.compatibility.minimumSupportedVersion {
           Text("Installed \(model.version) · Requires \(minimum) or later")
-            .font(.system(size: 12)).foregroundStyle(muted)
+            .font(.system(size: 12)).foregroundStyle(.secondary)
         }
       }
       VStack(spacing: 12) {
         if !model.upgradePhase.failed {
           if let progress = model.upgradePhase.progress {
-            ProgressView(value: progress).tint(brand)
+            ProgressView(value: progress)
           } else {
             ProgressView().controlSize(.small)
           }
         }
         Text(model.upgradePhase.label).font(.system(size: 13))
-          .foregroundStyle(muted).multilineTextAlignment(.center)
+          .foregroundStyle(.secondary).multilineTextAlignment(.center)
         if model.upgradePhase.failed {
           HStack(spacing: 12) {
             Button("Retry update") { model.retryRequiredUpgrade() }
-              .buttonStyle(BrandButtonStyle()).disabled(model.compatibilityChecking)
+              .buttonStyle(.borderedProminent).disabled(model.compatibilityChecking)
             Button("Download latest") { model.downloadLatest() }
-              .buttonStyle(WorkspaceButtonStyle(primary: false))
           }
         }
       }.padding(20).frame(maxWidth: .infinity).card()
@@ -140,7 +124,7 @@ struct DesktopView: View {
         HStack {
           VStack(alignment: .leading, spacing: 3) {
             Text(model.email).fontWeight(.semibold)
-            Text(organization).foregroundStyle(muted).font(.system(size: 12))
+            Text(organization).foregroundStyle(.secondary).font(.system(size: 12))
           }
           Spacer()
           Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
@@ -149,11 +133,11 @@ struct DesktopView: View {
       } else if model.signedIn {
         Text("Select a workspace").font(.system(size: 24, weight: .semibold))
         Text("Choose the workspace that should receive this Mac as a Computer Use runtime.")
-          .foregroundStyle(muted).font(.system(size: 14)).lineSpacing(3)
+          .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
         if !model.email.isEmpty {
           Text(model.email)
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(muted)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
         }
@@ -162,21 +146,20 @@ struct DesktopView: View {
             model.switchWorkspace()
           } label: {
             Label("Select workspace", systemImage: "building.2")
-          }.buttonStyle(BrandButtonStyle()).disabled(model.busy)
+          }.buttonStyle(.borderedProminent).disabled(model.busy)
           Button("Sign out") { model.signOut() }
-            .buttonStyle(WorkspaceButtonStyle(primary: false))
             .disabled(model.busy)
         }
       } else {
         Text(model.busy ? "Finish signing in" : "Sign in to Okou")
           .font(.system(size: 24, weight: .semibold))
         Text("Connect this Mac to an Okou account before Computer Use can register a runtime.")
-          .foregroundStyle(muted).font(.system(size: 14)).lineSpacing(3)
+          .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
         Button {
           model.signIn()
         } label: {
           Label("Sign in", systemImage: "arrow.up.right.square")
-        }.buttonStyle(BrandButtonStyle()).disabled(model.busy)
+        }.buttonStyle(.borderedProminent).disabled(model.busy)
       }
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
   }
@@ -185,7 +168,7 @@ struct DesktopView: View {
       kicker(2, "Permissions", ready: model.permissionsReady)
       Text("Allow Computer Use on this Mac").font(.system(size: 24, weight: .semibold))
       Text("Grant Accessibility and Screen Recording so Okou can inspect and control app windows.")
-        .foregroundStyle(muted)
+        .foregroundStyle(.secondary)
       permissionRow(
         title: "Accessibility", subtitle: "Read and interact with app controls.",
         granted: model.permissions["accessibility"].bool == true, screen: false)
@@ -193,8 +176,7 @@ struct DesktopView: View {
         title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
         granted: model.permissions["screenRecording"].bool == true, screen: true)
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
-      .disabled(!model.signedIn || model.organization == nil || model.busy).opacity(
-        model.signedIn && model.organization != nil ? 1 : 0.65)
+      .disabled(!model.signedIn || model.organization == nil || model.busy)
   }
   private func permissionRow(title: String, subtitle: String, granted: Bool, screen: Bool)
     -> some View
@@ -202,7 +184,7 @@ struct DesktopView: View {
     HStack {
       VStack(alignment: .leading, spacing: 3) {
         Text(title).fontWeight(.semibold)
-        Text(subtitle).font(.system(size: 12)).foregroundStyle(muted)
+        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
       }
       Spacer()
       Label(
@@ -226,23 +208,23 @@ struct DesktopView: View {
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
             .background(
-              Color(red: 0.980, green: 0.961, blue: 0.953), in: RoundedRectangle(cornerRadius: 26)
+              Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 26)
             )
             .overlay {
-              RoundedRectangle(cornerRadius: 26).stroke(foreground.opacity(0.08), lineWidth: 1)
+              RoundedRectangle(cornerRadius: 26).stroke(Color(nsColor: .separatorColor), lineWidth: 1)
             }
             .opacity(0.62).padding(.bottom, 24)
         }
         Text(model.online ? model.deviceName : "Offline").font(.system(size: 17, weight: .semibold))
           .padding(.top, model.online ? 24 : 0)
-          .foregroundStyle(model.online ? foreground : muted)
+          .foregroundStyle(model.online ? Color.primary : Color.secondary)
         if model.online {
           HStack(spacing: 6) {
-            Circle().fill(model.runtime.status == "online" ? Color.green : brand).frame(
+            Circle().fill(model.runtime.status == "online" ? Color.green : Color.orange).frame(
               width: 7, height: 7)
             Text(model.statusLabel)
           }
-          .font(.system(size: 12.5)).foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+          .font(.system(size: 12.5)).foregroundStyle(.secondary)
           .padding(.top, 6)
         } else {
           Button {
@@ -250,8 +232,10 @@ struct DesktopView: View {
           } label: {
             Label("Go online", systemImage: "play.fill")
           }
-          .buttonStyle(GoOnlineButtonStyle()).padding(.top, 22).disabled(
-            model.busy || model.runtime.status == "disabled")
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .padding(.top, 22)
+          .disabled(model.busy || model.runtime.status == "disabled")
         }
       }.frame(maxWidth: .infinity, minHeight: height - 52)
       footerBar
@@ -274,54 +258,44 @@ struct DesktopView: View {
   @ViewBuilder private var accessError: some View {
     if let message = model.accessError {
       Text(message).font(.system(size: 11.5))
-        .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149)).lineLimit(2)
+        .foregroundStyle(.red).lineLimit(2)
     }
   }
 
   private func remoteAccessCard(_ access: RemoteDeviceAccessState) -> some View {
     let phase = access.phase(at: model.accessNow)
-    let accent = Color(red: 0.706, green: 0.325, blue: 0.035)
     return VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
         Circle()
-          .fill(phase.isOpen ? brand : Color(red: 0.604, green: 0.639, blue: 0.686))
+          .fill(phase.isOpen ? Color.orange : Color.secondary)
           .frame(width: 7, height: 7)
         Group {
           switch phase {
           case .timed(_, _, let label):
-            HStack(spacing: 0) {
-              Text("Access allowed · ").foregroundStyle(foreground)
-              Text(label)
-                .foregroundStyle(accent)
-            }
+            Text("Access allowed · \(label)")
           case .always:
-            HStack(spacing: 0) {
-              Text("Access allowed · ").foregroundStyle(foreground)
-              Text("Always").foregroundStyle(accent)
-            }
+            Text("Access allowed · Always")
           case .off:
             Text("Access off")
-              .foregroundStyle(muted)
+              .foregroundStyle(.secondary)
           }
         }
         .font(.system(size: 12.5, weight: .semibold))
         .monospacedDigit()
         Spacer()
         if phase.isOpen {
-          AccessActionChip(
-            label: RemoteDeviceAccessOption.off.shortLabel,
-            style: .ghost,
-            disabled: model.accessUpdating
-          ) {
+          Button(RemoteDeviceAccessOption.off.shortLabel) {
             model.setAccess(.device(.off))
           }
+          .buttonStyle(.borderless)
+          .disabled(model.accessUpdating)
         }
       }
-      Rectangle().fill(foreground.opacity(0.07)).frame(height: 1 / displayScale)
+      Divider()
       HStack(spacing: 6) {
         Text(phase.isOpen ? "Extend to" : "Allow for")
           .font(.system(size: 12))
-          .foregroundStyle(muted)
+          .foregroundStyle(.secondary)
         Spacer()
         ForEach(
           [
@@ -331,13 +305,13 @@ struct DesktopView: View {
             .always,
           ], id: \.self
         ) { option in
-          AccessActionChip(
-            label: option.shortLabel,
-            style: option == .always && phase == .always ? .active : .neutral,
-            disabled: model.accessUpdating
-          ) {
+          Button(option.shortLabel) {
             model.setAccess(.device(option))
           }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+          .tint(option == .always && phase == .always ? Color.accentColor : nil)
+          .disabled(model.accessUpdating)
         }
       }
       accessError
@@ -345,22 +319,22 @@ struct DesktopView: View {
     .padding(.horizontal, 14)
     .padding(.vertical, 12)
     .frame(maxWidth: 380)
-    .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 14))
+    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
     .overlay {
       RoundedRectangle(cornerRadius: 14).stroke(
-        foreground.opacity(0.09), lineWidth: 1 / displayScale)
+        Color(nsColor: .separatorColor), lineWidth: 1 / displayScale)
     }
   }
   private var footerBar: some View {
     HStack {
       if !model.online {
-        Circle().fill(model.permissionsReady ? Color.green : brand).frame(width: 7, height: 7)
+        Circle().fill(model.permissionsReady ? Color.green : Color.orange).frame(width: 7, height: 7)
       }
       Text(model.email + (model.organization.map { " · " + $0 } ?? "")).font(.system(size: 12))
-        .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686)).lineLimit(1)
+        .foregroundStyle(.secondary).lineLimit(1)
       Spacer()
     }.frame(height: 52).overlay(alignment: .top) {
-      Rectangle().fill(foreground.opacity(0.08)).frame(height: 1 / displayScale)
+      Divider()
     }
   }
   private var logsView: some View {
@@ -389,7 +363,7 @@ struct DesktopView: View {
         VStack(spacing: 10) {
           Image(systemName: "text.alignleft")
             .font(.system(size: 26))
-            .foregroundStyle(muted.opacity(0.6))
+            .foregroundStyle(.tertiary)
           Text("No commands yet")
             .font(.system(size: 15, weight: .medium))
         }
@@ -412,13 +386,13 @@ struct DesktopView: View {
                 activeFilter: effectiveFilter
               )
               .frame(width: sidebarWidth)
-              .background(Color(red: 0.980, green: 0.976, blue: 0.969))
+              .background(Color(nsColor: .windowBackgroundColor))
 
               Rectangle()
                 .fill(
                   (isHoveringLogsSidebarDivider || logsSidebarDragStartWidth != nil)
-                    ? foreground.opacity(0.22)
-                    : foreground.opacity(0.085)
+                    ? Color.primary.opacity(0.22)
+                    : Color(nsColor: .separatorColor)
                 )
                 .frame(width: dividerThickness)
 
@@ -431,7 +405,7 @@ struct DesktopView: View {
                 dividerThickness: dividerThickness
               )
             }
-            .background(.white)
+            .background(Color(nsColor: .controlBackgroundColor))
 
             LogsSplitResizeHandle(
               axis: .horizontal,
@@ -503,9 +477,7 @@ struct DesktopView: View {
           selected: activeFilter == .all)
 
         if !summaries.isEmpty {
-          Rectangle()
-            .fill(foreground.opacity(0.08))
-            .frame(height: 1 / displayScale)
+          Divider()
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
 
@@ -543,22 +515,21 @@ struct DesktopView: View {
           if isAll {
             Image(systemName: "line.3.horizontal.decrease")
               .font(.system(size: 11, weight: .medium))
-              .foregroundStyle(muted)
+              .foregroundStyle(.secondary)
           } else if runningCount > 0 {
-            Circle().fill(brand).frame(width: 7, height: 7)
+            Circle().fill(.orange).frame(width: 7, height: 7)
           } else if failedCount > 0 {
-            Circle().fill(Color(red: 0.863, green: 0.149, blue: 0.149)).frame(width: 7, height: 7)
+            Circle().fill(.red).frame(width: 7, height: 7)
           } else {
             Text("#")
               .font(.system(size: 11.5, weight: .semibold))
-              .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+              .foregroundStyle(.secondary)
           }
         }
         .frame(width: 14, height: 14)
 
         Text(title)
           .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
-          .foregroundStyle(foreground)
           .lineLimit(1)
           .truncationMode(.tail)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -566,15 +537,15 @@ struct DesktopView: View {
         Text("\(count)")
           .font(.system(size: 11))
           .monospacedDigit()
-          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+          .foregroundStyle(.secondary)
       }
       .padding(.horizontal, 9)
       .padding(.vertical, 7)
       .contentShape(Rectangle())
       .background(
         selected
-          ? brand.opacity(0.13)
-          : hoveredThreadFilter == filter ? foreground.opacity(0.045) : .clear,
+          ? Color.accentColor.opacity(0.16)
+          : hoveredThreadFilter == filter ? Color.primary.opacity(0.07) : .clear,
         in: RoundedRectangle(cornerRadius: 7))
     }
     .buttonStyle(.plain)
@@ -605,14 +576,13 @@ struct DesktopView: View {
 
           logsTableHeader(
             showThreadColumn: showThreadColumn,
-            showDirectoryColumn: showDirectoryColumn,
-            dividerThickness: dividerThickness)
+            showDirectoryColumn: showDirectoryColumn)
 
           if entries.isEmpty {
             VStack(spacing: 8) {
               Text("No matching commands")
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(muted)
+                .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
           } else {
@@ -636,8 +606,8 @@ struct DesktopView: View {
             Rectangle()
               .fill(
                 (isHoveringLogsDetailDivider || logsDetailDragStartHeight != nil)
-                  ? foreground.opacity(0.24)
-                  : foreground.opacity(0.12)
+                  ? Color.primary.opacity(0.24)
+                  : Color(nsColor: .separatorColor)
               )
               .frame(height: dividerThickness)
 
@@ -709,7 +679,7 @@ struct DesktopView: View {
       HStack(spacing: 6) {
         Image(systemName: "magnifyingglass")
           .font(.system(size: 11.5))
-          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+          .foregroundStyle(.secondary)
         TextField("Filter commands", text: $logSearchQuery)
           .textFieldStyle(.plain)
           .font(.system(size: 12.5))
@@ -719,53 +689,51 @@ struct DesktopView: View {
           } label: {
             Image(systemName: "xmark.circle.fill")
               .font(.system(size: 12))
-              .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+              .foregroundStyle(.secondary)
           }
           .buttonStyle(.plain)
         }
       }
       .padding(.horizontal, 9)
       .frame(width: 240, height: 26)
-      .background(Color(red: 0.976, green: 0.980, blue: 0.984), in: RoundedRectangle(cornerRadius: 7))
+      .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
       .overlay {
         RoundedRectangle(cornerRadius: 7)
-          .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+          .stroke(Color(nsColor: .separatorColor), lineWidth: dividerThickness)
       }
 
       Spacer()
 
       if runningCount > 0 {
         HStack(spacing: 5) {
-          Circle().fill(brand).frame(width: 6, height: 6)
+          Circle().fill(.orange).frame(width: 6, height: 6)
           Text("\(runningCount) running")
             .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
         }
       }
 
       Text("\(count) \(count == 1 ? "command" : "commands")")
         .font(.system(size: 11.5))
         .monospacedDigit()
-        .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+        .foregroundStyle(.secondary)
 
       Button("Clear") {
         selectedLogId = nil
         model.clearLogEntries()
       }
-      .buttonStyle(LogActionButtonStyle(destructive: false))
+      .buttonStyle(.bordered)
     }
     .padding(.horizontal, 14)
     .frame(height: 40)
-    .background(Color(red: 0.988, green: 0.984, blue: 0.980))
+    .background(Color(nsColor: .windowBackgroundColor))
     .overlay(alignment: .bottom) {
-      Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+      Divider()
     }
   }
 
   private func logsTableHeader(
     showThreadColumn: Bool,
-    showDirectoryColumn: Bool,
-    dividerThickness: CGFloat
+    showDirectoryColumn: Bool
   ) -> some View {
     HStack(spacing: 10) {
       Color.clear.frame(width: 14)
@@ -781,12 +749,12 @@ struct DesktopView: View {
       Text("Duration").frame(width: 66, alignment: .trailing)
     }
     .font(.system(size: 11.5, weight: .medium))
-    .foregroundStyle(muted)
+    .foregroundStyle(.secondary)
     .padding(.horizontal, 14)
     .frame(height: 30)
-    .background(Color(red: 0.988, green: 0.984, blue: 0.980))
+    .background(Color(nsColor: .windowBackgroundColor))
     .overlay(alignment: .bottom) {
-      Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+      Divider()
     }
   }
 
@@ -815,7 +783,7 @@ struct DesktopView: View {
         Text(entry.startedAt.formatted(date: .omitted, time: .standard))
           .font(.system(size: 11.5, design: .monospaced))
           .monospacedDigit()
-          .foregroundStyle(muted)
+          .foregroundStyle(.secondary)
           .lineLimit(1)
           .frame(width: 78, alignment: .leading)
 
@@ -824,23 +792,22 @@ struct DesktopView: View {
             if let threadLabel = entry.displayThreadLabel {
               Text(threadLabel)
                 .font(.system(size: 11.5))
-                .foregroundStyle(Color(red: 0.294, green: 0.333, blue: 0.388))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(
-                  Color(red: 0.976, green: 0.980, blue: 0.984),
+                  Color.primary.opacity(0.05),
                   in: RoundedRectangle(cornerRadius: 5)
                 )
                 .overlay {
                   RoundedRectangle(cornerRadius: 5)
-                    .stroke(foreground.opacity(0.06), lineWidth: dividerThickness)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: dividerThickness)
                 }
             } else {
               Text("—")
                 .font(.system(size: 11.5))
-                .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+                .foregroundStyle(.secondary)
             }
           }
           .frame(width: 152, alignment: .leading)
@@ -855,7 +822,6 @@ struct DesktopView: View {
               size: entry.isMonospaceTitle ? 12 : 12.5, weight: .medium,
               design: entry.isMonospaceTitle ? .monospaced : .default)
           )
-          .foregroundStyle(foreground)
           .lineLimit(1)
           .truncationMode(.tail)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -863,7 +829,7 @@ struct DesktopView: View {
         if showDirectoryColumn {
           Text(entry.displayLocation ?? "—")
             .font(.system(size: 11.5, design: .monospaced))
-            .foregroundStyle(muted)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(width: 148, alignment: .leading)
@@ -872,7 +838,7 @@ struct DesktopView: View {
         Text(entry.durationText() ?? (entry.status == .running ? "…" : "—"))
           .font(.system(size: 11.5, design: .monospaced))
           .monospacedDigit()
-          .foregroundStyle(muted)
+          .foregroundStyle(.secondary)
           .lineLimit(1)
           .frame(width: 66, alignment: .trailing)
       }
@@ -881,13 +847,13 @@ struct DesktopView: View {
       .contentShape(Rectangle())
       .background(
         selected
-          ? brand.opacity(0.13)
+          ? Color.accentColor.opacity(0.16)
           : hoveredLogId == entry.id
-            ? Color(red: 0.976, green: 0.980, blue: 0.984)
-            : isEven ? Color(red: 0.980, green: 0.976, blue: 0.969).opacity(0.45) : .white
+            ? Color.primary.opacity(0.08)
+            : isEven ? Color.primary.opacity(0.035) : .clear
       )
       .overlay(alignment: .bottom) {
-        Rectangle().fill(foreground.opacity(0.045)).frame(height: dividerThickness)
+        Divider()
       }
     }
     .buttonStyle(.plain)
@@ -904,28 +870,19 @@ struct DesktopView: View {
   }
 
   private func logKindBadge(_ kind: CommandLogEntry.EntryKind) -> some View {
-    let style: (bg: Color, fg: Color) = {
-      switch kind {
-      case .exec:
-        return (Color(red: 0.933, green: 0.949, blue: 1), Color(red: 0.216, green: 0.188, blue: 0.639))
-      case .shell:
-        return (Color(red: 0.925, green: 0.992, blue: 0.961), Color(red: 0.024, green: 0.373, blue: 0.275))
-      case .upload:
-        return (Color(red: 1, green: 0.984, blue: 0.922), Color(red: 0.573, green: 0.251, blue: 0.055))
-      case .download:
-        return (Color(red: 0.941, green: 0.976, blue: 1), Color(red: 0.027, green: 0.349, blue: 0.522))
-      case .pipe:
-        return (Color(red: 0.980, green: 0.961, blue: 1), Color(red: 0.420, green: 0.129, blue: 0.659))
-      case .desktop:
-        return (Color(red: 0.976, green: 0.980, blue: 0.984), Color(red: 0.294, green: 0.333, blue: 0.388))
-      }
-    }()
+    let color: Color = switch kind {
+    case .exec: .indigo
+    case .shell: .green
+    case .upload: .orange
+    case .download: .blue
+    case .pipe: .purple
+    case .desktop: .secondary
+    }
     return Text(kind.label)
       .font(.system(size: 11, weight: .medium))
-      .foregroundStyle(style.fg)
       .padding(.horizontal, 7)
       .frame(height: 19)
-      .background(style.bg, in: RoundedRectangle(cornerRadius: 5))
+      .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
   }
 
   private func logStatusIndicator(_ status: CommandLogEntry.Status) -> some View {
@@ -936,7 +893,7 @@ struct DesktopView: View {
       case .succeeded:
         Circle().fill(Color.green).frame(width: 7, height: 7)
       case .failed:
-        Circle().fill(Color(red: 0.863, green: 0.149, blue: 0.149)).frame(width: 7, height: 7)
+        Circle().fill(.red).frame(width: 7, height: 7)
       }
     }
     .frame(width: 11, height: 11)
@@ -949,7 +906,7 @@ struct DesktopView: View {
 
     return VStack(spacing: 0) {
       Capsule()
-        .fill(foreground.opacity(0.14))
+        .fill(Color.primary.opacity(0.14))
         .frame(width: 32, height: 3)
         .padding(.top, 5)
         .padding(.bottom, 4)
@@ -970,7 +927,7 @@ struct DesktopView: View {
           HStack(spacing: 5) {
             Text(statusText(for: entry.status))
               .fontWeight(.medium)
-              .foregroundStyle(statusColor(for: entry.status))
+              .foregroundStyle(.primary)
             Text("·")
             Text(entry.startedAt.formatted(date: .omitted, time: .standard))
               .monospacedDigit()
@@ -987,34 +944,34 @@ struct DesktopView: View {
             }
           }
           .font(.system(size: 12))
-          .foregroundStyle(muted)
+          .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
         HStack(spacing: 6) {
           if entry.status == .running, let pid = entry.stoppablePID {
-            Button("Stop") { model.stopRemoteProcess(pid: pid) }
-              .buttonStyle(LogActionButtonStyle(destructive: true))
+            Button("Stop", role: .destructive) { model.stopRemoteProcess(pid: pid) }
+              .buttonStyle(.bordered)
           }
           if let threadId = entry.threadId {
             Button("Open thread") { model.openThread(id: threadId) }
-              .buttonStyle(LogActionButtonStyle(destructive: false))
+              .buttonStyle(.bordered)
           }
           Button(copiedLogId == entry.id ? "Copied" : "Copy") {
             copyLogEntry(entry)
           }
-          .buttonStyle(LogActionButtonStyle(destructive: false))
+          .buttonStyle(.bordered)
 
           Button {
             selectedLogId = nil
           } label: {
             Image(systemName: "chevron.down")
               .font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(muted)
+              .foregroundStyle(.secondary)
               .frame(width: 26, height: 26)
               .background(
                 hoveredCollapseDetail
-                  ? Color(red: 0.976, green: 0.980, blue: 0.984) : .clear,
+                  ? Color.primary.opacity(0.08) : .clear,
                 in: RoundedRectangle(cornerRadius: 6))
           }
           .buttonStyle(.plain)
@@ -1026,25 +983,21 @@ struct DesktopView: View {
       .padding(.bottom, 8)
 
       HStack(spacing: 4) {
-        ForEach(availableTabs, id: \.self) { tab in
-          let isActive = activeTab == tab
-          Button(tab.label) {
-            selectedDetailTab = tab
+        Picker("Log detail", selection: Binding(
+          get: { activeTab }, set: { selectedDetailTab = $0 }
+        )) {
+          ForEach(availableTabs, id: \.self) { tab in
+            Text(tab.label).tag(tab)
           }
-          .buttonStyle(.plain)
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(isActive ? .white : muted)
-          .padding(.horizontal, 10)
-          .frame(height: 24)
-          .background(
-            isActive ? foreground : .clear,
-            in: RoundedRectangle(cornerRadius: 6))
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
         Spacer()
         if let threadLabel = entry.displayThreadLabel {
           Text(threadLabel)
             .font(.system(size: 11.5))
-            .foregroundStyle(muted)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
         }
@@ -1052,7 +1005,7 @@ struct DesktopView: View {
       .padding(.horizontal, 16)
       .padding(.bottom, 8)
       .overlay(alignment: .bottom) {
-        Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+        Divider()
       }
 
       ScrollView {
@@ -1065,24 +1018,22 @@ struct DesktopView: View {
                 HStack {
                   Text("Output truncated")
                     .font(.system(size: 12))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(.secondary)
                   Spacer()
                   Button("Reveal in Finder") {
                     model.revealLogFile(at: truncatedPath)
                   }
-                  .buttonStyle(.plain)
-                  .font(.system(size: 12, weight: .semibold))
-                  .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
+                  .buttonStyle(.link)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(
-                  Color(red: 0.980, green: 0.976, blue: 0.969),
+                  Color(nsColor: .windowBackgroundColor),
                   in: RoundedRectangle(cornerRadius: 8)
                 )
                 .overlay {
                   RoundedRectangle(cornerRadius: 8)
-                    .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: dividerThickness)
                 }
               }
             }
@@ -1095,22 +1046,21 @@ struct DesktopView: View {
                   Button(copiedCommandLogId == entry.id ? "Copied" : "Copy command") {
                     copyCommandText(entry, commandText: commandText)
                   }
-                  .buttonStyle(LogActionButtonStyle(destructive: false))
+                  .buttonStyle(.bordered)
                 }
                 Text(commandText)
                   .font(.system(size: 12, design: .monospaced))
-                  .foregroundStyle(foreground)
                   .lineSpacing(3)
                   .textSelection(.enabled)
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .padding(12)
                   .background(
-                    Color(red: 0.976, green: 0.980, blue: 0.984),
+                    Color.primary.opacity(0.05),
                     in: RoundedRectangle(cornerRadius: 8)
                   )
                   .overlay {
                     RoundedRectangle(cornerRadius: 8)
-                      .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+                      .stroke(Color(nsColor: .separatorColor), lineWidth: dividerThickness)
                   }
               }
             }
@@ -1124,7 +1074,7 @@ struct DesktopView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
-    .background(.white)
+    .background(Color(nsColor: .controlBackgroundColor))
   }
 
   private func detailTabs(for entry: CommandLogEntry) -> [LogDetailTab] {
@@ -1164,18 +1114,17 @@ struct DesktopView: View {
     return VStack(spacing: 0) {
       ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
         if index > 0 {
-          Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+          Divider()
         }
         HStack(spacing: 12) {
           Text(row.label)
             .font(.system(size: 12.5))
-            .foregroundStyle(row.value.isEmpty ? foreground : muted)
+            .foregroundStyle(row.value.isEmpty ? Color.primary : Color.secondary)
             .textSelection(.enabled)
           Spacer()
           if !row.value.isEmpty {
             Text(row.value)
               .font(.system(size: 12, design: .monospaced))
-              .foregroundStyle(foreground)
               .textSelection(.enabled)
           }
         }
@@ -1183,10 +1132,10 @@ struct DesktopView: View {
         .padding(.vertical, 9)
       }
     }
-    .background(.white, in: RoundedRectangle(cornerRadius: 9))
+    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
     .overlay {
       RoundedRectangle(cornerRadius: 9)
-        .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+        .stroke(Color(nsColor: .separatorColor), lineWidth: dividerThickness)
     }
   }
   private func copyCommandText(_ entry: CommandLogEntry, commandText: String) {
@@ -1206,18 +1155,17 @@ struct DesktopView: View {
       if !hasStdout && !hasStderr {
         Text(running ? "Waiting for output..." : "No output")
           .font(.system(size: 12, design: .monospaced))
-          .foregroundStyle(Color(red: 0.549, green: 0.522, blue: 0.490))
+          .foregroundStyle(.secondary)
       } else {
         if hasStdout {
           Text(text)
             .font(.system(size: 12, design: .monospaced))
-            .foregroundStyle(Color(red: 0.929, green: 0.918, blue: 0.902))
             .lineSpacing(3)
         }
         if let errorText, hasStderr {
           Text(errorText)
             .font(.system(size: 12, design: .monospaced))
-            .foregroundStyle(Color(red: 0.988, green: 0.647, blue: 0.647))
+            .foregroundStyle(.red)
             .lineSpacing(3)
         }
       }
@@ -1226,7 +1174,7 @@ struct DesktopView: View {
     .frame(maxWidth: .infinity, minHeight: 160, alignment: .topLeading)
     .padding(16)
     .background(
-      Color(red: 0.110, green: 0.102, blue: 0.094),
+      Color(nsColor: .textBackgroundColor),
       in: RoundedRectangle(cornerRadius: 10))
   }
   private func statusText(for status: CommandLogEntry.Status) -> String {
@@ -1234,13 +1182,6 @@ struct DesktopView: View {
     case .running: return "Running"
     case .succeeded: return "Succeeded"
     case .failed: return "Failed"
-    }
-  }
-  private func statusColor(for status: CommandLogEntry.Status) -> Color {
-    switch status {
-    case .running: return Color(red: 0.706, green: 0.412, blue: 0)
-    case .succeeded: return Color(red: 0.114, green: 0.478, blue: 0.212)
-    case .failed: return Color(red: 0.863, green: 0.149, blue: 0.149)
     }
   }
   private func copyLogEntry(_ entry: CommandLogEntry) {
@@ -1314,7 +1255,7 @@ struct DesktopView: View {
           if let error = model.subscriptionSyncError {
             Text(error)
               .font(.caption)
-              .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149))
+              .foregroundStyle(.red)
           }
         } header: {
           Text("Subscriptions")
@@ -1346,8 +1287,6 @@ struct DesktopView: View {
       }
     }
     .formStyle(.grouped)
-    .font(.body)
-    .foregroundStyle(.primary)
   }
   private func settingsFootnote(_ text: String) -> some View {
     Text(text)
@@ -1383,7 +1322,7 @@ struct DesktopView: View {
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          Text("Local Computer Use runtime diagnostics").foregroundStyle(muted)
+          Text("Local Computer Use runtime diagnostics").foregroundStyle(.secondary)
           Text(
             "Status: \(model.statusLabel)\nHost ID: \(model.runtime.hostId ?? "Not registered")\nRecovery attempt: \(model.runtime.recoveryAttempt)"
           )
@@ -1399,12 +1338,10 @@ struct DesktopView: View {
   }
   private func kicker(_ number: Int, _ label: String, ready: Bool) -> some View {
     HStack(spacing: 9) {
-      ZStack {
-        Circle().fill(ready ? Color.green : brand)
-        Text(ready ? "✓" : "\(number)").font(.system(size: 12, weight: .bold)).foregroundStyle(
-          ready ? .white : foreground)
-      }.frame(width: 24, height: 24)
-      Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(muted)
+      Image(systemName: ready ? "checkmark.circle.fill" : "\(number).circle.fill")
+        .font(.system(size: 22))
+        .foregroundStyle(ready ? Color.green : Color.accentColor)
+      Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
     }
   }
 }
@@ -1426,11 +1363,11 @@ private struct WorkspacePicker: View {
           Text(model.organizationID == nil ? "Select a workspace" : "Switch workspace")
             .font(.system(size: 20, weight: .semibold))
           Text("Choose where this Mac connects to Okou.")
-            .font(.system(size: 13)).foregroundStyle(muted)
+            .font(.system(size: 13)).foregroundStyle(.secondary)
           if !model.email.isEmpty {
             Text(model.email)
               .font(.system(size: 12, weight: .medium))
-              .foregroundStyle(muted)
+              .foregroundStyle(.secondary)
               .lineLimit(1)
               .truncationMode(.middle)
           }
@@ -1438,18 +1375,17 @@ private struct WorkspacePicker: View {
         if model.organizations.isEmpty {
           VStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up")
-              .font(.system(size: 26)).foregroundStyle(muted)
+              .font(.system(size: 26)).foregroundStyle(.secondary)
             Text("No workspaces available").font(.system(size: 14, weight: .medium))
             Text("Join a workspace in Okou, then try again.")
-              .font(.system(size: 12)).foregroundStyle(muted)
+              .font(.system(size: 12)).foregroundStyle(.secondary)
           }.frame(maxWidth: .infinity).padding(.vertical, 24)
         } else {
           ScrollView {
             VStack(spacing: 0) {
               ForEach(model.organizations, id: \.id) { workspace in
                 if workspace.id != model.organizations.first?.id {
-                  Rectangle().fill(foreground.opacity(0.08))
-                    .frame(height: 1 / displayScale).padding(.leading, 66)
+                  Divider().padding(.leading, 66)
                 }
                 workspaceRow(id: workspace.id, name: workspace.name)
               }
@@ -1460,11 +1396,11 @@ private struct WorkspacePicker: View {
               CGFloat(model.organizations.count) * 64
                 + CGFloat(model.organizations.count - 1) / displayScale, 256)
           )
-          .background(.white)
+          .background(Color(nsColor: .controlBackgroundColor))
           .clipShape(RoundedRectangle(cornerRadius: 10))
           .overlay {
             RoundedRectangle(cornerRadius: 10).stroke(
-              foreground.opacity(0.1), lineWidth: 1 / displayScale)
+              Color(nsColor: .separatorColor), lineWidth: 1 / displayScale)
           }
         }
         if let error = model.error {
@@ -1476,10 +1412,8 @@ private struct WorkspacePicker: View {
       .frame(maxWidth: .infinity, alignment: .leading).padding(24)
       HStack(spacing: 10) {
         Button("Sign out") { model.signOut() }
-          .buttonStyle(WorkspaceButtonStyle(primary: false))
         Spacer()
         Button("Cancel") { model.showWorkspaces = false }
-          .buttonStyle(WorkspaceButtonStyle(primary: false))
           .keyboardShortcut(.cancelAction)
         Button {
           if let selection, selectionIsAvailable { model.chooseWorkspace(selection) }
@@ -1489,15 +1423,15 @@ private struct WorkspacePicker: View {
             Text(model.busy ? "Switching…" : model.organizationID == nil ? "Continue" : "Switch")
           }
         }
-        .buttonStyle(WorkspaceButtonStyle(primary: true))
+        .buttonStyle(.borderedProminent)
         .keyboardShortcut(.defaultAction).disabled(!selectionIsAvailable)
       }
       .padding(.horizontal, 24).padding(.vertical, 16)
       .overlay(alignment: .top) {
-        Rectangle().fill(foreground.opacity(0.08)).frame(height: 1 / displayScale)
+        Divider()
       }
     }
-    .frame(width: 440).foregroundStyle(foreground)
+    .frame(width: 440)
     .background(Color(nsColor: .windowBackgroundColor))
     .disabled(model.busy).interactiveDismissDisabled(model.busy)
     .onAppear { selection = model.organizationID }
@@ -1512,48 +1446,25 @@ private struct WorkspacePicker: View {
       HStack(spacing: 12) {
         Text(name.prefix(1).uppercased()).font(.system(size: 17, weight: .semibold))
           .frame(width: 36, height: 36)
-          .background(brand.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+          .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
         Text(name).font(.system(size: 14, weight: .medium)).lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
         if current {
-          Text("Current").font(.system(size: 11)).foregroundStyle(muted)
+          Text("Current").font(.system(size: 11)).foregroundStyle(.secondary)
         }
         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
           .font(.system(size: 18))
-          .foregroundStyle(selected ? brand : foreground.opacity(0.18))
+          .foregroundStyle(selected ? Color.accentColor : Color.secondary)
       }
       .padding(.horizontal, 16).frame(height: 64).contentShape(Rectangle())
       .background(
-        selected ? brand.opacity(0.08) : hoveredWorkspace == id ? foreground.opacity(0.035) : .clear
+        selected ? Color.accentColor.opacity(0.12) : hoveredWorkspace == id ? Color.primary.opacity(0.035) : .clear
       )
     }
     .buttonStyle(.plain).help(name)
     .accessibilityLabel(current ? "\(name), current workspace" : name)
     .accessibilityAddTraits(selected ? .isSelected : [])
     .onHover { hoveredWorkspace = $0 ? id : nil }
-  }
-}
-
-private struct WorkspaceButtonStyle: ButtonStyle {
-  let primary: Bool
-  @Environment(\.displayScale) private var displayScale
-  @Environment(\.isEnabled) private var isEnabled
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.system(size: 13, weight: .semibold))
-      .padding(.horizontal, 14).frame(minWidth: 82).frame(height: 32)
-      .foregroundStyle(foreground)
-      .background(
-        primary
-          ? (configuration.isPressed ? brand.opacity(0.8) : brand)
-          : (configuration.isPressed ? foreground.opacity(0.06) : .white),
-        in: RoundedRectangle(cornerRadius: 7)
-      )
-      .overlay {
-        RoundedRectangle(cornerRadius: 7).stroke(
-          primary ? .clear : foreground.opacity(0.12), lineWidth: 1 / displayScale)
-      }
-      .opacity(isEnabled ? 1 : 0.5)
   }
 }
 
@@ -1568,6 +1479,7 @@ private struct BrandImage: View {
   }
 }
 private struct Radar: View {
+  private let brand = Color(red: 1, green: 0.647, blue: 0)
   @State private var pulse = false
   var body: some View {
     ZStack {
@@ -1587,131 +1499,16 @@ private struct Radar: View {
     }
   }
 }
-private struct BrandButtonStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 14).padding(
-      .vertical, 10
-    )
-    .foregroundStyle(foreground).background(
-      configuration.isPressed ? brand.opacity(0.8) : brand, in: RoundedRectangle(cornerRadius: 7))
-  }
-}
-private struct LogActionButtonStyle: ButtonStyle {
-  let destructive: Bool
-  @Environment(\.displayScale) private var displayScale
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.system(size: 12, weight: .medium))
-      .padding(.horizontal, 11)
-      .frame(height: 26)
-      .foregroundStyle(
-        destructive ? Color(red: 0.863, green: 0.149, blue: 0.149) : Color(red: 0.361, green: 0.341, blue: 0.314)
-      )
-      .background(
-        destructive
-          ? (configuration.isPressed
-            ? Color(red: 0.996, green: 0.886, blue: 0.886)
-            : Color(red: 0.996, green: 0.949, blue: 0.949))
-          : (configuration.isPressed
-            ? foreground.opacity(0.06)
-            : .white),
-        in: RoundedRectangle(cornerRadius: 6)
-      )
-      .overlay {
-        RoundedRectangle(cornerRadius: 6).stroke(
-          destructive
-            ? Color(red: 0.863, green: 0.149, blue: 0.149).opacity(0.25)
-            : foreground.opacity(0.14),
-          lineWidth: 1 / displayScale)
-      }
-  }
-}
-private struct AccessActionChip: View {
-  enum Style {
-    case neutral
-    case active
-    case ghost
-  }
-
-  let label: String
-  let style: Style
-  let disabled: Bool
-  let action: () -> Void
-  @State private var hovered = false
-  @Environment(\.displayScale) private var displayScale
-
-  var body: some View {
-    Button(action: action) {
-      Text(label)
-        .font(.system(size: 11.5, weight: style == .ghost ? .medium : .semibold))
-        .padding(.horizontal, style == .ghost ? 7 : 10)
-        .frame(height: style == .ghost ? 22 : 25)
-        .foregroundStyle(foregroundColor)
-        .background(backgroundColor, in: RoundedRectangle(cornerRadius: 7))
-        .overlay {
-          if style != .ghost {
-            RoundedRectangle(cornerRadius: 7).stroke(borderColor, lineWidth: 1 / displayScale)
-          }
-        }
-    }
-    .buttonStyle(.plain)
-    .disabled(disabled)
-    .opacity(disabled ? 0.5 : 1)
-    .onHover { hovered = $0 }
-  }
-
-  private var foregroundColor: Color {
-    switch style {
-    case .active: return Color(red: 0.604, green: 0.302, blue: 0)
-    case .neutral: return foreground
-    case .ghost: return hovered ? foreground : muted
-    }
-  }
-
-  private var backgroundColor: Color {
-    switch style {
-    case .active:
-      return Color(red: 1, green: 0.969, blue: 0.929)
-    case .neutral:
-      return hovered
-        ? Color(red: 0.955, green: 0.958, blue: 0.964)
-        : Color(red: 0.976, green: 0.980, blue: 0.984)
-    case .ghost:
-      return hovered ? Color(red: 0.976, green: 0.980, blue: 0.984) : .clear
-    }
-  }
-
-  private var borderColor: Color {
-    switch style {
-    case .active: return Color(red: 0.992, green: 0.729, blue: 0.455)
-    case .neutral: return foreground.opacity(hovered ? 0.16 : 0.10)
-    case .ghost: return .clear
-    }
-  }
-}
-
-private struct GoOnlineButtonStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 22).frame(
-      height: 40
-    )
-    .foregroundStyle(foreground).background(
-      configuration.isPressed ? brand.opacity(0.8) : brand, in: RoundedRectangle(cornerRadius: 11)
-    )
-    .shadow(color: brand.opacity(0.4), radius: 9, y: 4)
-  }
-}
 extension View {
   fileprivate func card() -> some View {
-    background(.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 9)).overlay {
-      RoundedRectangle(cornerRadius: 9).stroke(foreground.opacity(0.08), lineWidth: 1)
+    background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9)).overlay {
+      RoundedRectangle(cornerRadius: 9).stroke(Color(nsColor: .separatorColor), lineWidth: 1)
     }
   }
   fileprivate func permissionRow() -> some View {
     padding(10).frame(minHeight: 58).background(
-      Color(red: 0.977, green: 0.980, blue: 0.984), in: RoundedRectangle(cornerRadius: 7)
-    ).overlay { RoundedRectangle(cornerRadius: 7).stroke(foreground.opacity(0.08), lineWidth: 1) }
+      Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 7)
+    ).overlay { RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor), lineWidth: 1) }
   }
 }
 

@@ -11,12 +11,14 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -35,7 +37,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,36 +54,47 @@ import org.robolectric.annotation.Config
 class ConnectorCardFooterTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test
-    fun readyPhaseSendingFollowupRetainsSendingButtonAndKeyboardFocus() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            var followup by mutableStateOf(FollowupState.Idle)
+    private fun button(label: String) = compose.onNode(hasText(label) and hasClickAction())
+
+    private fun withKeyboardFooter(
+        id: String,
+        @StringRes button: Int,
+        appliesInline: Boolean = false,
+        block: (MutableState<ConnectorCardPhase>, MutableState<FollowupState>) -> Unit,
+    ) =
+        compose.withKeyboardInput(recreate = true) {
+            val phase = mutableStateOf(ConnectorCardPhase.Ready)
+            val followup = mutableStateOf(FollowupState.Idle)
             compose.setContent {
                 OkouTheme(dark = false) {
                     ConnectorCardFooter(
-                        id = "footer-ready-sending",
-                        phase = ConnectorCardPhase.Ready,
-                        followup = followup,
+                        id = id,
+                        phase = phase.value,
+                        followup = followup.value,
                         hasDetails = true,
                         applied = R.string.chat_connector_saved,
-                        button = UiR.string.conversation_action_continue,
+                        button = button,
+                        appliesInline = appliesInline,
                         onClick = {},
                     )
                 }
             }
+            block(phase, followup)
+        }
 
-            val continueButton = compose.onNode(hasText("Continue") and hasClickAction())
+    @Test
+    fun readyPhaseSendingFollowupRetainsSendingButtonAndKeyboardFocus() =
+        withKeyboardFooter("footer-ready-sending", UiR.string.conversation_action_continue) {
+            _,
+            followup ->
+            val continueButton = button("Continue")
             continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
                 assertTrue(it())
             }
             continueButton.assertIsFocused()
 
-            compose.runOnIdle { followup = FollowupState.Sending }
-            val sendingButton = compose.onNode(hasText("Sending…") and hasClickAction())
-            sendingButton
+            compose.runOnIdle { followup.value = FollowupState.Sending }
+            button("Sending…")
                 .assertIsDisplayed()
                 .assertIsNotEnabled()
                 .assertIsFocused()
@@ -93,86 +105,36 @@ class ConnectorCardFooterTest {
                     ),
                 )
             assertEquals(1, compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().size)
-        } finally {
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
-    fun applyingPhaseSwapsButtonLabelWithoutDuplicateStatusNote() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            var phase by mutableStateOf(ConnectorCardPhase.Ready)
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ConnectorCardFooter(
-                        id = "footer-applying",
-                        phase = phase,
-                        followup = FollowupState.Idle,
-                        hasDetails = true,
-                        applied = R.string.chat_connector_saved,
-                        button = R.string.chat_connector_allow,
-                        appliesInline = true,
-                        onClick = {},
-                    )
-                }
-            }
-
-            val allowButton = compose.onNode(hasText("Allow") and hasClickAction())
+    fun applyingPhaseSwapsButtonLabelWithoutDuplicateStatusNote() =
+        withKeyboardFooter(
+            "footer-applying",
+            R.string.chat_connector_allow,
+            appliesInline = true,
+        ) { phase, _ ->
+            val allowButton = button("Allow")
             allowButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             allowButton.assertIsFocused()
 
-            compose.runOnIdle { phase = ConnectorCardPhase.Applying }
-            compose
-                .onNode(hasText("Saving request…") and hasClickAction())
-                .assertIsDisplayed()
-                .assertIsNotEnabled()
-                .assertIsFocused()
+            compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
+            button("Saving request…").assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
             assertEquals(
                 1,
                 compose.onAllNodesWithText("Saving request…").fetchSemanticsNodes().size,
             )
             compose.onNodeWithText("Allow").assertDoesNotExist()
-        } finally {
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
-    fun sheetBackedFooterKeepsReviewButtonIdleAndShowsStatusNoteWhileApplying() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            var phase by mutableStateOf(ConnectorCardPhase.Ready)
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ConnectorCardFooter(
-                        id = "footer-review-applying",
-                        phase = phase,
-                        followup = FollowupState.Idle,
-                        hasDetails = true,
-                        applied = R.string.chat_connector_saved,
-                        button = R.string.chat_connector_review,
-                        onClick = {},
-                    )
-                }
-            }
-
-            compose.runOnIdle { phase = ConnectorCardPhase.Applying }
+    fun sheetBackedFooterKeepsReviewButtonIdleAndShowsStatusNoteWhileApplying() =
+        withKeyboardFooter("footer-review-applying", R.string.chat_connector_review) { phase, _ ->
+            compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
             compose.onNodeWithText("Saving request…").assertIsDisplayed()
-            compose.onNode(hasText("Saving request…") and hasClickAction()).assertDoesNotExist()
-            compose
-                .onNode(hasText("Review") and hasClickAction())
-                .assertIsDisplayed()
-                .assertIsNotEnabled()
-                .assert(isNotFocusable())
-        } finally {
-            instrumentation.resetInTouchMode()
+            button("Saving request…").assertDoesNotExist()
+            button("Review").assertIsDisplayed().assertIsNotEnabled().assert(isNotFocusable())
         }
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -181,6 +143,8 @@ class ConnectorAuthorizationCardStatusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+
+    private fun waitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
 
     @Test
     fun unhealthyBuiltinAuthorizationShowsDistinctEmailAndReauthorizationRequired() {
@@ -199,7 +163,7 @@ class ConnectorAuthorizationCardStatusTest {
                     ),
                 )
             renderActionCard(fixture.service, block)
-            compose.waitUntilAtLeastOneExists(hasText("Reauthorization required"), 10_000)
+            waitText("Reauthorization required")
             compose.onNodeWithText("工作日历").assertIsDisplayed()
             compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -230,20 +194,18 @@ class ConnectorAuthorizationCardStatusTest {
                     ),
                 )
             renderActionCard(fixture.service, block, invalidations = changes)
-            compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+            waitText("Connected")
             val gate = CountDownLatch(1)
             fixture.accountsReplyGate = gate
-            try {
+            releaseLatches(gate) {
                 compose.runOnIdle {
                     check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
                 }
-                compose.waitUntilAtLeastOneExists(hasText("Checking request…"), 10_000)
+                waitText("Checking request…")
                 compose.onNodeWithText("Connected").assertDoesNotExist()
                 gate.countDown()
-                compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+                waitText("Connected")
                 compose.onNodeWithText("Checking request…").assertDoesNotExist()
-            } finally {
-                gate.countDown()
             }
         }
     }

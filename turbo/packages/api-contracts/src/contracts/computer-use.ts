@@ -288,6 +288,7 @@ export const computerUseSessionHostsContract = c.router({
     ),
     responses: {
       200: computerUseHostStateResponseSchema,
+      426: desktopUpgradeRequiredSchema,
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",

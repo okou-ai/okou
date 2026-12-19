@@ -393,6 +393,7 @@ private data class WorkspaceMenuSnapshot(
     val items: List<WorkspaceMenuItem>,
     val filter: Boolean,
     val separatorBefore: Int?,
+    val separatorsBefore: Set<Int>,
     val showSelectedOnOpen: Boolean,
 )
 
@@ -409,6 +410,7 @@ fun WorkspaceMenu(
     close: () -> Unit,
     filter: Boolean = false,
     separatorBefore: Int? = null,
+    separatorsBefore: Set<Int> = emptySet(),
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
@@ -425,7 +427,14 @@ fun WorkspaceMenu(
         return
     }
     val currentSnapshot =
-        if (open) WorkspaceMenuSnapshot(items, filter, separatorBefore, showSelectedOnOpen)
+        if (open)
+            WorkspaceMenuSnapshot(
+                items,
+                filter,
+                separatorBefore,
+                separatorsBefore,
+                showSelectedOnOpen,
+            )
         else null
     val rendered = currentSnapshot ?: menuState.snapshot
     val visit = if (open && !menuState.wasOpen) menuState.visit + 1 else menuState.visit
@@ -490,6 +499,7 @@ fun WorkspaceMenu(
                     close,
                     back,
                     rendered.separatorBefore,
+                    rendered.separatorsBefore,
                     rendered.showSelectedOnOpen,
                     interactive = open,
                 )
@@ -505,6 +515,7 @@ private fun WorkspaceMenuItems(
     close: () -> Unit,
     back: () -> Unit,
     separatorBefore: Int?,
+    separatorsBefore: Set<Int>,
     showSelectedOnOpen: Boolean,
     interactive: Boolean,
 ) {
@@ -636,7 +647,7 @@ private fun WorkspaceMenuItems(
             key(itemKeys.last()) { row(items.lastIndex) }
         } else {
             for (index in items.indices) {
-                if (index == separatorBefore)
+                if (index == separatorBefore || index in separatorsBefore)
                     HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
                 key(itemKeys[index]) { row(index) }
             }

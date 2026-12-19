@@ -18,10 +18,7 @@ async fn final_shutdown_deadline_retires_an_unresponsive_worker() {
     let telemetry = Telemetry {
         tx,
         handle,
-        incident_reporter: IncidentReporter {
-            tx: incident_tx,
-            sandbox_id: None,
-        },
+        incident_reporter: IncidentReporter { tx: incident_tx },
     };
     let shutdown = tokio::spawn(telemetry.final_flush_and_shutdown());
     entered_rx

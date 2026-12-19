@@ -5,12 +5,14 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.withKeyboardInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -30,7 +32,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -65,105 +66,86 @@ class WorkspaceChooserRootTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun settingsOpensOnTheCurrentWorkspaceAndRestoresTheTrigger() = keyboard {
-        val currentAvatar = avatarLabel(CURRENT_WORKSPACE)
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription(currentAvatar) and isEnabled(),
-            5_000,
-        )
-        compose.onNodeWithContentDescription("Settings").performClick()
-        val trigger = compose.onNode(hasText(CURRENT_WORKSPACE) and hasText("Current workspace"))
-        trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        trigger.performKeyInput { pressKey(Key.Enter) }
+    fun settingsOpensOnTheCurrentWorkspaceAndRestoresTheTrigger() =
+        compose.withKeyboardInput(recreate = true) {
+            waitAvatar(CURRENT_WORKSPACE)
+            compose.onNodeWithContentDescription("Settings").performClick()
+            val trigger =
+                compose.onNode(hasText(CURRENT_WORKSPACE) and hasText("Current workspace"))
+            trigger.focusAndEnter()
 
-        val current = awaitCurrentOption()
-        val target = option(TARGET_WORKSPACE)
-        current.assertIsDisplayed().assertIsFocused().assertIsSelected()
-        option("Workspace 0").assertDoesNotExist()
-        current.performKeyInput { pressKey(Key.DirectionDown) }
-        target.assertIsFocused().assertIsNotSelected()
-        current.assertIsSelected()
-        target.performKeyInput { pressKey(Key.DirectionUp) }
-        current.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-
-        compose.onNodeWithText(label(R.string.auth_switch_workspace)).assertDoesNotExist()
-        trigger.assertIsFocused()
-    }
-
-    @Test
-    fun pendingKeepsTheRowWidthAndFailureStaysVisibleWithKeyboardFocus() = keyboard {
-        val allowFailure = CompletableDeferred<Unit>()
-        val currentAvatar = avatarLabel(CURRENT_WORKSPACE)
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription(currentAvatar) and isEnabled(),
-            5_000,
-        )
-        val authentication =
-            (compose.activity.application as TestOkouApplication).authentication
-                as TestAuthentication
-        val select = authentication.selectAction
-        var attempts = 0
-        compose.runOnIdle {
-            authentication.selectAction = { session, id ->
-                if (++attempts == 1) {
-                    allowFailure.await()
-                    error("Fixture rejected activation")
-                }
-                select(session, id)
-            }
-        }
-        try {
-            val avatar = compose.onNodeWithContentDescription(currentAvatar)
-            avatar.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            avatar.performKeyInput { pressKey(Key.Enter) }
             val current = awaitCurrentOption()
             val target = option(TARGET_WORKSPACE)
-            current.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
-            val targetLabel = compose.onNodeWithText(TARGET_WORKSPACE, useUnmergedTree = true)
-            val initialBounds = targetLabel.getUnclippedBoundsInRoot()
-
-            target.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            val progress = label(R.string.auth_switch_workspace_pending)
-            compose.waitUntilExactlyOneExists(hasContentDescription(progress), 5_000)
-            current.assertIsSelected().assertIsNotEnabled()
-            target.assertIsNotSelected().assertIsNotEnabled()
-            val pendingBounds = targetLabel.getUnclippedBoundsInRoot()
-            assertEquals(
-                initialBounds.right - initialBounds.left,
-                pendingBounds.right - pendingBounds.left,
-            )
-
-            allowFailure.complete(Unit)
-            val message = label(R.string.auth_switch_workspace_failed)
-            compose.waitUntilExactlyOneExists(hasText(message), 5_000)
-            compose.onNodeWithText(message).assertIsDisplayed()
-            option("Workspace 47").assertDoesNotExist()
+            current.assertIsDisplayed().assertIsFocused().assertIsSelected()
+            option("Workspace 0").assertDoesNotExist()
+            current.press(Key.DirectionDown)
+            target.assertIsFocused().assertIsNotSelected()
             current.assertIsSelected()
-            target.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            target.press(Key.DirectionUp)
+            current.assertIsFocused().press(Key.Enter)
 
-            val destination = avatarLabel(TARGET_WORKSPACE)
-            compose.waitUntilExactlyOneExists(
-                hasContentDescription(destination) and isEnabled(),
-                5_000,
-            )
-            compose.onNodeWithContentDescription(destination).assertIsFocused()
-            compose.runOnIdle { assertEquals(2, attempts) }
-        } finally {
-            allowFailure.complete(Unit)
-            compose.runOnIdle { authentication.selectAction = select }
+            compose.onNodeWithText(label(R.string.auth_switch_workspace)).assertDoesNotExist()
+            trigger.assertIsFocused()
         }
-    }
+
+    @Test
+    fun pendingKeepsTheRowWidthAndFailureStaysVisibleWithKeyboardFocus() =
+        compose.withKeyboardInput(recreate = true) {
+            val allowFailure = CompletableDeferred<Unit>()
+            val avatar = waitAvatar(CURRENT_WORKSPACE)
+            val authentication = auth()
+            val select = authentication.selectAction
+            var attempts = 0
+            compose.runOnIdle {
+                authentication.selectAction = { session, id ->
+                    if (++attempts == 1) {
+                        allowFailure.await()
+                        error("Fixture rejected activation")
+                    }
+                    select(session, id)
+                }
+            }
+            try {
+                avatar.focusAndEnter()
+                val current = awaitCurrentOption()
+                val target = option(TARGET_WORKSPACE)
+                current.assertIsFocused().press(Key.DirectionDown)
+                val targetLabel = compose.onNodeWithText(TARGET_WORKSPACE, useUnmergedTree = true)
+                val initialBounds = targetLabel.getUnclippedBoundsInRoot()
+
+                target.assertIsFocused().press(Key.Enter)
+                compose.waitUntilExactlyOneExists(
+                    hasContentDescription(label(R.string.auth_switch_workspace_pending)),
+                    5_000,
+                )
+                current.assertIsSelected().assertIsNotEnabled()
+                target.assertIsNotSelected().assertIsNotEnabled()
+                val pendingBounds = targetLabel.getUnclippedBoundsInRoot()
+                assertEquals(
+                    initialBounds.right - initialBounds.left,
+                    pendingBounds.right - pendingBounds.left,
+                )
+
+                allowFailure.complete(Unit)
+                val message = label(R.string.auth_switch_workspace_failed)
+                waitText(message)
+                compose.onNodeWithText(message).assertIsDisplayed()
+                option("Workspace 47").assertDoesNotExist()
+                current.assertIsSelected()
+                target.assertIsFocused().press(Key.Enter)
+
+                waitAvatar(TARGET_WORKSPACE).assertIsFocused()
+                compose.runOnIdle { assertEquals(2, attempts) }
+            } finally {
+                allowFailure.complete(Unit)
+                compose.runOnUiThread { authentication.selectAction = select }
+            }
+        }
 
     @Test
     fun chooserRefreshesPendingInvitationsJoinsAndCreatesWorkspaces() {
-        val currentAvatar = avatarLabel(CURRENT_WORKSPACE)
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription(currentAvatar) and isEnabled(),
-            5_000,
-        )
-        val authentication =
-            (compose.activity.application as TestOkouApplication).authentication
-                as TestAuthentication
+        val avatar = waitAvatar(CURRENT_WORKSPACE)
+        val authentication = auth()
         val previousAvailable = authentication.available
         val previousInvitations = authentication.pendingInvitationsList
         val previousCanCreate = authentication.canCreateWorkspaceValue
@@ -181,8 +163,8 @@ class WorkspaceChooserRootTest {
                 authentication.pendingInvitationsList = listOf(invitation)
                 authentication.canCreateWorkspaceValue = true
             }
-            compose.onNodeWithContentDescription(currentAvatar).performClick()
-            compose.waitUntilExactlyOneExists(hasText("Joined Team"), 5_000)
+            avatar.performClick()
+            waitText("Joined Team")
             compose.onNodeWithText(label(R.string.auth_join_workspace)).assertIsDisplayed()
             compose.onNodeWithText(label(R.string.auth_create_workspace)).assertIsDisplayed()
 
@@ -194,32 +176,16 @@ class WorkspaceChooserRootTest {
                 }
             }
             compose.onNodeWithText("Joined Team").performClick()
-            compose.waitUntilExactlyOneExists(
-                hasText(label(R.string.auth_join_workspace_failed)),
-                5_000,
-            )
+            waitText(label(R.string.auth_join_workspace_failed))
 
             compose.runOnIdle { failJoin = false }
             compose.onNodeWithText("Joined Team").performClick()
-            val joinedAvatar = avatarLabel("Joined Team")
-            compose.waitUntilExactlyOneExists(
-                hasContentDescription(joinedAvatar) and isEnabled(),
-                5_000,
-            )
-
-            compose.onNodeWithContentDescription(joinedAvatar).performClick()
-            compose.waitUntilExactlyOneExists(
-                hasText(label(R.string.auth_create_workspace)),
-                5_000,
-            )
+            waitAvatar("Joined Team").performClick()
+            waitText(label(R.string.auth_create_workspace))
             compose.onNodeWithText(label(R.string.auth_create_workspace)).performClick()
-            val createdAvatar = avatarLabel(label(R.string.auth_default_workspace_name))
-            compose.waitUntilExactlyOneExists(
-                hasContentDescription(createdAvatar) and isEnabled(),
-                5_000,
-            )
+            waitAvatar(label(R.string.auth_default_workspace_name))
         } finally {
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 authentication.available = previousAvailable
                 authentication.pendingInvitationsList = previousInvitations
                 authentication.canCreateWorkspaceValue = previousCanCreate
@@ -228,6 +194,9 @@ class WorkspaceChooserRootTest {
             }
         }
     }
+
+    private fun auth() =
+        (compose.activity.application as TestOkouApplication).authentication as TestAuthentication
 
     private fun option(name: String) = compose.onNode(hasText(name) and isSelectable())
 
@@ -241,18 +210,18 @@ class WorkspaceChooserRootTest {
 
     private fun label(resource: Int) = compose.activity.getString(resource)
 
-    private fun avatarLabel(name: String) = "${label(R.string.auth_switch_workspace)}, $name"
+    private fun waitText(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 5_000)
 
-    private fun keyboard(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+    private fun waitAvatar(name: String): SemanticsNodeInteraction {
+        val desc = "${label(R.string.auth_switch_workspace)}, $name"
+        compose.waitUntilExactlyOneExists(hasContentDescription(desc) and isEnabled(), 5_000)
+        return compose.onNodeWithContentDescription(desc)
     }
+
+    private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
+
+    private fun SemanticsNodeInteraction.focusAndEnter() =
+        performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().press(Key.Enter)
 }
 
 @RunWith(RobolectricTestRunner::class)

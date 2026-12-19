@@ -67,6 +67,7 @@ export interface ComposerConnectorSignals {
     void,
     [Pick<BuiltinConnectorBrief, "slug" | "label">]
   >;
+  readonly openDevicesPane$: Command<void, []>;
   readonly setPopoverOpen$: Command<void, [boolean]>;
   readonly searchConnectors$: Command<void, [string]>;
   readonly updateConnectorUiState$: Command<
@@ -126,6 +127,10 @@ function createConnectorNavigation(
   );
   return {
     openConnectorPermissions$,
+    openDevicesPane$: command(({ set }) => {
+      set(chatAccess.closeTarget$);
+      set(updateConnectorUiState$, { popoverPane: "devices" });
+    }),
     searchConnectors$: command(({ get, set }, search: string) => {
       if (get(chatAccess.target$)) {
         set(chatAccess.closeTarget$);
@@ -192,6 +197,7 @@ function createConnectorUiSignals(
   | "openAddConnectorsDialog$"
   | "openAccountManager$"
   | "openConnectorPermissions$"
+  | "openDevicesPane$"
   | "setPopoverOpen$"
   | "searchConnectors$"
 > {

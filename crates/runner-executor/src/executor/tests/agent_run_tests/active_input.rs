@@ -973,9 +973,35 @@ async fn active_input_forwards_ordered_voice_metadata_to_guest_control() {
     server.assert_finished().await;
     let calls = overrides.process_control_calls();
     let mut frame = guest_contracts::active_input::decode_active_input(&calls[0].payload).unwrap();
+    assert!(!frame.is_inner_voice());
     assert_eq!(serde_json::to_value(frame.take_voice()).unwrap(), voice);
     assert_eq!(
         frame.into_parts(),
         (EVENT_ID.into(), "transcribe and summarize".into())
     );
+}
+
+#[tokio::test]
+async fn active_input_preserves_the_identity_of_a_tracked_whisper() {
+    let response = serde_json::json!({"input": {
+        "eventId": EVENT_ID,
+        "prompt": "Wrap up",
+        "innerVoice": true
+    }});
+    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
+        "200 OK",
+        &response.to_string(),
+    ))])
+    .await;
+    let notifications = ActiveInputNotifications::new();
+    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
+    run.expect_next_request(&mut server, "budget reminder")
+        .await;
+    run.expect_control_calls(1).await;
+    let overrides = run.finish().await;
+    server.assert_finished().await;
+    let calls = overrides.process_control_calls();
+    let frame = guest_contracts::active_input::decode_active_input(&calls[0].payload).unwrap();
+    assert!(frame.is_inner_voice());
+    assert_eq!(frame.into_parts(), (EVENT_ID.into(), "Wrap up".into()));
 }

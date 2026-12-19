@@ -40,7 +40,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -141,28 +140,6 @@ class ArtifactPreviewVisitTest {
             waitOnMain { reads.get() == 2 && showsText("Checklist") }
         }
     }
-
-    @Test
-    fun sourceDetourRestoresVisitAndSwitchingSelectionClearsOverlay() =
-        withVisitFixture { f, model ->
-            val v = visit(f.summary.toItem(), f.checklist.toItem())
-            val store = model.previewStore
-            compose.runOnUiThread {
-                fun detour(restore: Boolean) {
-                    store.retainSourcePreview()
-                    model.showArtifactVisit(null)
-                    assertNull(model.previewVisit)
-                    store.finishSourceDetour(restore = restore)
-                }
-                model.showArtifactVisit(v)
-                detour(restore = true)
-                assertSame(v, model.previewVisit)
-                detour(restore = false)
-                assertNull(model.previewVisit)
-                detour(restore = true)
-                assertNull(model.previewVisit)
-            }
-        }
 
     @Test
     fun fullCodeLayerRetiresToDocumentErrorWhenReplacementReadFailsTemporarily() =

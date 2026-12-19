@@ -299,6 +299,9 @@ class ArtifactService(
     fun createZipExtractDir(layerId: Long): File =
         (context().applicationContext as ArtifactMediaHost).createZipExtractDir(layerId)
 
+    fun deleteZipExtractDirs(dirs: List<File>) =
+        (context().applicationContext as ArtifactMediaHost).deleteZipExtractDirs(dirs)
+
     // Only visuals uploaded in this session may render before server authorization confirms access.
     private val sessionUploadedVisuals = linkedMapOf<String, String>()
 
@@ -684,25 +687,19 @@ class ArtifactService(
                 val rawText =
                     decodeBoundedUtf8Text(downloaded.bytes, downloaded.truncated)
                         ?: return ArtifactContent.Unsupported
-                val format = artifactDocumentFormat(type, access.name)
-                val totalBytes = downloaded.totalBytes ?: access.sizeBytes
                 val prepared =
-                    withContext(Dispatchers.Default) {
-                        prepareArtifactDocumentText(
-                            format = format,
-                            rawText = rawText,
-                            byteTruncated = downloaded.truncated,
-                            previewBytes = downloaded.bytes.size.toLong(),
-                            totalBytes = totalBytes,
-                        )
-                    }
-                val document =
-                    if (format == ArtifactDocumentFormat.Markdown) {
-                        withContext(Dispatchers.Default) { parseMarkdown(prepared.text) }
-                    } else null
+                    prepareArtifactDocumentPreview(
+                        contentType = type,
+                        filename = access.name,
+                        rawText = rawText,
+                        byteTruncated = downloaded.truncated,
+                        previewBytes = downloaded.bytes.size.toLong(),
+                        totalBytes = downloaded.totalBytes ?: access.sizeBytes,
+                        parseMarkdown = parseMarkdown,
+                    )
                 ArtifactContent.Text(
                     text = prepared.text,
-                    markdown = document,
+                    markdown = prepared.markdown,
                     structured = prepared.structured,
                     truncation = prepared.truncation,
                 )
@@ -1165,7 +1162,7 @@ private val thumbnailImageTypes =
         "image/svg+xml",
         "image/webp",
     )
-const val MAX_TEXT_BYTES = 256L * 1024
+const val MAX_TEXT_BYTES = MAX_ARTIFACT_TEXT_BYTES
 private val codeMimeLanguages =
     mapOf(
         "application/xml" to "xml",
@@ -1212,56 +1209,6 @@ private val codeMimeLanguages =
         "text/x-makefile" to "makefile",
         "text/x-dockerfile" to "dockerfile",
     )
-private val codeExtensionLanguages =
-    mapOf(
-        "xml" to "xml",
-        "yaml" to "yaml",
-        "yml" to "yaml",
-        "toml" to "toml",
-        "ini" to "ini",
-        "cfg" to "cfg",
-        "conf" to "conf",
-        "properties" to "properties",
-        "env" to "env",
-        "css" to "css",
-        "scss" to "scss",
-        "js" to "js",
-        "mjs" to "js",
-        "cjs" to "js",
-        "jsx" to "jsx",
-        "ts" to "ts",
-        "tsx" to "tsx",
-        "kt" to "kt",
-        "kts" to "kt",
-        "gradle" to "gradle",
-        "java" to "java",
-        "py" to "py",
-        "rb" to "rb",
-        "rs" to "rs",
-        "go" to "go",
-        "c" to "c",
-        "h" to "c",
-        "cpp" to "cpp",
-        "hpp" to "cpp",
-        "cc" to "cpp",
-        "cxx" to "cpp",
-        "cs" to "cs",
-        "swift" to "swift",
-        "sh" to "sh",
-        "bash" to "bash",
-        "zsh" to "zsh",
-        "sql" to "sql",
-        "diff" to "diff",
-        "patch" to "diff",
-        "mk" to "makefile",
-    )
-private val extensionlessCodeLanguages =
-    mapOf(
-        "dockerfile" to "dockerfile",
-        "makefile" to "makefile",
-    )
-private val extensionlessDocumentNames =
-    extensionlessCodeLanguages.keys + setOf("readme", "license", "licence", "changelog", "authors")
 private val documentTypes =
     setOf(
         "text/plain",
@@ -1273,30 +1220,6 @@ private val documentTypes =
         "application/json",
         "text/json",
     ) + codeMimeLanguages.keys
-private val documentExtensionTypes = buildMap {
-    put("txt", "text/plain")
-    put("log", "text/plain")
-    put("md", "text/markdown")
-    put("markdown", "text/markdown")
-    put("csv", "text/csv")
-    put("tsv", "text/tab-separated-values")
-    put("json", "application/json")
-    for (ext in codeExtensionLanguages.keys) {
-        put(
-            ext,
-            when (ext) {
-                "xml" -> "application/xml"
-                "yaml",
-                "yml" -> "text/yaml"
-                "css" -> "text/css"
-                "js",
-                "mjs",
-                "cjs" -> "text/javascript"
-                else -> "text/plain"
-            },
-        )
-    }
-}
 private val markdownExtensions = setOf("md", "markdown")
 
 sealed interface ArtifactDocumentFormat {
@@ -1339,8 +1262,8 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
                 extension == "tsv" -> ArtifactDocumentFormat.Tsv
                 extension == "json" -> ArtifactDocumentFormat.Json
                 extension == "html" || extension == "htm" -> ArtifactDocumentFormat.Code("html")
-                extension in codeExtensionLanguages ->
-                    ArtifactDocumentFormat.Code(codeExtensionLanguages.getValue(extension))
+                extension in documentCodeExtensionLanguages ->
+                    ArtifactDocumentFormat.Code(documentCodeExtensionLanguages.getValue(extension))
                 extension.isEmpty() && baseName in extensionlessCodeLanguages ->
                     ArtifactDocumentFormat.Code(extensionlessCodeLanguages.getValue(baseName))
                 else -> ArtifactDocumentFormat.PlainText
@@ -1400,7 +1323,7 @@ fun artifactFileType(contentType: String, extension: String): String {
     val ext = extension.lowercase(Locale.ROOT)
     if (ext == "pdf") return "application/pdf"
     return supplementalMediaMimeTypeForExtension(ext)
-        ?: documentExtensionTypes[ext]
+        ?: documentExtensionMimeTypes[ext]
         ?: platformMediaMimeTypeFromOs(ext)
         ?: type
 }

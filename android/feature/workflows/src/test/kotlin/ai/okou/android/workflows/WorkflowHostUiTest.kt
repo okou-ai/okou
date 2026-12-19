@@ -15,8 +15,6 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventTy
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
-import ai.okou.android.api.generated.workflows.Workflows
-import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import android.app.TimePickerDialog
@@ -43,6 +41,67 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
+
+internal fun testWorkflowDetail(
+    id: String = "wf-1",
+    name: String = "release-check",
+    displayName: String = "Release Check",
+    description: String? = null,
+    ownerUserId: String = "user-1",
+    createdAt: String = "2026-04-01T12:00:00.000Z",
+    canPublish: Boolean = false,
+    instruction: String? = null,
+    emptyFiles: Boolean = false,
+    automations: List<WorkflowAutomation> = emptyList(),
+): WorkflowDetail =
+    WorkflowDetail(
+        id = id,
+        name = name,
+        displayName = displayName,
+        description = description,
+        visibility = WorkflowDetailVisibility.PRIVATE,
+        ownerUserId = ownerUserId,
+        createdAt = createdAt,
+        canManage = true,
+        canPublish = canPublish,
+        official = null,
+        importSource = null,
+        createdByUserId = ownerUserId,
+        updatedByUserId = ownerUserId,
+        updatedAt = createdAt,
+        instruction = instruction,
+        files = if (emptyFiles) emptyList() else null,
+        recap = null,
+        fileContents = if (emptyFiles) emptyList() else null,
+        automations = automations,
+    )
+
+private object UnusedWorkflowOperations : WorkflowOperations {
+    override suspend fun workflows() = error("unused")
+
+    override suspend fun workflow(id: String) = error("unused")
+
+    override suspend fun workflowAutomations() = error("unused")
+
+    override suspend fun workflowConnections() = error("unused")
+
+    override suspend fun workflowAutomation(id: String) = error("unused")
+
+    override suspend fun updateWorkflow(id: String, request: UpdateWorkflowRequest) =
+        error("unused")
+
+    override suspend fun createAutomation(
+        workflowId: String,
+        request: CreateWorkflowAutomationRequest,
+    ) = error("unused")
+
+    override suspend fun updateAutomation(
+        id: String,
+        request: UpdateWorkflowAutomationRequest,
+    ) = error("unused")
+
+    override suspend fun setAutomationEnabled(id: String, enabled: Boolean) = error("unused")
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w440dp-h800dp")
@@ -71,35 +130,16 @@ class WorkflowHostUiTest {
                 scheduleSummary = JsonNull,
             )
         val detail =
-            WorkflowDetail(
-                id = "wf-1",
-                name = "release-check",
-                displayName = "Release Check",
+            testWorkflowDetail(
                 description = "Check releases",
-                visibility = WorkflowDetailVisibility.PRIVATE,
-                ownerUserId = "user-1",
-                createdAt = "2026-04-01T12:00:00.000Z",
-                canManage = true,
-                canPublish = false,
-                official = null,
-                importSource = null,
-                createdByUserId = "user-1",
-                updatedByUserId = "user-1",
-                updatedAt = "2026-04-01T12:00:00.000Z",
                 instruction = "Check release notes.",
-                files = emptyList(),
-                recap = null,
-                fileContents = emptyList(),
+                emptyFiles = true,
                 automations = listOf(gmailRule),
             )
         val firstFailure = WorkflowReadFailure.Failed(1L)
         val state =
             mutableStateOf(
-                WorkflowState()
-                    .copy(
-                        detail = detail,
-                        connectionsFailure = firstFailure,
-                    ),
+                WorkflowState().copy(detail = detail, connectionsFailure = firstFailure),
             )
         val tab = mutableStateOf(WorkflowTab.Automations)
         val announcements = mutableStateOf(PaneReadAnnouncements())
@@ -163,66 +203,21 @@ class WorkflowHostUiTest {
         val store = ViewModelStore()
         try {
             val detail =
-                WorkflowDetail(
+                testWorkflowDetail(
                     id = "33333333-3333-4333-8333-333333333333",
                     name = "daily-check",
                     displayName = "Daily check",
-                    description = null,
-                    visibility = WorkflowDetailVisibility.PRIVATE,
                     ownerUserId = "user-a",
                     createdAt = "2026-12-06T00:00:00.000Z",
-                    canManage = true,
                     canPublish = true,
-                    official = null,
-                    importSource = null,
-                    createdByUserId = "user-a",
-                    updatedByUserId = "user-a",
-                    updatedAt = "2026-12-06T00:00:00.000Z",
-                    instruction = null,
-                    files = null,
-                    recap = null,
-                    fileContents = null,
-                    automations = emptyList(),
                 )
-            val operations =
-                object : WorkflowOperations {
-                    override suspend fun workflows(): Workflows = error("unused")
-
-                    override suspend fun workflow(id: String): WorkflowDetail = error("unused")
-
-                    override suspend fun workflowAutomations(): WorkspaceWorkflowAutomations =
-                        error("unused")
-
-                    override suspend fun workflowConnections(): Set<String> = error("unused")
-
-                    override suspend fun workflowAutomation(id: String): WorkflowAutomation =
-                        error("unused")
-
-                    override suspend fun updateWorkflow(
-                        id: String,
-                        request: UpdateWorkflowRequest,
-                    ): WorkflowDetail = error("unused")
-
-                    override suspend fun createAutomation(
-                        workflowId: String,
-                        request: CreateWorkflowAutomationRequest,
-                    ): WorkflowAutomation = error("unused")
-
-                    override suspend fun updateAutomation(
-                        id: String,
-                        request: UpdateWorkflowAutomationRequest,
-                    ): WorkflowAutomation = error("unused")
-
-                    override suspend fun setAutomationEnabled(
-                        id: String,
-                        enabled: Boolean,
-                    ): WorkflowAutomation = error("unused")
-                }
             val model =
                 ViewModelProvider(
                     store,
                     viewModelFactory {
-                        initializer { WorkflowModel(WorkflowService(operations), { true }, {}) }
+                        initializer {
+                            WorkflowModel(WorkflowService(UnusedWorkflowOperations), { true }, {})
+                        }
                     },
                 )[WorkflowModel::class.java]
             val editing =

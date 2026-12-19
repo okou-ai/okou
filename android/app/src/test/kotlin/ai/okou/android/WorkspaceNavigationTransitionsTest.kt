@@ -568,17 +568,20 @@ internal class WorkspaceNavigationTransitionsTest {
             nav: WorkspaceNavigation,
             wf: WorkflowsRoute = WorkflowsRoute(),
             art: String? = null,
+            directory: ConnectorDirectoryState = dir,
             type: WorkspaceSearchType,
-            kw: String,
+            kw: String = "",
             direct: Boolean = false,
             slug: String? = null,
             wide: Boolean = false,
+            creatingCustom: Boolean = false,
+            pendingCreated: ConnectorTarget? = null,
         ) =
             computeWorkspaceHubVisibility(
                 navigation = nav,
                 workflowRoute = wf,
                 artifactSelectedId = art,
-                connectorDirectory = dir,
+                connectorDirectory = directory,
                 activeHubSearchType = type,
                 activeHubSearchKeyword = kw,
                 showingDirectConnector = direct,
@@ -588,6 +591,8 @@ internal class WorkspaceNavigationTransitionsTest {
                 hasArtifacts = true,
                 hasConnectors = true,
                 hasListOwner = true,
+                hubCreatingCustomConnector = creatingCustom,
+                pendingCreatedCustomConnector = pendingCreated,
             )
 
         val hub =
@@ -628,23 +633,13 @@ internal class WorkspaceNavigationTransitionsTest {
         assertTrue(direct.connectorsOpen)
         assertEquals(ConnectorTarget.Builtin("slack"), direct.selectedConnector)
 
+        val customDir = ConnectorDirectoryState(scope = ConnectorDirectoryScope.Custom)
         val creating =
-            computeWorkspaceHubVisibility(
-                navigation = WorkspaceNavigation(search = SearchRoute.Open),
-                workflowRoute = WorkflowsRoute(),
-                artifactSelectedId = null,
-                connectorDirectory =
-                    ConnectorDirectoryState(scope = ConnectorDirectoryScope.Custom),
-                activeHubSearchType = WorkspaceSearchType.Connectors,
-                activeHubSearchKeyword = "",
-                showingDirectConnector = false,
-                directConnectorSlug = null,
-                wide = false,
-                hasWorkflows = true,
-                hasArtifacts = true,
-                hasConnectors = true,
-                hasListOwner = true,
-                hubCreatingCustomConnector = true,
+            vis(
+                WorkspaceNavigation(search = SearchRoute.Open),
+                directory = customDir,
+                type = WorkspaceSearchType.Connectors,
+                creatingCustom = true,
             )
         assertTrue(creating.hubCreatingCustomConnector)
         assertEquals(HubDetailKind.Connector, creating.selectedHubDetail)
@@ -654,22 +649,11 @@ internal class WorkspaceNavigationTransitionsTest {
 
         val pendingTarget = ConnectorTarget.Custom("60000000-0000-4000-8000-000000000001")
         val handoff =
-            computeWorkspaceHubVisibility(
-                navigation = WorkspaceNavigation(search = SearchRoute.Open),
-                workflowRoute = WorkflowsRoute(),
-                artifactSelectedId = null,
-                connectorDirectory =
-                    ConnectorDirectoryState(scope = ConnectorDirectoryScope.Custom),
-                activeHubSearchType = WorkspaceSearchType.Connectors,
-                activeHubSearchKeyword = "",
-                showingDirectConnector = false,
-                directConnectorSlug = null,
-                wide = false,
-                hasWorkflows = true,
-                hasArtifacts = true,
-                hasConnectors = true,
-                hasListOwner = true,
-                pendingCreatedCustomConnector = pendingTarget,
+            vis(
+                WorkspaceNavigation(search = SearchRoute.Open),
+                directory = customDir,
+                type = WorkspaceSearchType.Connectors,
+                pendingCreated = pendingTarget,
             )
         assertEquals(pendingTarget, handoff.hubSelectedConnectorTarget)
         assertEquals(pendingTarget, handoff.selectedConnector)

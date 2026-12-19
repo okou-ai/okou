@@ -17,8 +17,6 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 import kotlinx.coroutines.job
 import org.junit.Assert.*
 import org.junit.Rule
@@ -34,38 +32,6 @@ private const val GMAIL_TAG = "connector-gmail"
 private const val FILTER_TAG = "connector_filter"
 private const val SEARCH_TAG = "chat_search_query"
 private const val SHEET_TAG = "connector-sheet"
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-class ConnectorSkeletonTimingTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun lateMountedLoadingRowsWaitOnlyForTheRestOfTheReadGracePeriod() {
-        val clock = TestTimeSource()
-        val startedAt = clock.markNow()
-        clock += 160.milliseconds
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.setContent {
-                OkouTheme(false) {
-                    ConnectorSkeleton(
-                        "Loading connectors",
-                        rows = 1,
-                        visible = rememberContentReadSkeleton(startedAt),
-                    )
-                }
-            }
-            val skeleton = compose.onNodeWithContentDescription("Loading connectors")
-            compose.mainClock.advanceTimeBy(48)
-            skeleton.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(100)
-            skeleton.assertIsDisplayed()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)

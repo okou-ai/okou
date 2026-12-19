@@ -441,6 +441,9 @@ const state$ = hostBodyHandler(
       signal,
     );
     signal.throwIfAborted();
+    if (result.status === "upgrade_required") {
+      return desktopUpgradeRequired(result.minimumSupportedVersion);
+    }
     if (result.status === "invalid_connection") {
       return invalidConnection;
     }

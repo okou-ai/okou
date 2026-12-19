@@ -229,6 +229,7 @@ jobs:
           android/core/api-artifacts/build/test-results/test
           android/core/api-common/build/test-results/test
           android/core/api-connectors/build/test-results/test
+          android/core/api-mail/build/test-results/test
           android/core/api-push/build/test-results/test
           android/core/api-remote-devices/build/test-results/test
           android/core/api-settings/build/test-results/test
@@ -242,6 +243,7 @@ jobs:
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/artifacts/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
+          android/feature/mail/build/test-results/testDebugUnitTest
           android/feature/remote-devices/build/test-results/testDebugUnitTest
           android/feature/settings/build/test-results/testDebugUnitTest
           android/feature/workflows/build/test-results/testDebugUnitTest

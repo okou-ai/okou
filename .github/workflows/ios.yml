@@ -432,13 +432,13 @@ jobs:
         id: offer
         env:
           GH_TOKEN: ${{ github.token }}
-          TRUSTED_BASE: ${{ steps.base.outcome == 'success' && steps.base.outputs.commit == github.event.merge_group.base_sha }}
+          IOS_SIMULATOR_MAIN_SHA: ${{ steps.base.outcome == 'success' && steps.base.outputs.commit || '' }}
           IOS_SIMULATOR_RUNNER_ID: ${{ vars.IOS_SIMULATOR_RUNNER_ID }}
           IOS_SIMULATOR_TEAM_IDS: ${{ vars.IOS_SIMULATOR_TEAM_IDS }}
           IOS_SIMULATOR_WORKFLOW_BLOB: ${{ vars.IOS_SIMULATOR_WORKFLOW_BLOB }}
         run: |
           set -euo pipefail
-          if [[ "$TRUSTED_BASE" == true ]]; then
+          if [[ -n "$IOS_SIMULATOR_MAIN_SHA" ]]; then
             python3 -I ios/scripts/select-simulator-runner.py
             printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/ios-queue-commit"
           else
@@ -459,6 +459,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IOS_SIMULATOR_RUN: ${{ steps.offer.outputs.child }}
+          IOS_SIMULATOR_MAIN_SHA: ${{ steps.base.outputs.commit }}
         run: python3 -I ios/scripts/select-simulator-runner.py --finish
       - name: Stop the worker if the parent was cancelled
         if: cancelled() && steps.offer.outputs.child != ''

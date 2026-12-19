@@ -22,29 +22,31 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class OkouQuickSettingsTileServiceTest {
     @Test
-    fun newChatTileSetsInactiveStateLabelAndSubtitle() {
-        val service = Robolectric.buildService(OkouNewChatTileService::class.java).create().get()
-        service.onStartListening()
-        val tile = checkNotNull(service.qsTile)
-        assertEquals(Tile.STATE_INACTIVE, tile.state)
-        assertEquals(service.getString(R.string.qs_tile_new_chat_label), tile.label)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            assertEquals(service.getString(R.string.qs_tile_new_chat_subtitle), tile.subtitle)
+    fun tilesSetInactiveStateLabelAndSubtitle() {
+        val cases =
+            listOf(
+                Triple(
+                    OkouNewChatTileService::class.java,
+                    R.string.qs_tile_new_chat_label,
+                    R.string.qs_tile_new_chat_subtitle,
+                ),
+                Triple(
+                    OkouVoiceTileService::class.java,
+                    R.string.qs_tile_voice_label,
+                    R.string.qs_tile_voice_subtitle,
+                ),
+            )
+        for ((serviceClass, labelRes, subtitleRes) in cases) {
+            val service = Robolectric.buildService(serviceClass).create().get()
+            service.onStartListening()
+            val tile = checkNotNull(service.qsTile)
+            assertEquals(Tile.STATE_INACTIVE, tile.state)
+            assertEquals(service.getString(labelRes), tile.label)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertEquals(service.getString(subtitleRes), tile.subtitle)
+            }
+            service.onStopListening()
         }
-        service.onStopListening()
-    }
-
-    @Test
-    fun voiceTileSetsInactiveStateLabelAndSubtitle() {
-        val service = Robolectric.buildService(OkouVoiceTileService::class.java).create().get()
-        service.onStartListening()
-        val tile = checkNotNull(service.qsTile)
-        assertEquals(Tile.STATE_INACTIVE, tile.state)
-        assertEquals(service.getString(R.string.qs_tile_voice_label), tile.label)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            assertEquals(service.getString(R.string.qs_tile_voice_subtitle), tile.subtitle)
-        }
-        service.onStopListening()
     }
 
     @Test
@@ -78,6 +80,7 @@ class OkouQuickSettingsTileServiceTest {
     }
 
     @Test
+    @Config(sdk = [35])
     fun lockedClickRequestsUnlockBeforeLaunchingEntryActivity() {
         val service = Robolectric.buildService(OkouVoiceTileService::class.java).create().get()
         service.lockedCheck = { true }

@@ -60,7 +60,6 @@
     <string name="chat_project_create_confirm">Create</string>
     <string name="chat_project_create_and_move">Create and move</string>
     <string name="chat_project_creating">Creating…</string>
-    <string name="chat_project_checking">Checking…</string>
     <string name="chat_project_create_checking_status">Checking whether the Project was created.</string>
     <string name="chat_project_create_failed">Couldn’t create the Project. Your name is kept.</string>
     <!-- The formatted value is the fixed 120-character Project limit. -->

@@ -20,6 +20,10 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.markContentReadStart
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
+import ai.okou.android.remotedevices.RemoteDeviceHostPresence
+import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
@@ -54,7 +58,8 @@ internal enum class WorkspaceSearchType {
     Messages,
     Artifacts,
     Workflows,
-    Connectors;
+    Connectors,
+    Computers;
 
     fun includes(type: WorkspaceSearchType) = this == All || this == type
 }
@@ -218,6 +223,50 @@ internal fun ConnectorUiState.searchCatalog(keyword: String): SearchRead<SearchC
             else -> SearchRefresh.Idle
         }
     return SearchRead.Ready(combined, refresh = refresh)
+}
+
+internal data class SearchComputerHit(
+    val device: RemoteDeviceItem,
+    val presence: RemoteDeviceHostPresence? = null,
+) {
+    val id: String
+        get() = device.id
+
+    val displayName: String
+        get() = device.displayName
+
+    val sharedWithMe: Boolean
+        get() = device.sharedWithMe
+}
+
+internal fun RemoteDeviceDirectoryUiState.searchCatalog(
+    keyword: String,
+): SearchRead<SearchComputerHit> {
+    val rows =
+        devices
+            ?: return when {
+                directoryRefreshing || directoryFailure == null -> SearchRead.Loading
+                directoryFailure == RemoteDeviceReadFailure.Unavailable -> SearchRead.AccessLost
+                else -> SearchRead.Failed
+            }
+    val (ownedMatches, sharedMatches) =
+        rows.filter { it.matchesSearch(keyword) }.partition { !it.sharedWithMe }
+    val matches =
+        (ownedMatches + sharedMatches).map { device ->
+            SearchComputerHit(
+                device = device,
+                presence = if (device.sharedWithMe) null else presenceFor(device),
+            )
+        }
+    return SearchRead.Ready(
+        matches,
+        refresh =
+            when {
+                directoryRefreshing -> SearchRefresh.Reading
+                directoryFailure != null -> SearchRefresh.Failed
+                else -> SearchRefresh.Idle
+            },
+    )
 }
 
 data class SearchArtifactHit(

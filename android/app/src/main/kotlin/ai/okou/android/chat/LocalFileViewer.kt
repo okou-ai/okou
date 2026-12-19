@@ -4,12 +4,11 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.R
+import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.artifacts.ArtifactDocumentActions
-import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.ArtifactMediaHost
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
 import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
@@ -41,7 +40,6 @@ import ai.okou.android.artifacts.ZipEntryOverlay
 import ai.okou.android.artifacts.ZipEntrySequenceScreen
 import ai.okou.android.artifacts.ZipInspectResult
 import ai.okou.android.artifacts.ZipReturnFocus
-import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.decodeBoundedUtf8Text
@@ -50,7 +48,7 @@ import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.nextZipOverlayId
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.openOriginalFile
-import ai.okou.android.artifacts.prepareArtifactDocumentText
+import ai.okou.android.artifacts.prepareArtifactDocumentPreview
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.requiresPackageInstallConfirmation
@@ -61,29 +59,20 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
-import ai.okou.android.rememberDestinationActivated
-import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -92,21 +81,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data object LocalViewerRootPage
@@ -329,7 +311,7 @@ internal fun LocalFileViewer(
     fun disposeLocalZipOverlays(overlays: List<ZipEntryOverlay>) {
         if (overlays.isEmpty()) return
         val dirs = overlays.map { it.tempDir }
-        CoroutineScope(Dispatchers.IO).launch { dirs.forEach { it.deleteRecursively() } }
+        mediaHost?.deleteZipExtractDirs(dirs) ?: dirs.forEach { it.deleteRecursively() }
     }
     fun createLocalZipTempDir(layerId: Long): File =
         mediaHost?.createZipExtractDir(layerId)
@@ -773,37 +755,7 @@ internal fun ModalLocalFileViewerDialog(
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
-    val resumed = rememberDestinationResumed()
-    if (!interactive) return
-    Dialog(
-        onDismissRequest = onBack,
-        properties =
-            DialogProperties(
-                dismissOnBackPress = resumed,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-    ) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        val lightSystemBars = !LocalOkouDarkMode.current
-        SideEffect {
-            window?.let {
-                it.clearFlags(FLAG_DIM_BEHIND)
-                val bars = WindowCompat.getInsetsController(it, it.decorView)
-                bars.isAppearanceLightStatusBars = lightSystemBars
-                bars.isAppearanceLightNavigationBars = lightSystemBars
-            }
-        }
-        Box(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        ) {
-            content()
-        }
-    }
+    SettingsModal(onDismiss = onBack, fullScreen = true) { content() }
 }
 
 @Composable
@@ -935,7 +887,7 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
 }
 
 @Composable
-private fun rememberLocalMarkdownActions(
+internal fun rememberReadOnlyMarkdownActions(
     active: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
 ): ArtifactDocumentActions {
@@ -1032,32 +984,22 @@ private fun LocalDocumentPreviewPage(
                         LocalTextRead.Unavailable -> LocalDocumentLoadState.Unavailable
                         LocalTextRead.Binary -> LocalDocumentLoadState.Unsupported
                         is LocalTextRead.Ready -> {
-                            val format = artifactDocumentFormat(mediaType, filename)
-                            val totalBytes = read.totalBytes ?: size
                             val prepared =
-                                withContext(Dispatchers.Default) {
-                                    prepareArtifactDocumentText(
-                                        format = format,
-                                        rawText = read.text,
-                                        byteTruncated = read.truncated,
-                                        previewBytes = read.previewBytes,
-                                        totalBytes = totalBytes,
-                                    )
-                                }
-                            val markdown =
-                                if (format == ArtifactDocumentFormat.Markdown) {
-                                    withContext(Dispatchers.Default) {
-                                        ArtifactMarkdownDocument(
-                                            prepared.text,
-                                            inlineImages = false,
-                                        ) {
-                                            markdownTimeFormat(context)
-                                        }
+                                prepareArtifactDocumentPreview(
+                                    contentType = mediaType,
+                                    filename = filename,
+                                    rawText = read.text,
+                                    byteTruncated = read.truncated,
+                                    previewBytes = read.previewBytes,
+                                    totalBytes = read.totalBytes ?: size,
+                                ) { text ->
+                                    ArtifactMarkdownDocument(text, inlineImages = false) {
+                                        markdownTimeFormat(context)
                                     }
-                                } else null
+                                }
                             LocalDocumentLoadState.Ready(
                                 text = prepared.text,
-                                markdown = markdown,
+                                markdown = prepared.markdown,
                                 structured = prepared.structured,
                                 truncation = prepared.truncation,
                             )
@@ -1069,7 +1011,7 @@ private fun LocalDocumentPreviewPage(
     val showLoading = rememberPreparationSkeleton(loadState == LocalDocumentLoadState.Loading)
     val markdownActions =
         if ((loadState as? LocalDocumentLoadState.Ready)?.markdown != null) {
-            rememberLocalMarkdownActions(active = active, onFeedback = onFeedback)
+            rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
     ArtifactReadingPreviewFrame(
         header =

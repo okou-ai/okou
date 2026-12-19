@@ -4,11 +4,9 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
 import ai.okou.android.FixtureCustomHeaderInjection
-import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,12 +26,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.job
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,7 +34,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val UI_CUSTOM_HTTP_ID = "66666666-6666-4666-8666-666666666661"
@@ -77,20 +68,19 @@ class CustomConnectorDirectoryUiTest {
             compose.onNodeWithText("Feishu Sync").assertDoesNotExist()
 
             // Switching filter to Custom shows both connected and unconnected custom connectors.
-            val filter = compose.onNodeWithTag("connector_filter")
-            filter.performClick()
-            compose.onNode(hasText("Custom") and hasAnyAncestor(isPopup())).performClick()
-            filter.assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Custom"),
-            )
+            selectFilter("Custom")
+            compose
+                .onNodeWithTag("connector_filter")
+                .assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Custom"),
+                )
             compose.onNodeWithTag(httpTag).assertIsDisplayed()
             compose.onNodeWithTag(mcpTag).assertIsDisplayed()
             compose.onNodeWithText("Google Calendar").assertDoesNotExist()
             compose.onNodeWithTag(feishuTag).assertDoesNotExist()
 
             // Switching filter to Connected only keeps connected custom and built-in connectors.
-            filter.performClick()
-            compose.onNode(hasText("Connected only") and hasAnyAncestor(isPopup())).performClick()
+            selectFilter("Connected only")
             compose.onNodeWithTag(httpTag).assertIsDisplayed()
             compose.onNodeWithText("Google Calendar").assertIsDisplayed()
             compose.onNodeWithTag(mcpTag).assertDoesNotExist()
@@ -115,8 +105,7 @@ class CustomConnectorDirectoryUiTest {
             },
         ) { _, _ ->
             compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
-            compose.onNodeWithTag("connector_filter").performClick()
-            compose.onNode(hasText("Custom") and hasAnyAncestor(isPopup())).performClick()
+            selectFilter("Custom")
             compose.waitUntilAtLeastOneExists(hasText("No custom connectors yet"), 10_000)
             compose.onNodeWithText("Discover connectors").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
@@ -256,45 +245,21 @@ class CustomConnectorDirectoryUiTest {
         )
     }
 
+    private fun selectFilter(label: String) {
+        compose.onNodeWithTag("connector_filter").performClick()
+        compose.onNode(hasText(label) and hasAnyAncestor(isPopup())).performClick()
+    }
+
     private fun withHub(
         initialType: WorkspaceSearchType,
         configure: (ConnectorApiFixture) -> Unit = {},
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
-        ConnectorApiFixture().use { fixture ->
-            configure(fixture)
-            val store = ViewModelStore()
-            val model = compose.runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
-                                ConnectorModel(fixture.service, { true }) { error ->
-                                    throw AssertionError("Unexpected session failure", error)
-                                }
-                            }
-                        },
-                    )[ConnectorModel::class]
-            }
-            val modelJob = model.viewModelScope.coroutineContext.job
-            try {
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        WorkspaceHubStandalone(
-                            initialType = initialType,
-                            connectors = model,
-                        )
-                    }
-                }
-                exercise(fixture, model)
-            } finally {
-                compose.activityRule.scenario.close()
-                compose.runOnUiThread { store.clear() }
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    modelJob.isCompleted
-                }
-            }
-        }
-    }
+    ) =
+        compose.withConnectorHost(
+            configure = configure,
+            content = { model ->
+                WorkspaceHubStandalone(initialType = initialType, connectors = model)
+            },
+            verify = exercise,
+        )
 }

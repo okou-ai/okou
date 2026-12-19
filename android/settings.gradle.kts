@@ -34,6 +34,8 @@ include(":core:api-common")
 
 include(":core:api-connectors")
 
+include(":core:api-mail")
+
 include(":core:api-push")
 
 include(":core:api-remote-devices")
@@ -59,6 +61,8 @@ include(":core:ui")
 include(":feature:artifacts")
 
 include(":feature:connectors")
+
+include(":feature:mail")
 
 include(":feature:remote-devices")
 

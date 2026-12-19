@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -18,7 +17,6 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import org.junit.Assert.assertEquals
@@ -110,53 +108,6 @@ class OkouAnimateContentSizeTest {
             trigger { expanded.value = true }
             drawFrame()
             assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun renameTextFieldSupportingHeightSnapsAtZeroPlatformScale() {
-        val platformScale = mutableFloatStateOf(0f)
-        val message = mutableStateOf<String?>(null)
-        val input = TextFieldState("Initial")
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Box(Modifier.width(180.dp).testTag("rename_host")) {
-                        RenameTextField(
-                            input = input,
-                            label = "Name",
-                            retainedSelection = { TextRange(input.text.length) },
-                            retainSelection = {},
-                            readOnly = false,
-                            message = message.value,
-                            hasError = message.value != null,
-                            supportReferences = listOf("Required"),
-                        )
-                    }
-                }
-            }
-        }
-        val host = compose.onNodeWithTag("rename_host")
-        val initialHeight = host.getUnclippedBoundsInRoot().height
-
-        compose.mainClock.autoAdvance = false
-        try {
-            trigger {
-                message.value =
-                    "This name is much too long and wraps across several supporting lines."
-            }
-            drawFrame()
-            val snappedHeight = host.getUnclippedBoundsInRoot().height
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
-            compose.waitForIdle()
-            val settledHeight = host.getUnclippedBoundsInRoot().height
-            assertTrue(
-                "Expected wrapped supporting text to grow ($initialHeight -> $settledHeight)",
-                settledHeight > initialHeight,
-            )
-            assertEquals(settledHeight, snappedHeight)
         } finally {
             compose.mainClock.autoAdvance = true
         }

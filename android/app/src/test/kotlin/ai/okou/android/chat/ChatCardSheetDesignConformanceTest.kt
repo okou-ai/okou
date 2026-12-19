@@ -8,8 +8,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
-import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthGrantKind
@@ -628,9 +626,9 @@ class ChatCardSheetDesignConformanceTest {
                     "four@example.com",
                 )
                 .map { recipient ->
-                    MailDraftResponseMailDraftBouncesItem(
+                    MailDraftBounce(
                         recipient = recipient,
-                        reason = MailDraftResponseMailDraftBouncesItemReason.MAILBOX_FULL,
+                        reason = MailDraftBounceReason.MAILBOX_FULL,
                         bouncedAt = "2026-12-10T12:00:00.000Z",
                     )
                 }

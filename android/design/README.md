@@ -48,6 +48,7 @@ security, and testing conventions, see the
 | [Composer](features/composer.md)                              | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue |
 | [Workflows](features/workflows.md)                            | Workflow catalog, detail, editor, automations, and schedule editor                  |
 | [Connectors](features/connectors.md)                          | Connector catalog, service detail, accounts, access policy, firewall, authorization |
+| [Computers](features/computers.md)                            | Okou Cloud Computers concurrency, remote devices catalog, presence, access, sharing |
 | [Artifacts and viewers](features/artifacts-and-viewers.md)    | Artifact catalog, continuous browsing, document/code/ZIP/image/media/PDF/deck views |
 | [Sharing](features/sharing.md)                                | Shared link-visibility contract, conversation snapshots, artifact export & access   |
 | [Settings](features/settings.md)                              | Overview, preferences & sync, Personal Instructions, time zone, tools, licenses     |

@@ -31,10 +31,6 @@ pub(crate) fn integration_heartbeat_url(base_url: &str, channel_type: &str) -> S
     .url(base_url)
 }
 
-pub(crate) fn telemetry_url(base_url: &str) -> String {
-    routes::webhooks::run::telemetry::SEND.url(base_url)
-}
-
 pub(crate) fn storage_prepare_url(base_url: &str) -> String {
     routes::webhooks::run::storages::prepare::PREPARE.url(base_url)
 }
@@ -43,8 +39,8 @@ pub(crate) fn storage_commit_url(base_url: &str) -> String {
     routes::webhooks::run::storages::commit::COMMIT.url(base_url)
 }
 
-pub(crate) fn secondary_context_url(base_url: &str) -> String {
-    routes::runs::current::secondary_context::GENERATE.url(base_url)
+pub(crate) fn connector_whisper_url(base_url: &str) -> String {
+    routes::runs::current::inner_voice::CONNECTORS.url(base_url)
 }
 
 pub(crate) fn steered_input_url(base_url: &str, run_id: &str, event_id: &str) -> String {

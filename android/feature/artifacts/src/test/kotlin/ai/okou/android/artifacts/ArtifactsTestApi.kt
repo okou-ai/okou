@@ -266,7 +266,7 @@ private interface ArtifactsTestCrossDomainApi {
     ): Response<TestChatUploadedFile>
 }
 
-private class TestArtifactMarkdownContent(text: String) : ArtifactMarkdownContent {
+internal class TestArtifactMarkdownContent(val text: String) : ArtifactMarkdownContent {
     override val revision: ByteString = text.encodeUtf8().sha256()
     override val images: List<Pair<String, ArtifactPreviewEntry>> = emptyList()
     override val hasInlineMedia: Boolean = false

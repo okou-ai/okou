@@ -36,8 +36,6 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -260,11 +258,10 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun createsAReviewedLinkEditsAccessAndReturnsToTheDraft() {
         val sharing = startSelection()
-        val title = mutableListOf<TextLayoutResult>()
-        text("Share conversation").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(title))
-        }
-        assertEquals(OkouTypography.titleLarge.fontSize, title.single().layoutInput.style.fontSize)
+        assertEquals(
+            OkouTypography.titleLarge.fontSize,
+            text("Share conversation").textLayoutResult().layoutInput.style.fontSize,
+        )
         tag("conversation_share_preview").assertIsNotEnabled()
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         awaitText("Selected: 1")
@@ -295,15 +292,13 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             check(finishSave.await(15, TimeUnit.SECONDS))
             respond(req)
         }
-        try {
+        releaseLatches(finishSave) {
             val action = panelAction("Save")
             val bounds = action.bounds()
             action.performClick()
             awaitText("Saving…")
             assertEquals(bounds, panelAction("Saving…").assertIsNotEnabled().bounds())
             text("Current access · Only me").assertIsDisplayed()
-        } finally {
-            finishSave.countDown()
         }
         awaitText("Current access · Workspace members · Workspace A")
         assertShown(url, "Share link")
@@ -334,8 +329,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 for (scale in listOf(1f, 0f)) {
                     compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
                     compose.waitForIdle()
-                    compose.mainClock.autoAdvance = false
-                    try {
+                    compose.runWithManualClock {
                         scrollClick("Manage access")
                         compose.mainClock.advanceTimeBy(48)
                         text("Copy link").assertDoesNotExist()
@@ -354,8 +348,6 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                         compose.mainClock.advanceTimeBy(300)
                         assertEquals(linkBounds, currentAccess.bounds())
                         back.assertIsFocused()
-                    } finally {
-                        compose.mainClock.autoAdvance = true
                     }
                 }
                 openAccess(awaitTitle = true)
@@ -577,21 +569,14 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         recreate: Boolean = true,
         block: () -> Unit,
     ) {
-        val input = InstrumentationRegistry.getInstrumentation()
-        val originalScale = RuntimeEnvironment.getFontScale()
-        if (nonTouch) input.setInTouchMode(false)
-        try {
-            if (fontScale != null) RuntimeEnvironment.setFontScale(fontScale)
-            if (recreate) compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            latches.forEach(CountDownLatch::countDown)
-            try {
-                if (fontScale != null) RuntimeEnvironment.setFontScale(originalScale)
-            } finally {
-                if (nonTouch) input.resetInTouchMode()
+        fun runBody() =
+            releaseLatches(*latches) {
+                if (recreate) compose.activityRule.scenario.recreate()
+                block()
             }
-        }
+        fun runWithScale() =
+            if (fontScale != null) withTestFontScale(fontScale) { runBody() } else runBody()
+        if (nonTouch) withTouchModeDisabled { runWithScale() } else runWithScale()
     }
 
     private fun openAccess(awaitTitle: Boolean = false) {

@@ -22,12 +22,39 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() {
+    private val primary = SettingsApiFixture.primaryAccount
+    private val alternate = SettingsApiFixture.alternateAccount
+
     private fun WorkspaceSettingsState.account(id: String) =
         accounts.value.orEmpty().single { it.id == id }
 
-    private suspend fun WorkspaceSettingsModel.openAccounts() {
+    private suspend fun WorkspaceSettingsModel.openAccounts(): WorkspaceSettingsState {
         visible(SettingsDestination.ModelAccounts)
-        uiState.first { it.accounts.value != null }
+        return uiState.first { it.accounts.value != null }
+    }
+
+    private fun WorkspaceSettingsModel.reopenAccounts() {
+        visible(null)
+        visible(SettingsDestination.ModelAccounts)
+    }
+
+    private fun WorkspaceSession.withRefreshFailure(shouldFail: () -> Boolean) =
+        object : WorkspaceSession by this {
+            override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
+                if (shouldFail()) throw ApiFailure.Http(400, null, null, null)
+                return this@withRefreshFailure.recoverySubscriptions()
+            }
+        }
+
+    private suspend fun WorkspaceSettingsModel.awaitAndDismissNotice(
+        expected: SettingsNotice,
+        dismiss: Boolean = true,
+    ): WorkspaceSettingsState {
+        val state = uiState.first { it.resetting.isEmpty() && it.actionFailures.isNotEmpty() }
+        val receipt = state.actionFailures.single()
+        assertEquals(expected, receipt.value)
+        if (dismiss) dismissActionFailure(receipt)
+        return state
     }
 
     @Test
@@ -35,11 +62,10 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         withSettingsSession { api ->
             val fixture =
                 SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
-                    resetCreditsByAccount[SettingsApiFixture.alternateAccount] = 1L
-                    resetExpiryByAccount[SettingsApiFixture.primaryAccount] = "2030-12-12T20:00:00Z"
-                    resetExpiryByAccount[SettingsApiFixture.alternateAccount] =
-                        "2030-12-10T10:00:00Z"
+                    resetCreditsByAccount[primary] = 2L
+                    resetCreditsByAccount[alternate] = 1L
+                    resetExpiryByAccount[primary] = "2030-12-12T20:00:00Z"
+                    resetExpiryByAccount[alternate] = "2030-12-10T10:00:00Z"
                 }
 
             val resetStarted = CompletableDeferred<Unit>()
@@ -66,89 +92,66 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.openAccounts()
 
             // Reset inactive standby account without switching active account.
-            model.reset(SettingsApiFixture.alternateAccount)
-            model.reset(SettingsApiFixture.alternateAccount)
+            model.reset(alternate)
+            model.reset(alternate)
             resetStarted.await()
-            assertEquals(setOf(SettingsApiFixture.alternateAccount), model.uiState.value.resetting)
+            assertEquals(setOf(alternate), model.uiState.value.resetting)
             continueReset.complete(Unit)
 
             val afterStandby =
                 model.uiState.first { state ->
-                    val standby = state.account(SettingsApiFixture.alternateAccount)
+                    val standby = state.account(alternate)
                     state.resetting.isEmpty() &&
                         standby.subscriptionUsage?.weekly?.remainingPercent == 100.0
                 }
-            val standby = afterStandby.account(SettingsApiFixture.alternateAccount)
+            val standby = afterStandby.account(alternate)
             assertEquals(0L, standby.subscriptionResetCredits)
             assertNull(standby.subscriptionResetCreditsNextExpiresAt)
             assertFalse(standby.isActive == true)
-            assertTrue(afterStandby.account(SettingsApiFixture.primaryAccount).isActive == true)
+            assertTrue(afterStandby.account(primary).isActive == true)
             assertTrue(afterStandby.actionFailures.isEmpty())
             assertEquals(1, fixture.resetRequests.size)
             assertTrue(fixture.activations.isEmpty())
 
             // Reset active primary account as well (2 -> 1).
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             val afterPrimary =
                 model.uiState.first { state ->
-                    val primary = state.account(SettingsApiFixture.primaryAccount)
+                    val acct = state.account(primary)
                     state.resetting.isEmpty() &&
-                        primary.subscriptionResetCredits == 1L &&
-                        primary.subscriptionUsage?.fiveHour?.remainingPercent == 100.0
+                        acct.subscriptionResetCredits == 1L &&
+                        acct.subscriptionUsage?.fiveHour?.remainingPercent == 100.0
                 }
             assertTrue(afterPrimary.actionFailures.isEmpty())
             assertEquals(2, fixture.resetRequests.size)
 
             store.clear()
-            val reopened = settings(api, cache = cache)
-            reopened.visible(SettingsDestination.ModelAccounts)
-            val restored = reopened.uiState.first { it.accounts.value != null }
-            assertEquals(
-                1L,
-                restored.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits,
-            )
-            assertEquals(
-                0L,
-                restored.account(SettingsApiFixture.alternateAccount).subscriptionResetCredits,
-            )
+            val restored = settings(api, cache = cache).openAccounts()
+            assertEquals(1L, restored.account(primary).subscriptionResetCredits)
+            assertEquals(0L, restored.account(alternate).subscriptionResetCredits)
         }
 
     @Test
     fun failedRefreshAfterConfirmedResetReportsRefreshFailureNotResetFailure() =
         withSettingsSession { api ->
-            val fixture =
-                SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
-                }
+            val fixture = SettingsApiFixture(api).apply { resetCreditsByAccount[primary] = 2L }
             var failRefresh = false
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
-                        if (failRefresh) throw ApiFailure.Http(400, null, null, null)
-                        return api.service.recoverySubscriptions()
-                    }
-                }
-
-            val model = settings(api, service = service)
+            val model = settings(api, service = api.service.withRefreshFailure { failRefresh })
             model.openAccounts()
 
             failRefresh = true
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             val settled =
                 model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
-            assertEquals(
-                1L,
-                settled.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits,
-            )
+            assertEquals(1L, settled.account(primary).subscriptionResetCredits)
             assertTrue(settled.actionFailures.isEmpty())
 
             // Next explicit reset uses a fresh idempotency key since the first settled.
             failRefresh = false
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             val second =
-                model.uiState.first { state ->
-                    val primary = state.account(SettingsApiFixture.primaryAccount)
-                    state.resetting.isEmpty() && primary.subscriptionResetCredits == 0L
+                model.uiState.first {
+                    it.resetting.isEmpty() && it.account(primary).subscriptionResetCredits == 0L
                 }
             assertTrue(second.actionFailures.isEmpty())
             assertEquals(2, fixture.resetRequests.size)
@@ -160,78 +163,49 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         withSettingsSession { api ->
             val fixture =
                 SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
+                    resetCreditsByAccount[primary] = 2L
                     resetStatus = 500
                     resetBeforeError = true
                 }
-
             var failRefresh = false
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
-                        if (failRefresh) throw ApiFailure.Http(400, null, null, null)
-                        return api.service.recoverySubscriptions()
-                    }
-                }
-
-            val model = settings(api, service = service)
+            val model = settings(api, service = api.service.withRefreshFailure { failRefresh })
             model.openAccounts()
 
-            model.reset(SettingsApiFixture.primaryAccount)
-            val failed = model.uiState.first { it.actionFailures.isNotEmpty() }
-            assertTrue(failed.resetting.isEmpty())
-            assertEquals(
-                SettingsNotice.ModelAccountResetFailed,
-                failed.actionFailures.single().value,
-            )
-            assertEquals(
-                2L,
-                failed.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits,
-            )
+            model.reset(primary)
+            val failed = model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
+            assertEquals(2L, failed.account(primary).subscriptionResetCredits)
             assertEquals(1, fixture.accountReads.get())
-            model.dismissActionFailure(failed.actionFailures.single())
 
             // Retrying reuses the exact same idempotencyKey and immediately reconciles the
             // spent credit on alreadyRedeemed even if the follow-up refresh fails.
             fixture.resetStatus = 200
             failRefresh = true
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             val reconciled =
                 model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
             assertTrue(reconciled.actionFailures.isEmpty())
-            assertEquals(
-                1L,
-                reconciled.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits,
-            )
+            assertEquals(1L, reconciled.account(primary).subscriptionResetCredits)
             assertEquals(2, fixture.resetRequests.size)
             assertEquals(fixture.resetRequests[0].second, fixture.resetRequests[1].second)
             failRefresh = false
 
             // If another uncertain failure actually consumes a credit and a subsequent refresh
             // observes the lower credit count, the next explicit reset gets a fresh key.
-            fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
-            model.visible(null)
-            model.visible(SettingsDestination.ModelAccounts)
-            model.uiState.first {
-                it.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits == 2L
-            }
+            fixture.resetCreditsByAccount[primary] = 2L
+            model.reopenAccounts()
+            model.uiState.first { it.account(primary).subscriptionResetCredits == 2L }
             fixture.resetStatus = 500
             fixture.resetBeforeError = true
-            model.reset(SettingsApiFixture.primaryAccount)
-            val secondFailure = model.uiState.first { it.actionFailures.isNotEmpty() }
-            model.dismissActionFailure(secondFailure.actionFailures.single())
+            model.reset(primary)
+            model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
 
             fixture.resetStatus = 200
-            model.visible(null)
-            model.visible(SettingsDestination.ModelAccounts)
-            model.uiState.first {
-                it.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits == 1L
-            }
+            model.reopenAccounts()
+            model.uiState.first { it.account(primary).subscriptionResetCredits == 1L }
 
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             model.uiState.first {
-                it.resetting.isEmpty() &&
-                    it.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits == 0L
+                it.resetting.isEmpty() && it.account(primary).subscriptionResetCredits == 0L
             }
             assertEquals(4, fixture.resetRequests.size)
             assertNotEquals(fixture.resetRequests[2].second, fixture.resetRequests[3].second)
@@ -242,36 +216,29 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         withSettingsSession { api ->
             val fixture =
                 SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
-                    resetExpiryByAccount[SettingsApiFixture.primaryAccount] = "2030-12-12T20:00:00Z"
+                    resetCreditsByAccount[primary] = 2L
+                    resetExpiryByAccount[primary] = "2030-12-12T20:00:00Z"
                 }
 
             val model = settings(api)
             model.openAccounts()
 
             fixture.resetOutcome = "nothingToReset"
-            model.reset(SettingsApiFixture.primaryAccount)
-            val nothing = model.uiState.first { it.actionFailures.isNotEmpty() }
-            assertEquals(
-                SettingsNotice.ModelAccountResetNothingToReset,
-                nothing.actionFailures.single().value,
-            )
-            assertEquals(
-                2L,
-                nothing.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits,
-            )
-            model.dismissActionFailure(nothing.actionFailures.single())
+            model.reset(primary)
+            val nothing =
+                model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetNothingToReset)
+            assertEquals(2L, nothing.account(primary).subscriptionResetCredits)
 
             fixture.resetOutcome = "noCredit"
-            fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 0L
-            fixture.resetExpiryByAccount.remove(SettingsApiFixture.primaryAccount)
-            model.reset(SettingsApiFixture.primaryAccount)
-            val noCredit = model.uiState.first { it.actionFailures.isNotEmpty() }
-            assertEquals(
-                SettingsNotice.ModelAccountResetNoCredit,
-                noCredit.actionFailures.single().value,
-            )
-            val updated = noCredit.account(SettingsApiFixture.primaryAccount)
+            fixture.resetCreditsByAccount[primary] = 0L
+            fixture.resetExpiryByAccount.remove(primary)
+            model.reset(primary)
+            val noCredit =
+                model.awaitAndDismissNotice(
+                    SettingsNotice.ModelAccountResetNoCredit,
+                    dismiss = false,
+                )
+            val updated = noCredit.account(primary)
             assertEquals(0L, updated.subscriptionResetCredits)
             assertNull(updated.subscriptionResetCreditsNextExpiresAt)
             assertNotEquals(fixture.resetRequests[0].second, fixture.resetRequests[1].second)
@@ -280,36 +247,26 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     @Test
     fun notFoundClearsIdempotencyKeyAndUnauthorizedNotifiesSessionFailure() =
         withSettingsSession { api ->
-            val fixture =
-                SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
-                }
+            val fixture = SettingsApiFixture(api).apply { resetCreditsByAccount[primary] = 2L }
             var sessionFailure: Exception? = null
             val model = settings(api, onSessionFailure = { sessionFailure = it })
             model.openAccounts()
 
             fixture.resetStatus = 404
-            model.reset(SettingsApiFixture.primaryAccount)
-            val notFound =
-                model.uiState.first { it.resetting.isEmpty() && it.actionFailures.isNotEmpty() }
-            assertEquals(
-                SettingsNotice.ModelAccountResetFailed,
-                notFound.actionFailures.single().value,
-            )
-            model.dismissActionFailure(notFound.actionFailures.single())
+            model.reset(primary)
+            model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
 
             // A later attempt gets a fresh key because 404 cleared the unsettled key.
             fixture.resetStatus = 200
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             model.uiState.first {
-                it.resetting.isEmpty() &&
-                    it.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits == 1L
+                it.resetting.isEmpty() && it.account(primary).subscriptionResetCredits == 1L
             }
             assertEquals(2, fixture.resetRequests.size)
             assertNotEquals(fixture.resetRequests[0].second, fixture.resetRequests[1].second)
 
             fixture.resetStatus = 401
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             model.uiState.first { it.resetting.isEmpty() && sessionFailure != null }
             assertTrue(sessionFailure is ApiFailure.Http)
             assertEquals(401, (sessionFailure as ApiFailure.Http).status)
@@ -321,8 +278,8 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             val fixture =
                 SettingsApiFixture(api).apply {
                     googleAiLinked = true
-                    resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
-                    resetCreditsByAccount[SettingsApiFixture.alternateAccount] = 0L
+                    resetCreditsByAccount[primary] = 2L
+                    resetCreditsByAccount[alternate] = 0L
                 }
 
             val resetStarted = CompletableDeferred<Unit>()
@@ -353,17 +310,16 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.openAccounts()
 
             // Ineligible accounts are ignored without issuing reset requests.
-            model.reset(SettingsApiFixture.alternateAccount) // 0 credits
+            model.reset(alternate) // 0 credits
             model.reset(SettingsApiFixture.claudeAccount) // unsupported provider
             model.reset(SettingsApiFixture.primaryGoogleAiAccount) // unsupported provider
             runCurrent()
             assertTrue(fixture.resetRequests.isEmpty())
 
             // Refresh triggered while reset is in flight waits until reset settles.
-            model.reset(SettingsApiFixture.primaryAccount)
+            model.reset(primary)
             resetStarted.await()
-            model.visible(null)
-            model.visible(SettingsDestination.ModelAccounts)
+            model.reopenAccounts()
             runCurrent()
             assertFalse(rereadStarted.isCompleted)
 
@@ -372,9 +328,9 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             advanceTimeBy(1)
             continueRead.complete(Unit)
             model.uiState.first { state ->
-                val primary = state.account(SettingsApiFixture.primaryAccount)
+                val acct = state.account(primary)
                 state.resetting.isEmpty() &&
-                    primary.subscriptionUsage?.fiveHour?.remainingPercent == 100.0
+                    acct.subscriptionUsage?.fiveHour?.remainingPercent == 100.0
             }
             assertEquals(1, fixture.resetRequests.size)
 

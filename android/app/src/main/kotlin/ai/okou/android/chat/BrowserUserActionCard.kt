@@ -147,8 +147,8 @@ private fun BrowserActionButtons(
     }
     when {
         entry.showsCheck -> {
-            val checkLabel = stringResource(R.string.conversation_action_check_status)
-            val checkingLabel = stringResource(R.string.chat_project_checking)
+            val checkLabel = stringResource(UiR.string.conversation_action_check_status)
+            val checkingLabel = stringResource(UiR.string.chat_project_checking)
             val checking = entry.operation == BrowserActionOperation.Reading
             ConversationActionButtons {
                 OkouActionButton(

@@ -76,6 +76,7 @@ const optionalBoundedText = (maxLength: number) => {
       const trimmed = value.trim();
       return trimmed.length > 0 ? trimmed : undefined;
     })
+    .pipe(string().min(1).max(maxLength).optional())
     .optional();
 };
 

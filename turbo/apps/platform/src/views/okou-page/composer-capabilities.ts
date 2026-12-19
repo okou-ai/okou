@@ -23,8 +23,7 @@ export const WORKFLOW_KINDS = [
 /** The same capabilities, labels and activation used by the home tray. */
 export function useComposerCapabilities(signals: ComposerSignals) {
   const { t } = useTranslation();
-  const open = useSet(signals.taskChips.home.openCapability$);
-  const focusEditor = useSet(signals.editor.focus$);
+  const activateCapability = useSet(signals.taskChips.home.activateCapability$);
   const pageSignal = useGet(pageSignal$);
   const labels = {
     search: t(($) => {
@@ -40,14 +39,9 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   const workflow = t(($) => {
     return $.chat.taskChips.tasks.workflow;
   });
-  const activate = async (capability: HomeCapability) => {
-    await open(capability, pageSignal);
-    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-    focusEditor();
-  };
   const run = (capability: HomeCapability) => {
     return () => {
-      detach(activate(capability), Reason.DomCallback);
+      detach(activateCapability(capability, pageSignal), Reason.DomCallback);
     };
   };
   return [

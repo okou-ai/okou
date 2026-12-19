@@ -89,6 +89,7 @@ import type { ComposerProjectSignals } from "../projects/composer-project.ts";
 import {
   createConnectorCompletion,
   createComposerDraftActions,
+  createComposerTemplatePreviewConfirmation,
   createComposerTemplateSelection,
 } from "./composer-business-actions.ts";
 import {
@@ -158,6 +159,7 @@ type ComposerSuggestionSignals = Pick<
   | "setMentionHintMenuRef$"
   | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
+  | "insertSlashText$"
   | "insertChatThread$"
 > & {
   /** A token can own a session before its asynchronous rows are available. */
@@ -276,7 +278,10 @@ interface ComposerQueueSignals {
 }
 
 interface ComposerTemplateSignals
-  extends ComposerTemplateEditorSignals, ComposerTemplateUiSignals {
+  extends
+    ComposerTemplateEditorSignals,
+    ComposerTemplateUiSignals,
+    ReturnType<typeof createComposerTemplatePreviewConfirmation> {
   readonly selectTemplateAndSave$: ReturnType<
     typeof createComposerTemplateSelection
   >;
@@ -537,16 +542,35 @@ function composerSuggestionSignals(
     setMentionHintMenuRef$: composer.setMentionHintMenuRef$,
     setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
+    insertSlashText$: composer.insertSlashText$,
     insertChatThread$: composer.insertChatThread$,
   };
 }
 
 function composerTemplateSignals(
   composer: WorkflowComposerSignals,
-): ComposerTemplateEditorSignals {
+  taskChips: ComposerTaskChipsSignals,
+  template: ComposerUiSignalGroups["template"],
+  saveDraft$: Command<Promise<void>, [AbortSignal]>,
+): ComposerTemplateSignals {
+  const selectTemplateAndSave$ = createComposerTemplateSelection(
+    taskChips,
+    template,
+    saveDraft$,
+  );
   return {
+    previewRecommendation$:
+      createTemplateRecommendationPreviewCommand(template),
+    selectTemplateAndSave$,
+    ...createComposerTemplatePreviewConfirmation({
+      editor: composer.editor,
+      taskChips,
+      templates: template,
+      selectTemplateAndSave$,
+    }),
     hasTemplateAttachment$: composer.hasTemplateAttachment$,
     insertTemplate$: composer.insertTemplate$,
+    ...template,
   };
 }
 
@@ -770,18 +794,12 @@ export function createComposerSignals(
       pendingEvents$: eventSignals.pendingEvents$,
       removeAutomationEvent$: options.removeAutomationEvent$,
     },
-    template: {
-      previewRecommendation$: createTemplateRecommendationPreviewCommand(
-        ui.template,
-      ),
-      selectTemplateAndSave$: createComposerTemplateSelection(
-        taskChips,
-        ui.template,
-        options.draft.save$,
-      ),
-      ...composerTemplateSignals(workflowComposer),
-      ...ui.template,
-    },
+    template: composerTemplateSignals(
+      workflowComposer,
+      taskChips,
+      ui.template,
+      options.draft.save$,
+    ),
     ...annotation,
     setLifecycleRef$: createComposerLifecycleRef(
       taskChips,

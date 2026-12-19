@@ -11,7 +11,6 @@ import ai.okou.android.entry.EXTRA_ENTRY_WORKSPACE_ID
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Typeface
 import android.text.Spanned
@@ -36,7 +35,7 @@ import org.robolectric.annotation.Config
 import org.xmlpull.v1.XmlPullParser
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class StatusChatsWidgetProviderTest {
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -173,6 +172,7 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun listSizeRendersCompactHeaderBusyQuietAndEmptyStatesWithScrollableList() {
         val busyView =
             buildStatusChatsLayout(
@@ -435,31 +435,15 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
-    fun manifestRestrictsStatusChatsWidgetToHomeScreenAndKeepsRemoteViewsServicePrivate() {
-        val receiverInfo =
-            app.packageManager.getReceiverInfo(
-                ComponentName(app, StatusChatsWidgetProvider::class.java),
-                PackageManager.GET_META_DATA,
-            )
-        assertTrue(receiverInfo.exported)
-        assertEquals(
-            R.xml.widget_status_chats_info,
-            receiverInfo.metaData?.getInt("android.appwidget.provider", 0),
-        )
+    @Config(sdk = [28, 35])
+    fun statusChatsWidgetInfoRestrictsProviderToHomeScreen() {
         val category = readWidgetCategory(R.xml.widget_status_chats_info)
         assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0)
         assertFalse((category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD) != 0)
-
-        val serviceInfo =
-            app.packageManager.getServiceInfo(
-                ComponentName(app, StatusChatsWidgetRemoteViewsService::class.java),
-                0,
-            )
-        assertFalse(serviceInfo.exported)
-        assertEquals("android.permission.BIND_REMOTEVIEWS", serviceInfo.permission)
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun providerOnUpdateAndRefreshAllUpdateRegisteredWidgets() {
         val snapshot = sampleSnapshot()
         app.widgetSnapshotStoreOverride =

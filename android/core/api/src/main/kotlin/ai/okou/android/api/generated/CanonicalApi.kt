@@ -7,22 +7,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import okhttp3.MultipartBody
-import okhttp3.ResponseBody
-import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.HTTP
 import retrofit2.http.Header
-import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.QueryMap
-import retrofit2.http.Streaming
 
 interface CanonicalApi {
     @GET("/api/browser/user-actions/{requestToken}")
@@ -82,51 +78,18 @@ interface CanonicalApi {
         @Body body: RevokeBankingGrantRequest,
     ): Response<BankingWorkspaceStatus>
 
-    @GET("/api/mail/drafts/{mailDraftId}")
-    suspend fun `mailDraft`(
+    @GET("/api/mcp-connectors/tools/form")
+    suspend fun `mcpToolForm`(
         @Header("Authorization") token: String,
-        @Path("mailDraftId") `pathMailDraftId`: String,
-    ): Response<MailDraftResponse>
+        @Query("requestId") `queryRequestId`: String,
+        @Query("threadId") `queryThreadId`: String,
+    ): Response<McpToolConfirmation>
 
-    @GET("/api/mail/batches/{batchId}")
-    suspend fun `mailDraftBatch`(
+    @POST("/api/mcp-connectors/tools/answer")
+    suspend fun `answerMcpToolForm`(
         @Header("Authorization") token: String,
-        @Path("batchId") `pathBatchId`: String,
-    ): Response<MailDraftBatch>
-
-    @Streaming
-    @Headers("Accept: application/x-ndjson")
-    @GET("/api/mail/batches/{batchId}/review")
-    fun `reviewMailDraftBatch`(
-        @Header("Authorization") token: String,
-        @Path("batchId") `pathBatchId`: String,
-    ): Call<ResponseBody>
-
-    @POST("/api/mail/drafts/{mailDraftId}/send")
-    suspend fun `sendMailDraft`(
-        @Header("Authorization") token: String,
-        @Path("mailDraftId") `pathMailDraftId`: String,
-    ): Response<MailDraftResponse>
-
-    @POST("/api/mail/drafts/send")
-    suspend fun `sendMailDrafts`(
-        @Header("Authorization") token: String,
-        @Body body: SendMailDraftsRequest,
-    ): Response<SendMailDraftsResponse>
-
-    @DELETE("/api/mail/drafts/{mailDraftId}")
-    suspend fun `deleteMailDraft`(
-        @Header("Authorization") token: String,
-        @Path("mailDraftId") `pathMailDraftId`: String,
-    ): Response<Unit>
-
-    @Streaming
-    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")
-    fun `mailDraftPart`(
-        @Header("Authorization") token: String,
-        @Path("mailDraftId") `pathMailDraftId`: String,
-        @Path("partId") `pathPartId`: String,
-    ): Call<ResponseBody>
+        @Body body: McpToolAnswerRequest,
+    ): Response<McpToolCallback>
 
     @GET("/api/chat-threads/{threadId}/browser")
     suspend fun `browserSessionWire`(
@@ -315,6 +278,15 @@ interface CanonicalApi {
         @Path("threadId") `pathThreadId`: String,
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
+
+    @GET("/api/org/members")
+    suspend fun `orgMembersWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<OrgMembers>
+
+    @GET("/api/runs/queue")
+    suspend fun `runsQueue`(@Header("Authorization") token: String): Response<RunsQueue>
 
     @GET("/api/onboarding/status")
     suspend fun `onboardingStatus`(
@@ -656,6 +628,26 @@ fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ForYouCardsQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+suspend fun CanonicalApi.`orgMembers`(token: String, query: OrgMembersQuery): Response<OrgMembers> =
+    `orgMembersWire`(token, query.toQueryParameters())
+
+fun OrgMembersQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(OrgMembersQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("view") } &&
+                    (!value.containsKey("view") ||
+                        value["view"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "members")
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid OrgMembersQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

@@ -1,8 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.state.WorkspaceTarget
 import android.graphics.Insets
 import android.view.WindowInsets
@@ -134,7 +131,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val paneStart = conversation.getUnclippedBoundsInRoot().left
         val detailTitle = !hasAnyAncestor(hasTestTag("chat_list"))
 
-        withPausedClock {
+        compose.runWithManualClock {
             text("Project update", substring = true).performFirstLinkClick()
             compose.mainClock.advanceTimeBy(140)
             val enteringLeft = conversation.getUnclippedBoundsInRoot().left
@@ -179,7 +176,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val paneStart = conversation.getUnclippedBoundsInRoot().left
 
         fun checkConversationSlide(push: Boolean, navigate: () -> Unit) {
-            withPausedClock {
+            compose.runWithManualClock {
                 navigate()
                 compose.mainClock.advanceTimeBy(48)
                 val activeLeft = conversation.getUnclippedBoundsInRoot().left
@@ -256,7 +253,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
         desc("Chat actions").performClick()
         val findAction = text("Find messages").assertIsDisplayed()
-        withPausedClock {
+        compose.runWithManualClock {
             findAction.performClick()
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 compose
@@ -435,21 +432,13 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         return fixture
     }
 
-    private fun withPausedClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
+    private fun duringExit(trigger: () -> Unit, atMidExit: () -> Unit) =
+        compose.runWithManualClock {
+            trigger()
+            compose.mainClock.advanceTimeBy(80)
+            atMidExit()
+            compose.mainClock.advanceTimeBy(250)
         }
-    }
-
-    private fun duringExit(trigger: () -> Unit, atMidExit: () -> Unit) = withPausedClock {
-        trigger()
-        compose.mainClock.advanceTimeBy(80)
-        atMidExit()
-        compose.mainClock.advanceTimeBy(250)
-    }
 
     private fun checkSlideOverInMotion(
         target: SemanticsNodeInteraction,
@@ -462,7 +451,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         onMidMotion: () -> Unit = {},
         navigate: () -> Unit,
     ) {
-        withPausedClock {
+        compose.runWithManualClock {
             navigate()
             compose.mainClock.advanceTimeBy(48)
             if (imeHeight != null) {
@@ -517,8 +506,6 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 internal class SecondaryPageDirectionTest {
     private val original = WorkspaceTarget.Chat("original")
     private val peer = WorkspaceTarget.Chat("peer")
-    private val forYou = main(WorkspaceTarget.ForYou, composerKey = null)
-    private val newChat = main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:")
 
     @Test
     fun contextualLinksPushAndPopAfterTheReturnHistoryReachesItsLimit() {
@@ -559,80 +546,10 @@ internal class SecondaryPageDirectionTest {
         assertInPlace(image, main(peer))
     }
 
-    @Test
-    fun conversationUsesStandardMotionForFindAndResources() {
-        val conversation = main(original)
-        val find =
-            conversation.copy(
-                page =
-                    WorkspaceDetailPage.Find(
-                        ConversationFindVisit(
-                            null,
-                            emptyList(),
-                            false,
-                            false,
-                            threadId = original.id,
-                        ),
-                    ),
-            )
-        assertPushPop(conversation, find)
-        val findMatch = main(original, findMatch = true)
-        assertPushPop(find, findMatch)
-        assertNull(
-            workspaceDetailTransition(findMatch, conversation, WorkspacePageDirection.Pop),
-        )
-        assertInPlace(find, main(peer))
-        assertPushPop(
-            conversation,
-            conversation.copy(page = WorkspaceDetailPage.Resources(original.id)),
-        )
-    }
-
-    @Test
-    fun inlineArtifactTransitionsWithItsOwnerOnlyAndUpdatesDirectlyOnPeerSwitches() {
-        val chat = main(original, composerKey = "composer:original")
-        val inline = chat.inlineArtifact("artifact-1")
-        assertPushPop(chat, inline)
-        assertInPlace(inline, forYou, newChat, main(peer, composerKey = "composer:peer"))
-
-        val draft = main(WorkspaceTarget.NewChat(null), composerKey = "composer:draft")
-        val draftInline = draft.inlineArtifact("attachment-1")
-        assertPushPop(draft, draftInline, returnTo = main(original, composerKey = "composer:draft"))
-
-        val forYouInline = forYou.inlineArtifact("attachment-2")
-        assertPushPop(forYou, forYouInline)
-        assertInPlace(forYouInline, newChat)
-    }
-
-    @Test
-    fun fullCodeAndContextualOriginsPushAndPop() {
-        val chat = main(original)
-        val fullCode =
-            chat.copy(
-                page =
-                    WorkspaceDetailPage.FullCode(
-                        ConversationCodeVisit(
-                            original.id,
-                            ConversationCodeTarget("msg-1", 0, "0"),
-                            null,
-                            0,
-                        ),
-                    ),
-            )
-        assertPushPop(chat, fullCode)
-        assertPushPop(forYou, chat)
-        assertPushPop(
-            WorkspaceDetailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact), 0, 0),
-            chat,
-        )
-        assertPushPop(chat, newChat)
-    }
-
     private fun assertPushPop(
         from: WorkspaceDetailRoute,
         to: WorkspaceDetailRoute,
         motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
-        returnTo: WorkspaceDetailRoute = from,
         stackDriven: Boolean = true,
     ) {
         assertEquals(
@@ -647,7 +564,7 @@ internal class SecondaryPageDirectionTest {
             WorkspacePageTransition(WorkspacePageDirection.Pop, motion),
             workspaceDetailTransition(
                 to,
-                returnTo,
+                from,
                 if (stackDriven) WorkspacePageDirection.Pop else null,
             ),
         )
@@ -684,10 +601,9 @@ internal class SecondaryPageDirectionTest {
         linkDepth: Int = 0,
         linkGeneration: Int = 0,
         composerKey: String? = target.toString(),
-        findMatch: Boolean = false,
     ) =
         WorkspaceDetailRoute(
-            WorkspaceDetailPage.Main(target, composerKey, findMatch = findMatch),
+            WorkspaceDetailPage.Main(target, composerKey),
             linkDepth,
             linkGeneration,
         )

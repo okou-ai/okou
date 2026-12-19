@@ -439,13 +439,17 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             )
         withViewModels { viewModels ->
             val (cards, mailModel) = viewModels.mailCards(service)
-            val block =
-                ConversationActionBlock.Mail(
-                    "https://okou.ai/mail/drafts/$draftId",
-                    MailReviewLink.Single(draftId),
-                )
             renderNav(LocalConversationActionCards provides cards) {
-                MailReviewCard(block, "mail-$draftId", links = null, unavailable = {})
+                MailReviewCard(
+                    review = MailReviewLink.Single(draftId),
+                    model = mailModel,
+                    canOpen = false,
+                    onOpen = {},
+                    focusKey = "mail-$draftId",
+                    restoreFocusKey = null,
+                    onFocusRestored = {},
+                    unavailable = {},
+                )
             }
             dragCancelThenCommit(
                 onInactive = { assertTrue("Underlay must not fetch mail draft", reads.isEmpty()) },
@@ -929,10 +933,10 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         title = "Launch batch",
                         drafts =
                             listOf(
-                                MailDraftBatchDraftsItem(
+                                MailDraftBatchMember(
                                     mailDraftId = "44444444-4444-4444-8444-444444444444",
-                                    provider = MailDraftBatchDraftsItemProvider.GMAIL,
-                                    status = MailDraftBatchDraftsItemStatus.DRAFT,
+                                    provider = MailDraftProvider.GMAIL,
+                                    status = MailDraftStatus.DRAFT,
                                 ),
                             ),
                     )
@@ -944,14 +948,18 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             // A previous visit confirmed batches. Bounce visibility requires a fresh check.
             mailModel.mountSwitches()
             mailModel.observeSwitches()
-            val block =
-                ConversationActionBlock.Mail(
-                    "https://okou.ai/mail/batches/$batchId",
-                    MailReviewLink.Batch(batchId),
-                )
             renderNav(LocalConversationActionCards provides cards) {
                 ObserveMailSwitches(mailModel)
-                MailReviewCard(block, "mail-batch-$batchId", links = null, unavailable = {})
+                MailReviewCard(
+                    review = MailReviewLink.Batch(batchId),
+                    model = mailModel,
+                    canOpen = false,
+                    onOpen = {},
+                    focusKey = "mail-batch-$batchId",
+                    restoreFocusKey = null,
+                    onFocusRestored = {},
+                    unavailable = {},
+                )
             }
             compose.waitUntil(5_000) { mailModel.switches.value.batchEnabled == true }
             compose.runOnIdle {

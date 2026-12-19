@@ -206,6 +206,11 @@ open class OkouApplication :
 
     override fun createZipExtractDir(layerId: Long): File = File(zipRunDirectory, "layer-$layerId")
 
+    override fun deleteZipExtractDirs(dirs: List<File>) {
+        if (dirs.isEmpty()) return
+        applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
+    }
+
     open val updates by lazy {
         AppUpdates(
             AndroidUpdateClient(

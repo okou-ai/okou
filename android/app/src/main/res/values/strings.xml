@@ -7,7 +7,6 @@
     <string name="controls_stop">Stop task</string>
     <string name="controls_stop_failed">Couldn’t stop the task.</string>
     <string name="settings">Settings</string>
-    <string name="retry">Try again</string>
     <string name="auth_preparing_workspace">Preparing workspace…</string>
     <string name="auth_choose_workspace">Choose your workspace</string>
     <string name="auth_no_workspace">No workspace access yet</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">New chat in this Project</string>
     <string name="composer_message">Message</string>
     <string name="composer_empty_prompt">What can I help with?</string>
-    <string name="composer_send">Send</string>
     <string name="composer_send_to">Send to</string>
     <string name="composer_use_project_name">Use this name</string>
     <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
@@ -103,7 +101,6 @@
     <string name="conversation_browser_session_loading">Loading browser details…</string>
     <string name="banking_title">Personal banking access</string>
     <string name="banking_scope">Read-only access · Automation runs off</string>
-    <string name="conversation_action_check_status">Check status</string>
     <string name="banking_connect">Connect bank</string>
     <string name="banking_review">Select accounts</string>
     <string name="banking_manage">Manage</string>
@@ -195,4 +192,8 @@
     <string name="elicitation_min_length">Must be at least %1$s characters.</string>
     <string name="elicitation_min_number">Must be at least %1$s.</string>
     <string name="elicitation_select_at_least_one">Select at least one option.</string>
+    <string name="elicitation_view_details">View details</string>
+    <string name="elicitation_load_failed">Could not load this request.</string>
+    <string name="elicitation_notify_approval">Send saved approval to chat</string>
+    <string name="elicitation_notify_refusal">Send saved refusal to chat</string>
 </resources>

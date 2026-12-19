@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.173.0](https://github.com/okou-ai/okou/compare/android-v0.172.1...android-v0.173.0) (2026-12-19)
+
+
+### Features
+
+* **android,api:** support google authorizationclient native oauth ([#57669](https://github.com/okou-ai/okou/issues/57669)) ([d13aa42](https://github.com/okou-ai/okou/commit/d13aa42c92977235446b1b90687ba1d0e5a82871))
+* **android:** add computers directory in workspace hub ([#57681](https://github.com/okou-ai/okou/issues/57681)) ([02a29a2](https://github.com/okou-ai/okou/commit/02a29a2cd946b7b89dba16dc7ed6c0cdd49728a3))
+* **android:** prioritize quote and fork in conversation text-selection menu ([#57769](https://github.com/okou-ai/okou/issues/57769)) ([4951141](https://github.com/okou-ai/okou/commit/4951141263022874761a95084ba0f9b65fe0ad69))
+* **android:** support mcp member confirmation elicitation natively ([#57764](https://github.com/okou-ai/okou/issues/57764)) ([71fe7b8](https://github.com/okou-ai/okou/commit/71fe7b8e0cc70ec0ba0625a47683f81455ef564e))
+
+
+### Refactoring
+
+* **android:** extract :feature:mail and :core:api-mail from :app ([#57746](https://github.com/okou-ai/okou/issues/57746)) ([5d736f8](https://github.com/okou-ai/okou/commit/5d736f8309ba70b3e13780c98155426c67ee1c6b))
+* **android:** harden saved-state redaction and deduplicate preview pipelines ([#57765](https://github.com/okou-ai/okou/issues/57765)) ([807418d](https://github.com/okou-ai/okou/commit/807418d659b7206ae61dd3c7dc8ec0dfe62d2da5))
+
+## [0.172.1](https://github.com/okou-ai/okou/compare/android-v0.172.0...android-v0.172.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **android:** align remote device, duration, mail review, and elicitation chat cards with design ([#57747](https://github.com/okou-ai/okou/issues/57747)) ([9bb96b4](https://github.com/okou-ai/okou/commit/9bb96b4fc6c8e942c4bdf187b481a168964bfc63))
+* **android:** polish custom connector oauth errors, editor security, and validation ([#57741](https://github.com/okou-ai/okou/issues/57741)) ([5450778](https://github.com/okou-ai/okou/commit/5450778e9a02f06461d352a11c1e49e6c0a688e2))
+* **android:** unify action button focus/ripples, contrast, and icon tints ([#57748](https://github.com/okou-ai/okou/issues/57748)) ([7b45051](https://github.com/okou-ai/okou/commit/7b45051a41b8c8d442da9368277e9b4d001451c1))
+
 ## [0.172.0](https://github.com/okou-ai/okou/compare/android-v0.171.0...android-v0.172.0) (2026-12-19)
 
 

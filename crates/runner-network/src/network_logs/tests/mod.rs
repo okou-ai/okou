@@ -17,10 +17,6 @@ use super::test_http::{HttpClient, HttpClientConfig};
 
 use super::*;
 
-const SANDBOX_TOKEN: &str = "sandbox-token";
-
-mod rejection;
-
 fn eligible_success() -> EligibleNetworkLogUploadOutcome {
     EligibleNetworkLogUploadOutcome::Success
 }
@@ -300,7 +296,7 @@ async fn upload_with_counted_batches(
                 let headers = read_counted_http_headers(&mut stream).await;
                 let mut request_line = headers.lines().next().unwrap().split_whitespace();
                 assert_eq!(request_line.next(), Some("POST"));
-                assert_eq!(request_line.next(), Some("/api/webhooks/run/telemetry"));
+                assert_eq!(request_line.next(), Some("/ingest"));
                 batches += 1;
                 stream
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -309,7 +305,7 @@ async fn upload_with_counted_batches(
             }
         };
         tokio::select! {
-            result = capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, path)) => result,
+            result = capture_async_log_events(upload_network_logs(&http, run_id, path)) => result,
             _ = server => unreachable!("batch server is an accept loop"),
         }
     };
@@ -705,90 +701,6 @@ async fn counted_http_fixture_rejects_early_body_close() {
     read_counted_http_headers(&mut request).await;
 }
 
-#[test]
-fn upload_rejection_body_parser_extracts_bounded_api_error_fields() {
-    let long_message = "x".repeat(NETWORK_LOG_UPLOAD_ERROR_FIELD_MAX_CHARS + 1);
-    let body = json!({
-        "error": {
-            "code": "BAD_REQUEST",
-            "message": long_message,
-        },
-    });
-    let details = parse_upload_rejection_body(body.to_string().as_bytes(), false);
-
-    assert_eq!(details.error_code.as_deref(), Some("BAD_REQUEST"));
-    assert_eq!(
-        details.error_message.unwrap().len(),
-        NETWORK_LOG_UPLOAD_ERROR_FIELD_MAX_CHARS + 3
-    );
-    assert!(!details.body_truncated);
-    assert!(details.body_read_error.is_none());
-}
-
-#[test]
-fn upload_rejection_body_parser_ignores_malformed_body() {
-    let details = parse_upload_rejection_body(b"not-json", true);
-
-    assert_eq!(details.error_code, None);
-    assert_eq!(details.error_message, None);
-    assert!(details.body_truncated);
-    assert!(details.body_read_error.is_none());
-}
-
-#[tokio::test]
-async fn upload_network_logs_posts_payload_and_keeps_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = network_log_file(&dir);
-    let run_id = RunId::from(uuid::Uuid::nil());
-    let first = json!({
-        "timestamp": "2026-02-15T10:00:00Z",
-        "action": "ALLOW",
-        "host": "api.github.com",
-        "status": 200,
-    });
-    let second = json!({
-        "timestamp": "2026-02-15T10:00:01Z",
-        "action": "DENY",
-        "host": "blocked.example",
-        "status": 403,
-    });
-    let content = format!(
-        "{}\n{}\n",
-        serde_json::to_string(&first).unwrap(),
-        serde_json::to_string(&second).unwrap()
-    );
-    tokio::fs::write(&path, &content).await.unwrap();
-
-    let server = MockServer::start_async().await;
-    let expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [first, second],
-    });
-    let upload = server
-        .mock_async(move |when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/telemetry")
-                .header("authorization", format!("Bearer {SANDBOX_TOKEN}"))
-                .json_body(expected.clone());
-            then.status(200)
-                .header("content-type", "application/json")
-                .body(r#"{"success":true}"#);
-        })
-        .await;
-
-    let http = http_for_server(&server);
-    let (outcome, events) =
-        capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path)).await;
-
-    upload.assert_calls_async(1).await;
-    assert_eq!(outcome, NetworkLogUploadSessionOutcome::Success);
-    let started = captured_batch_event(&events, "uploading network log batch", 1);
-    let uploaded = captured_batch_event(&events, "network log batch uploaded", 1);
-    assert_batch_request_event(uploaded, 1, "confirmed_success");
-    assert_same_request_correlation(started, uploaded);
-    assert_eq!(tokio::fs::read_to_string(&path).await.unwrap(), content);
-}
-
 #[tokio::test]
 async fn upload_network_logs_splits_batches_by_entry_limit() {
     let dir = tempfile::tempdir().unwrap();
@@ -807,18 +719,12 @@ async fn upload_network_logs_splits_batches_by_entry_limit() {
     tokio::fs::write(&path, &content).await.unwrap();
 
     let server = MockServer::start_async().await;
-    let first_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": logs[..NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES].to_vec(),
-    });
-    let second_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": logs[NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES..].to_vec(),
-    });
+    let first_expected = json!(logs[..NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES].to_vec());
+    let second_expected = json!(logs[NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES..].to_vec());
     let first_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(first_expected.clone());
             then.status(200);
         })
@@ -826,14 +732,14 @@ async fn upload_network_logs_splits_batches_by_entry_limit() {
     let second_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(second_expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path).await;
+    upload_network_logs(&http, run_id, &path).await;
 
     first_upload.assert_calls_async(1).await;
     second_upload.assert_calls_async(1).await;
@@ -894,14 +800,6 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
         body: std::borrow::Cow<'a, str>,
     }
 
-    #[derive(serde::Deserialize)]
-    struct IncidentPayload<'a> {
-        #[serde(rename = "runId", borrow)]
-        run_id: std::borrow::Cow<'a, str>,
-        #[serde(rename = "networkLogs", borrow)]
-        logs: Vec<Object<IncidentLog<'a>>>,
-    }
-
     let dir = tempfile::tempdir().unwrap();
     let path = network_log_file(&dir);
     let run_id = RunId::from(uuid::Uuid::nil());
@@ -943,11 +841,8 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
                 accepted = listener.accept() => accepted.unwrap(),
             };
             let request_body = read_http_request_body(&mut stream).await;
-            let Object(payload): Object<IncidentPayload<'_>> =
-                serde_json::from_slice(&request_body).unwrap();
-            let logs = &payload.logs;
+            let logs: Vec<Object<IncidentLog<'_>>> = serde_json::from_slice(&request_body).unwrap();
             assert!(logs.len() <= NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES);
-            assert_eq!(payload.run_id.as_ref(), run_id.to_string().as_str());
             let mut estimated_bytes = empty_batch_estimated_bytes(&run_id);
             for (offset, Object(log)) in logs.iter().enumerate() {
                 assert_eq!(log.sequence, received_entry_count + offset);
@@ -976,8 +871,7 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
         client_session_id: "runner-session-test".to_string(),
     })
     .unwrap();
-    let (_, events) =
-        capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path)).await;
+    let (_, events) = capture_async_log_events(upload_network_logs(&http, run_id, &path)).await;
     stop_server.notify_one();
     let (received_batch_count, received_entry_count) = server_task.await.unwrap();
     assert!(received_batch_count > 32);
@@ -1076,18 +970,12 @@ async fn upload_network_logs_splits_batches_by_estimated_bytes() {
     tokio::fs::write(&path, &content).await.unwrap();
 
     let server = MockServer::start_async().await;
-    let first_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [first],
-    });
-    let second_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [second],
-    });
+    let first_expected = json!([first]);
+    let second_expected = json!([second]);
     let first_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(first_expected.clone());
             then.status(200);
         })
@@ -1095,14 +983,14 @@ async fn upload_network_logs_splits_batches_by_estimated_bytes() {
     let second_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(second_expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path).await;
+    upload_network_logs(&http, run_id, &path).await;
 
     first_upload.assert_calls_async(1).await;
     second_upload.assert_calls_async(1).await;
@@ -1128,14 +1016,11 @@ async fn upload_network_logs_skips_oversized_entry_and_continues() {
     tokio::fs::write(&path, &content).await.unwrap();
 
     let server = MockServer::start_async().await;
-    let expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [valid],
-    });
+    let expected = json!([valid]);
     let upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(expected.clone());
             then.status(200);
         })
@@ -1143,7 +1028,7 @@ async fn upload_network_logs_skips_oversized_entry_and_continues() {
 
     let http = http_for_server(&server);
     let (outcome, events) =
-        capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path)).await;
+        capture_async_log_events(upload_network_logs(&http, run_id, &path)).await;
 
     upload.assert_calls_async(1).await;
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Excluded);
@@ -1186,23 +1071,18 @@ async fn upload_network_logs_preserves_exact_trimmed_record_admission() {
             vec![vec![after]]
         };
         for batch in batches {
-            let expected = Value::Object(Map::from_iter([
-                ("runId".to_owned(), Value::String(run_id.to_string())),
-                ("networkLogs".to_owned(), Value::Array(batch)),
-            ]));
+            let expected = Value::Array(batch);
             uploads.push(
                 server
                     .mock_async(move |when, then| {
-                        when.method(POST)
-                            .path("/api/webhooks/run/telemetry")
-                            .json_body(expected);
+                        when.method(POST).path("/ingest").json_body(expected);
                         then.status(200);
                     })
                     .await,
             );
         }
         let http = http_for_server(&server);
-        let outcome = upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path).await;
+        let outcome = upload_network_logs(&http, run_id, &path).await;
         let expected_outcome = if overflow == 0 {
             NetworkLogUploadSessionOutcome::Success
         } else {
@@ -1231,7 +1111,7 @@ async fn upload_network_logs_stops_at_source_byte_budget() {
     let server = MockServer::start_async().await;
     let upload = server
         .mock_async(|when, then| {
-            when.method(POST).path("/api/webhooks/run/telemetry");
+            when.method(POST).path("/ingest");
             then.status(200);
         })
         .await;
@@ -1240,7 +1120,6 @@ async fn upload_network_logs_stops_at_source_byte_budget() {
     let (_, events) = capture_async_log_events(upload_network_logs(
         &http,
         RunId::from(uuid::Uuid::nil()),
-        SANDBOX_TOKEN,
         &path,
     ))
     .await;
@@ -1284,22 +1163,18 @@ async fn upload_network_logs_allows_exact_source_byte_budget() {
     }
 
     let server = MockServer::start_async().await;
-    let expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [log],
-    });
+    let expected = json!([log]);
     let upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    let (_, events) =
-        capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path)).await;
+    let (_, events) = capture_async_log_events(upload_network_logs(&http, run_id, &path)).await;
 
     upload.assert_calls_async(1).await;
     assert!(!has_captured_event(&events, "network log upload truncated"));
@@ -1334,21 +1209,18 @@ async fn upload_network_logs_skips_malformed_lines() {
     .unwrap();
 
     let server = MockServer::start_async().await;
-    let expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [first, second],
-    });
+    let expected = json!([first, second]);
     let upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    let outcome = upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path).await;
+    let outcome = upload_network_logs(&http, run_id, &path).await;
 
     upload.assert_calls_async(1).await;
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Excluded);
@@ -1377,22 +1249,18 @@ async fn upload_network_logs_preserves_valid_entries_around_invalid_utf8_line() 
     tokio::fs::write(&path, &content).await.unwrap();
 
     let server = MockServer::start_async().await;
-    let expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [first, second],
-    });
+    let expected = json!([first, second]);
     let upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    let (_, events) =
-        capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path)).await;
+    let (_, events) = capture_async_log_events(upload_network_logs(&http, run_id, &path)).await;
 
     upload.assert_calls_async(1).await;
     assert!(has_captured_event(&events, "malformed network log line"));
@@ -1415,22 +1283,18 @@ async fn upload_network_logs_flushes_pending_batch_after_truncated_multibyte_seq
     tokio::fs::write(&path, &content).await.unwrap();
 
     let server = MockServer::start_async().await;
-    let expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": [first],
-    });
+    let expected = json!([first]);
     let upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    let (_, events) =
-        capture_async_log_events(upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path)).await;
+    let (_, events) = capture_async_log_events(upload_network_logs(&http, run_id, &path)).await;
 
     upload.assert_calls_async(1).await;
     assert!(has_captured_event(&events, "malformed network log line"));
@@ -1448,22 +1312,13 @@ async fn upload_network_logs_stops_after_rejected_batch() {
         .unwrap();
 
     let server = MockServer::start_async().await;
-    let first_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": logs[..1].to_vec(),
-    });
-    let second_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": logs[1..2].to_vec(),
-    });
-    let third_expected = json!({
-        "runId": run_id.to_string(),
-        "networkLogs": logs[2..].to_vec(),
-    });
+    let first_expected = json!(logs[..1].to_vec());
+    let second_expected = json!(logs[1..2].to_vec());
+    let third_expected = json!(logs[2..].to_vec());
     let first_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(first_expected.clone());
             then.status(200);
         })
@@ -1471,7 +1326,7 @@ async fn upload_network_logs_stops_after_rejected_batch() {
     let second_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(second_expected.clone());
             then.status(500);
         })
@@ -1479,14 +1334,14 @@ async fn upload_network_logs_stops_after_rejected_batch() {
     let third_upload = server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/webhooks/run/telemetry")
+                .path("/ingest")
                 .json_body(third_expected.clone());
             then.status(200);
         })
         .await;
 
     let http = http_for_server(&server);
-    let outcome = upload_network_logs(&http, run_id, SANDBOX_TOKEN, &path).await;
+    let outcome = upload_network_logs(&http, run_id, &path).await;
 
     first_upload.assert_calls_async(1).await;
     second_upload.assert_calls_async(1).await;
@@ -1500,7 +1355,7 @@ async fn upload_network_logs_returns_without_post_for_empty_missing_or_unreadabl
     let server = MockServer::start_async().await;
     let upload = server
         .mock_async(|when, then| {
-            when.method(POST).path("/api/webhooks/run/telemetry");
+            when.method(POST).path("/ingest");
             then.status(200);
         })
         .await;
@@ -1508,67 +1363,18 @@ async fn upload_network_logs_returns_without_post_for_empty_missing_or_unreadabl
     let run_id = RunId::from(uuid::Uuid::nil());
     let dir = tempfile::tempdir().unwrap();
 
-    let missing = upload_network_logs(&http, run_id, SANDBOX_TOKEN, &network_log_file(&dir)).await;
+    let missing = upload_network_logs(&http, run_id, &network_log_file(&dir)).await;
     assert_eq!(missing, NetworkLogUploadSessionOutcome::Excluded);
 
     let empty = dir.path().join("empty.jsonl");
     tokio::fs::write(&empty, " \n\t\n").await.unwrap();
-    let empty = upload_network_logs(&http, run_id, SANDBOX_TOKEN, &empty).await;
+    let empty = upload_network_logs(&http, run_id, &empty).await;
     assert_eq!(empty, NetworkLogUploadSessionOutcome::Excluded);
 
-    let unreadable = upload_network_logs(&http, run_id, SANDBOX_TOKEN, dir.path()).await;
+    let unreadable = upload_network_logs(&http, run_id, dir.path()).await;
     assert_eq!(unreadable, NetworkLogUploadSessionOutcome::Excluded);
 
     upload.assert_calls_async(0).await;
-}
-
-#[tokio::test]
-async fn upload_network_logs_returns_without_retry_when_server_rejects() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = network_log_file(&dir);
-    tokio::fs::write(&path, r#"{"host":"reject.example"}"#)
-        .await
-        .unwrap();
-
-    let server = MockServer::start_async().await;
-    let upload = server
-            .mock_async(|when, then| {
-                when.method(POST).path("/api/webhooks/run/telemetry");
-                then.status(400)
-                    .header("content-type", "application/json")
-                    .json_body(json!({
-                        "error": {
-                            "code": "BAD_REQUEST",
-                            "message": "networkLogs.0.action: Invalid option: expected one of \"ALLOW\"|\"DENY\"|\"BLOCK\"",
-                        },
-                    }));
-            })
-            .await;
-
-    let http = http_for_server(&server);
-    let (outcome, events) = capture_async_log_events(upload_network_logs(
-        &http,
-        RunId::from(uuid::Uuid::nil()),
-        SANDBOX_TOKEN,
-        &path,
-    ))
-    .await;
-
-    upload.assert_calls_async(1).await;
-    assert_eq!(outcome, NetworkLogUploadSessionOutcome::Excluded);
-    let started = captured_batch_event(&events, "uploading network log batch", 1);
-    let event = captured_batch_event(&events, "network logs upload rejected", 1);
-    assert_batch_request_event(event, 1, "confirmed_rejection");
-    assert_same_request_correlation(started, event);
-    assert_event_field(event, "status", "400 Bad Request");
-    assert_event_field(event, "response_error_code", "BAD_REQUEST");
-    assert_event_field(
-        event,
-        "response_error_message",
-        "networkLogs.0.action: Invalid option: expected one of \"ALLOW\"|\"DENY\"|\"BLOCK\"",
-    );
-    assert_event_field(event, "response_body_truncated", "false");
-    assert!(path.exists());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1625,7 +1431,6 @@ async fn upload_network_logs_uses_one_absolute_deadline() {
     let upload = capture_async_log_events(upload_network_logs(
         &http,
         RunId::from(uuid::Uuid::nil()),
-        SANDBOX_TOKEN,
         &path,
     ));
     tokio::pin!(upload);
@@ -1708,7 +1513,7 @@ async fn upload_network_logs_completes_slow_sequential_batches() {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let body = read_http_request_body(&mut stream).await;
                 let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(payload["networkLogs"], json!([log]));
+                assert_eq!(payload, json!([log]));
                 received.notify_one();
                 release.notified().await;
                 stream
@@ -1725,7 +1530,6 @@ async fn upload_network_logs_completes_slow_sequential_batches() {
         let upload = capture_async_log_events(upload_network_logs(
             &http,
             RunId::from(uuid::Uuid::nil()),
-            SANDBOX_TOKEN,
             &path,
         ));
         tokio::pin!(upload);
@@ -1786,7 +1590,6 @@ async fn upload_network_logs_preserves_per_request_timeout() {
         let upload = capture_async_log_events(upload_network_logs(
             &http,
             RunId::from(uuid::Uuid::nil()),
-            SANDBOX_TOKEN,
             &path,
         ));
         tokio::pin!(upload);
@@ -1865,7 +1668,6 @@ async fn upload_network_logs_returns_on_transport_error() {
     let (outcome, events) = capture_async_log_events(upload_network_logs(
         &http,
         RunId::from(uuid::Uuid::nil()),
-        SANDBOX_TOKEN,
         &path,
     ))
     .await;

@@ -30,7 +30,12 @@ internal data class ElicitationActionRequest(
     val encodedPayload: String,
 ) {
     val resourceKey: String
-        get() = "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
+        get() =
+            if (payload.requiresMemberConfirmation) {
+                "$ElicitationPath$requestId?confirmation=member&threadId=$threadId"
+            } else {
+                "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
+            }
 
     override fun toString() = "ElicitationActionRequest"
 }
@@ -41,6 +46,7 @@ internal data class McpElicitationPayload(
     val message: String,
     val schema: McpElicitationSchema,
     val requiresMemberConfirmation: Boolean,
+    val toolContext: String? = null,
 )
 
 internal data class McpElicitationSchema(
@@ -155,6 +161,19 @@ private fun requireBoundedJsonDepth(json: String) {
     }
 }
 
+internal fun parseMemberConfirmationPayload(
+    payload: Map<String, JsonElement>,
+): McpElicitationPayload {
+    val json = JsonObject(payload)
+    require(
+        json.keys.all {
+            it in setOf("v", "source", "title", "message", "requestedSchema", "toolContext")
+        },
+    )
+    val toolContext = json["toolContext"]?.stringValue()?.trimElicitation()?.ifEmpty { null }
+    return parseCommonPayload(json, requiresMemberConfirmation = true, toolContext = toolContext)
+}
+
 private fun parsePayload(payload: JsonObject): McpElicitationPayload {
     require(
         payload.keys.all {
@@ -163,15 +182,28 @@ private fun parsePayload(payload: JsonObject): McpElicitationPayload {
     )
     val confirmation = payload["confirmation"]?.stringValue()
     require(confirmation == null || confirmation == "member")
+    return parseCommonPayload(
+        payload,
+        requiresMemberConfirmation = confirmation == "member",
+        toolContext = null,
+    )
+}
+
+private fun parseCommonPayload(
+    payload: JsonObject,
+    requiresMemberConfirmation: Boolean,
+    toolContext: String?,
+): McpElicitationPayload {
     require(payload["v"].numberValue() == 1.0)
     val message = payload["message"].stringValue().trimElicitation()
     require(message.length in 1..2000)
     return McpElicitationPayload(
-        payload.optionalText("source", 128),
-        payload.optionalText("title", 128),
-        message,
-        parseSchema(payload["requestedSchema"].objectValue()),
-        requiresMemberConfirmation = confirmation == "member",
+        source = payload.optionalText("source", 128),
+        title = payload.optionalText("title", 128),
+        message = message,
+        schema = parseSchema(payload["requestedSchema"].objectValue()),
+        requiresMemberConfirmation = requiresMemberConfirmation,
+        toolContext = toolContext,
     )
 }
 

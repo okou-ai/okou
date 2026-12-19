@@ -16,7 +16,6 @@ import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -666,8 +665,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 overlay.sourcePin?.close()
             } catch (_: Exception) {}
         }
-        // Delete extracted layer directories off the main thread even if viewModelScope is closing.
-        CoroutineScope(Dispatchers.IO).launch { dirs.forEach { it.deleteRecursively() } }
+        // Delete extracted directories on the application scope even while closing.
+        service.deleteZipExtractDirs(dirs)
     }
 
     fun canUseLocalPdf(id: String): Boolean = id !in failedLocalPdfs

@@ -7,7 +7,7 @@ import {
 import { command } from "ccstate";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
-  type VoiceInput,
+  type NextSteerableInput,
 } from "@okouai/api-contracts/contracts/runners";
 import {
   chatEvents,
@@ -33,6 +33,7 @@ import {
 import { loadTeamsActivePrompt$ } from "./teams-queued-launch-context.service";
 import { loadTelegramActivePrompt$ } from "./telegram-queued-launch-context.service";
 import {
+  projectLeadingVoice,
   projectUserMessage,
   requiredUserMessageForEvent,
 } from "./chat-user-message.service";
@@ -50,6 +51,7 @@ import {
 } from "./artifact-mention.service";
 import { createDeviceMentionPrompt } from "./device-mention.service";
 import { resolveWorkspaceMentionPrompt$ } from "./workspace-mention.service";
+import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
@@ -68,7 +70,7 @@ type ContextBackedContextType =
 interface ActiveInputPromptEvent {
   readonly id: string;
   readonly chatThreadId: string;
-  readonly eventType: "input.prompt" | "input.budget";
+  readonly eventType: "input.prompt";
   readonly contextType: ChatEventContextType;
   readonly userMessage: ChatEventUserMessage;
 }
@@ -93,15 +95,14 @@ const CONTEXT_BACKED_CONTEXT_TYPES: readonly ContextBackedContextType[] = [
 ];
 
 export function activeInputDeliveryPromptFitsControlPayload(
-  deliveryId: string,
-  prompt: string,
-  voice?: VoiceInput,
+  input: NextSteerableInput,
 ): boolean {
   return activeInputControlPayloadFits({
     type: "active-input",
-    deliveryId,
-    text: prompt,
-    voice,
+    eventId: input.eventId,
+    text: input.prompt,
+    voice: input.voice,
+    innerVoice: input.innerVoice,
   });
 }
 
@@ -146,7 +147,7 @@ export const materializeActiveInputSource$ = command(
         PresentationPreferenceContext | undefined;
     },
     signal: AbortSignal,
-  ): Promise<string> => {
+  ) => {
     if (
       !source.userMessage ||
       (source.eventType !== "input.prompt" &&
@@ -157,6 +158,11 @@ export const materializeActiveInputSource$ = command(
     if (source.contextType === null) {
       throw new Error("Pending active input is missing its context type");
     }
+    // A budget is already a complete server-authored message. It must not
+    // acquire user mentions, attachments or presentation preferences.
+    if (source.eventType === "input.budget") {
+      return whisper(projectUserMessage(source.userMessage).displayText);
+    }
     const featureSwitchContext = await set(
       loadUserFeatureSwitchContext$,
       auth.orgId,
@@ -164,7 +170,7 @@ export const materializeActiveInputSource$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return await set(
+    const prompt = await set(
       materializeActiveInputPrompt$,
       {
         event: {
@@ -182,6 +188,8 @@ export const materializeActiveInputSource$ = command(
       },
       signal,
     );
+    const voice = projectLeadingVoice(source.userMessage)?.voice;
+    return { prompt, ...(voice && { voice }) };
   },
 );
 

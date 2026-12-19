@@ -202,19 +202,7 @@ fn api_startup_boundaries_record_the_effective_path_and_exact_reuse_result() {
 // -----------------------------------------------------------------------
 
 fn new_telemetry() -> JobTelemetry {
-    let http = HttpClient::new(HttpClientConfig {
-        api_url: "http://localhost".to_string(),
-        vercel_bypass: None,
-        client_session_id: "runner-session-test".to_string(),
-        runner_version: env!("CARGO_PKG_VERSION"),
-    })
-    .unwrap();
-    JobTelemetry::new(
-        http,
-        RunId::from(uuid::Uuid::nil()),
-        "tok".to_string(),
-        None,
-    )
+    JobTelemetry::new(RunId::from(uuid::Uuid::nil()), None)
 }
 
 fn assert_has_action(telemetry: &JobTelemetry, action: &str) {
@@ -1599,7 +1587,7 @@ async fn execute_job_reuse_records_runner_pre_spawn_and_reuse_path_timing() {
 #[tokio::test]
 async fn execution_entries_preserve_start_telemetry_on_session_rejection() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut config, _seed_api) = test_executor_config_with_startup_api(dir.path()).await;
+    let (config, _seed_api) = test_executor_config_with_startup_api(dir.path()).await;
     let factory = MockSandboxFactory::new();
     let (mut seed, seed_telemetry) = execute_job(
         &factory,
@@ -1626,14 +1614,6 @@ async fn execution_entries_preserve_start_telemetry_on_session_rejection() {
         (None, true, Some(false)),
         (Some(1_700_000_000), true, None),
     ] {
-        let response = b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let mut server = RawHttpTestServer::spawn(vec![
-            RawHttpAction::Respond(response.to_vec()),
-            RawHttpAction::Respond(response.to_vec()),
-        ])
-        .await;
-        config.http = startup_telemetry_client(&server);
-        config.runner_hostname = Some("entry-parity-host".into());
         let run_id = RunId::new_v4();
         let execution_context = || {
             let mut context = minimal_context();
@@ -1685,15 +1665,6 @@ async fn execution_entries_preserve_start_telemetry_on_session_rejection() {
             .sandbox
             .expect("rejected reuse retains the live sandbox");
         source_ip = reused.source_ip;
-        assert!(matches!(
-            server.try_next_request(),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-        ));
-
-        fresh_telemetry.flush().await;
-        reused_telemetry.flush().await;
-        let requests = server.assert_finished_with_requests().await;
-        assert_eq!(requests.len(), 2);
         let mut expected_actions = Vec::new();
         if with_hooks {
             expected_actions.extend(["runner_accepted_to_executor_start"]);
@@ -1708,17 +1679,9 @@ async fn execution_entries_preserve_start_telemetry_on_session_rejection() {
             expected_actions.push("api_to_sandbox_start");
         }
         let mut payloads = Vec::new();
-        for request in requests {
-            assert!(request.starts_with("POST /api/webhooks/run/telemetry "));
-            let (headers, body) = request.split_once("\r\n\r\n").unwrap();
-            assert!(headers.lines().any(|line| {
-                line.eq_ignore_ascii_case("authorization: Bearer entry-parity-token")
-            }));
-            let mut payload: serde_json::Value = serde_json::from_str(body).unwrap();
-            assert_eq!(payload["runId"], run_id.to_string());
-            assert_eq!(payload["runnerHostname"], "entry-parity-host");
-            assert_eq!(payload["runnerVersion"], "test");
-            let operations = payload["sandboxOperations"].as_array_mut().unwrap();
+        for telemetry in [fresh_telemetry, reused_telemetry] {
+            let mut payload = telemetry.pending_rows();
+            let operations = payload.as_array_mut().unwrap();
             assert_eq!(
                 operations
                     .iter()
@@ -1753,8 +1716,8 @@ async fn execution_entries_preserve_start_telemetry_on_session_rejection() {
 async fn execute_job_publishes_first_run_startup_without_api_start_time() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_executor_config(dir.path()).await;
-    let server = startup_telemetry_server().await;
-    config.http = startup_telemetry_client(&server);
+    let server = startup_report_server().await;
+    config.http = startup_report_client(&server);
     let mut context = minimal_context();
     context.is_first_run = Some(true);
     assert!(context.api_start_time.is_none());
@@ -1780,25 +1743,18 @@ async fn execute_job_publishes_first_run_startup_without_api_start_time() {
         .expect("startup report should remain owned")
         .finish()
         .await;
-    assert_startup_observation(telemetry, server, run_id, "cold", true).await;
+    assert_startup_observation(telemetry, server, run_id, "cold").await;
     let mut sandbox = outcome.sandbox.expect("sandbox should remain alive");
     sandbox.stop().await.unwrap();
     factory.destroy(sandbox).await;
 }
 
-async fn startup_telemetry_server() -> RawHttpTestServer {
-    // StartupReport requires 204; telemetry accepts the same successful ack.
-    // The resource report and two telemetry batches can arrive in either order.
+async fn startup_report_server() -> RawHttpTestServer {
     let response = b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-    RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(response.to_vec()),
-        RawHttpAction::Respond(response.to_vec()),
-        RawHttpAction::Respond(response.to_vec()),
-    ])
-    .await
+    RawHttpTestServer::spawn(vec![RawHttpAction::Respond(response.to_vec())]).await
 }
 
-fn startup_telemetry_client(server: &RawHttpTestServer) -> HttpClient {
+fn startup_report_client(server: &RawHttpTestServer) -> HttpClient {
     HttpClient::new(HttpClientConfig {
         api_url: server.url(),
         vercel_bypass: None,
@@ -1813,43 +1769,24 @@ async fn assert_startup_observation(
     server: RawHttpTestServer,
     run_id: RunId,
     path: &str,
-    is_first_run: bool,
 ) {
     telemetry.flush().await;
     let requests = server.assert_finished_with_requests().await;
-    assert_eq!(requests.len(), 3);
-    let mut startup = Vec::new();
-    let mut resource_reports = 0;
+    assert_eq!(requests.len(), 1);
     for request in requests {
         let body: serde_json::Value =
             serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
-        if request.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup ")) {
-            assert_eq!(body, serde_json::json!({ "sandboxStartupPath": path }));
-            resource_reports += 1;
-            continue;
-        }
-        assert!(request.starts_with("POST /api/webhooks/run/telemetry "));
-        assert_eq!(body["runId"], run_id.to_string());
-        for operation in body["sandboxOperations"].as_array().unwrap() {
-            assert_eq!(operation["is_first_run"], is_first_run);
-            if operation["action_type"] == "runner_sandbox_startup" {
-                startup.push(operation.clone());
-            }
-        }
+        assert!(request.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup ")));
+        assert_eq!(body, serde_json::json!({ "sandboxStartupPath": path }));
     }
-    assert_eq!(resource_reports, 1);
-    assert_eq!(startup.len(), 1);
-    assert_eq!(startup[0]["runner_startup_path"], path);
-    assert_eq!(startup[0]["success"], true);
-    assert_eq!(startup[0]["home_reuse_result"], "notConfigured");
 }
 
 #[tokio::test]
 async fn execute_job_claims_blank_sandbox_with_distinct_startup_attribution() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_executor_config(dir.path()).await;
-    let server = startup_telemetry_server().await;
-    config.http = startup_telemetry_client(&server);
+    let server = startup_report_server().await;
+    config.http = startup_report_client(&server);
     let params = default_params();
     let factory: Arc<Box<dyn SandboxFactory>> = Arc::new(Box::new(MockSandboxFactory::new()));
     let sandbox_id = SandboxId::new_v4();
@@ -1953,7 +1890,7 @@ async fn execute_job_claims_blank_sandbox_with_distinct_startup_attribution() {
         .expect("startup report should remain owned")
         .finish()
         .await;
-    assert_startup_observation(telemetry, server, run_id, "blank", false).await;
+    assert_startup_observation(telemetry, server, run_id, "blank").await;
 
     let mut sandbox = outcome.sandbox.expect("sandbox should remain alive");
     sandbox.stop().await.unwrap();

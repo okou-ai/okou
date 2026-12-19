@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.runWithManualClock
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,22 @@ import org.robolectric.annotation.Implements
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ConversationHtmlPreviewTest {
     @get:Rule val compose = createComposeRule()
+
+    private val placeholderTag = "conversation_html_placeholder"
+    private val previewTag = "conversation_html_preview"
+
+    private fun tag(value: String) = compose.onNodeWithTag(value)
+
+    private fun waitTag(value: String) = compose.waitUntilExactlyOneExists(hasTestTag(value), 5_000)
+
+    private fun waitText(value: String) = compose.waitUntilExactlyOneExists(hasText(value), 5_000)
+
+    private fun setPreviewContent(content: @Composable () -> Unit) = compose.setContent {
+        OkouTheme(dark = false) { content() }
+    }
+
+    private fun previewSource(html: String) =
+        ConversationCodeSource("html-preview", html, closed = true)
 
     @Test
     fun readyCardCanResizeWhileOtherVisibleCardsAreStillWaitingToMount() {
@@ -112,34 +130,27 @@ class ConversationHtmlPreviewTest {
                 starts++
                 startup
             }
-        compose.setContent {
-            OkouTheme(dark = false) {
-                LaunchedEffect(list) { list.scroll { stopped.await() } }
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides active.value,
-                    LocalHtmlViewport provides viewport,
+        setPreviewContent {
+            LaunchedEffect(list) { list.scroll { stopped.await() } }
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides active.value,
+                LocalHtmlViewport provides viewport,
+            ) {
+                LazyColumn(
+                    modifier = Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
+                    state = list,
+                    reverseLayout = true,
                 ) {
-                    LazyColumn(
-                        modifier =
-                            Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
-                        state = list,
-                        reverseLayout = true,
-                    ) {
-                        item {
-                            Column {
-                                repeat(12) { index ->
-                                    ConversationHtmlPreview(
-                                        ConversationCodeSource(
-                                            "html-preview",
-                                            "<p>$index</p>",
-                                            closed = true,
-                                        ),
-                                        "reply/$index",
-                                        null,
-                                        Modifier,
-                                    ) {
-                                        error("Unexpected source fallback")
-                                    }
+                    item {
+                        Column {
+                            repeat(12) { index ->
+                                ConversationHtmlPreview(
+                                    previewSource("<p>$index</p>"),
+                                    "reply/$index",
+                                    null,
+                                    Modifier,
+                                ) {
+                                    error("Unexpected source fallback")
                                 }
                             }
                         }
@@ -147,7 +158,7 @@ class ConversationHtmlPreviewTest {
                 }
             }
         }
-        compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(12)
+        compose.onAllNodesWithTag(placeholderTag).assertCountEquals(12)
         compose.runOnIdle {
             assertTrue(list.isScrollInProgress)
             active.value = true
@@ -160,10 +171,10 @@ class ConversationHtmlPreviewTest {
             assertFalse(list.isScrollInProgress)
             assertEquals(1, starts)
         }
-        compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+        tag(previewTag).assertDoesNotExist()
         compose.runOnIdle { startup.complete(true) }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
-        compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(1)
+        waitTag(previewTag)
+        compose.onAllNodesWithTag(previewTag).assertCountEquals(1)
     }
 
     @Test
@@ -179,66 +190,56 @@ class ConversationHtmlPreviewTest {
         val leave = CompletableDeferred<Unit>()
         val returnToCard = CompletableDeferred<Unit>()
         val stop = CompletableDeferred<Unit>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                LaunchedEffect(list) {
-                    list.scroll {
-                        enter.await()
-                        scrollBy(1000f)
-                        leave.await()
-                        scrollBy(-1000f)
-                        returnToCard.await()
-                        scrollBy(1000f)
-                        stop.await()
-                    }
+        setPreviewContent {
+            LaunchedEffect(list) {
+                list.scroll {
+                    enter.await()
+                    scrollBy(1000f)
+                    leave.await()
+                    scrollBy(-1000f)
+                    returnToCard.await()
+                    scrollBy(1000f)
+                    stop.await()
                 }
-                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
-                    LazyColumn(
-                        modifier =
-                            Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
-                        state = list,
-                    ) {
-                        item {
-                            Column {
-                                Spacer(Modifier.height(120.dp))
-                                ConversationHtmlPreview(
-                                    ConversationCodeSource(
-                                        "html-preview",
-                                        "<p>Card</p>",
-                                        closed = true,
-                                    ),
-                                    "reply",
-                                    null,
-                                    Modifier,
-                                ) {
-                                    error("Unexpected source fallback")
-                                }
+            }
+            CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                LazyColumn(
+                    modifier = Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
+                    state = list,
+                ) {
+                    item {
+                        Column {
+                            Spacer(Modifier.height(120.dp))
+                            ConversationHtmlPreview(
+                                previewSource("<p>Card</p>"),
+                                "reply",
+                                null,
+                                Modifier,
+                            ) {
+                                error("Unexpected source fallback")
                             }
                         }
                     }
                 }
             }
         }
-        compose.onNodeWithTag("conversation_html_placeholder").assertIsNotDisplayed()
-        compose.mainClock.autoAdvance = false
-        try {
+        tag(placeholderTag).assertIsNotDisplayed()
+        compose.runWithManualClock {
             enter.complete(Unit)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("conversation_html_placeholder").assertIsDisplayed()
+            tag(placeholderTag).assertIsDisplayed()
             compose.mainClock.advanceTimeBy(48)
             leave.complete(Unit)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("conversation_html_placeholder").assertIsNotDisplayed()
+            tag(placeholderTag).assertIsNotDisplayed()
             compose.mainClock.advanceTimeBy(192)
             compose.runOnIdle { assertFalse(started) }
             returnToCard.complete(Unit)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("conversation_html_placeholder").assertIsDisplayed()
+            tag(placeholderTag).assertIsDisplayed()
             compose.mainClock.advanceTimeBy(192)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+        waitTag(previewTag)
         compose.runOnIdle {
             assertTrue(list.isScrollInProgress)
             stop.complete(Unit)
@@ -251,35 +252,28 @@ class ConversationHtmlPreviewTest {
         val source = mutableStateOf(initial)
         val width = mutableStateOf(200.dp)
         val startup = CompletableDeferred<Boolean>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val density = LocalDensity.current
-                val viewport = remember {
-                    ConversationHtmlViewport(LazyListState()) { startup }
-                        .also { viewport ->
-                            with(density) {
-                                viewport.heights.put(
-                                    HtmlSizeKey("reply", initial.hashCode(), 200.dp.roundToPx()),
-                                    128.dp.roundToPx(),
-                                )
-                            }
+        setPreviewContent {
+            val density = LocalDensity.current
+            val viewport = remember {
+                ConversationHtmlViewport(LazyListState()) { startup }
+                    .also { viewport ->
+                        with(density) {
+                            viewport.heights.put(
+                                HtmlSizeKey("reply", initial.hashCode(), 200.dp.roundToPx()),
+                                128.dp.roundToPx(),
+                            )
                         }
-                }
-                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
-                    Box(Modifier.width(width.value).layoutBounds(viewport.bounds)) {
-                        ConversationHtmlPreview(
-                            ConversationCodeSource("html-preview", source.value, closed = true),
-                            "reply",
-                            null,
-                            Modifier,
-                        ) {
-                            Text(source.value)
-                        }
+                    }
+            }
+            CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                Box(Modifier.width(width.value).layoutBounds(viewport.bounds)) {
+                    ConversationHtmlPreview(previewSource(source.value), "reply", null, Modifier) {
+                        Text(source.value)
                     }
                 }
             }
         }
-        val slot = compose.onNodeWithTag("conversation_html_placeholder")
+        val slot = tag(placeholderTag)
         slot.assertHeightIsEqualTo(128.dp)
         compose.runOnIdle { width.value = 160.dp }
         slot.assertHeightIsEqualTo(96.dp)
@@ -288,44 +282,42 @@ class ConversationHtmlPreviewTest {
         compose.runOnIdle { source.value = "<p>Updated</p>" }
         slot.assertHeightIsEqualTo(96.dp)
         compose.runOnIdle { startup.complete(false) }
-        compose.waitUntilExactlyOneExists(hasText("<p>Updated</p>"), 5_000)
+        waitText("<p>Updated</p>")
         compose.onNodeWithText("<p>Updated</p>").assertIsDisplayed()
         slot.assertDoesNotExist()
-        compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+        tag(previewTag).assertDoesNotExist()
     }
 
     @Test
     @Config(shadows = [MissingWebViewProvider::class])
     fun missingSystemProviderKeepsTheReplyReadableAsCode() {
         val enabled = mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val context = LocalContext.current
-                val viewport = remember {
-                    ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
-                }
-                val active = viewport.takeIf { enabled.value }
-                CompositionLocalProvider(LocalHtmlViewport provides active) {
-                    Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
-                        HistoryMarkdown(
-                            source = "```html-preview\n<p>Sales</p>\n```",
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "reply",
-                            artifactTurnKey = "reply",
-                            actionContext =
-                                ConversationActionContext("thread", htmlPreviewEnabled = true),
-                        )
-                    }
+        setPreviewContent {
+            val context = LocalContext.current
+            val viewport = remember {
+                ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
+            }
+            val active = viewport.takeIf { enabled.value }
+            CompositionLocalProvider(LocalHtmlViewport provides active) {
+                Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
+                    HistoryMarkdown(
+                        source = "```html-preview\n<p>Sales</p>\n```",
+                        style = MaterialTheme.typography.bodyLarge,
+                        artifacts = null,
+                        messageId = "reply",
+                        artifactTurnKey = "reply",
+                        actionContext =
+                            ConversationActionContext("thread", htmlPreviewEnabled = true),
+                    )
                 }
             }
         }
         fun assertSourceOnly() {
             compose.onNodeWithText("<p>Sales</p>", substring = true).assertIsDisplayed()
-            compose.onNodeWithTag("conversation_html_placeholder").assertDoesNotExist()
-            compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+            tag(placeholderTag).assertDoesNotExist()
+            tag(previewTag).assertDoesNotExist()
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+        waitTag("conversation_code_card")
         assertSourceOnly()
         // Withdraw the viewport while the previous enabled Markdown layout is still on screen.
         compose.runOnIdle { enabled.value = false }

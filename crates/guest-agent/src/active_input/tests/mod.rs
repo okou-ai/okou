@@ -38,7 +38,7 @@ fn mark_accepted(controller: &ActiveInputController, uuid: &str, expects_replay:
         .mark_backend_accepted(
             &ActiveInputFrame {
                 uuid: uuid.to_owned(),
-                secondary_context: false,
+                origin: InputOrigin::User,
                 text: String::new(),
                 voice: None,
             },
@@ -1156,31 +1156,32 @@ fn active_input_retry_cannot_substitute_other_voice_clips() {
 }
 
 #[tokio::test]
-async fn secondary_context_echo_is_filtered_without_a_delivery_or_pending_result() {
+async fn connector_whisper_echo_is_filtered_without_a_delivery_or_pending_result() {
     use httpmock::prelude::*;
     let server = MockServer::start();
     let request = server.mock(|when, then| {
         when.method(POST)
-            .path("/api/runs/current/secondary-context");
+            .path("/api/runs/current/inner-voice/connectors");
         then.status(200)
             .json_body(json!({"prompt": "Read the connected skill."}));
     });
     let runtime = enabled_runtime();
     let controller = runtime.controller();
     let mut writer = runtime.into_writer();
-    writer.start_secondary_context(
+    writer.spawn_whisper(
         HttpClient::with_api_config(
             server.base_url(),
             "test-token",
             TEST_RUN_ID,
             std::time::Duration::ZERO,
         )
-        .expect("configured Guest client"),
+        .expect("configured Guest client")
+        .connector_whisper(),
     );
     let frame = tokio::time::timeout(std::time::Duration::from_secs(3), writer.next_frame())
         .await
         .expect("hint should become ready")
-        .expect("secondary frame");
+        .expect("whisper frame");
     request.assert_calls(1);
     assert_eq!(frame.text, "Read the connected skill.");
     writer.mark_writing(&frame.uuid);
@@ -1193,4 +1194,30 @@ async fn secondary_context_echo_is_filtered_without_a_delivery_or_pending_result
         ReplayUserEventAction::InternalActiveInput,
     );
     assert!(writer.next_frame().await.is_none());
+}
+
+#[tokio::test]
+async fn tracked_input_precedes_whispers_and_each_echo_stays_internal() {
+    let runtime = enabled_runtime();
+    let controller = runtime.controller();
+    let mut writer = runtime.into_writer();
+    writer.spawn_whisper(async { Some("First reminder".into()) });
+    writer.spawn_whisper(async { Some("Second reminder".into()) });
+    let queued = accept_active_input(&controller, 1, "User follow-up");
+    let user = writer.next_frame().await.unwrap();
+    assert_eq!(user.client_user_message_id(), Some(queued.as_str()));
+    writer.mark_writing(&user.uuid);
+    writer.mark_backend_accepted_without_replay(&user).unwrap();
+
+    let first = writer.next_frame().await.unwrap();
+    let second = writer.next_frame().await.unwrap();
+    assert_ne!(first.text, second.text);
+    for frame in [first, second] {
+        assert!(frame.is_ephemeral());
+        assert_eq!(
+            controller.replay_user_event_action(&user_event(&frame.uuid, &frame.text)),
+            ReplayUserEventAction::InternalActiveInput
+        );
+    }
+    assert!(controller.close_for_result_if_idle());
 }

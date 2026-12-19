@@ -7,7 +7,6 @@
     <string name="controls_stop">Laufende Arbeit stoppen</string>
     <string name="controls_stop_failed">Die Aufgabe konnte nicht gestoppt werden.</string>
     <string name="settings">Einstellungen</string>
-    <string name="retry">Erneut versuchen</string>
     <string name="auth_preparing_workspace">Arbeitsbereich wird vorbereitet…</string>
     <string name="auth_choose_workspace">Arbeitsbereich auswählen</string>
     <string name="auth_no_workspace">Noch keine zugänglichen Arbeitsbereiche</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">Neuer Chat in diesem Projekt</string>
     <string name="composer_message">Nachricht</string>
     <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
-    <string name="composer_send">Senden</string>
     <string name="composer_send_to">Senden an</string>
     <string name="composer_use_project_name">Diesen Namen verwenden</string>
     <string name="composer_project_target_unavailable">Dieses Projekt ist nicht verfügbar. Wähle ein anderes Ziel.</string>
@@ -103,7 +101,6 @@
     <string name="conversation_browser_session_loading">Browserdetails werden geladen…</string>
     <string name="banking_title">Zugriff auf persönliche Bankkonten</string>
     <string name="banking_scope">Nur Lesen · Automatisierungen aus</string>
-    <string name="conversation_action_check_status">Status prüfen</string>
     <string name="banking_connect">Bank verbinden</string>
     <string name="banking_review">Konten auswählen</string>
     <string name="banking_manage">Verwalten</string>
@@ -190,4 +187,8 @@
     <string name="elicitation_min_length">Muss mindestens %1$s Zeichen lang sein.</string>
     <string name="elicitation_min_number">Muss mindestens %1$s sein.</string>
     <string name="elicitation_select_at_least_one">Wählen Sie mindestens eine Option aus.</string>
+    <string name="elicitation_view_details">Details ansehen</string>
+    <string name="elicitation_load_failed">Diese Anfrage konnte nicht geladen werden.</string>
+    <string name="elicitation_notify_approval">Gespeicherte Zustimmung an den Chat senden</string>
+    <string name="elicitation_notify_refusal">Gespeicherte Ablehnung an den Chat senden</string>
 </resources>

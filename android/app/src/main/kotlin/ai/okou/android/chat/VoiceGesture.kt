@@ -4,6 +4,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.contentFade
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -200,7 +201,7 @@ internal fun ComposerActionButton(
             )
     var hold by remember { mutableStateOf<VoiceHold?>(null) }
     VoiceOverlay(hold?.takeIf { showMic && it.capture === capture() }, composerSize)
-    val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
+    val label = stringResource(if (showMic) R.string.voice_record else UiR.string.composer_send)
     // Keep tracking the button across the role switch. A draft can arrive before the
     // keyboard moves Send during the popup's exit fade.
     val actionModifier =
@@ -536,7 +537,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     targets.send,
                     targets.radius,
                     R.drawable.ic_arrow_upward,
-                    R.string.composer_send,
+                    UiR.string.composer_send,
                     capture.action == VoiceAction.Send,
                 )
             // A moved composer can show through the fading popup after release.

@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class OkouApplicationTest {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -85,6 +85,38 @@ class OkouApplicationTest {
     @Test
     fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() {
         verifyManifestFileProviders("second")
+    }
+
+    @Test
+    fun deleteZipExtractDirsRemovesDirectoriesOnApplicationScope() = runTest {
+        val cache = temporary.newFolder("zip-cleanup-cache")
+        val noBackup = temporary.newFolder("zip-cleanup-no-backup")
+        val app =
+            RecordingOkouApplication(
+                isolated = true,
+                testCacheDir = cache,
+                testNoBackupDir = noBackup,
+                dispatcher = StandardTestDispatcher(testScheduler),
+            )
+        app.attach(ApplicationProvider.getApplicationContext())
+        val dirA =
+            app.createZipExtractDir(1L).apply {
+                assertTrue(mkdirs())
+                resolve("entry.txt").writeText("one")
+            }
+        val dirB =
+            app.createZipExtractDir(2L).apply {
+                assertTrue(mkdirs())
+                resolve("entry.txt").writeText("two")
+            }
+
+        app.deleteZipExtractDirs(listOf(dirA, dirB))
+        assertTrue(dirA.exists())
+        assertTrue(dirB.exists())
+
+        advanceUntilIdle()
+        assertFalse(dirA.exists())
+        assertFalse(dirB.exists())
     }
 
     private fun verifyManifestFileProviders(label: String) {

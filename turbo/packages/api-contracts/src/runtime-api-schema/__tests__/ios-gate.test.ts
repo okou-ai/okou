@@ -458,16 +458,11 @@ describe("iOS distribution policy", () => {
     testFlightMinimumSupportedVersion: "1.0.0",
   };
   const launch = { ...policy, appStoreMinimumSupportedVersion: null };
-  const legacy = { minimumSupportedVersion: "1.0.0" };
 
-  it("migrates a legacy floor to TestFlight and never treats it as public API proof", () => {
-    const migrated = iosGatePolicy(launch, legacy, { testflight: upload });
-    expect(migrated.iosAppStoreFloor).toEqual({ floor: null, baseFloor: null });
-    expect(gate({ ...migrated, findings: [] }).passed).toBe(true);
-    expect(gate(migrated).passed).toBe(false);
-    expect(() => {
-      return iosGatePolicy(legacy, legacy, {});
-    }).toThrow();
+  it("checks API compatibility without a new receipt for an unchanged TestFlight-only policy", () => {
+    const unchanged = iosGatePolicy(launch, launch, {});
+    expect(gate({ ...unchanged, findings: [] }).passed).toBe(true);
+    expect(gate(unchanged).passed).toBe(false);
   });
 
   it("TestFlight may advance alone but cannot authorize removing a public response or request", () => {
@@ -591,30 +586,5 @@ describe("iOS distribution policy", () => {
         iosTransforms: [{ ...transform, maxVersion: "1.2.0" }],
       }).passed,
     ).toBe(true);
-  });
-
-  it("reads older base policies without carrying their review lock into either floor", () => {
-    const next = { ...policy, testFlightMinimumSupportedVersion: "1.3.0" };
-    for (const previous of [null, upload]) {
-      const base = { ...policy, reviewCandidate: previous };
-      const change = iosGatePolicy(next, base, {
-        "app-store": publicBuild,
-        testflight: { ...upload, version: "1.3.0" },
-      });
-      expect(change.iosAppStoreFloor).toEqual({
-        floor: "1.0.0",
-        baseFloor: "1.0.0",
-      });
-      expect(
-        gate({
-          ...change,
-          iosTransforms: [{ ...transform, maxVersion: "1.0.0" }],
-        }).passed,
-      ).toBe(true);
-      expect(gate(change).passed).toBe(false);
-      expect(() => {
-        return iosGatePolicy(base, policy, {});
-      }).toThrow();
-    }
   });
 });

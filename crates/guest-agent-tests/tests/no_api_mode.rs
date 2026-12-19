@@ -35,11 +35,7 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
     };
     assert!(message.contains("HTTP client is disabled"));
 
-    let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
-        runtime.config.run_id.clone(),
-        &runtime.paths,
-        http.clone(),
-    );
+    let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(&runtime.paths, false);
     tokio::time::timeout(
         Duration::from_secs(5),
         telemetry.final_flush_and_shutdown(),

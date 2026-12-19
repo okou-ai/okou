@@ -7,7 +7,7 @@ use guest_contracts::diagnostics::{
 use guest_telemetry::test_support::SandboxOpsOverrideGuard;
 use httpmock::prelude::*;
 use serde_json::json;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 #[cfg(target_os = "linux")]
 mod disk_failure;
@@ -370,86 +370,6 @@ fn defer_completion_for_host_classification_matches_eligible_failures_only() {
 }
 
 #[test]
-fn final_telemetry_success_does_not_record_recursive_upload_op() {
-    let _test_state_guard = lock_test_state();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(assert_final_telemetry_does_not_record_recursive_upload_op(
-            200,
-        ));
-}
-
-#[test]
-fn final_telemetry_failure_does_not_record_recursive_upload_op() {
-    let _test_state_guard = lock_test_state();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(assert_final_telemetry_does_not_record_recursive_upload_op(
-            500,
-        ));
-}
-
-async fn assert_final_telemetry_does_not_record_recursive_upload_op(status: u16) {
-    let server = &*COMPLETE_EXECUTION_MOCK_SERVER;
-    server.reset_async().await;
-    let _runtime_root_guard = TestRuntimeRootGuard::new();
-    let guest_paths = test_guest_paths();
-
-    let tmp = tempfile::tempdir().unwrap();
-    let system_log_path = tmp.path().join("system.log");
-    let _system_log_guard = SystemLogOverrideGuard::set(&system_log_path);
-    let _sandbox_ops_guard =
-        SandboxOpsOverrideGuard::set(std::path::Path::new(guest_paths.sandbox_ops_file()));
-    let cleanup_paths = vec![
-        system_log_path.to_string_lossy().into_owned(),
-        guest_paths.sandbox_ops_file().to_string(),
-        guest_paths.telemetry_system_log_pos_file().to_string(),
-        guest_paths.telemetry_metrics_pos_file().to_string(),
-        guest_paths.telemetry_sandbox_ops_pos_file().to_string(),
-    ];
-    for path in &cleanup_paths {
-        let _ = std::fs::remove_file(path);
-    }
-
-    let telemetry_mock = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/telemetry")
-            .body_includes("before_final_telemetry");
-        then.status(status)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
-
-    record_sandbox_op(
-        "before_final_telemetry",
-        Duration::from_millis(1),
-        true,
-        None,
-    );
-    let config = test_guest_config(server, None);
-    let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http);
-
-    final_telemetry(telemetry).await;
-
-    telemetry_mock.assert_calls_async(1).await;
-    telemetry_mock.delete_async().await;
-    let sandbox_ops = std::fs::read_to_string(guest_paths.sandbox_ops_file()).unwrap_or_default();
-    assert!(
-        !sandbox_ops.contains("final_telemetry_upload"),
-        "final telemetry must not record telemetry-upload telemetry through the same stream"
-    );
-
-    for path in cleanup_paths {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-#[test]
 fn final_telemetry_waits_for_background_producers_before_upload() {
     let _test_state_guard = lock_test_state();
     tokio::runtime::Builder::new_current_thread()
@@ -457,8 +377,6 @@ fn final_telemetry_waits_for_background_producers_before_upload() {
             .build()
             .unwrap()
             .block_on(async {
-                let server = &*COMPLETE_EXECUTION_MOCK_SERVER;
-                server.reset_async().await;
                 let tmp = tempfile::tempdir().unwrap();
                 let guest_paths = paths::GuestPaths::from_runtime_dir(tmp.path());
                 let system_log_path = Path::new(guest_paths.system_log_file());
@@ -469,20 +387,6 @@ fn final_telemetry_waits_for_background_producers_before_upload() {
                 ));
 
                 let marker = "producer_after_shutdown_before_final_upload";
-                let request_bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
-                let request_bodies_for_mock = Arc::clone(&request_bodies);
-                let telemetry_mock = server.mock(|when, then| {
-                    when.method(POST)
-                        .path("/api/webhooks/run/telemetry");
-                    then.respond_with(move |request| {
-                        request_bodies_for_mock.lock().unwrap().push(request.body_vec());
-                        HttpMockResponse::builder()
-                            .status(200)
-                            .header("Content-Type", "application/json")
-                            .body("{}")
-                            .build()
-                    });
-                });
 
                 let shutdown = CancellationToken::new();
                 let producer_shutdown = shutdown.clone();
@@ -498,12 +402,7 @@ fn final_telemetry_waits_for_background_producers_before_upload() {
                 let heartbeat_handle = tokio::spawn(async move {
                     heartbeat_done_tx.send(()).unwrap();
                 });
-                let http = test_http_client(server);
-                let telemetry = Telemetry::spawn_for_paths(
-                    "test-run-001".to_string(),
-                    &guest_paths,
-                    http,
-                );
+                let telemetry = Telemetry::spawn_for_paths(&guest_paths, false);
 
                 tokio::time::timeout(Duration::from_secs(5), async {
                     // On this current-thread runtime the sender's task finishes
@@ -552,14 +451,6 @@ fn final_telemetry_waits_for_background_producers_before_upload() {
                     "final telemetry producer shutdown and final upload completion should finish within 5 seconds",
                 );
 
-                telemetry_mock.assert_calls_async(1).await;
-                telemetry_mock.delete_async().await;
-                let request_bodies = request_bodies.lock().unwrap();
-                assert_eq!(request_bodies.len(), 1);
-                let payload: serde_json::Value = serde_json::from_slice(&request_bodies[0]).unwrap();
-                let operations = payload["sandboxOperations"].as_array().unwrap();
-                assert_eq!(operations.len(), 1);
-                assert_eq!(operations[0]["action_type"], marker);
             });
 }
 
@@ -849,7 +740,7 @@ async fn complete_after_workload_resource_limit(
     } else {
         HttpClient::new().unwrap()
     };
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(&guest_paths, false);
     let runtime = test_guest_runtime(config, http);
     let mut error_message = initial_error_message.to_string();
     apply_workload_resource_limit(&mut failure_diagnostic, hard_limit);
@@ -945,10 +836,6 @@ fn complete_execution_attributes_proven_codex_child_oom_without_changing_wrapper
                             .json_body_includes(json!({"exitCode": 1, "failureReason": reason.map_or("unknown", FailureReason::as_str)}).to_string());
                         then.status(200)
                             .json_body(json!({"success": true, "status": "failed"}));
-                    });
-                    let _telemetry = server.mock(|when, then| {
-                        when.method(POST).path("/api/webhooks/run/telemetry");
-                        then.status(200).json_body(json!({}));
                     });
                     let (exit, error, retained) = complete_after_workload_resource_limit(
                         server,
@@ -1066,10 +953,6 @@ async fn first_completion_classifies_proven_cli_oom_inner() {
             then.status(200)
                 .json_body(json!({"success":true,"status":"failed"}));
         });
-        let _telemetry = server.mock(|when, then| {
-            when.method(POST).path("/api/webhooks/run/telemetry");
-            then.status(200).json_body(json!({}));
-        });
         let (exit, error, retained) = complete_after_workload_resource_limit(
             server,
             137,
@@ -1105,13 +988,6 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
         let _ = std::fs::remove_file(path);
     }
 
-    let _telemetry_mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
-
     let mut config = test_guest_config(server, Some("/finalization-failure"));
     config.artifacts.push(env::ArtifactEnv {
         name: "workspace".into(),
@@ -1124,7 +1000,7 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
         missing_root_policy: None,
     });
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(&guest_paths, false);
     let runtime = test_guest_runtime(config, http.clone());
     let (exit_code, _) = complete_execution(
         0,
@@ -1177,16 +1053,10 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
             .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
         then.status(500);
     });
-    let _telemetry_mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
 
     let config = test_guest_config(server, Some("/combined-finalization-failure"));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(&guest_paths, false);
     let runtime = test_guest_runtime(config, http);
     let session_metadata =
         session_metadata::CapturedSessionMetadata::for_test("combined-failure-session");
@@ -1244,16 +1114,10 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "completed"}));
     });
-    let _telemetry_mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
 
     let config = test_guest_config(server, Some("/help"));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(&guest_paths, false);
     let runtime = test_guest_runtime(config, http.clone());
     let (exit_code, hints) = complete_execution(
         0,
@@ -1325,16 +1189,10 @@ async fn complete_execution_after_cli_failure_inner(
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "failed"}));
     });
-    let _telemetry_mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
 
     let config = test_guest_config(server, Some("plain prompt"));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(&guest_paths, false);
     let runtime = test_guest_runtime(config, http.clone());
     let failure_diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,

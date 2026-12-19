@@ -99,6 +99,7 @@ interface StartComputerUseHostResult {
 }
 
 type SyncComputerUseHostStateResult =
+  | DesktopUpgradeRequired
   | {
       readonly status: "ok";
       readonly hostId: string;
@@ -1142,6 +1143,13 @@ export const syncComputerUseHostState$ = command(
       return { status: "invalid_connection" };
     }
 
+    const upgradeRequired = checkMinimumHostVersion(
+      appVersion,
+      hostMinimumSupportedVersion(host.sessionId),
+    );
+    if (upgradeRequired) {
+      return upgradeRequired;
+    }
     const now = nowDate();
     const verifiedIroh = verifyHostIrohTransport(
       params.irohTransport,

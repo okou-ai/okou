@@ -21,6 +21,7 @@ import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
+import ai.okou.android.chat.SearchComputerHit
 import ai.okou.android.chat.SearchConnectorHit
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
@@ -35,8 +36,11 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorEditorState
 import ai.okou.android.connectors.toConnectorEntry
+import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.DirectoryOpeningRow
@@ -56,6 +60,7 @@ import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Stable
 internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
@@ -215,6 +220,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         models.connectors?.select(null)
     }
 
+    fun clearComputerSelection() {
+        chrome.computersOpeningRow = null
+        state.computersDirectory.deviceId = null
+        models.computers?.select(null)
+    }
+
     fun clearWorkflowDraftReturn(draftReturn: WorkflowDraftReturn?) {
         val route = state.workflowRoute
         if (
@@ -250,10 +261,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         keepWorkflow: Boolean = false,
         keepArtifact: Boolean = false,
         keepConnector: Boolean = false,
+        keepComputer: Boolean = false,
     ) {
         if (!keepWorkflow) clearHubWorkflowSelection()
         if (!keepArtifact) clearArtifactSelection()
         if (!keepConnector) clearConnectorSelection()
+        if (!keepComputer) clearComputerSelection()
     }
 
     fun activeHubConnectorPermissions(): ConnectorUiState? =
@@ -377,6 +390,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.connectorDirectory.reset()
         models.connectors?.closeCustomEditor()
         models.connectors?.select(null)
+        chrome.computersOpeningRow = null
+        chrome.computersReturnFocus.cancel()
+        chrome.computersPosition.requestScrollToItem(0)
+        state.computersDirectory.reset()
+        models.computers?.select(null)
         chrome.workflowOpeningRow = null
         chrome.workflowReturnFocus.cancel()
         chrome.workflowDirectoryPosition.requestScrollToItem(0)
@@ -637,6 +655,42 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         } else {
             closeSearch()
         }
+    }
+
+    fun closeHubComputerDetail() {
+        platform.focus.clearFocus()
+        platform.keyboard?.hide()
+        val deviceId = state.computersDirectory.deviceId
+        if (deviceId != null) {
+            if (state.activeHubSearch.type == WorkspaceSearchType.Computers) {
+                chrome.computersReturnFocus.returningFrom(
+                    computerRowKey(deviceId),
+                    platform.returnInputMode.inputMode,
+                    keyboardOnly = false,
+                    previousIndex = chrome.computersOpeningRow?.index,
+                    rowOffset = chrome.computersOpeningRow?.offset,
+                )
+            }
+            clearComputerSelection()
+        } else {
+            closeSearch()
+        }
+    }
+
+    fun handleDeletedHubComputer(deletedId: String) {
+        if (state.computersDirectory.deviceId != deletedId) return
+        platform.focus.clearFocus()
+        platform.keyboard?.hide()
+        if (state.activeHubSearch.type == WorkspaceSearchType.Computers) {
+            chrome.computersReturnFocus.returningFrom(
+                computerRowKey(deletedId),
+                platform.returnInputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = chrome.computersOpeningRow?.index,
+                rowOffset = chrome.computersOpeningRow?.offset,
+            )
+        }
+        clearComputerSelection()
     }
 
     fun resetSearchOnExit(next: SearchRoute, leftWorkflowChat: Boolean = false) {
@@ -1445,6 +1499,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 }
                 WorkspaceSearchType.Workflows -> clearHubDetails(keepWorkflow = true)
                 WorkspaceSearchType.Connectors -> clearHubDetails(keepConnector = true)
+                WorkspaceSearchType.Computers -> clearHubDetails(keepComputer = true)
                 else -> clearHubDetails()
             }
             activeHubSearch.selectType(next)
@@ -1484,6 +1539,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         clearHubDetails(keepConnector = true)
         state.connectorDirectory.target = hit.target
         models.connectors?.select(hit.target, hit.entry)
+    }
+
+    fun openSearchComputer(hit: SearchComputerHit) {
+        releaseSearchFocus()
+        clearHubDetails(keepComputer = true)
+        state.computersDirectory.deviceId = hit.id
+        models.computers?.select(hit.id)
     }
 
     fun selectArtifactFilter(next: ArtifactFilter) {
@@ -1671,4 +1733,41 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
         models.connectors?.select(created.target, created.toConnectorEntry())
     }
+
+    fun selectComputersScope(next: ComputersDirectoryScope) {
+        if (state.computersDirectory.scope != next) {
+            chrome.computersOpeningRow = null
+            chrome.computersPosition.requestScrollToItem(0)
+            state.computersDirectory.scope = next
+        }
+    }
+
+    fun selectComputerItem(device: RemoteDeviceItem) {
+        guardHubEdit {
+            val activeHubSearch = state.activeHubSearch
+            activeHubSearch.cancelComposition()
+            chrome.computersReturnFocus.cancel()
+            clearHubDetails(keepComputer = true)
+            val rowKey = computerRowKey(device.id)
+            val row =
+                chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                    it.key == rowKey
+                }
+            chrome.computersOpeningRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
+            if (
+                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
+            ) {
+                platform.focus.clearFocus()
+            }
+            platform.keyboard?.hide()
+            state.computersDirectory.deviceId = device.id
+            models.computers?.select(device.id)
+        }
+    }
+
+    fun manageCloudComputersLimit(): Boolean =
+        openWebLink(
+            platform.context,
+            BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build(),
+        )
 }

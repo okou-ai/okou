@@ -4346,7 +4346,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.276.11"
+version = "0.276.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4628,6 +4628,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-util",
+ "guest-contracts",
  "httpmock",
  "raw-http-test-support",
  "rcgen",

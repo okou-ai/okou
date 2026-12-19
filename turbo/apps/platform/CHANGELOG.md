@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1331.2](https://github.com/okou-ai/okou/compare/app-v0.1331.1...app-v0.1331.2) (2026-12-19)
+
+
+### Refactoring
+
+* **platform:** remove artifacts, attachments, and annotation multi-command handler waivers ([#57770](https://github.com/okou-ai/okou/issues/57770)) ([4fcb09e](https://github.com/okou-ai/okou/commit/4fcb09ed46550c290b38929c10449796c26292f3))
+* **platform:** remove composer, template, and capability multi-command handler waivers ([#57772](https://github.com/okou-ai/okou/issues/57772)) ([42f588b](https://github.com/okou-ai/okou/commit/42f588b2a301d3a36da2cb8dc24a4d25ea59a6f1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.79.0
+    * @okouai/core bumped to 8.1004.1
+    * @okouai/ui bumped to 1.32.20
+
+## [0.1331.1](https://github.com/okou-ai/okou/compare/app-v0.1331.0...app-v0.1331.1) (2026-12-19)
+
+
+### Refactoring
+
+* **app:** drive run diagnostics connections from chat events ([#57750](https://github.com/okou-ai/okou/issues/57750)) ([87845d3](https://github.com/okou-ai/okou/commit/87845d3036b597d5f99810a0565233f566aee4d3))
+* **platform:** remove chat thread and sidebar multi-command handler waivers ([#57749](https://github.com/okou-ai/okou/issues/57749)) ([c0844b3](https://github.com/okou-ai/okou/commit/c0844b34cf0559252866f1f10f5e83735c45a2db))
+* **platform:** remove connectors and agentphone multi-command handler waivers ([#57754](https://github.com/okou-ai/okou/issues/57754)) ([1ac7d54](https://github.com/okou-ai/okou/commit/1ac7d540d125e4ef9279feca435d850d49fc9951))
+* **platform:** remove org, billing, and settings multi-command handler waivers ([#57762](https://github.com/okou-ai/okou/issues/57762)) ([d35c0de](https://github.com/okou-ai/okou/commit/d35c0de018225fc2f60d7fc8f28039c6855a3edf))
+
 ## [0.1331.0](https://github.com/okou-ai/okou/compare/app-v0.1330.0...app-v0.1331.0) (2026-12-19)
 
 

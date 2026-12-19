@@ -23,113 +23,81 @@ class ConnectorAuthorizationCallbackActivityTest {
 
     private val validAttempt = "11111111-2222-4333-8444-555555555555"
 
+    private fun viewIntent(uri: String) = Intent(Intent.ACTION_VIEW, uri.toUri())
+
+    private fun withCallbackActivity(
+        uri: String,
+        verify: (ConnectorAuthorizationCallbackActivity) -> Unit,
+    ) {
+        app.connectorAuthorizationReturns.clear()
+        val controller =
+            Robolectric.buildActivity(
+                ConnectorAuthorizationCallbackActivity::class.java,
+                viewIntent(uri),
+            )
+        try {
+            controller.create()
+            verify(controller.get())
+        } finally {
+            controller.destroy()
+            app.connectorAuthorizationReturns.clear()
+        }
+    }
+
     @Test
     fun extractsNormalizedAttemptIdFromHttpsAppLinkAndCustomScheme() {
-        val httpsIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "https://app.okou.ai/native/connector-authorization?attemptId=${validAttempt.uppercase()}&platform=android"
-                    .toUri(),
-            )
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(httpsIntent))
-
-        val stagingIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "https://staging-app.omby.ai/native/connector-authorization?attemptId=$validAttempt&platform=android"
-                    .toUri(),
-            )
         assertEquals(
             validAttempt,
             extractConnectorAuthorizationAttemptId(
-                stagingIntent,
+                viewIntent(
+                    "https://app.okou.ai/native/connector-authorization?attemptId=${validAttempt.uppercase()}&platform=android",
+                ),
+            ),
+        )
+        assertEquals(
+            validAttempt,
+            extractConnectorAuthorizationAttemptId(
+                viewIntent(
+                    "https://staging-app.omby.ai/native/connector-authorization?attemptId=$validAttempt&platform=android",
+                ),
                 allowedConnectorReturnHosts("https://staging-app.omby.ai"),
             ),
         )
-
-        val schemeIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "ai.okou.android://connector-authorization/${validAttempt.uppercase()}".toUri(),
-            )
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(schemeIntent))
+        assertEquals(
+            validAttempt,
+            extractConnectorAuthorizationAttemptId(
+                viewIntent("ai.okou.android://connector-authorization/${validAttempt.uppercase()}"),
+            ),
+        )
     }
 
     @Test
     fun rejectsMalformedWrongHostHistoryAndExtraParameterIntents() {
+        val rejectedUris =
+            listOf(
+                "https://evil.example/native/connector-authorization?attemptId=$validAttempt&platform=android",
+                "https://app.okou.ai/connectors/github/callback?attemptId=$validAttempt",
+                "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt",
+                "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=ios",
+                "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&attemptId=$validAttempt",
+                "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&code=secret",
+                "https://app.okou.ai:8443/native/connector-authorization?attemptId=$validAttempt&platform=android",
+                "https://user@app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android",
+                "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android#frag",
+                "ai.okou.android://connector-authorization/$validAttempt?code=secret",
+                "ai.okou.android://connector-authorization/$validAttempt/extra",
+                "ai.okou.android://connector-authorization/not-a-uuid",
+                "ai.okou.ios://connector-authorization/$validAttempt",
+            )
         val rejected =
             listOf(
                 Intent(
                     Intent.ACTION_MAIN,
                     "ai.okou.android://connector-authorization/$validAttempt".toUri(),
                 ),
-                Intent(
-                        Intent.ACTION_VIEW,
-                        "ai.okou.android://connector-authorization/$validAttempt".toUri(),
-                    )
+                viewIntent("ai.okou.android://connector-authorization/$validAttempt")
                     .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://evil.example/native/connector-authorization?attemptId=$validAttempt&platform=android"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai/connectors/github/callback?attemptId=$validAttempt"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=ios"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&attemptId=$validAttempt"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&code=secret"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai:8443/native/connector-authorization?attemptId=$validAttempt&platform=android"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://user@app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android#frag"
-                        .toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "ai.okou.android://connector-authorization/$validAttempt?code=secret".toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "ai.okou.android://connector-authorization/$validAttempt/extra".toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "ai.okou.android://connector-authorization/not-a-uuid".toUri(),
-                ),
-                Intent(
-                    Intent.ACTION_VIEW,
-                    "ai.okou.ios://connector-authorization/$validAttempt".toUri(),
-                ),
-            )
+            ) + rejectedUris.map(::viewIntent)
         for (intent in rejected) {
             assertNull(
                 "Expected rejection for $intent",
@@ -139,22 +107,10 @@ class ConnectorAuthorizationCallbackActivityTest {
     }
 
     @Test
-    fun activitySubmitsAttemptForwardsToMainActivityToDismissCustomTabAndFinishes() {
-        app.connectorAuthorizationReturns.clear()
-        val callbackIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android"
-                    .toUri(),
-            )
-        val controller =
-            Robolectric.buildActivity(
-                ConnectorAuthorizationCallbackActivity::class.java,
-                callbackIntent,
-            )
-        try {
-            controller.create()
-            val activity = controller.get()
+    fun activitySubmitsAttemptForwardsToMainActivityToDismissCustomTabAndFinishes() =
+        withCallbackActivity(
+            "https://app.okou.ai/native/connector-authorization?attemptId=$validAttempt&platform=android",
+        ) { activity ->
             assertTrue(activity.isFinishing)
             val submitted = checkNotNull(app.connectorAuthorizationReturns.pending.value)
             assertEquals(validAttempt, submitted.attemptId)
@@ -165,35 +121,15 @@ class ConnectorAuthorizationCallbackActivityTest {
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             assertEquals(expectedFlags, forwarded.flags and expectedFlags)
-        } finally {
-            controller.destroy()
-            app.connectorAuthorizationReturns.clear()
         }
-    }
 
     @Test
-    fun activityIgnoresMalformedOrHistoryIntentsWithoutForwarding() {
-        app.connectorAuthorizationReturns.clear()
-        val malformedIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "ai.okou.android://connector-authorization/not-a-uuid".toUri(),
-            )
-        val controller =
-            Robolectric.buildActivity(
-                ConnectorAuthorizationCallbackActivity::class.java,
-                malformedIntent,
-            )
-        try {
-            controller.create()
-            val activity = controller.get()
+    fun activityIgnoresMalformedOrHistoryIntentsWithoutForwarding() =
+        withCallbackActivity("ai.okou.android://connector-authorization/not-a-uuid") { activity ->
             assertTrue(activity.isFinishing)
             assertNull(app.connectorAuthorizationReturns.pending.value)
             assertNull(shadowOf(activity).nextStartedActivity)
-        } finally {
-            controller.destroy()
         }
-    }
 
     @Test
     fun returnInboxAssignsDistinctEventIdsAndConsumesExactlyOnce() {

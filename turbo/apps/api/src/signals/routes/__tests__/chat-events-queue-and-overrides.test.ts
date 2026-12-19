@@ -736,6 +736,14 @@ describe("chat-events-budget-steer", () => {
         await flushWaitUntilForTest();
       });
 
+      const warning = await fixture.api.nextSteerableInput(
+        execution1.sandboxToken,
+        run1.runId,
+      );
+      expect(warning.input?.innerVoice).toBeTruthy();
+      expect(warning.input?.prompt).toContain("Okou Inner Voice.");
+      expect(warning.input?.prompt).toContain("115 minutes");
+
       await fixture.completeChatRunOk(run1.runId, sandboxHeaders1);
 
       const run2 = await fixture.sendChatRun(actor, {
@@ -849,7 +857,8 @@ describe("chat-events-message-queue", () => {
       const execution1 = await owner.executionInput(run1.runId);
 
       const queuedEventId = randomUUID();
-      const queuedPrompt = "Steer this queued update directly";
+      const queuedPrompt =
+        "Okou Inner Voice. Steer this queued update directly";
       await fixture.chat.requestSendEvent(
         actor,
         {
@@ -865,6 +874,7 @@ describe("chat-events-message-queue", () => {
         execution1.sandboxToken,
         run1.runId,
       );
+      expect(polled.input?.innerVoice).toBeUndefined();
       expect(polled.input).toMatchObject({
         eventId: queuedEventId,
         prompt: expect.stringContaining(queuedPrompt),

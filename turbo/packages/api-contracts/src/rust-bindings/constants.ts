@@ -15,6 +15,7 @@ import {
   CLIENT_TYPE_RUNNER,
   CLIENT_VERSION_HEADER,
 } from "../contracts/client-headers";
+import { WEB_IMAGE_UPLOAD_WHISPER } from "../contracts/inner-voice";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "../contracts/native-context-recovery";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
@@ -323,6 +324,14 @@ export const rustConstantBindings = [
     rustConstName: "ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR",
     value: rustString(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR),
     rustDoc: ["Trusted environment opt-in for framework-native Web Search."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "WEB_IMAGE_UPLOAD_WHISPER",
+    value: rustString(WEB_IMAGE_UPLOAD_WHISPER),
+    rustDoc: [
+      "Inner Voice reminder after the first saved native image in a Web turn.",
+    ],
   },
   {
     rustModulePath: ["runners"],

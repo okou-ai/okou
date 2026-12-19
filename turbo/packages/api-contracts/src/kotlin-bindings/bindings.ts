@@ -16,6 +16,9 @@ import type {
   ResponseWithBody,
 } from "../contracts/trpc-contract";
 import { orgContract } from "../contracts/org-routes";
+import { orgMembersContract } from "../contracts/org-member-routes";
+import { runsQueueContract } from "../contracts/run-routes";
+import { computerUseHostsContract } from "../contracts/computer-use";
 import { userPreferencesContract } from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
@@ -117,6 +120,10 @@ import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { walletUserContract } from "../contracts/wallet";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
+  mcpConnectorsContract,
+  toolConfirmationPayloadSchema,
+} from "../contracts/mcp-connectors";
+import {
   mailContract,
   mailDraftSchema,
   mailProviderSchema,
@@ -134,6 +141,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "../contracts/connectors";
+import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
 import {
   customConnectorAuthModeSchema,
   customConnectorByIdContract,
@@ -157,6 +165,7 @@ export type KotlinApiDomain =
   | "core"
   | "artifacts"
   | "connectors"
+  | "mail"
   | "push"
   | "remote-devices"
   | "settings"
@@ -168,6 +177,8 @@ export interface KotlinRouteBinding {
   readonly name: string;
   readonly response: string;
   readonly request?: string;
+  /** Native query projection when the canonical route accepts additional provider parameters. */
+  readonly querySchema?: ZodType;
   readonly route: {
     readonly method: string;
     readonly path: string;
@@ -259,6 +270,14 @@ const historyReadBindings = [
     route: chatThreadMarkReadContract.markRead,
   },
 ] satisfies readonly KotlinRouteBinding[];
+
+const connectorOauthCallbackQuerySchema = object({
+  code: builtinConnectorsSlugCallbackContract.callback.query.shape.code.unwrap(),
+  state:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.state.unwrap(),
+  responseMode:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.responseMode.unwrap(),
+});
 
 const connectorBindings = [
   {
@@ -369,6 +388,13 @@ const connectorBindings = [
     response: "ConnectorOauthStart",
     request: "ConnectorOauthStartRequest",
     route: builtinConnectorOauthStartContract.start,
+  },
+  {
+    name: "connectorOauthCallback",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    querySchema: connectorOauthCallbackQuerySchema,
+    route: builtinConnectorsSlugCallbackContract.callback,
   },
   {
     name: "connectorOpenIdStart",
@@ -483,37 +509,55 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: bankingWorkspaceContract.revokeGrant,
   },
   {
+    name: "mcpToolForm",
+    response: "McpToolConfirmation",
+    route: mcpConnectorsContract.toolForm,
+  },
+  {
+    name: "answerMcpToolForm",
+    request: "McpToolAnswerRequest",
+    response: "McpToolCallback",
+    route: mcpConnectorsContract.answerToolForm,
+  },
+  {
+    domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
     route: mailContract.getDraft,
   },
   {
+    domain: "mail",
     name: "mailDraftBatch",
     response: "MailDraftBatch",
     route: mailContract.getBatch,
   },
   {
+    domain: "mail",
     name: "reviewMailDraftBatch",
     response: "ResponseBody",
     route: mailContract.reviewBatch,
   },
   {
+    domain: "mail",
     name: "sendMailDraft",
     response: "MailDraftResponse",
     route: mailContract.sendDraft,
   },
   {
+    domain: "mail",
     name: "sendMailDrafts",
     request: "SendMailDraftsRequest",
     response: "SendMailDraftsResponse",
     route: mailContract.sendDrafts,
   },
   {
+    domain: "mail",
     name: "deleteMailDraft",
     response: "Unit",
     route: mailContract.deleteDraft,
   },
   {
+    domain: "mail",
     name: "mailDraftPart",
     response: "ResponseBody",
     route: mailContract.getAttachment,
@@ -983,6 +1027,39 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.list,
   },
   {
+    name: "remoteDeviceReleases",
+    domain: "remote-devices",
+    response: "RemoteDeviceReleases",
+    route: remoteDevicesContract.releases,
+  },
+  {
+    name: "updateRemoteDevice",
+    domain: "remote-devices",
+    request: "UpdateRemoteDeviceRequest",
+    response: "Unit",
+    route: remoteDevicesContract.update,
+  },
+  {
+    name: "renameRemoteDevice",
+    domain: "remote-devices",
+    request: "RenameRemoteDeviceRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.rename,
+  },
+  {
+    name: "deleteRemoteDevice",
+    domain: "remote-devices",
+    response: "Unit",
+    route: remoteDevicesContract.delete,
+  },
+  {
+    name: "setRemoteDeviceSharing",
+    domain: "remote-devices",
+    request: "SetRemoteDeviceSharingRequest",
+    response: "Unit",
+    route: remoteDevicesContract.setSharing,
+  },
+  {
     name: "approveRemoteConnection",
     domain: "remote-devices",
     request: "ApproveRemoteConnectionRequest",
@@ -1002,6 +1079,22 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "SetRemoteDeviceServiceAccessRequest",
     response: "Unit",
     route: remoteDevicesContract.setServiceAccess,
+  },
+  {
+    name: "computerUseHost",
+    domain: "remote-devices",
+    response: "ComputerUseHostStatus",
+    route: computerUseHostsContract.get,
+  },
+  {
+    name: "orgMembers",
+    response: "OrgMembers",
+    route: orgMembersContract.members,
+  },
+  {
+    name: "runsQueue",
+    response: "RunsQueue",
+    route: runsQueueContract.getQueue,
   },
   {
     name: "onboardingStatus",
@@ -1612,6 +1705,36 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    name: "McpToolConfirmationPayload",
+    schema: toolConfirmationPayloadSchema,
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    name: "McpToolCallback",
+    schema: mcpConnectorsContract.answerToolForm.responses[200],
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "McpToolConfirmation",
+    schema: mcpConnectorsContract.toolForm.responses[200],
+    direction: "output",
+  },
+  {
+    name: "McpToolAnswerContent",
+    schema:
+      mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "McpToolAnswerRequest",
+    schema: mcpConnectorsContract.answerToolForm.body,
+    direction: "input",
+  },
+  {
     name: "BrowserSessionResponse",
     schema: browserContract.get.responses[200],
     readSchema: browserContract.get.responses[200]
@@ -1633,22 +1756,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailDraftBatch",
     schema: mailContract.getBatch.responses[200],
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailReviewDraft",
     schema: mailReviewDraftSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "mail",
     name: "MailReviewItem",
     schema: mailReviewItemSchema,
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailDraftResponseMailDraft",
     schema: mailDraftSchema,
     readSchema: mailDraftSchema.options[0]
@@ -1685,6 +1812,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
     readSchema: mailContract.getDraft.responses[200].omit({
@@ -1693,11 +1821,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "mail",
     name: "SendMailDraftsRequest",
     schema: mailContract.sendDrafts.body,
     direction: "input",
   },
   {
+    domain: "mail",
     name: "SendMailDraftsResponse",
     schema: mailContract.sendDrafts.responses[200],
     readSchema: mailContract.sendDrafts.responses[200].extend({
@@ -2455,6 +2585,30 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RemoteDeviceReleases",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.releases.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateRemoteDeviceRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.update.body,
+    direction: "input",
+  },
+  {
+    name: "RenameRemoteDeviceRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.rename.body,
+    direction: "input",
+  },
+  {
+    name: "SetRemoteDeviceSharingRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.setSharing.body,
+    direction: "input",
+  },
+  {
     name: "ApproveRemoteConnectionRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.approveConnection.body,
@@ -2476,6 +2630,33 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "RemoteDevice",
     domain: "remote-devices",
     schema: remoteDevicesContract.approveConnection.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ComputerUseHostStatus",
+    domain: "remote-devices",
+    schema: computerUseHostsContract.get.responses[200],
+    readSchema: computerUseHostsContract.get.responses[200].pick({
+      id: true,
+      displayName: true,
+      appVersion: true,
+      osVersion: true,
+      status: true,
+      lastSeenAt: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "OrgMembers",
+    schema: orgMembersContract.members.responses[200],
+    readSchema: orgMembersContract.members.responses[200].pick({
+      members: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "RunsQueue",
+    schema: runsQueueContract.getQueue.responses[200],
     direction: "output",
   },
   {

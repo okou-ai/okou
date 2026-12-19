@@ -602,6 +602,158 @@ data class SaveBankingGrantRequest(
 
 @Serializable data object RevokeBankingGrantRequest
 
+typealias McpToolConfirmationPayload = Map<String, JsonElement>
+
+@Serializable
+data class McpToolCallback(
+    val `message`: String,
+    val `refused`: Boolean,
+)
+
+@Serializable(with = McpToolConfirmationSerializer::class) sealed interface McpToolConfirmation
+
+@Serializable
+enum class McpToolConfirmationVariant1Source {
+    @SerialName("okou") OKOU,
+    @SerialName("provider") PROVIDER,
+}
+
+@Serializable
+data class McpToolConfirmationVariant1(
+    val `payload`: Map<String, JsonElement>,
+    val `token`: String,
+    val `source`: McpToolConfirmationVariant1Source,
+) : McpToolConfirmation
+
+@Serializable
+data class McpToolConfirmationVariant2(
+    val `payload`: Map<String, JsonElement>,
+    val `callback`: McpToolCallback,
+) : McpToolConfirmation
+
+object McpToolConfirmationSerializer : KSerializer<McpToolConfirmation> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.McpToolConfirmation")
+
+    override fun deserialize(decoder: Decoder): McpToolConfirmation {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for McpToolConfirmation")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for McpToolConfirmation")
+        val matches = listOf(value.containsKey("token"), value.containsKey("callback"))
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous McpToolConfirmation variant")
+        return when (matches.indexOf(true)) {
+            0 -> input.json.decodeFromJsonElement(McpToolConfirmationVariant1.serializer(), value)
+            1 -> input.json.decodeFromJsonElement(McpToolConfirmationVariant2.serializer(), value)
+            else -> throw SerializationException("Unknown McpToolConfirmation variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: McpToolConfirmation) {
+        when (value) {
+            is McpToolConfirmationVariant1 ->
+                encoder.encodeSerializableValue(McpToolConfirmationVariant1.serializer(), value)
+            is McpToolConfirmationVariant2 ->
+                encoder.encodeSerializableValue(McpToolConfirmationVariant2.serializer(), value)
+        }
+    }
+}
+
+typealias McpToolAnswerContent = Map<String, JsonElement>
+
+@Serializable(with = McpToolAnswerRequestAnswerSerializer::class)
+sealed interface McpToolAnswerRequestAnswer
+
+@Serializable
+enum class McpToolAnswerRequestAnswerVariant1Action {
+    @SerialName("accept") ACCEPT,
+}
+
+@Serializable
+data class McpToolAnswerRequestAnswerVariant1(
+    val `action`: McpToolAnswerRequestAnswerVariant1Action,
+    val `content`: Map<String, JsonElement>,
+) : McpToolAnswerRequestAnswer
+
+@Serializable
+enum class McpToolAnswerRequestAnswerVariant2Action {
+    @SerialName("decline") DECLINE,
+    @SerialName("cancel") CANCEL,
+}
+
+@Serializable
+data class McpToolAnswerRequestAnswerVariant2(
+    val `action`: McpToolAnswerRequestAnswerVariant2Action,
+) : McpToolAnswerRequestAnswer
+
+object McpToolAnswerRequestAnswerSerializer : KSerializer<McpToolAnswerRequestAnswer> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.McpToolAnswerRequestAnswer")
+
+    override fun deserialize(decoder: Decoder): McpToolAnswerRequestAnswer {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for McpToolAnswerRequestAnswer",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for McpToolAnswerRequestAnswer")
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("accept")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("decline", "cancel")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous McpToolAnswerRequestAnswer variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    McpToolAnswerRequestAnswerVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    McpToolAnswerRequestAnswerVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown McpToolAnswerRequestAnswer variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: McpToolAnswerRequestAnswer) {
+        when (value) {
+            is McpToolAnswerRequestAnswerVariant1 ->
+                encoder.encodeSerializableValue(
+                    McpToolAnswerRequestAnswerVariant1.serializer(),
+                    value,
+                )
+            is McpToolAnswerRequestAnswerVariant2 ->
+                encoder.encodeSerializableValue(
+                    McpToolAnswerRequestAnswerVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class McpToolAnswerRequest(
+    val `requestId`: String,
+    val `threadId`: String,
+    val `token`: String,
+    val `answer`: McpToolAnswerRequestAnswer,
+)
+
 @Serializable(with = BrowserSessionResponseBrowserSerializer::class)
 sealed interface BrowserSessionResponseBrowser
 
@@ -689,205 +841,6 @@ object BrowserSessionResponseBrowserSerializer : KSerializer<BrowserSessionRespo
 @Serializable
 data class BrowserSessionResponse(
     val `browser`: BrowserSessionResponseBrowser,
-)
-
-@Serializable
-enum class MailDraftBatchDraftsItemProvider {
-    @SerialName("gmail") GMAIL,
-    @SerialName("outlook") OUTLOOK,
-}
-
-@Serializable
-enum class MailDraftBatchDraftsItemStatus {
-    @SerialName("draft") DRAFT,
-    @SerialName("queued") QUEUED,
-    @SerialName("sending") SENDING,
-    @SerialName("sent") SENT,
-    @SerialName("deleted") DELETED,
-}
-
-@Serializable
-data class MailDraftBatchDraftsItem(
-    val `mailDraftId`: String,
-    val `provider`: MailDraftBatchDraftsItemProvider?,
-    val `status`: MailDraftBatchDraftsItemStatus?,
-    val `bounced`: Boolean? = null,
-)
-
-@Serializable
-data class MailDraftBatch(
-    val `title`: String,
-    val `drafts`: List<MailDraftBatchDraftsItem>,
-)
-
-@Serializable
-enum class MailReviewDraftProvider {
-    @SerialName("gmail") GMAIL,
-    @SerialName("outlook") OUTLOOK,
-}
-
-@Serializable
-enum class MailReviewDraftAccessStatus {
-    @SerialName("ready") READY,
-    @SerialName("reconnect") RECONNECT,
-}
-
-@Serializable
-enum class MailReviewDraftStatus {
-    @SerialName("draft") DRAFT,
-    @SerialName("queued") QUEUED,
-    @SerialName("sending") SENDING,
-    @SerialName("sent") SENT,
-    @SerialName("deleted") DELETED,
-}
-
-@Serializable
-enum class MailReviewDraftBouncesItemReason {
-    @SerialName("address_not_found") ADDRESS_NOT_FOUND,
-    @SerialName("domain_not_found") DOMAIN_NOT_FOUND,
-    @SerialName("mailbox_full") MAILBOX_FULL,
-    @SerialName("rejected") REJECTED,
-    @SerialName("sending_limit") SENDING_LIMIT,
-    @SerialName("undeliverable") UNDELIVERABLE,
-}
-
-@Serializable
-data class MailReviewDraftBouncesItem(
-    val `recipient`: String,
-    val `reason`: MailReviewDraftBouncesItemReason,
-    val `bouncedAt`: String,
-)
-
-@Serializable
-data class MailReviewDraft(
-    val `provider`: MailReviewDraftProvider,
-    val `to`: List<String>,
-    val `cc`: List<String>,
-    val `bcc`: List<String>,
-    val `subject`: String,
-    val `accessStatus`: MailReviewDraftAccessStatus? = null,
-    val `status`: MailReviewDraftStatus,
-    val `detailAvailable`: Boolean,
-    val `bounces`: List<MailReviewDraftBouncesItem>? = null,
-)
-
-@Serializable
-data class MailReviewItem(
-    val `mailDraftId`: String,
-    val `draft`: MailReviewDraft?,
-    val `failed`: CanonicalTrue? = null,
-)
-
-@Serializable
-data class MailDraftResponseMailDraftInlineImagesItem(
-    val `contentId`: String,
-    val `partId`: String,
-    val `alt`: String,
-)
-
-@Serializable
-enum class MailDraftResponseMailDraftAccessStatus {
-    @SerialName("ready") READY,
-    @SerialName("reconnect") RECONNECT,
-}
-
-@Serializable
-enum class MailDraftResponseMailDraftStatus {
-    @SerialName("draft") DRAFT,
-    @SerialName("queued") QUEUED,
-    @SerialName("sending") SENDING,
-    @SerialName("sent") SENT,
-    @SerialName("deleted") DELETED,
-}
-
-@Serializable
-enum class MailDraftResponseMailDraftBouncesItemReason {
-    @SerialName("address_not_found") ADDRESS_NOT_FOUND,
-    @SerialName("domain_not_found") DOMAIN_NOT_FOUND,
-    @SerialName("mailbox_full") MAILBOX_FULL,
-    @SerialName("rejected") REJECTED,
-    @SerialName("sending_limit") SENDING_LIMIT,
-    @SerialName("undeliverable") UNDELIVERABLE,
-}
-
-@Serializable
-data class MailDraftResponseMailDraftBouncesItem(
-    val `recipient`: String,
-    val `reason`: MailDraftResponseMailDraftBouncesItemReason,
-    val `bouncedAt`: String,
-)
-
-@Serializable
-data class MailDraftResponseMailDraftAttachmentsItem(
-    val `filename`: String,
-    val `contentType`: String,
-    val `size`: Long,
-    val `partId`: String? = null,
-)
-
-@Serializable
-enum class MailDraftResponseMailDraftProvider {
-    @SerialName("gmail") GMAIL,
-    @SerialName("outlook") OUTLOOK,
-}
-
-@Serializable
-data class MailDraftResponseMailDraft(
-    val `from`: String,
-    val `fromName`: String? = null,
-    val `to`: List<String>,
-    val `cc`: List<String>,
-    val `bcc`: List<String>,
-    val `subject`: String,
-    val `body`: String,
-    val `bodyHtml`: String? = null,
-    val `inlineImages`: List<MailDraftResponseMailDraftInlineImagesItem>? = null,
-    val `accessStatus`: MailDraftResponseMailDraftAccessStatus? = null,
-    val `reconnectConnectionId`: String? = null,
-    val `status`: MailDraftResponseMailDraftStatus,
-    val `detailAvailable`: Boolean,
-    val `bounces`: List<MailDraftResponseMailDraftBouncesItem>? = null,
-    val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
-    val `gmailDraftId`: String? = null,
-    val `gmailThreadId`: String? = null,
-    val `gmailMessageId`: String? = null,
-    val `provider`: MailDraftResponseMailDraftProvider,
-    val `outlookWebLink`: String? = null,
-)
-
-@Serializable
-data class MailDraftResponse(
-    val `mailDraftId`: String,
-    val `mailDraft`: MailDraftResponseMailDraft,
-)
-
-@Serializable
-data class SendMailDraftsRequest(
-    val `mailDraftIds`: List<String>,
-)
-
-@Serializable
-enum class SendMailDraftsResponseResultsItemOutcome {
-    @SerialName("sent") SENT,
-    @SerialName("queued") QUEUED,
-    @SerialName("sending") SENDING,
-    @SerialName("deleted") DELETED,
-    @SerialName("failed") FAILED,
-    @SerialName("rate_limited") RATE_LIMITED,
-    @SerialName("not_started") NOT_STARTED,
-    @SerialName("skipped") SKIPPED,
-}
-
-@Serializable
-data class SendMailDraftsResponseResultsItem(
-    val `mailDraftId`: String,
-    val `outcome`: SendMailDraftsResponseResultsItemOutcome,
-    val `mailDraft`: MailDraftResponseMailDraft? = null,
-)
-
-@Serializable
-data class SendMailDraftsResponse(
-    val `results`: List<SendMailDraftsResponseResultsItem>,
 )
 
 @Serializable
@@ -8123,6 +8076,65 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 }
 
 @Serializable
+enum class OrgMembersMembersItemRole {
+    @SerialName("admin") ADMIN,
+    @SerialName("member") MEMBER,
+}
+
+@Serializable
+data class OrgMembersMembersItem(
+    val `userId`: String,
+    val `email`: String,
+    val `firstName`: String?,
+    val `lastName`: String?,
+    val `imageUrl`: String,
+    val `role`: OrgMembersMembersItemRole,
+    val `joinedAt`: String,
+)
+
+@Serializable
+data class OrgMembers(
+    val `members`: List<OrgMembersMembersItem>,
+)
+
+@Serializable
+enum class RunsQueueConcurrencyTier {
+    @SerialName("limited-free-1") LIMITED_FREE_1,
+    @SerialName("pro") PRO,
+    @SerialName("team") TEAM,
+}
+
+@Serializable
+data class RunsQueueConcurrencyMemberUsageItem(
+    val `userId`: String,
+    val `displayName`: String,
+    val `active`: Double,
+)
+
+@Serializable
+data class RunsQueueConcurrency(
+    val `tier`: RunsQueueConcurrencyTier,
+    val `limit`: Double,
+    val `active`: Double,
+    val `available`: Double,
+    val `memberUsage`: List<RunsQueueConcurrencyMemberUsageItem>,
+)
+
+@Serializable
+data class RunsQueueRunningTasksItem(
+    val `runId`: String?,
+    val `userEmail`: String,
+    val `startedAt`: String?,
+    val `isOwner`: Boolean,
+)
+
+@Serializable
+data class RunsQueue(
+    val `concurrency`: RunsQueueConcurrency,
+    val `runningTasks`: List<RunsQueueRunningTasksItem>,
+)
+
+@Serializable
 data class OnboardingStatus(
     val `needsOnboarding`: Boolean,
     val `onboardingComplete`: Boolean,
@@ -8947,6 +8959,16 @@ data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
     val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
     val `cursor`: String? = null,
+)
+
+@Serializable
+enum class OrgMembersQueryView {
+    @SerialName("members") MEMBERS,
+}
+
+@Serializable
+data class OrgMembersQuery(
+    val `view`: OrgMembersQueryView? = null,
 )
 
 @Serializable(with = HistoryRowsQuerySerializer::class) sealed interface HistoryRowsQuery

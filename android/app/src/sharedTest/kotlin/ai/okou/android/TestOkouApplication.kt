@@ -333,6 +333,7 @@ open class TestOkouApplication : OkouApplication() {
             override val browserSessions = fixture?.browserSessions
             override val browserUserActions = fixture?.browserUserActions
             override val bankingActions = fixture?.bankingActions
+            override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
             override val proactivePreferences = proactivePreferencesService
 

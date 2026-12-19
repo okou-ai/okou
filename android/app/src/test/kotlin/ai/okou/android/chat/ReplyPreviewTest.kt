@@ -7,6 +7,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -26,7 +27,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -138,10 +138,7 @@ internal class ReplyPreviewTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+        compose.withKeyboardInput(recreate = true) {
             ChatListApiFixture().use { api ->
                 showReply(
                     api,
@@ -163,8 +160,6 @@ internal class ReplyPreviewTest {
                     .assertIsDisplayed()
                     .assertIsFocused()
             }
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 
@@ -293,10 +288,7 @@ internal class ReplyPreviewTest {
         val clip = "/artifacts/clip000001.mp4"
         val other = "/artifacts/clip000002.mp4"
         val time = """<time datetime="2026-02-02T18:30:00Z">start</time>"""
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+        compose.withKeyboardInput(recreate = true) {
             ChatListApiFixture().use { api ->
                 showReply(api, "Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |")
                 compose.onNodeWithText("6:30 PM A B").performFirstLinkClick()
@@ -314,8 +306,6 @@ internal class ReplyPreviewTest {
                     .assertIsDisplayed()
                     .assertIsFocused()
             }
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 

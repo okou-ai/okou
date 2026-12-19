@@ -18,7 +18,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -76,15 +75,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         usage.beforeUsage = { check(release.await(15, TimeUnit.SECONDS)) }
         val actions = compose.onNodeWithTag("conversation_reply_actions")
         val initialBounds =
-            try {
+            releaseLatchesResult(release) {
                 openPersonalChat(waitFor = USAGE_REPLY)
                 waitUntilMainIdle(8_000) { usage.reads.isNotEmpty() }
                 compose.mainClock.advanceTimeBy(300)
                 compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
                 compose.onNodeWithContentDescription("Share reply").assertIsDisplayed()
                 actions.getUnclippedBoundsInRoot()
-            } finally {
-                release.countDown()
             }
 
         awaitText("148")
@@ -116,11 +113,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun dismissingCreditUsagePanelReturnsKeyboardFocusToUsageAction() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            ConversationUsageApiFixture(app.fixture)
-            compose.activityRule.scenario.recreate()
+        ConversationUsageApiFixture(app.fixture)
+        compose.withKeyboardInput {
             openPersonalChat()
 
             val trigger = compose.onNodeWithContentDescription("Credit usage")
@@ -133,8 +127,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
             trigger.assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 

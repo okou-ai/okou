@@ -83,6 +83,7 @@ import {
   memberUsageSelections$,
   MINIMUM_USAGE_PACK_USD,
   selectedUsagePackPlan$,
+  selectUsagePackPlan$,
   setMemberUsageSelection$,
   setMemberUsageSelections$,
   setSelectedUsagePackPlan$,
@@ -3495,7 +3496,7 @@ export function UsagePackPricingContent({
 }) {
   const selectedPlanTier = useGet(selectedUsagePackPlan$);
   const setSelectedPlan = useSet(setSelectedUsagePackPlan$);
-  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const selectPlan = useSet(selectUsagePackPlan$);
   const changePreview = useGet(usagePackSubscriptionChangePreview$);
   const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
   const { catalog, management, managementLoaded } = usePricingData(
@@ -3548,20 +3549,7 @@ export function UsagePackPricingContent({
           onReplaceCancellationWithPro();
           return;
         }
-        setMemberUsageSelections(
-          management
-            ? Object.fromEntries(
-                management.allocations.map((allocation) => {
-                  return [
-                    allocation.memberId,
-                    managedUsagePackSelection(allocation),
-                  ] as const;
-                }),
-              )
-            : {},
-        );
-        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-        setSelectedPlan(plan);
+        selectPlan(plan, management);
       }}
       resolveAction={
         !managementLoaded

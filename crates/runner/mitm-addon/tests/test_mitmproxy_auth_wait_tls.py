@@ -587,12 +587,12 @@ async def test_transparent_h2_api_allow_concurrent_reconnect_reuse_and_second_re
             h2_client=h2_client,
             stream_id=1,
         )
-        tel_wire = _build_client_request_wire(
+        output_wire = _build_client_request_wire(
             alpn=b"h2",
             phase="buffered",
             wire_authority=api_host,
-            path="/api/webhooks/run/telemetry",
-            body=b'{"kind":"telemetry"}',
+            path="/api/webhooks/run/session-output",
+            body=b'{"kind":"session-output"}',
             extra_headers=((b"authorization", b"Bearer vm0_sandbox_header.run.proxy"),),
             h2_client=h2_client,
             stream_id=3,
@@ -605,7 +605,7 @@ async def test_transparent_h2_api_allow_concurrent_reconnect_reuse_and_second_re
             server_context=server_context,
             alpn=b"h2",
             certificate_case="valid",
-            initial_events=[events.DataReceived(client, hb_wire + tel_wire)],
+            initial_events=[events.DataReceived(client, hb_wire + output_wire)],
             sessions=sessions,
             flows=flows,
             respond_h2=True,
@@ -620,7 +620,7 @@ async def test_transparent_h2_api_allow_concurrent_reconnect_reuse_and_second_re
         assert len(session_1.received_h2_requests) == 2
         assert {hdrs[b":path"] for _, hdrs, _ in session_1.received_h2_requests} == {
             b"/api/webhooks/run/heartbeat",
-            b"/api/webhooks/run/telemetry",
+            b"/api/webhooks/run/session-output",
         }
 
         # Stream 5 reuses live server_conn_1 without opening a new upstream connection.

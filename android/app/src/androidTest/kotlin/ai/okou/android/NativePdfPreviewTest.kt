@@ -12,14 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.view.PdfView
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.takeScreenshot
-import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -35,83 +28,75 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 
 @RunWith(AndroidJUnit4::class)
 class NativePdfPreviewTest {
     @Test
-    fun sandboxedPdfLoaderOpensMultiPagePdfInIsolatedProcessAndCachesAcrossSignatureRotation() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val app = instrumentation.targetContext.applicationContext as TestOkouApplication
-        val auth = app.authentication as TestAuthentication
-        val oldAuth = auth.state.value
-        val oldChats = app.chatService
-        val preferences = app.snapshotApiPreferences()
-        val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
+    fun sandboxedPdfLoaderOpensMultiPagePdfInIsolatedProcessAndCachesAcrossSignatureRotation() =
+        runNativeCase("native-pdf-preview-failure.png") {
+            val auth = preserveAuth()
+            val oldChats = app.chatService
+            onCleanup { app.chatService = oldChats }
+            preserveAppState()
+            val chatFixture = ChatListApiFixture()
+            onCleanup { chatFixture.close() }
 
-        val pdfBytes = samplePdfBytes(pageCount = 2)
-        val chatFixture = ChatListApiFixture()
-        val artifacts = ArtifactApiFixture(chatFixture).apply { install() }
+            val pdfBytes = samplePdfBytes(pageCount = 2)
+            val artifacts = ArtifactApiFixture(chatFixture).apply { install() }
 
-        val pdfGrants = AtomicInteger()
-        val pdfByteReads = AtomicInteger()
-        val pdfRef = "guide00001.pdf"
+            val pdfGrants = AtomicInteger()
+            val pdfByteReads = AtomicInteger()
+            val pdfRef = "guide00001.pdf"
 
-        val baseHandler = chatFixture.commandResponse
-        chatFixture.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/api/artifacts/catalog/${artifacts.checklist.id}" -> {
-                    val response = baseHandler(request)
-                    val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
-                    body.getJSONObject("file").apply {
-                        put("filename", "release-guide.pdf")
-                        put("contentType", "application/pdf")
-                        put("size", pdfBytes.size)
-                        put("url", "/artifacts/$pdfRef")
+            val baseHandler = chatFixture.commandResponse
+            chatFixture.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/${artifacts.checklist.id}" -> {
+                        val response = baseHandler(request)
+                        val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
+                        body.getJSONObject("file").apply {
+                            put("filename", "release-guide.pdf")
+                            put("contentType", "application/pdf")
+                            put("size", pdfBytes.size)
+                            put("url", "/artifacts/$pdfRef")
+                        }
+                        jsonResponse(body.toString())
                     }
-                    jsonResponse(body.toString())
+                    "/api/artifact-references/$pdfRef" -> {
+                        val sig = pdfGrants.incrementAndGet()
+                        val url =
+                            chatFixture.server
+                                .url("/artifact-bytes/release-guide.pdf?X-Amz-Signature=$sig")
+                                .toString()
+                        jsonResponse(
+                            """{"artifactId":"${artifacts.checklist.id}","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"release-guide.pdf","contentType":"application/pdf","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.checklist.id}"}}""",
+                        )
+                    }
+                    "/artifact-bytes/release-guide.pdf" -> {
+                        pdfByteReads.incrementAndGet()
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setHeader("Content-Type", "application/pdf")
+                            .setHeader("Content-Length", pdfBytes.size)
+                            .setBody(Buffer().write(pdfBytes))
+                    }
+                    else -> baseHandler(request)
                 }
-                "/api/artifact-references/$pdfRef" -> {
-                    val sig = pdfGrants.incrementAndGet()
-                    val url =
-                        chatFixture.server
-                            .url("/artifact-bytes/release-guide.pdf?X-Amz-Signature=$sig")
-                            .toString()
-                    jsonResponse(
-                        """{"artifactId":"${artifacts.checklist.id}","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"release-guide.pdf","contentType":"application/pdf","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.checklist.id}"}}""",
-                    )
-                }
-                "/artifact-bytes/release-guide.pdf" -> {
-                    pdfByteReads.incrementAndGet()
-                    MockResponse()
-                        .setResponseCode(200)
-                        .setHeader("Content-Type", "application/pdf")
-                        .setHeader("Content-Length", pdfBytes.size)
-                        .setBody(Buffer().write(pdfBytes))
-                }
-                else -> baseHandler(request)
             }
-        }
 
-        app.chatService = chatFixture.service
-        auth.state.value = testAuthenticationState()
-        val device = UiDevice.getInstance(instrumentation)
-        var scenario: ActivityScenario<MainActivity>? = null
-        var jobs: List<Job> = emptyList()
-        val failures = mutableListOf<Throwable>()
+            app.chatService = chatFixture.service
+            auth.state.value = testAuthenticationState()
+            var scenario: ActivityScenario<MainActivity>? = null
+            var jobs: List<Job> = emptyList()
+            onCleanup { runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } } }
+            onCleanup { scenario?.close() }
 
-        try {
             scenario = ActivityScenario.launch(MainActivity::class.java)
             val activeScenario = checkNotNull(scenario)
 
-            fun text(value: String) =
-                checkNotNull(
-                    device.wait(Until.findObject(By.pkg(app.packageName).text(value)), 10_000),
-                )
-            fun desc(value: String) =
-                checkNotNull(
-                    device.wait(Until.findObject(By.pkg(app.packageName).desc(value)), 10_000),
-                )
+            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
+            fun text(id: Int) = checkNotNull(device.waitObject(app.pkgText(id)))
+            fun desc(id: Int) = checkNotNull(device.waitObject(app.pkgDesc(id)))
             fun awaitPdfView(
                 description: String,
                 expectedPages: Int,
@@ -120,46 +105,38 @@ class NativePdfPreviewTest {
             ): PdfViewSnapshot {
                 val latest = AtomicReference<PdfViewSnapshot?>(null)
                 val ready =
-                    device.wait(
-                        object : Condition<UiDevice, PdfViewSnapshot?> {
-                            override fun apply(device: UiDevice): PdfViewSnapshot? {
-                                activeScenario.onActivity { activity ->
-                                    val pdfView = findPdfView(activity.window.decorView)
-                                    latest.set(
-                                        pdfView?.let { view ->
-                                            val bg =
-                                                view.fastScrollPageIndicatorBackgroundDrawable
-                                                    as? GradientDrawable
-                                            PdfViewSnapshot(
-                                                viewIdentity = System.identityHashCode(view),
-                                                pageCount = view.pdfDocument?.pageCount ?: 0,
-                                                attachedAndSized =
-                                                    view.isAttachedToWindow &&
-                                                        view.width > 0 &&
-                                                        view.height > 0,
-                                                saveEnabled = view.isSaveEnabled,
-                                                saveFromParentEnabled =
-                                                    view.isSaveFromParentEnabled,
-                                                indicatorFillResolved =
-                                                    bg?.color != null && !bg.canApplyTheme(),
-                                                thumbThemeResolved =
-                                                    !view.fastScrollVerticalThumbDrawable
-                                                        .canApplyTheme(),
-                                            )
-                                        },
+                    device.waitFor(timeoutMs = 15_000) {
+                        activeScenario.onActivity { activity ->
+                            val pdfView = findPdfView(activity.window.decorView)
+                            latest.set(
+                                pdfView?.let { view ->
+                                    val bg =
+                                        view.fastScrollPageIndicatorBackgroundDrawable
+                                            as? GradientDrawable
+                                    PdfViewSnapshot(
+                                        viewIdentity = System.identityHashCode(view),
+                                        pageCount = view.pdfDocument?.pageCount ?: 0,
+                                        attachedAndSized =
+                                            view.isAttachedToWindow &&
+                                                view.width > 0 &&
+                                                view.height > 0,
+                                        saveEnabled = view.isSaveEnabled,
+                                        saveFromParentEnabled = view.isSaveFromParentEnabled,
+                                        indicatorFillResolved =
+                                            bg?.color != null && !bg.canApplyTheme(),
+                                        thumbThemeResolved =
+                                            !view.fastScrollVerticalThumbDrawable.canApplyTheme(),
                                     )
-                                }
-                                val snapshot = latest.get()
-                                return snapshot?.takeIf {
-                                    pdfGrants.get() >= minGrants &&
-                                        it.viewIdentity != previousViewIdentity &&
-                                        it.pageCount == expectedPages &&
-                                        it.attachedAndSized
-                                }
-                            }
-                        },
-                        15_000,
-                    )
+                                },
+                            )
+                        }
+                        latest.get()?.takeIf {
+                            pdfGrants.get() >= minGrants &&
+                                it.viewIdentity != previousViewIdentity &&
+                                it.pageCount == expectedPages &&
+                                it.attachedAndSized
+                        }
+                    }
                 if (ready != null) return ready
                 throw AssertionError(
                     "$description; snapshot=${latest.get()} pdfGrants=${pdfGrants.get()} pdfReads=${pdfByteReads.get()}",
@@ -180,27 +157,31 @@ class NativePdfPreviewTest {
                     )
             }
 
-            desc(app.getString(R.string.chat_search_workspace)).click()
-            text(app.getString(R.string.chat_search_artifacts)).click()
-            desc(app.getString(ArtifactsR.string.artifact_type_filter)).click()
-            text(app.getString(ArtifactsR.string.artifact_filter_files)).click()
+            desc(R.string.chat_search_workspace).click()
+            text(R.string.chat_search_artifacts).click()
+            desc(ArtifactsR.string.artifact_type_filter).click()
+            text(ArtifactsR.string.artifact_filter_files).click()
             text(artifacts.checklist.title).click()
+
+            fun PdfViewSnapshot.assertConfigured() {
+                assertFalse(saveEnabled)
+                assertFalse(saveFromParentEnabled)
+                assertTrue(indicatorFillResolved)
+                assertTrue(thumbThemeResolved)
+            }
 
             val firstOpen =
                 awaitPdfView(
                     "Real SandboxedPdfLoader opens PDF in isolated process and mounts PdfView",
                     expectedPages = 2,
                 )
-            assertFalse(firstOpen.saveEnabled)
-            assertFalse(firstOpen.saveFromParentEnabled)
-            assertTrue(firstOpen.indicatorFillResolved)
-            assertTrue(firstOpen.thumbThemeResolved)
+            firstOpen.assertConfigured()
             assertEquals(1, pdfByteReads.get())
             assertNotNull(
                 app.pdfDiskCache.directory.toFile().listFiles()?.firstOrNull { it.length() > 0L },
             )
 
-            desc(app.getString(R.string.artifact_return_list)).click()
+            desc(R.string.artifact_return_list).click()
             text(artifacts.checklist.title).click()
 
             val secondOpen =
@@ -212,37 +193,8 @@ class NativePdfPreviewTest {
                 )
             assertTrue(pdfGrants.get() >= 2)
             assertEquals(1, pdfByteReads.get())
-            assertFalse(secondOpen.saveEnabled)
-            assertFalse(secondOpen.saveFromParentEnabled)
-            assertTrue(secondOpen.indicatorFillResolved)
-            assertTrue(secondOpen.thumbThemeResolved)
-        } catch (failure: Throwable) {
-            failures += failure
-            try {
-                takeScreenshot().writeToTestStorage("native-pdf-preview-failure.png")
-            } catch (diagnostic: Throwable) {
-                failure.addSuppressed(diagnostic)
-            }
-        } finally {
-            for (cleanup in
-                listOf<() -> Unit>(
-                    { scenario?.close() },
-                    { runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } } },
-                    { chatFixture.close() },
-                    { cache.restore() },
-                    { app.restoreApiPreferences(preferences) },
-                    {
-                        app.chatService = oldChats
-                        auth.state.value = oldAuth
-                    },
-                )) try {
-                cleanup()
-            } catch (failure: Throwable) {
-                failures += failure
-            }
+            secondOpen.assertConfigured()
         }
-        MultipleFailureException.assertEmpty(failures)
-    }
 
     private data class PdfViewSnapshot(
         val viewIdentity: Int,

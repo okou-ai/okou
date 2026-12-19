@@ -235,6 +235,7 @@ internal data class ConversationActionCardStores(
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
     val mailDrafts: MailDraftModel? = null,
+    val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
     val bankingActions: BankingActionModel? = null,
     val browserUserActions: BrowserUserActionModel? = null,
@@ -274,6 +275,9 @@ private constructor(
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
+
+    internal val mailReconnectAuthorization: ConnectorModel?
+        get() = stores.mailReconnectAuthorization
 
     val browserSessions: BrowserSessionModel?
         get() = stores.browserSessions
@@ -536,6 +540,7 @@ private constructor(
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (ConnectorTarget, String?) -> Unit,
+            onRemoteDeviceChanged: () -> Unit = {},
             recovery: AssistantRecoveryModel? = null,
             composer: ChatComposerModel? = null,
             clock: Clock = Clock.System,
@@ -558,6 +563,7 @@ private constructor(
                                 onSessionFailure = onSessionFailure,
                                 batchEnabled = { "remoteBatchApproval" in featureSwitches.read() },
                                 clock = clock,
+                                onDirectoryChanged = onRemoteDeviceChanged,
                             )
                         },
                     connectors =
@@ -613,12 +619,18 @@ private constructor(
                                 featureSwitches = featureSwitches,
                                 onSessionFailure = onSessionFailure,
                                 scope = scope,
-                                overlayAuthorization = overlayAuthorization,
+                                reconnectHost =
+                                    overlayAuthorization?.let(::ConversationMailReconnectHost),
                                 providerMark = {
-                                    mailConnectors?.detail(it.connectorSlug)?.entry?.icon
+                                    mailConnectors
+                                        ?.detail(it.connectorSlug)
+                                        ?.entry
+                                        ?.icon
+                                        ?.let(::ConnectorMailProviderMark)
                                 },
                             )
                         },
+                    mailReconnectAuthorization = owner.mailDrafts?.let { connectorAuthorization },
                     browserSessions =
                         owner.browserSessions?.let { service ->
                             BrowserSessionModel(
@@ -658,6 +670,7 @@ private constructor(
                             chats::refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
+                            memberConfirmations = owner.memberConfirmations,
                         ),
                     recovery = recovery,
                     composer = composer,

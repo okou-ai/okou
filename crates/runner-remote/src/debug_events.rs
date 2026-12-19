@@ -277,6 +277,7 @@ fn axiom_event(run_id: RunId, user_id: &str, time: &str, event: &[u8]) -> Option
 
 fn report_ingest_failure(failure: IngestFailure) {
     match failure {
+        IngestFailure::InvalidBatch => tracing::warn!("invalid Axiom batch"),
         IngestFailure::Rejected(status) => {
             tracing::warn!(status = %status, "debug event Axiom ingest rejected");
         }

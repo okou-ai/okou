@@ -3,7 +3,7 @@ use super::super::support::{
     minimal_context, mock_run_config, mock_run_config_with_overrides_and_api_url, push_job,
     shutdown, test_profiles, wait_budget_count,
 };
-use crate::test_fixtures::raw_http::{json_response, read_http_request};
+use crate::test_fixtures::raw_http::read_http_request;
 use futures_util::FutureExt;
 use tokio::io::AsyncWriteExt;
 
@@ -41,18 +41,9 @@ async fn startup_report_drains_after_completion_and_resource_release() {
             let request = read_http_request(&mut socket).await.unwrap();
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
             let payload: serde_json::Value = serde_json::from_str(body).unwrap();
-            if request.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup ")) {
-                assert_eq!(payload, serde_json::json!({ "sandboxStartupPath": "cold" }));
-                // Retain just the unanswered startup socket; other delivery can progress.
-                report_tx.send(socket).unwrap();
-            } else {
-                assert!(request.starts_with("POST /api/webhooks/run/telemetry "));
-                assert!(payload["sandboxOperations"].is_array());
-                socket
-                    .write_all(&json_response("200 OK", r#"{"success":true,"id":"ok"}"#))
-                    .await
-                    .unwrap();
-            }
+            assert!(request.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup ")));
+            assert_eq!(payload, serde_json::json!({ "sandboxStartupPath": "cold" }));
+            report_tx.send(socket).unwrap();
         }
     });
 

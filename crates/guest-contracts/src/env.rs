@@ -50,6 +50,9 @@ pub const CANONICAL_RESUME_SESSION_ID_ENV: &str = "OKOU_RESUME_SESSION_ID";
 /// The runner emits an empty string when the timestamp is unavailable.
 pub const CANONICAL_API_START_TIME_ENV: &str = "OKOU_API_START_TIME";
 
+/// Host installed the assignment-bound, receipt-confirmed telemetry service.
+pub const TELEMETRY_RPC_ENV: &str = "OKOU_TELEMETRY_RPC";
+
 /// Static per-run debug-streaming flag forwarded from the API's launch context.
 ///
 /// The Runner sets `"1"` for debug runs and `"0"` for ordinary runs.

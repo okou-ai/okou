@@ -32,8 +32,6 @@ internal sealed interface ConversationHandoff {
     data class Spend(override val url: String, val threadId: String) : ConversationHandoff
 
     data class Hosted(override val url: String) : ConversationHandoff
-
-    data class MemberConfirmation(override val url: String) : ConversationHandoff
 }
 
 internal enum class HandoffStatus {
@@ -108,8 +106,7 @@ internal suspend fun ApiClient.readHandoff(
                 },
             )
         }
-        is ConversationHandoff.Hosted,
-        is ConversationHandoff.MemberConfirmation -> HandoffResult(HandoffStatus.Open)
+        is ConversationHandoff.Hosted -> HandoffResult(HandoffStatus.Open)
     }
 
 class ConversationHandoffModel

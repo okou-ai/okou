@@ -24,6 +24,7 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
 import ai.okou.android.chat.LocalConversationMathRenderer
@@ -290,6 +291,7 @@ internal fun SessionRoot(
                                 chatArtifacts = entries?.chatArtifacts,
                                 workspaceSearch = entries?.search,
                                 connectors = entries?.connectors,
+                                computers = entries?.computers,
                                 workflows = entries?.workflows,
                                 defaultModel = ready?.settings?.defaultModel,
                                 memberPreferences = ready?.preferences,
@@ -397,6 +399,10 @@ internal fun SessionRoot(
                                 actionOrgId = identity.workspaceId,
                                 actionUserId = identity.userId,
                                 workspaceName = ready?.organization?.name ?: workspace?.name,
+                                computerLimit = ready?.organization?.computerLimit?.toInt(),
+                                isWorkspaceAdmin =
+                                    ready?.organization?.role?.let { it == OrganizationRole.ADMIN }
+                                        ?: (workspace?.role == "org:admin"),
                                 updateToolbarAction = updateToolbarAction,
                                 incomingShare =
                                     incomingShare.takeUnless {

@@ -1,36 +1,16 @@
-import { strictObject, string } from "zod";
+import { strictObject } from "zod";
 import {
   iosBuildIdentitySchema,
   iosCompatibilityPolicySchema,
-  type IosCompatibilityPolicy,
 } from "../contracts/ios-client-compatibility";
 import { compareVersions, parseStableVersion } from "./gate";
 
-const legacyPolicy = strictObject({
-  minimumSupportedVersion: string().nullable(),
-});
 const availabilitySchema = strictObject({
   "app-store": iosBuildIdentitySchema
     .extend({ publishedVersion: iosBuildIdentitySchema.shape.version })
     .optional(),
   testflight: iosBuildIdentitySchema.optional(),
 });
-
-// Protected base commits can still contain either historical policy format.
-const baseChannelPolicy = iosCompatibilityPolicySchema.extend({
-  reviewCandidate: iosBuildIdentitySchema.nullable().optional(),
-});
-
-function readBaseIosPolicy(value: unknown): IosCompatibilityPolicy {
-  const legacy = legacyPolicy.safeParse(value);
-  if (legacy.success) {
-    return iosCompatibilityPolicySchema.parse({
-      appStoreMinimumSupportedVersion: null,
-      testFlightMinimumSupportedVersion: legacy.data.minimumSupportedVersion,
-    });
-  }
-  return baseChannelPolicy.parse(value);
-}
 
 export function iosFloorAbove(floor: string | null, version: string): boolean {
   if (floor === null) return false;
@@ -47,7 +27,7 @@ export function iosGatePolicy(
   availabilityInput: unknown,
 ) {
   const current = iosCompatibilityPolicySchema.parse(currentInput);
-  const base = readBaseIosPolicy(baseInput);
+  const base = iosCompatibilityPolicySchema.parse(baseInput);
   const available = availabilitySchema.parse(availabilityInput);
   const errors: string[] = [];
   const store = current.appStoreMinimumSupportedVersion;

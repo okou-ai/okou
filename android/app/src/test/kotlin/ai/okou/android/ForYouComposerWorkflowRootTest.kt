@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouAction
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
@@ -55,7 +56,7 @@ class ForYouComposerWorkflowRootTest : ForYouRootFixture() {
         awaitText("/release-check")
         compose.onNodeWithText("/release-check").performClick()
         input.assertTextContains("/release-check ")
-        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.composer_send)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(
             "/release-check ",

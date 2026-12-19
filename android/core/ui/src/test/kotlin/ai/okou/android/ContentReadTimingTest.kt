@@ -97,6 +97,13 @@ class ContentReadTimingTest {
         skeleton.assertExists()
         updateRead { start.value = null }
         skeleton.assertDoesNotExist()
+        val partial = clock.markNow()
+        clock += 160.milliseconds
+        updateRead { start.value = partial }
+        compose.mainClock.advanceTimeBy(48)
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(100)
+        skeleton.assertExists()
     }
 
     @Test

@@ -3,6 +3,7 @@ import type { Node } from "@tiptap/pm/model";
 import { command, state } from "ccstate";
 import { generationTemplateRequestSchema } from "@okouai/api-contracts/validators/chat-threads";
 import {
+  SOCIAL_FORMATS,
   findSocialImage,
   socialImageSelection,
   type SocialFormat,
@@ -36,6 +37,21 @@ export function createSocialImageChip(
     set(platform$, selection.format.platform);
     set(preview$, selection.format);
   });
+  const selectPlatform$ = command(
+    ({ set }, platform: SocialFormat["platform"]) => {
+      const first = SOCIAL_FORMATS.find((row) => {
+        return row.platform === platform;
+      });
+      if (!first) {
+        return;
+      }
+      set(platform$, platform);
+      set(
+        preview$,
+        platform === selection.format.platform ? selection.format : first,
+      );
+    },
+  );
   // The editor owns the committed choice, including undo, draft restore and send.
   const choose$ = command((_, format: SocialFormat | null) => {
     const pos = getPos();
@@ -67,5 +83,14 @@ export function createSocialImageChip(
     );
     editor.view.focus();
   });
-  return { key, host, selection, preview$, platform$, reset$, choose$ };
+  return {
+    key,
+    host,
+    selection,
+    preview$,
+    platform$,
+    reset$,
+    selectPlatform$,
+    choose$,
+  };
 }

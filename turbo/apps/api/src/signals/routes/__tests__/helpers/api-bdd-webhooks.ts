@@ -13,7 +13,6 @@ import {
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
   webhookStripeContract,
-  webhookTelemetryContract,
   webhookUsageEventContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import type StripeSDK from "stripe";
@@ -58,9 +57,6 @@ type AgentCompleteBody = zInfer<
 >;
 type AgentHeartbeatBody = zInfer<
   (typeof webhookHeartbeatContract.send)["body"]
->;
-type AgentTelemetryBody = zInfer<
-  (typeof webhookTelemetryContract.send)["body"]
 >;
 type AgentUsageEventBody = zInfer<
   (typeof webhookUsageEventContract.send)["body"]
@@ -535,38 +531,6 @@ export function createWebhookCallbackApi(context: TestContext) {
           headers,
           params: { type },
           body,
-        }),
-        statuses,
-      );
-    },
-
-    async requestAgentTelemetry(
-      body: AgentTelemetryBody,
-      headers: SandboxWebhookHeaders,
-      statuses: readonly (200 | 400 | 401 | 404 | 500)[],
-      signal?: AbortSignal,
-    ) {
-      return await accept(
-        setupApp({
-          context,
-          routes: webhooksAgentHealthUsageTelemetryRoutes,
-          signal,
-        })(runWebhookContract).telemetry({ headers, body }),
-        statuses,
-      );
-    },
-
-    async requestAgentTelemetryUnchecked(
-      body: unknown,
-      headers: SandboxWebhookHeaders,
-      statuses: readonly (200 | 400 | 401 | 404 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
-          webhookTelemetryContract,
-        ).send({
-          headers,
-          body: body as AgentTelemetryBody,
         }),
         statuses,
       );
