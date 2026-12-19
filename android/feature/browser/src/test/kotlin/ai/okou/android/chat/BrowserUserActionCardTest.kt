@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -434,7 +435,7 @@ class BrowserUserActionCardTest {
         withApi { api ->
             val action = browserInputResponse(state = ActionState.SUCCEEDED)
             api.response = action
-            api.continuation.onSend = { throw ApiFailure.Network(connectionFailed = false) }
+            api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
             renderCard(api)
             waitEnabledText("Continue")
             compose.onNodeWithText("Continue").performClick()
@@ -580,7 +581,7 @@ class BrowserUserActionCardTest {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.response = browserInputResponse(state = ActionState.SUCCEEDED)
-            api.continuation.onSend = { throw ApiFailure.Network(connectionFailed = false) }
+            api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
             var model: BrowserUserActionModel? = null
             render(api, changes) { activeModel ->
                 model = activeModel
@@ -756,7 +757,8 @@ class BrowserUserActionCardTest {
                             secondSendEntered.countDown()
                             releaseSecondSend.await()
                         }
-                        if (failSend.get()) throw ApiFailure.Network(connectionFailed = false)
+                        if (failSend.get())
+                            throw ApiFailure.Network(IOException("Follow-up failed"))
                         FollowupDelivery.Sent
                     }
                     renderCard(api)

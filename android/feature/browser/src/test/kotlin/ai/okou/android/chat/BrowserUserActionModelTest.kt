@@ -6,6 +6,7 @@ import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.jsonResponse
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -115,7 +116,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.check(request)
             assertTrue(model.settled { it.action?.state == ActionState.SUCCEEDED }.canContinue)
 
-            api.continuation.onSend = { throw ApiFailure.Network(connectionFailed = false) }
+            api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
             model.continueRequest(request)
             val failed = model.settled { it.followup == FollowupState.Failed }
             assertTrue(failed.canContinue)
@@ -235,7 +236,9 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             initialState = ActionState.SUCCEEDED,
             onSessionFailure = { sessionFailures += it },
         ) { api, model, _ ->
-            api.continuation.onSend = { throw ApiFailure.Http(401, null, null) }
+            api.continuation.onSend = {
+                throw ApiFailure.Http(401, null, null, retryAfterSeconds = null)
+            }
             model.continueRequest(request)
             assertTrue(model.settled { it.followup == FollowupState.Failed }.canContinue)
             assertEquals(401, (sessionFailures.single() as ApiFailure.Http).status)
@@ -357,7 +360,7 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
             continuation.onSend = {
                 entered.complete(Unit)
                 release.await()
-                throw ApiFailure.Http(503, null, null)
+                throw ApiFailure.Http(503, null, null, retryAfterSeconds = null)
             }
             try {
                 model.continueRequest(request)
