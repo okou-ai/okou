@@ -516,7 +516,20 @@ fun ConnectorAuthorizationSheet(
 }
 
 private val connectorAuthorizationStatusLabels =
-    ConnectorProblem.entries.map(::connectorActionProblemMessage)
+    listOf(
+            ConnectorProblem.Failed,
+            ConnectorProblem.Network,
+            ConnectorProblem.ConnectorUnavailable,
+            ConnectorProblem.BrowserUnavailable,
+            ConnectorProblem.AuthorizationIncomplete,
+            ConnectorProblem.DeviceAuthorizationDenied,
+            ConnectorProblem.DeviceCodeExpired,
+            ConnectorProblem.DeviceAuthorizationFailed,
+            ConnectorProblem.AuthorizationUnconfirmed,
+            ConnectorProblem.VerificationPending,
+            ConnectorProblem.VerificationNetwork,
+        )
+        .map(::connectorActionProblemMessage)
 
 @Composable
 internal fun ConnectorAuthorizationFeedback(
@@ -524,20 +537,7 @@ internal fun ConnectorAuthorizationFeedback(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val color =
-        when (problem) {
-            ConnectorProblem.Failed,
-            ConnectorProblem.Network,
-            ConnectorProblem.ConnectorUnavailable,
-            ConnectorProblem.BrowserUnavailable,
-            ConnectorProblem.DeviceAuthorizationDenied,
-            ConnectorProblem.DeviceCodeExpired,
-            ConnectorProblem.DeviceAuthorizationFailed -> colors.error
-            ConnectorProblem.AuthorizationIncomplete,
-            ConnectorProblem.AuthorizationUnconfirmed,
-            ConnectorProblem.VerificationPending,
-            ConnectorProblem.VerificationNetwork -> colors.onSurfaceVariant
-        }
+    val color = if (problem.isError) colors.error else colors.onSurfaceVariant
     Text(
         stringResource(connectorActionProblemMessage(problem)),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },

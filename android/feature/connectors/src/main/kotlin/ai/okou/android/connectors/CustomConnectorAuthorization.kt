@@ -173,7 +173,18 @@ class CustomConnectorAuthorization(
         val mayAuthorize = mode == CustomConnectorAuthMode.Automatic
         runner.runExclusive(
             onStart = ::markBusyStart,
-            onFailure = { applyFailure(it.directStartFailure(mayAuthorize)) },
+            onFailure = { error ->
+                val automaticProblem =
+                    if (mode == CustomConnectorAuthMode.Automatic) automaticOAuthProblem(error)
+                    else null
+                applyFailure(
+                    if (automaticProblem != null) {
+                        AuthorizationFailureOutcome(problem = automaticProblem)
+                    } else {
+                        error.directStartFailure(mayAuthorize)
+                    },
+                )
+            },
         ) {
             when (
                 val result = runner.fenced {
@@ -391,5 +402,28 @@ class CustomConnectorAuthorization(
         update: (CustomConnectorAuthorizationState) -> CustomConnectorAuthorizationState,
     ) {
         if (runner.isAuthorized()) mutable.update { current -> current?.let(update) }
+    }
+}
+
+internal fun automaticOAuthProblem(error: Exception): ConnectorProblem? {
+    val http = error as? ApiFailure.Http ?: return null
+    return when (http.code) {
+        "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID" ->
+            ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid
+        "MCP_OAUTH_DISCOVERY_INVALID" -> ConnectorProblem.AutomaticOAuthDiscoveryInvalid
+        "MCP_OAUTH_AUTHORIZATION_UNSUPPORTED" ->
+            ConnectorProblem.AutomaticOAuthAuthorizationUnsupported
+        "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable
+        "MCP_OAUTH_CLIENT_REGISTRATION_REJECTED" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationRejected
+        "MCP_OAUTH_CLIENT_REGISTRATION_INVALID" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationInvalid
+        "MCP_OAUTH_CLIENT_REGISTRATION_CONFLICT" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationConflict
+        "MCP_OAUTH_UNSAFE_URL" -> ConnectorProblem.AutomaticOAuthUnsafeUrl
+        "MCP_OAUTH_PROVIDER_UNAVAILABLE" -> ConnectorProblem.AutomaticOAuthProviderUnavailable
+        "MCP_OAUTH_BINDING_CHANGED" -> ConnectorProblem.AutomaticOAuthBindingChanged
+        else -> null
     }
 }

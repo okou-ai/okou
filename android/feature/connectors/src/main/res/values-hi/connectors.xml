@@ -233,7 +233,21 @@
     <string name="connector_custom_oauth_disconnect_title">मौजूदा OAuth कनेक्शन डिस्कनेक्ट करें?</string>
     <string name="connector_custom_oauth_disconnect_copy">इन बदलावों को सहेजने से इस कनेक्टर के लिए सभी कार्यक्षेत्र सदस्यों के मौजूदा OAuth खाते डिस्कनेक्ट हो जाएंगे। उन्हें फिर से कनेक्ट करना होगा।</string>
     <string name="connector_custom_oauth_disconnect_confirm">सहेजें और डिस्कनेक्ट करें</string>
-    <string name="connector_custom_create_failed">यह कस्टम कनेक्टर नहीं बनाया जा सका। अपनी सेटिंग्स जांचें और फिर प्रयास करें।</string>
-    <string name="connector_custom_edit_failed">आपके बदलाव सहेजे नहीं जा सके। अपनी सेटिंग्स जांचें और फिर प्रयास करें।</string>
+    <string name="connector_custom_create_failed">यह कस्टम कनेक्टर नहीं बनाया जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="connector_custom_edit_forbidden">आपको इस कस्टम कनेक्टर को संपादित करने की अनुमति नहीं है।</string>
+    <string name="connector_custom_field_required">यह फ़ील्ड आवश्यक है।</string>
+    <string name="connector_custom_field_too_long">अधिकतम %1$d वर्ण होने चाहिए।</string>
+    <string name="connector_custom_oauth_scopes_too_many">अधिकतम %1$d स्कोप दर्ज करें।</string>
+    <string name="connector_custom_injection_secret_missing">कम से कम एक हेडर या क्वेरी पैरामीटर में {{secret}} शामिल करें।</string>
+    <string name="connector_custom_oauth_secret_reenter_help">इन OAuth बदलावों को सहेजने के लिए क्लाइंट सीक्रेट दर्ज करें।</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">MCP सर्वर ने असमर्थित प्रमाणीकरण प्रतिक्रिया दी। सर्वर URL या प्रमाणीकरण सेटअप जांचें।</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">MCP सर्वर का OAuth डिस्कवरी मेटाडेटा अधूरा या अमान्य है। सर्वर का OAuth सेटअप जांचें।</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">यह OAuth प्रदाता स्वचालित प्रमाणीकरण का समर्थन नहीं करता। यदि आपके पास क्लाइंट क्रेडेंशियल हैं, तो कस्टम OAuth ऐप का उपयोग करें।</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">यह OAuth प्रदाता स्वचालित क्लाइंट पंजीकरण का समर्थन नहीं करता। यदि आपके पास क्लाइंट क्रेडेंशियल हैं, तो कस्टम OAuth ऐप का उपयोग करें।</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">OAuth प्रदाता ने स्वचालित क्लाइंट पंजीकरण अस्वीकार कर दिया। यदि आपके पास क्लाइंट क्रेडेंशियल हैं, तो कस्टम OAuth ऐप का उपयोग करें।</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">OAuth प्रदाता ने अमान्य क्लाइंट पंजीकरण विवरण दिया। यदि आपके पास क्लाइंट क्रेडेंशियल हैं, तो कस्टम OAuth ऐप का उपयोग करें।</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">स्वचालित OAuth का उपयोग कर रहे मौजूदा खातों को डिस्कनेक्ट करके फिर से कनेक्ट करें, या कस्टम OAuth ऐप चुनें।</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">MCP सर्वर ने ऐसा OAuth URL दिया है जो सार्वजनिक HTTPS एंडपॉइंट नहीं है।</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">MCP OAuth प्रदाता अस्थायी रूप से अनुपलब्ध है या दर-सीमित है। बाद में फिर प्रयास करें।</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">MCP OAuth प्राधिकरण या क्लाइंट पंजीकरण बदल गया है। खाता फिर से कनेक्ट करें और पुनः प्रयास करें।</string>
 </resources>

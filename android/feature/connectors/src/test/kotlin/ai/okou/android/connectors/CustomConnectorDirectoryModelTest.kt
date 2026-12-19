@@ -1236,4 +1236,168 @@ internal class CustomConnectorDirectoryModelTest {
                     it.customEditor.problem == null
             }
         }
+
+    @Test
+    fun customEditorClearsOAuthClientSecretOnCloseReplaceSaveAndOnCleared() {
+        var clearedSession: CustomConnectorEditorSession? = null
+        withCustomModel { _, model ->
+            assertTrue(model.openCustomCreate())
+            val closedSession = checkNotNull(model.uiState.value.customEditor?.session)
+            closedSession.selectAuthMode(CustomConnectorAuthMode.OAuth)
+            closedSession.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-on-close")
+            model.closeCustomEditor()
+            assertEquals("", closedSession.oauthClientSecret.text.toString())
+
+            assertTrue(model.openCustomCreate())
+            val replacedSession = checkNotNull(model.uiState.value.customEditor?.session)
+            replacedSession.selectAuthMode(CustomConnectorAuthMode.OAuth)
+            replacedSession.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-on-replace")
+            assertTrue(model.openCustomCreate())
+            assertEquals("", replacedSession.oauthClientSecret.text.toString())
+
+            val savedSession = checkNotNull(model.uiState.value.customEditor?.session)
+            savedSession.displayName.setTextAndPlaceCursorAtEnd("Saved OAuth")
+            savedSession.prefixesRaw.setTextAndPlaceCursorAtEnd("https://saved.example.com/v1")
+            savedSession.selectAuthMode(CustomConnectorAuthMode.OAuth)
+            savedSession.oauthAuthorizationUrl.setTextAndPlaceCursorAtEnd(
+                "https://auth.example.com/authorize",
+            )
+            savedSession.oauthTokenUrl.setTextAndPlaceCursorAtEnd("https://auth.example.com/token")
+            savedSession.oauthClientId.setTextAndPlaceCursorAtEnd("client-save")
+            savedSession.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-on-save")
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor == null && it.createdCustomConnector != null }
+            assertEquals("", savedSession.oauthClientSecret.text.toString())
+
+            assertTrue(model.openCustomCreate())
+            val pendingClearSession = checkNotNull(model.uiState.value.customEditor?.session)
+            pendingClearSession.selectAuthMode(CustomConnectorAuthMode.OAuth)
+            pendingClearSession.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-on-clear")
+            clearedSession = pendingClearSession
+        }
+        assertEquals("", checkNotNull(clearedSession).oauthClientSecret.text.toString())
+    }
+
+    @Test
+    fun automaticOAuthStartMapsAllTenErrorCodesAndKeepsProviderUnavailableRetryable() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_MCP_ID,
+                        slug = "_mcp_auto",
+                        displayName = "Auto MCP",
+                        kind = "mcp",
+                        endpoint = "https://mcp.example.com/mcp",
+                        prefixTemplates = emptyList(),
+                        authMode = "automatic",
+                        fields = emptyList(),
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_MCP_ID)
+            model.select(target)
+            model.await {
+                it.target == target &&
+                    it.detail.data?.customDefinition != null &&
+                    it.accounts.data != null
+            }
+            model.openCustomAuthorization(connectionId = null)
+            assertNotNull(model.customAuthorization.state.value)
+
+            val cases =
+                listOf(
+                    Triple(
+                        400,
+                        "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID",
+                        ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid,
+                    ),
+                    Triple(
+                        400,
+                        "MCP_OAUTH_DISCOVERY_INVALID",
+                        ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
+                    ),
+                    Triple(
+                        400,
+                        "MCP_OAUTH_AUTHORIZATION_UNSUPPORTED",
+                        ConnectorProblem.AutomaticOAuthAuthorizationUnsupported,
+                    ),
+                    Triple(
+                        400,
+                        "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE",
+                        ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable,
+                    ),
+                    Triple(
+                        400,
+                        "MCP_OAUTH_CLIENT_REGISTRATION_REJECTED",
+                        ConnectorProblem.AutomaticOAuthClientRegistrationRejected,
+                    ),
+                    Triple(
+                        400,
+                        "MCP_OAUTH_CLIENT_REGISTRATION_INVALID",
+                        ConnectorProblem.AutomaticOAuthClientRegistrationInvalid,
+                    ),
+                    Triple(
+                        409,
+                        "MCP_OAUTH_CLIENT_REGISTRATION_CONFLICT",
+                        ConnectorProblem.AutomaticOAuthClientRegistrationConflict,
+                    ),
+                    Triple(400, "MCP_OAUTH_UNSAFE_URL", ConnectorProblem.AutomaticOAuthUnsafeUrl),
+                    Triple(
+                        502,
+                        "MCP_OAUTH_PROVIDER_UNAVAILABLE",
+                        ConnectorProblem.AutomaticOAuthProviderUnavailable,
+                    ),
+                    Triple(
+                        409,
+                        "MCP_OAUTH_BINDING_CHANGED",
+                        ConnectorProblem.AutomaticOAuthBindingChanged,
+                    ),
+                )
+
+            for ((status, code, expected) in cases) {
+                fixture.customOAuthStartError = status to code
+                model.customAuthorization.startOAuth()
+                val failed =
+                    withTimeout(10.seconds) {
+                        model.customAuthorization.state.first {
+                            it != null && !it.busy && it.problem == expected
+                        }
+                    }
+                assertEquals(expected, failed?.problem)
+                assertTrue(expected.isError)
+            }
+
+            // Provider unavailable (502 with error code) stays retryable and succeeds on retry.
+            fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
+            model.customAuthorization.startOAuth()
+            withTimeout(10.seconds) {
+                model.customAuthorization.state.first {
+                    it != null &&
+                        !it.busy &&
+                        it.problem == ConnectorProblem.AutomaticOAuthProviderUnavailable
+                }
+            }
+            fixture.customOAuthStartError = null
+            model.customAuthorization.startOAuth()
+            model.await { it.action?.result == ConnectorResult.Authorized }
+            withTimeout(10.seconds) { model.customAuthorization.state.first { it == null } }
+
+            // Uncoded 502 still resolves to AuthorizationUnconfirmed and blocks duplicate start.
+            model.openCustomAuthorization(connectionId = null, addingAccount = true)
+            assertNotNull(model.customAuthorization.state.value)
+            fixture.customOAuthStartError = 502 to null
+            val beforeUncoded = fixture.oauthStartRequests.get()
+            model.customAuthorization.startOAuth()
+            withTimeout(10.seconds) {
+                model.customAuthorization.state.first {
+                    it != null &&
+                        !it.busy &&
+                        it.problem == ConnectorProblem.AuthorizationUnconfirmed
+                }
+            }
+            model.customAuthorization.startOAuth()
+            assertEquals(beforeUncoded + 1, fixture.oauthStartRequests.get())
+        }
 }

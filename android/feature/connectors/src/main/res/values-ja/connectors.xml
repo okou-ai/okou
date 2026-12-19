@@ -229,7 +229,21 @@
     <string name="connector_custom_oauth_disconnect_title">既存の OAuth 接続を切断しますか？</string>
     <string name="connector_custom_oauth_disconnect_copy">これらの変更を保存すると、このコネクタに対する全ワークスペースメンバーの既存 OAuth アカウントが切断されます。再接続が必要になります。</string>
     <string name="connector_custom_oauth_disconnect_confirm">保存して切断</string>
-    <string name="connector_custom_create_failed">このカスタムコネクタを作成できませんでした。設定を確認してもう一度お試しください。</string>
-    <string name="connector_custom_edit_failed">変更を保存できませんでした。設定を確認してもう一度お試しください。</string>
+    <string name="connector_custom_create_failed">このカスタムコネクタを作成できませんでした。下書きは保持されています。</string>
     <string name="connector_custom_edit_forbidden">このカスタムコネクタを編集する権限がありません。</string>
+    <string name="connector_custom_field_required">この項目は必須です。</string>
+    <string name="connector_custom_field_too_long">%1$d 文字以内で入力してください。</string>
+    <string name="connector_custom_oauth_scopes_too_many">スコープは %1$d 件以内で入力してください。</string>
+    <string name="connector_custom_injection_secret_missing">少なくとも 1 つのヘッダーまたはクエリパラメータに {{secret}} を含めてください。</string>
+    <string name="connector_custom_oauth_secret_reenter_help">これらの OAuth 変更を保存するにはクライアントシークレットを入力してください。</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">MCP サーバーがサポートされていない認証応答を返しました。サーバー URL または認証設定を確認してください。</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">MCP サーバーの OAuth ディスカバリメタデータが不完全または無効です。サーバーの OAuth 設定を確認してください。</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">この OAuth プロバイダーは自動認証に対応していません。クライアント認証情報をお持ちの場合はカスタム OAuth アプリを使用してください。</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">この OAuth プロバイダーは自動クライアント登録に対応していません。クライアント認証情報をお持ちの場合はカスタム OAuth アプリを使用してください。</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">OAuth プロバイダーにより自動クライアント登録が拒否されました。クライアント認証情報をお持ちの場合はカスタム OAuth アプリを使用してください。</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">OAuth プロバイダーが無効なクライアント登録情報を返しました。クライアント認証情報をお持ちの場合はカスタム OAuth アプリを使用してください。</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">自動 OAuth を使用している既存アカウントを切断して再接続するか、カスタム OAuth アプリに切り替えてください。</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">MCP サーバーが公開 HTTPS エンドポイントではない OAuth URL を返しました。</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">MCP OAuth プロバイダーは一時的に利用できないか、レート制限中です。しばらくしてから再試行してください。</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">MCP OAuth の認証局またはクライアント登録が変更されました。アカウントを再接続してもう一度お試しください。</string>
 </resources>
