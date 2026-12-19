@@ -736,6 +736,13 @@ private class ZoomableTransformSession {
         }
     }
 
+    fun cancelScale() {
+        scaleJob?.cancel()
+        scaleJob = null
+        ++scaleToken
+        inFlightScaleTarget = null
+    }
+
     fun resolveTransitionTarget(
         savedViewpoint: ArtifactImageViewpoint?,
         liveViewpoint: ArtifactImageViewpoint?,
@@ -750,19 +757,14 @@ private class ZoomableTransformSession {
     }
 
     fun commitTransition(target: ZoomTransitionTarget) {
-        scaleJob?.cancel()
-        scaleJob = null
-        ++scaleToken
-        inFlightScaleTarget = null
+        cancelScale()
         pendingTransition = target
     }
 
     fun consumeTransitionTarget(fallback: ZoomTransitionTarget): ZoomTransitionTarget {
         val active = inFlightScaleTarget ?: return fallback
-        scaleJob?.cancel()
-        scaleJob = null
-        ++scaleToken
-        inFlightScaleTarget = null
+        cancelScale()
+        pendingTransition = active
         return active
     }
 
@@ -919,19 +921,20 @@ private fun BoxScope.ZoomableArtifactImage(
     var transformReady by remember(zoomable, viewport, imageDimensions) { mutableStateOf(false) }
     DisposableEffect(zoomable, viewport, imageDimensions) {
         transformSession.commitTransition(previousTarget)
-        onDispose {}
+        onDispose { transformSession.cancelScale() }
     }
     LaunchedEffect(zoomable, viewport, imageDimensions) {
         snapshotFlow {
             zoomable.containerSize == viewport && zoomable.contentSize == imageDimensions
         }
             .first { it }
-        when (val target = transformSession.consumeTransitionTarget(previousTarget)) {
+        val target = transformSession.consumeTransitionTarget(previousTarget)
+        when (target) {
             ZoomTransitionTarget.Preserve -> Unit
             ZoomTransitionTarget.Fit -> zoomable.scale(zoomable.minScale)
             is ZoomTransitionTarget.Restore -> zoomable.restoreViewpoint(target.viewpoint)
         }
-        transformSession.completeTransition(previousTarget)
+        transformSession.completeTransition(target)
         transformReady = true
         viewer.pendingViewpoint = null
     }
