@@ -30,6 +30,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.WebsiteMotionPreviews,
@@ -280,6 +281,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.NodeTunnelV3].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
   });
 });
 
