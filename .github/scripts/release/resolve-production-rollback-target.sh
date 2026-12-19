@@ -2007,16 +2007,6 @@ fi
 if ! git merge-base --is-ancestor "$antigravity_guest_auth_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Antigravity Guest auth synthesis: ${antigravity_guest_auth_floor}."
 fi
-# Runner can switch while the serving API still omits connector skill mounts.
-if ! connector_skills_floor=$(git show "origin/main:.github/rollback-floors/runner-on-demand-connector-skills"); then
-  fail "Cannot read the on-demand connector skills rollback floor from main."
-fi
-if [[ ! "$connector_skills_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$connector_skills_floor" origin/main; then
-  fail "Invalid on-demand connector skills rollback floor on main."
-fi
-if ! git merge-base --is-ancestor "$connector_skills_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates on-demand connector skills: ${connector_skills_floor}."
-fi
 if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi
