@@ -435,10 +435,13 @@ internal class ProviderAppNativeAuthorizerTest {
             PackageInfo().apply {
                 packageName = DROPBOX_PACKAGE_NAME
                 applicationInfo = ApplicationInfo().apply { packageName = DROPBOX_PACKAGE_NAME }
-                activities = listOfNotNull(mainActivity, extraActivity).toTypedArray()
                 signingInfo = SigningInfo().apply { shadowOf(this).setSignatures(signatures) }
             }
         pm.installPackage(pkgInfo)
+        pm.addOrUpdateActivity(mainActivity)
+        if (extraActivity != null) {
+            pm.addOrUpdateActivity(extraActivity)
+        }
         val filter =
             IntentFilter(DROPBOX_ACTION_AUTHENTICATE_V2).apply {
                 addCategory(Intent.CATEGORY_DEFAULT)
