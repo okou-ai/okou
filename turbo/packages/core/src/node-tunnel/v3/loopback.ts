@@ -39,14 +39,6 @@ function socket(signal: AbortSignal) {
   const ws = new WebSocketStream(ADDRESS, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
   });
-  const closed = ws.closed.then(
-    () => {
-      return "Bridge closed";
-    },
-    () => {
-      return "Bridge disconnected";
-    },
-  );
   const close = () => {
     return ws.close();
   };
@@ -54,7 +46,19 @@ function socket(signal: AbortSignal) {
     return deadline.removeEventListener("abort", close);
   };
   deadline.addEventListener("abort", close, { once: true });
-  void closed.then(ready);
+  const closed = ws.closed
+    .then(
+      () => {
+        return "Bridge closed";
+      },
+      () => {
+        return "Bridge disconnected";
+      },
+    )
+    .finally(ready);
+  function onClose(callback: () => void) {
+    closed.then(callback).catch(reportError);
+  }
   const opened = ws.opened.then(({ readable, writable }) => {
     const reader = readable.getReader();
     const writer = writable.getWriter();
@@ -70,7 +74,7 @@ function socket(signal: AbortSignal) {
       },
     };
   });
-  return { opened, close, closed, ready };
+  return { opened, close, closed, ready, onClose };
 }
 
 let unavailable = false;
@@ -140,7 +144,7 @@ function localLink(
   let sample = ready.network;
   let sampling = false;
   const lifetime = new AbortController();
-  void control.closed.then(() => {
+  control.onClose(() => {
     return lifetime.abort();
   });
   let streams = 0;
@@ -176,8 +180,9 @@ function localLink(
       lifetime.signal.throwIfAborted();
       const ws = socket(lifetime.signal);
       streams++;
-      void ws.closed.then(() => {
+      ws.onClose(() => {
         streams--;
+        lifetime.signal.removeEventListener("abort", ws.close);
       });
       try {
         const data = await ws.opened;
@@ -187,9 +192,6 @@ function localLink(
         ws.ready();
         lifetime.signal.addEventListener("abort", ws.close, {
           once: true,
-        });
-        void ws.closed.then(() => {
-          return lifetime.signal.removeEventListener("abort", ws.close);
         });
         const abort = () => {
           void io.writer.write(JSON.stringify(ack.id)).catch(control.close);
@@ -211,9 +213,7 @@ function channel(
 ) {
   return new ByteStreamChannel({
     abort,
-    onClose(callback) {
-      void ws.closed.then(callback);
-    },
+    onClose: ws.onClose,
     readable: new ReadableStream({
       async pull(controller) {
         const { value } = await data.reader.read();

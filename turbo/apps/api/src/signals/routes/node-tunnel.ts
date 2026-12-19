@@ -1,4 +1,3 @@
-import type { LoopbackChallenge } from "@okouai/api-contracts/validators/computer-use";
 import type { NodeAccessVersion } from "../services/node-access-versions";
 import { issueStreamPairing$ } from "../services/node-stream-pairing";
 import { checkReverification$ } from "../auth/reverification";
@@ -10,7 +9,7 @@ import { registerRemotePipe$ } from "../services/remote-pipes";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
@@ -464,52 +463,48 @@ function v3IrohRelayUnavailable() {
 
 // A listening port proves nothing. Verify the browser challenge against the
 // user's registered node before releasing any credential to the local socket.
-const authorizeLoopback$ = command(
-  async (
-    { get },
-    bridge: LoopbackChallenge | undefined,
-    relayUrls: readonly string[],
-    directAddrs: readonly string[],
-    signal: AbortSignal,
-  ) => {
-    if (!bridge) {
-      return { ticket: {}, response: {} };
-    }
-    const auth = get(organizationAuthContext$);
-    if (
-      auth.tokenType !== "session" ||
-      get(queryOf(nodeTunnelContract.connectV3)).service !== "control"
-    ) {
-      return null;
-    }
-    const [local] = await get(db$)
-      .select({ transport: computerUseHosts.irohTransport })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, bridge.hostId),
-          eq(computerUseHosts.orgId, auth.orgId),
-          eq(computerUseHosts.userId, auth.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      );
-    signal.throwIfAborted();
-    if (
-      !local?.transport ||
-      !verifyEd25519Hex(
-        local.transport.endpointId,
-        `okou-loopback-v3\n${bridge.hostId}\n${bridge.challenge}\n${bridge.nonce}`,
-        bridge.signature,
-      )
-    ) {
-      return null;
-    }
-    return {
-      ticket: { bridge: { nonce: bridge.nonce, relayUrls, directAddrs } },
-      response: { bridgeNonce: bridge.nonce },
-    };
-  },
-);
+const verifiedBridgeNonce$ = computed(async (get) => {
+  const body = await get(connectV3Body$);
+  if (!body.ok || !body.data.bridge) {
+    return undefined;
+  }
+  const { bridge } = body.data;
+  const auth = get(organizationAuthContext$);
+  if (
+    auth.tokenType !== "session" ||
+    get(queryOf(nodeTunnelContract.connectV3)).service !== "control"
+  ) {
+    return null;
+  }
+  const [local] = await get(db$)
+    .select({ transport: computerUseHosts.irohTransport })
+    .from(computerUseHosts)
+    .where(
+      and(
+        eq(computerUseHosts.id, bridge.hostId),
+        eq(computerUseHosts.orgId, auth.orgId),
+        eq(computerUseHosts.userId, auth.userId),
+        isNull(computerUseHosts.revokedAt),
+      ),
+    );
+  if (!local?.transport) {
+    return null;
+  }
+  const valid = verifyEd25519Hex(
+    local.transport.endpointId,
+    `okou-loopback-v3\n${bridge.hostId}\n${bridge.challenge}\n${bridge.nonce}`,
+    bridge.signature,
+  );
+  return valid ? bridge.nonce : null;
+});
+
+function loopbackGrant(
+  nonce: string | undefined,
+  relayUrls: readonly string[],
+  directAddrs: readonly string[],
+) {
+  return nonce ? { bridge: { nonce, relayUrls, directAddrs } } : {};
+}
 
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -536,6 +531,12 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
     return servicesNotAllowed;
+  }
+
+  const bridgeNonce = await get(verifiedBridgeNonce$);
+  signal.throwIfAborted();
+  if (bridgeNonce === null) {
+    return deviceAccessRequired;
   }
 
   const access = await set(
@@ -575,16 +576,6 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const { relayUrls, relayToken } = relaySession;
   const directAddrs = [...access.irohTransport.directAddrs];
-  const local = await set(
-    authorizeLoopback$,
-    body.data.bridge,
-    relayUrls,
-    directAddrs,
-    signal,
-  );
-  if (!local) {
-    return deviceAccessRequired;
-  }
   const managed = access.managed === true;
   const thread =
     access.runId && !managed
@@ -609,7 +600,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     accessDeadline: access.accessDeadline,
     accessVersion: access.accessVersion,
     endpointId: targetEndpointId,
-    ...local.ticket,
+    ...loopbackGrant(bridgeNonce, relayUrls, directAddrs),
   });
 
   return {
@@ -618,7 +609,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       ...(service ? { service } : {}),
       ticket,
       ticketExp,
-      ...local.response,
+      bridgeNonce,
       target: {
         nodeId: access.hostId,
         endpointId: targetEndpointId,

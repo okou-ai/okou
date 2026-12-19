@@ -1,4 +1,4 @@
-import { enum as zEnum, object, string, uuid, type infer as zInfer } from "zod";
+import { enum as zEnum, object, string, uuid } from "zod";
 
 export const computerUseHostStatusSchema = zEnum(["online", "offline"]);
 
@@ -11,4 +11,3 @@ export const loopbackProofSchema = object({
 export const loopbackChallengeSchema = loopbackProofSchema.extend({
   challenge: uuid(),
 });
-export type LoopbackChallenge = zInfer<typeof loopbackChallengeSchema>;

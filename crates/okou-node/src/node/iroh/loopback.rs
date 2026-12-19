@@ -332,12 +332,22 @@ async fn forward(
 mod tests {
     use super::*;
     use iroh::{Endpoint, EndpointAddr, endpoint::presets};
-    use tokio_tungstenite::{client_async, tungstenite::client::IntoClientRequest};
+    use tokio_tungstenite::{
+        client_async,
+        tungstenite::{client::IntoClientRequest, http::Uri},
+    };
 
     async fn sockets(origin: &'static str) -> Option<(Socket, Socket)> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let mut req = format!("ws://{addr}/v3").into_client_request().unwrap();
+        let mut req = Uri::builder()
+            .scheme("ws")
+            .authority(addr.to_string())
+            .path_and_query("/v3")
+            .build()
+            .unwrap()
+            .into_client_request()
+            .unwrap();
         req.headers_mut().insert("Origin", origin.parse().unwrap());
         let (client, server) = tokio::join!(
             async {
