@@ -1345,7 +1345,7 @@ abstract class MailReviewPanelFixture {
                 onFinally()
             } finally {
                 fixture.releaseGates()
-                compose.runOnIdle { fixture.close() }
+                compose.runOnUiThread { fixture.close() }
             }
         }
     }

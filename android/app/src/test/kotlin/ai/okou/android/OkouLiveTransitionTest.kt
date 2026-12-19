@@ -66,6 +66,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -519,7 +520,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             )
         val findTarget = ConversationFindTarget(replyId, null)
         val readVisit = mutableStateOf<ConversationReadSession?>(null)
-        withViewModels(onIdle = true) { viewModels ->
+        withViewModels { viewModels ->
             withConversationHistory(historyService) { history, list ->
                 val (cards, mailModel) = viewModels.mailCards(mailService)
                 try {
@@ -574,7 +575,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         afterDispose = { assertNull(mailModel.state.value[draftId]) },
                     )
                 } finally {
-                    compose.runOnIdle {
+                    compose.runOnUiThread {
                         val activeVisit = readVisit.value
                         if (activeVisit != null) history.endVisit(activeVisit)
                     }
@@ -1290,12 +1291,12 @@ internal abstract class OkouLiveTransitionFixture {
             renamedAt = null,
         )
 
-    protected fun withViewModels(onIdle: Boolean = false, block: (ViewModelStore) -> Unit) {
+    protected fun withViewModels(block: (ViewModelStore) -> Unit) {
         val viewModels = ViewModelStore()
         try {
             block(viewModels)
         } finally {
-            if (onIdle) compose.runOnIdle { viewModels.clear() } else viewModels.clear()
+            compose.runOnUiThread { viewModels.clear() }
         }
     }
 
@@ -1364,15 +1365,28 @@ internal abstract class OkouLiveTransitionFixture {
                     threadsByRecency = listOf(chat),
                 ),
             )
+        val failures = mutableListOf<Throwable>()
         try {
             compose.runOnUiThread { history.open(chat) }
             block(history, list)
+        } catch (error: Throwable) {
+            failures += error
         } finally {
-            compose.runOnIdle {
-                history.close()
-                scope.cancel()
-                lease.close()
+            val steps =
+                listOf(
+                    { compose.runOnUiThread { history.close() } },
+                    { scope.cancel() },
+                    { lease.close() },
+                    { runBlocking { storage.close() } },
+                )
+            for (step in steps) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    failures += error
+                }
             }
         }
+        MultipleFailureException.assertEmpty(failures)
     }
 }

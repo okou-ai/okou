@@ -1110,7 +1110,7 @@ internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtif
             }
             verify(artifacts)
         } finally {
-            runOnIdle { store.clear() }
+            runOnUiThread { store.clear() }
         }
     }
 }

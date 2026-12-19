@@ -683,7 +683,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit() {
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(connected = false)
-            withViewModels(onIdle = true) { store ->
+            withViewModels { store ->
                 val cards = compose.runOnUiThread {
                     ConversationActionCards.forTesting { scope ->
                             ConversationActionCardStores(

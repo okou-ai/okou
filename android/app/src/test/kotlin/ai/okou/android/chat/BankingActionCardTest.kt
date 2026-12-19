@@ -314,7 +314,7 @@ abstract class BankingActionCardFixture {
             try {
                 block(api, store)
             } finally {
-                compose.runOnIdle { store.clear() }
+                compose.runOnUiThread { store.clear() }
             }
         }
     }
