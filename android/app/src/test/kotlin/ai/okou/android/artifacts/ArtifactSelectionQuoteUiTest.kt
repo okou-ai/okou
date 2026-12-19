@@ -315,7 +315,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 chrome = ViewerPageChrome(),
                 onBrowserLaunchFailure = null,
                 textSelectionModifier =
-                    artifactTextSelectionModifier(target) { acceptedCount += 1 },
+                    rememberArtifactTextSelectionModifier(target) { acceptedCount += 1 },
             )
         }
 
@@ -388,7 +388,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 onSource = {},
                 chrome = ViewerPageChrome(),
                 onBrowserLaunchFailure = null,
-                textSelectionModifier = artifactTextSelectionModifier(target) {},
+                textSelectionModifier = rememberArtifactTextSelectionModifier(target) {},
             )
         }
 
@@ -482,6 +482,7 @@ internal class ArtifactSelectionQuoteUiTest {
         val target = ArtifactQuoteTarget(source) { _, _ -> true }
         lateinit var capturedSelection: SelectionState
         val provider = renderWithContextMenu {
+            val quoteModifier = rememberArtifactTextSelectionModifier(target) {}
             ArtifactTextPreviewBody(
                 text = "Alpha \u00A0\uFEFF Bravo",
                 markdown = null,
@@ -490,7 +491,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 selectionKey = "art-ws",
                 selectionModifier = { state ->
                     capturedSelection = state
-                    artifactTextSelectionModifier(target) {}!!.invoke(state)
+                    checkNotNull(quoteModifier).invoke(state)
                 },
             )
         }
@@ -549,7 +550,7 @@ internal class ArtifactSelectionQuoteUiTest {
                     onSource = {},
                     chrome = ViewerPageChrome(),
                     onBrowserLaunchFailure = null,
-                    textSelectionModifier = artifactTextSelectionModifier(quoteTarget) {},
+                    textSelectionModifier = rememberArtifactTextSelectionModifier(quoteTarget) {},
                 )
             }
             await { composer.uiState.value.journal != null }
@@ -642,7 +643,7 @@ internal class ArtifactSelectionQuoteUiTest {
                     onSource = {},
                     chrome = ViewerPageChrome(),
                     onBrowserLaunchFailure = null,
-                    textSelectionModifier = artifactTextSelectionModifier(quoteTarget) {},
+                    textSelectionModifier = rememberArtifactTextSelectionModifier(quoteTarget) {},
                 )
             }
             await { composer.uiState.value.journal != null }
@@ -1021,5 +1022,106 @@ internal class ArtifactSelectionQuoteUiTest {
         val zipItems = longClickMenu(zipProvider, "Archived")
         assertTrue(zipItems.any { it.key == TextContextMenuKeys.CopyKey })
         assertFalse(zipItems.any { it.key == ConversationTextContextMenuKeys.Quote })
+    }
+
+    @Test
+    fun staleClickRejectsAfterChatQuoteDisabledOrTargetCleared() {
+        withComposerModel { _, composer ->
+            val enabledState = mutableStateOf(true)
+            var chatAccepted = 0
+            val preview =
+                artifactPreview(
+                    id = "art-stale-1",
+                    filename = "notes.md",
+                    fileId = "file-stale-1",
+                    content = ArtifactContent.Text("Critical deployment checkpoint"),
+                    contentType = "text/markdown",
+                )
+            var capturedChatTarget: ArtifactQuoteTarget? = null
+            var capturedTextModifier:
+                (@Composable
+                (SelectionState) -> androidx.compose.ui.Modifier)? =
+                null
+            var capturedPdfAction: PdfSelectionQuoteAction? = null
+            var modifierAccepted = 0
+            var pdfAccepted = 0
+            val tick = mutableStateOf(0)
+
+            val provider = renderWithContextMenu {
+                val composerState = composer.uiState.collectAsStateWithLifecycle()
+                check(tick.value >= 0)
+                val handler =
+                    rememberChatArtifactQuoteHandler(
+                        enabled = enabledState.value,
+                        chatId = CHAT_PERSONAL,
+                        composer = composer,
+                        composerInput = composerState,
+                        parseArtifact = ::parseMessageArtifact,
+                        onQuoteAccepted = { chatAccepted += 1 },
+                    )
+                val liveChatTarget = handler?.rememberTarget(preview)
+                if (liveChatTarget != null) capturedChatTarget = liveChatTarget
+                val textModifier =
+                    rememberArtifactTextSelectionModifier(liveChatTarget) { modifierAccepted += 1 }
+                if (textModifier != null) capturedTextModifier = textModifier
+                val pdfAction =
+                    rememberArtifactPdfSelectionQuoteAction(liveChatTarget) { pdfAccepted += 1 }
+                if (pdfAction != null) capturedPdfAction = pdfAction
+                ArtifactPreview(
+                    source = ViewerMediaSource.Artifact(preview, model = null),
+                    position = rememberScrollState(),
+                    wide = false,
+                    sourceChat = null,
+                    restoreSourceFocus = false,
+                    onSourceFocusRestored = {},
+                    onSource = {},
+                    chrome = ViewerPageChrome(),
+                    onBrowserLaunchFailure = null,
+                    textSelectionModifier = textModifier,
+                )
+            }
+            await { composer.uiState.value.journal != null }
+            val firstModifier = checkNotNull(capturedTextModifier)
+            val staleTarget = checkNotNull(capturedChatTarget)
+            val stalePdfAction = checkNotNull(capturedPdfAction)
+
+            // Recomposition keeps a stable remembered textSelectionModifier reference
+            compose.runOnIdle { tick.value = 1 }
+            compose.waitForIdle()
+            assertTrue(firstModifier === capturedTextModifier)
+
+            // Open selection menu and capture the live Quote menu item before disabling eligibility
+            val menuItems = longClickMenu(provider, "deployment")
+            val staleQuoteItem =
+                checkNotNull(
+                    menuItems.firstOrNull { it.key == ConversationTextContextMenuKeys.Quote },
+                )
+
+            // Flip enabled -> false (e.g. conversationMissing or share mode) before invoking stale
+            // actions
+            compose.runOnIdle { enabledState.value = false }
+            compose.waitForIdle()
+
+            // Stale chat target rejects without mutating draft or firing onQuoteAccepted
+            assertFalse(
+                staleTarget.onQuote(
+                    ComposerFeedbackSelection("deployment", staleTarget.source),
+                ) {
+                    modifierAccepted += 1
+                },
+            )
+            // Stale PDF action rejects both canQuote and onQuote
+            assertFalse(stalePdfAction.canQuote("deployment"))
+            assertFalse(stalePdfAction.onQuote("deployment"))
+            // Stale Compose menu item click closes session without quoting
+            val session = FakeSession()
+            compose.runOnIdle { staleQuoteItem.onClick.invoke(session) }
+            assertTrue(session.closed)
+
+            assertNull(composer.uiState.value.draft(ComposerTarget(threadId = CHAT_PERSONAL)))
+            assertEquals(0, chatAccepted)
+            assertEquals(0, modifierAccepted)
+            assertEquals(0, pdfAccepted)
+        }
     }
 }

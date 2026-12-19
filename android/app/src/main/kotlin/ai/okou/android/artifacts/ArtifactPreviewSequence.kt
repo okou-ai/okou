@@ -710,7 +710,10 @@ private fun ArtifactPreviewSequenceContent(
                                 openWithEnabled = export.enabled,
                                 find = find.takeIf { active },
                                 textSelectionModifier =
-                                    artifactTextSelectionModifier(quoteTarget, leaveForQuote),
+                                    rememberArtifactTextSelectionModifier(
+                                        quoteTarget,
+                                        leaveForQuote,
+                                    ),
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {
