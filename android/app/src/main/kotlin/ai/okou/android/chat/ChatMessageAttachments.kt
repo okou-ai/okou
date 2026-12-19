@@ -18,7 +18,6 @@ import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -262,9 +262,12 @@ private fun Modifier.attachmentAction(
             }
         else Modifier
     return focusProperties { canFocus = interactive }
-        .workspaceSearchFocusOutline(shape)
         .then(restoration)
-        .clickable(role = Role.Button) {
+        .clickable(
+            interactionSource = null,
+            indication = ripple(focusRingShape = shape),
+            role = Role.Button,
+        ) {
             if (!latestInteractive) return@clickable
             if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
         }

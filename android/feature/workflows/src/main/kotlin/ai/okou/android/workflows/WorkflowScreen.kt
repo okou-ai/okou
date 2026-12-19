@@ -10,6 +10,8 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouNavDisplay
@@ -43,11 +45,9 @@ import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
-import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +57,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -71,16 +70,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -463,9 +458,14 @@ private fun WorkflowCatalogHeaderRow(
     onCreateFocusRestored: () -> Unit,
     onCreate: (Boolean) -> Unit,
 ) {
-    val enabled = canCreate && (canNavigate || keepCreateFocus) && !unavailable
+    val actionEnabled = canCreate && canNavigate && !keepCreateFocus && !unavailable
+    val pending = canCreate && keepCreateFocus && !unavailable
     val actionFocus =
-        rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
+        rememberWorkflowReturnFocus(
+            restoreCreateFocus,
+            actionEnabled || pending,
+            onCreateFocusRestored,
+        )
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -477,27 +477,21 @@ private fun WorkflowCatalogHeaderRow(
             topPadding = 0.dp,
             bottomPadding = 0.dp,
         )
-        TextButton(
-            onClick = { if (!keepCreateFocus) onCreate(actionFocus.keyboardFocused) },
-            enabled = enabled,
-            modifier =
-                actionFocus.modifier
-                    .semantics { if (keepCreateFocus) disabled() }
-                    .updateFocusOutline(
-                        ButtonDefaults.textShape,
-                        MaterialTheme.colorScheme.onBackground,
-                    )
-                    .testTag("workflow_create"),
-            contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_add),
-                null,
-                Modifier.size(ButtonDefaults.IconSize),
-            )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.workflow_new))
-        }
+        OkouActionButton(
+            label = stringResource(R.string.workflow_new),
+            onClick = { onCreate(actionFocus.keyboardFocused) },
+            modifier = actionFocus.modifier.testTag("workflow_create"),
+            enabled = actionEnabled,
+            treatment = OkouActionTreatment.Text,
+            pending = pending,
+            leadingIcon = {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_add),
+                    null,
+                    Modifier.size(ButtonDefaults.IconSize),
+                )
+            },
+        )
     }
 }
 
@@ -955,18 +949,16 @@ private fun WorkflowEmpty(
         if (!hasQuery && !scoped) null
         else {
             {
-                TextButton(
-                    onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
-                    modifier = Modifier.workspaceSearchFocusOutline(ButtonDefaults.textShape),
-                    enabled = enabled,
-                ) {
-                    Text(
+                OkouActionButton(
+                    label =
                         stringResource(
                             if (hasQuery) UiR.string.chat_search_clear
                             else R.string.workflow_show_all,
                         ),
-                    )
-                }
+                    onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
+                    enabled = enabled,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         }
     ContentEmpty(
@@ -1353,7 +1345,7 @@ private fun WorkflowUseBar(
             stringResource(R.string.workflow_use_in_chat),
             { onUse(actionFocus.keyboardFocused) },
             enabled = enabled && !pending,
-            retainDisabledFocus = enabled && pending,
+            pending = enabled && pending,
             modifier =
                 actionFocus.modifier
                     .then(if (wide) Modifier else Modifier.fillMaxWidth())
@@ -1459,67 +1451,47 @@ internal fun WorkflowAction(
     enabled: Boolean = true,
     @StringRes pendingStatus: Int? = null,
     showPendingProgress: Boolean = true,
-) =
-    WorkflowActionRipple(pendingStatus != null) {
-        val colors = MaterialTheme.colorScheme
-        val pending = pendingStatus != null
-        val showProgress = pending && showPendingProgress
-        val pendingSemantics =
-            if (pendingStatus != null) {
-                val status = stringResource(pendingStatus)
-                Modifier.semantics {
-                    contentDescription = label
-                    stateDescription = status
-                    if (showProgress) liveRegion = LiveRegionMode.Polite
-                    disabled()
-                }
-            } else Modifier
-        val defaults = ButtonDefaults.outlinedButtonColors()
-        // Keep the initiating keyboard target while the model confirms the change.
-        OutlinedButton(
-            { if (!pending) onClick() },
-            modifier
-                .updateFocusOutline(
-                    ButtonDefaults.outlinedShape,
-                    colors.onBackground,
-                    keyboardOnly = true,
-                )
-                .then(pendingSemantics),
-            enabled = enabled,
-            colors =
-                if (pending) defaults.copy(contentColor = defaults.disabledContentColor)
-                else defaults,
-            border = ButtonDefaults.outlinedButtonBorder(enabled && !pending),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    label,
-                    modifier = if (pending) Modifier.clearAndSetSemantics {} else Modifier,
-                    color = if (showProgress) Color.Transparent else Color.Unspecified,
-                    textAlign = TextAlign.Center,
-                )
-                if (showProgress) {
-                    // Keep button measurement tied to the label while the request is pending.
-                    Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
-                        OkouCircularProgressIndicator(
-                            Modifier.size(16.dp).clearAndSetSemantics {},
-                            color = LocalContentColor.current,
-                            strokeWidth = 2.dp,
-                        )
-                    }
+) {
+    val isPending = pendingStatus != null
+    val showProgress = isPending && showPendingProgress
+    val pendingSemantics =
+        if (pendingStatus != null) {
+            val status = stringResource(pendingStatus)
+            Modifier.semantics {
+                contentDescription = label
+                stateDescription = status
+                if (showProgress) liveRegion = LiveRegionMode.Polite
+                disabled()
+            }
+        } else Modifier
+    // Keep the initiating keyboard target while the model confirms the change.
+    OkouActionSurface(
+        onClick = onClick,
+        modifier = modifier.then(pendingSemantics),
+        enabled = enabled && !isPending,
+        treatment = OkouActionTreatment.Outline,
+        pending = enabled && isPending,
+        announcePending = false,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                modifier = if (isPending) Modifier.clearAndSetSemantics {} else Modifier,
+                color = if (showProgress) Color.Transparent else Color.Unspecified,
+                textAlign = TextAlign.Center,
+            )
+            if (showProgress) {
+                // Keep button measurement tied to the label while the request is pending.
+                Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
+                    OkouCircularProgressIndicator(
+                        Modifier.size(16.dp).clearAndSetSemantics {},
+                        color = LocalContentColor.current,
+                        strokeWidth = 2.dp,
+                    )
                 }
             }
         }
     }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Unit) {
-    // Pending actions retain the Material button's focus target and draw their own focus outline.
-    CompositionLocalProvider(
-        LocalRippleConfiguration provides if (pending) null else LocalRippleConfiguration.current,
-        content = content,
-    )
 }
 
 @Composable

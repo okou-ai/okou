@@ -7,6 +7,8 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSegmentedItem
@@ -45,7 +47,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -339,9 +340,12 @@ private fun ConnectorPermissionList(
                                         Modifier.fillMaxWidth(),
                                         illustrationLayout = ContentIllustrationLayout.Section,
                                         action = {
-                                            TextButton(onClick = clearSearch) {
-                                                Text(stringResource(UiR.string.chat_search_clear))
-                                            }
+                                            OkouActionButton(
+                                                label =
+                                                    stringResource(UiR.string.chat_search_clear),
+                                                onClick = clearSearch,
+                                                treatment = OkouActionTreatment.Text,
+                                            )
                                         },
                                     )
                                 }
@@ -644,10 +648,10 @@ private fun ConnectorPermissionFooter(
             confirmLabel = if (saving) savingLabel else applyLabel,
             cancel = cancel,
             confirm = apply,
-            confirmEnabled = canApply && !saving,
+            confirmEnabled = canApply,
             cancelEnabled = !saving,
             confirmLayoutLabels = listOf(applyLabel, savingLabel),
-            keepConfirmFocusWhilePending = true,
+            confirmPending = saving,
         )
     }
 }

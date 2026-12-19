@@ -6,8 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
@@ -25,6 +30,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -381,7 +387,7 @@ class OkouSharedPrimitivesTest {
                                     enabled = !pending.value,
                                     treatment = OkouActionTreatment.Primary,
                                     layoutLabels = listOf("Save", "Saving…"),
-                                    retainDisabledFocus = pending.value,
+                                    pending = pending.value,
                                 )
                             }
                             Box(Modifier.padding(4.dp).testTag("outline_action_host")) {
@@ -636,6 +642,209 @@ class OkouSharedPrimitivesTest {
         compose.onNodeWithTag("field_checkbox_enabled").assertIsOn()
 
         compose.onNodeWithTag("field_checkbox_disabled").assertIsNotEnabled()
+    }
+
+    @Test
+    fun okouActionButtonWithLeadingIconRetainsPendingFocusAndSuppressesRipples() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val pending = mutableStateOf(false)
+        var clicks = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Box(Modifier.padding(8.dp).testTag("icon_action_host")) {
+                            OkouActionButton(
+                                label = "New",
+                                onClick = { clicks++ },
+                                modifier = Modifier.testTag("icon_action_btn"),
+                                enabled = !pending.value,
+                                treatment = OkouActionTreatment.Text,
+                                pending = pending.value,
+                                leadingIcon = {
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_add),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val host = compose.onNodeWithTag("icon_action_host")
+        val button = compose.onNodeWithTag("icon_action_btn")
+        val before = host.captureToImage().toPixelMap()
+        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        assertTrue(
+            "Icon OkouActionButton should draw an onSurface keyboard focus outline",
+            hasAddedColorPixels(
+                before,
+                host.captureToImage().toPixelMap(),
+                colors.onSurface.toArgb(),
+            ),
+        )
+
+        button.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(1, clicks)
+            pending.value = true
+        }
+        button.assertIsFocused().assertIsNotEnabled()
+        val pendingImage = host.captureToImage()
+        assertTrue(
+            "Pending icon OkouActionButton should retain an onSurface keyboard focus outline",
+            hasColorPixels(pendingImage.toPixelMap(), colors.onSurface.toArgb()),
+        )
+        val pendingBitmap = pendingImage.asAndroidBitmap()
+        button.performMouseInput { moveTo(center) }
+        assertTrue(
+            "Pending icon OkouActionButton should suppress hover ripples",
+            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
+        )
+        button.performMouseInput { press() }
+        compose.mainClock.advanceTimeBy(150)
+        assertTrue(
+            "Pending icon OkouActionButton should suppress press ripples",
+            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
+        )
+        button.performMouseInput {
+            release()
+            exit()
+        }
+        button.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
+    fun okouActionButtonAtFullTouchHeightKeepsTwoDpVerticalFocusInset() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Box(Modifier.padding(8.dp)) {
+                            OkouActionButton(
+                                label = "Continue",
+                                onClick = {},
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("full_height_primary_btn"),
+                                treatment = OkouActionTreatment.Primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val button = compose.onNodeWithTag("full_height_primary_btn")
+        val before = button.captureToImage().toPixelMap()
+        val topBandPx = with(compose.density) { 4.dp.roundToPx() }
+        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = button.captureToImage().toPixelMap()
+        assertTrue(
+            "48dp-tall Primary OkouActionButton should draw its onPrimary focus outline within the top/bottom 4dp pill edge",
+            hasAddedColorPixelsInMargin(before, after, colors.onPrimary.toArgb(), topBandPx),
+        )
+    }
+
+    @Test
+    fun settingsRowClickableClipsPressRippleToRoundedCorners() {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Box(Modifier.padding(8.dp)) {
+                        SettingsRow(
+                            title = "Attachment.pdf",
+                            leading = {},
+                            modifier = Modifier.testTag("clipped_settings_row"),
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val row = compose.onNodeWithTag("clipped_settings_row")
+        val before = row.captureToImage().toPixelMap()
+        val topLeftBefore = before[0, 0].toArgb()
+        val topCenterBefore = before[before.width / 2, 2].toArgb()
+        row.performMouseInput {
+            moveTo(center)
+            press()
+        }
+        compose.mainClock.advanceTimeBy(150)
+        val pressed = row.captureToImage().toPixelMap()
+        row.performMouseInput { release() }
+        assertTrue(
+            "SettingsRow press should draw a visible ripple inside its bounds",
+            pressed[pressed.width / 2, 2].toArgb() != topCenterBefore,
+        )
+        assertEquals(
+            "SettingsRow press ripple must stay clipped inside its 12dp rounded corners",
+            topLeftBefore,
+            pressed[0, 0].toArgb(),
+        )
+    }
+
+    @Test
+    fun okouThemeDrawsDefaultKeyboardFocusOutlineForPlainMaterialButton() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Box(Modifier.padding(8.dp).testTag("plain_icon_button_host")) {
+                            IconButton(
+                                onClick = {},
+                                modifier = Modifier.testTag("plain_icon_button"),
+                            ) {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_add),
+                                    contentDescription = "Add",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val host = compose.onNodeWithTag("plain_icon_button_host")
+        val button = compose.onNodeWithTag("plain_icon_button")
+        val before = host.captureToImage().toPixelMap()
+        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        assertTrue(
+            "OkouTheme should draw a default onSurface keyboard focus outline on plain Material buttons",
+            hasAddedColorPixels(
+                before,
+                host.captureToImage().toPixelMap(),
+                colors.onSurface.toArgb(),
+            ),
+        )
     }
 
     private fun hasColorPixels(pixels: PixelMap, targetArgb: Int): Boolean {

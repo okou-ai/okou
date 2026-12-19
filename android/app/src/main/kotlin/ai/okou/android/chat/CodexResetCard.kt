@@ -120,7 +120,7 @@ internal fun CodexResetCard(
                     modifier = Modifier.focusRequester(focus.requester),
                     enabled = canReset || entry.phase == Phase.RetryApply,
                     layoutLabels = listOf(idleLabel, pendingLabel),
-                    retainDisabledFocus = applying,
+                    pending = applying,
                 )
             }
         }

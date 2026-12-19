@@ -4,10 +4,13 @@ import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -45,14 +48,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -191,48 +192,43 @@ internal fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
     val detailsLabel = stringResource(R.string.updates_title)
     val inputMode = LocalInputModeManager.current
     val maxTextSize = with(LocalDensity.current) { 16.dp.toSp() }
-    FilledIconButton(
-        onClick = {
-            if (
-                action.installsPackage ||
-                    (action.opensDetails && inputMode.inputMode == InputMode.Keyboard)
-            )
-                focus.rememberTrigger()
-            action.activate?.invoke()
-        },
-        enabled = action.activate != null,
-        modifier =
-            Modifier.size(width = 48.dp, height = height)
-                .then(focus.modifier)
-                .updateFocusOutline(
-                    shape,
-                    if (action.activate != null) colors.onPrimary else colors.onSurface,
-                    keyboardOnly = true,
+    WithButtonFocusOutline(if (action.activate != null) colors.onPrimary else colors.onSurface) {
+        FilledIconButton(
+            onClick = {
+                if (
+                    action.installsPackage ||
+                        (action.opensDetails && inputMode.inputMode == InputMode.Keyboard)
                 )
-                .semantics {
+                    focus.rememberTrigger()
+                action.activate?.invoke()
+            },
+            enabled = action.activate != null,
+            modifier =
+                Modifier.size(width = 48.dp, height = height).then(focus.modifier).semantics {
                     contentDescription = action.label
                     if (action.opensDetails) onClick(label = detailsLabel, action = null)
                 },
-        shape = shape,
-    ) {
-        if (action.progress == null) {
-            Icon(
-                painterResource(action.icon),
-                contentDescription = null,
-                Modifier.size(24.dp),
-            )
-        } else {
-            Text(
-                action.progress,
-                style =
-                    MaterialTheme.typography.labelMedium.copy(
-                        fontSize = minOf(12f, maxTextSize.value).sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                maxLines = 1,
-            )
+            shape = shape,
+        ) {
+            if (action.progress == null) {
+                Icon(
+                    painterResource(action.icon),
+                    contentDescription = null,
+                    Modifier.size(24.dp),
+                )
+            } else {
+                Text(
+                    action.progress,
+                    style =
+                        MaterialTheme.typography.labelMedium.copy(
+                            fontSize = minOf(12f, maxTextSize.value).sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -681,14 +677,7 @@ private fun UpdateAction(
     LaunchedWhenInteractive(showingProgress) {
         if (retainFocus) focus.requestFocus()
     }
-    val controlModifier =
-        modifier
-            .heightIn(min = updateActionMinHeight)
-            .then(focus.modifier)
-            .updateFocusOutline(
-                shape,
-                if (showingProgress) colors.onSurface else colors.onPrimary,
-            )
+    val controlModifier = modifier.heightIn(min = updateActionMinHeight).then(focus.modifier)
     if (progress != null) {
         val fraction = downloadPercent?.let { it / 100f }
         val disabledColors = ButtonDefaults.buttonColors()
@@ -697,6 +686,7 @@ private fun UpdateAction(
         val useDisabledColors = checking || waitingToInstall || (state.required && installing)
         Box(
             controlModifier
+                .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
                 .focusable()
                 .clip(shape)
                 .background(
@@ -762,14 +752,12 @@ private fun UpdateAction(
                 R.string.updates_check_compatible to check
             else -> R.string.updates_check to check
         }
-    Button(
+    OkouActionButton(
+        label = stringResource(label),
         onClick = action,
         modifier = controlModifier,
-        shape = shape,
         contentPadding = contentPadding,
-    ) {
-        Text(stringResource(label), textAlign = TextAlign.Center)
-    }
+    )
 }
 
 private class UpdateControlFocus {
@@ -806,16 +794,13 @@ private fun rememberUpdateControlFocus(away: Boolean): UpdateControlFocus {
 
 @Composable
 private fun ActionText(label: String, action: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(
+    OkouActionButton(
+        label = label,
         onClick = action,
-        modifier =
-            modifier
-                .heightIn(min = updateActionMinHeight)
-                .updateFocusOutline(ButtonDefaults.shape, MaterialTheme.colorScheme.onSurface),
+        modifier = modifier.heightIn(min = updateActionMinHeight),
+        treatment = OkouActionTreatment.Text,
         contentPadding = updateActionPadding,
-    ) {
-        Text(label, textAlign = TextAlign.Center)
-    }
+    )
 }
 
 private val updateActionMinHeight = 48.dp

@@ -4,12 +4,13 @@ import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
@@ -36,14 +37,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +62,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -499,24 +496,13 @@ private fun SessionPrimaryAction(
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val defaults = ButtonDefaults.buttonColors()
-    WithButtonFocusOutline(if (enabled) colors.onPrimary else colors.onSurface) {
-        Button(
-            onClick = { if (enabled) onClick() },
-            modifier =
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).sessionActionAvailability(enabled),
-            colors =
-                if (enabled) defaults
-                else
-                    defaults.copy(
-                        containerColor = defaults.disabledContainerColor,
-                        contentColor = defaults.disabledContentColor,
-                    ),
-        ) {
-            Text(stringResource(label), textAlign = TextAlign.Center)
-        }
-    }
+    OkouActionButton(
+        label = stringResource(label),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        enabled = enabled,
+        pending = !enabled,
+    )
 }
 
 @Composable
@@ -526,27 +512,12 @@ private fun SessionTextAction(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = ButtonDefaults.textShape
-    val defaults = ButtonDefaults.textButtonColors()
-    TextButton(
-        onClick = { if (enabled) onClick() },
-        modifier =
-            modifier
-                .heightIn(min = 48.dp)
-                .updateFocusOutline(shape, colors.onSurface)
-                .sessionActionAvailability(enabled),
-        shape = shape,
-        colors =
-            defaults.copy(
-                contentColor =
-                    if (enabled) defaults.contentColor else defaults.disabledContentColor,
-            ),
-    ) {
-        Text(stringResource(label), textAlign = TextAlign.Center)
-    }
+    OkouActionButton(
+        label = stringResource(label),
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        treatment = OkouActionTreatment.Text,
+        pending = !enabled,
+    )
 }
-
-// Keep the focused control in keyboard traversal while the check owns its activation.
-private fun Modifier.sessionActionAvailability(enabled: Boolean): Modifier =
-    if (enabled) this else semantics { disabled() }

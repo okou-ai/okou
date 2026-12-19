@@ -43,7 +43,6 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceToolListItemShapes
@@ -1117,7 +1116,7 @@ private fun ComputerSharingSheet(
                     confirmEnabled = actionsEnabled && !saving && changed && valid,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                    keepConfirmFocusWhilePending = saving,
+                    confirmPending = saving,
                 )
             }
         },
@@ -1326,7 +1325,7 @@ private fun ComputerRenameSheet(
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = !saving,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                keepConfirmFocusWhilePending = saving,
+                confirmPending = saving,
             )
         },
     ) {
@@ -1366,11 +1365,7 @@ private fun ComputerDetailRow(
         )
     ListItem(
         onClick = onClick,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .semantics { role = Role.Button }
-                .updateFocusOutline(shapes.focusedShape, colors.contentColor, keyboardOnly = true),
+        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
         enabled = enabled,
         supportingContent = supportingText?.let { { Text(it) } },
         trailingContent = trailingContent,

@@ -41,6 +41,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -105,10 +106,6 @@ private val toolbarSearchGap = 8.dp
 private val toolbarActionWidth = 100.dp
 
 @Composable fun workspaceSearchTextStyle() = MaterialTheme.typography.bodyLarge
-
-@Composable
-fun Modifier.workspaceSearchFocusOutline(shape: Shape): Modifier =
-    updateFocusOutline(shape, MaterialTheme.colorScheme.onBackground, keyboardOnly = true)
 
 @Composable
 fun workspaceSearchControlHeight(): Dp {
@@ -193,8 +190,14 @@ fun WorkspaceSearchField(
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .then(
-                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
-                else Modifier,
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = ripple(focusRingShape = shape),
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else Modifier,
             )
             .padding(start = startPadding, end = endPadding),
         horizontalArrangement = if (iconOnly) Arrangement.Center else Arrangement.spacedBy(gap),
@@ -666,9 +669,23 @@ private fun WorkspaceMenuRow(
     val gesture =
         when {
             !interactive -> Modifier
-            selected == null -> Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
+            selected == null ->
+                Modifier.clickable(
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
             else ->
-                Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
+                Modifier.selectable(
+                    selected = selected,
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = onClick,
+                )
         }
     val colors = MaterialTheme.colorScheme
     val foreground = if (destructive) colors.error else colors.onSurface

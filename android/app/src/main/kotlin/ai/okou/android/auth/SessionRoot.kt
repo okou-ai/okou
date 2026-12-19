@@ -8,6 +8,8 @@ import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouAppConfig
 import ai.okou.android.OkouAppHost
@@ -23,6 +25,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
@@ -90,7 +93,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +110,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -917,9 +920,12 @@ private fun WorkspaceStartupRecovery(
         SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
             modifier,
             open ->
-            TextButton(onClick = open, modifier = modifier) {
-                Text(stringResource(R.string.auth_sign_out))
-            }
+            OkouActionButton(
+                label = stringResource(R.string.auth_sign_out),
+                onClick = open,
+                modifier = modifier,
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (signOutFailed) SignOutFailure(Modifier.padding(top = 8.dp))
     }
@@ -1093,23 +1099,25 @@ private fun WorkspaceAvatar(
             )
         },
     ) { modifier, open ->
-        IconButton(
-            onClick = open,
-            enabled = enabled,
-            modifier =
-                Modifier.focusRequester(destinationFocus)
-                    .then(modifier)
-                    .size(size)
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        outlineInset = (-2).dp,
-                    )
-                    .semantics {
-                        contentDescription = workspace?.name?.let { "$label, $it" } ?: label
-                    },
-        ) {
-            WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+        WithButtonFocusOutline(Color.Transparent) {
+            IconButton(
+                onClick = open,
+                enabled = enabled,
+                modifier =
+                    Modifier.focusRequester(destinationFocus)
+                        .then(modifier)
+                        .size(size)
+                        .updateFocusOutline(
+                            CircleShape,
+                            MaterialTheme.colorScheme.onSurface,
+                            outlineInset = (-2).dp,
+                        )
+                        .semantics {
+                            contentDescription = workspace?.name?.let { "$label, $it" } ?: label
+                        },
+            ) {
+                WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+            }
         }
     }
     LaunchedWhenInteractive(restoreFocus, enabled) {

@@ -27,7 +27,6 @@ import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
-import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -2094,7 +2093,6 @@ private fun ConversationJump(
         modifier =
             modifier
                 .heightIn(min = 48.dp)
-                .updateFocusOutline(CircleShape, colors.onSurface)
                 .then(
                     if (enabled) {
                         Modifier.semantics {

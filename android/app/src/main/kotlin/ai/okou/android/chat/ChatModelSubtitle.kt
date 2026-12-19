@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -14,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,9 +40,10 @@ internal fun Modifier.chatModelSelector(
     val shape = MaterialTheme.shapes.small
     return sizeIn(minWidth = 48.dp, minHeight = 48.dp)
         .clip(shape)
-        .workspaceSearchFocusOutline(shape)
         .testTag("chat-model-selector")
         .clickable(
+            interactionSource = null,
+            indication = ripple(focusRingShape = shape),
             enabled = model.enabled,
             role = Role.Button,
             onClickLabel = stringResource(R.string.chat_options_model),

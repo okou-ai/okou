@@ -134,7 +134,7 @@ internal fun rememberConnectorAccountNamingSheetSpec(
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = !locked,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                keepConfirmFocusWhilePending = locked,
+                confirmPending = locked,
             )
         },
     ) {

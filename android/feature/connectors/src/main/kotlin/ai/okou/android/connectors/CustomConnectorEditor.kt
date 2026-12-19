@@ -30,10 +30,8 @@ import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberConnectorEditorDiscardConfirmation
-import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
@@ -55,7 +53,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -547,7 +544,7 @@ internal fun CustomConnectorEditorScreen(
                         confirmEnabled = editable && !editorState.iconLoading && session.canSubmit,
                         cancelEnabled = !editorState.saving,
                         confirmLayoutLabels = listOf(idleConfirmLabel, pendingConfirmLabel),
-                        keepConfirmFocusWhilePending = editorState.saving,
+                        confirmPending = editorState.saving,
                     )
                 }
             },
@@ -731,7 +728,6 @@ private fun CustomConnectorIconRow(
                 onClick = onPick,
                 modifier =
                     Modifier.size(56.dp)
-                        .updateFocusOutline(shape, colors.onSurface)
                         .semantics {
                             contentDescription = if (iconLoading) loadingLabel else pickLabel
                         }
@@ -772,9 +768,7 @@ private fun CustomConnectorIconRow(
                 IconButton(
                     onClick = onRemove,
                     enabled = enabled,
-                    modifier =
-                        Modifier.workspaceSearchFocusOutline(CircleShape)
-                            .testTag("custom-connector-icon-remove"),
+                    modifier = Modifier.testTag("custom-connector-icon-remove"),
                 ) {
                     Icon(
                         painter = painterResource(UiR.drawable.okou_ic_close),
@@ -978,7 +972,6 @@ private fun CustomConnectorManualAuthSection(
                                 enabled = enabled,
                                 modifier =
                                     Modifier.padding(bottom = 4.dp)
-                                        .workspaceSearchFocusOutline(CircleShape)
                                         .testTag("custom-connector-injection-remove-$index"),
                             ) {
                                 Icon(
@@ -1422,9 +1415,7 @@ private fun CustomConnectorOAuthSection(
                 )
                 IconButton(
                     onClick = onCopyRedirectUrl,
-                    modifier =
-                        Modifier.workspaceSearchFocusOutline(CircleShape)
-                            .testTag("custom-connector-oauth-redirect-copy"),
+                    modifier = Modifier.testTag("custom-connector-oauth-redirect-copy"),
                 ) {
                     Icon(
                         painter = painterResource(UiR.drawable.okou_ic_content_copy),

@@ -35,8 +35,10 @@ import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.settings.EffectiveFeatureSwitches
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchRolloutStage
+import ai.okou.android.settings.FeatureSwitchService
 import ai.okou.android.settings.FeatureSwitchSettings
 import ai.okou.android.settings.FeatureSwitchState
 import ai.okou.android.settings.FeatureSwitchToolbar
@@ -82,6 +84,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -96,6 +99,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -110,9 +114,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -895,6 +901,82 @@ class WorkspaceChromeAndSkeletonTest {
             } finally {
                 scope.cancel()
             }
+        }
+    }
+
+    @Test
+    fun featureSwitchToolbarRestoresKeyboardFocusAfterMenuAndResetDialogDismiss() {
+        val catalog =
+            LabFeatureSwitchCatalog(
+                listOf(
+                    LabFeatureSwitch(
+                        key = "futureFeature",
+                        enabled = false,
+                        maintainer = "owner@example.test",
+                        description = "A test feature",
+                        rolloutStage = FeatureSwitchRolloutStage.BETA,
+                    ),
+                ),
+            )
+        val service =
+            object : FeatureSwitchService {
+                override suspend fun labFeatureSwitches() = catalog
+
+                override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+                    EffectiveFeatureSwitches(emptyMap())
+
+                override suspend fun resetFeatureSwitches() = Unit
+            }
+        val scope = CoroutineScope(Dispatchers.Main)
+        try {
+            val model = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
+            val nextModel = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
+            var activeModel by mutableStateOf(model)
+            lateinit var focusManager: FocusManager
+            compose.setContent {
+                focusManager = LocalFocusManager.current
+                CompositionLocalProvider(
+                    LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
+                ) {
+                    OkouTheme(false) {
+                        FeatureSwitchToolbar(activeModel, workspace = "Personal", enabled = true)
+                    }
+                }
+            }
+            compose.runOnIdle { model.show() }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.state.value.catalog.value != null
+            }
+
+            val more =
+                compose.onNodeWithContentDescription(
+                    compose.activity.getString(UiR.string.chat_more_actions),
+                )
+            more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            more.performClick()
+            compose.onNodeWithText("Reset all").assertIsDisplayed().performKeyInput {
+                pressKey(Key.Escape)
+            }
+            compose.waitForIdle()
+            more.assertIsFocused()
+
+            more.performClick()
+            compose.onNodeWithText("Reset all").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Reset all feature switches?").assertIsDisplayed()
+            compose.runOnIdle { focusManager.clearFocus(force = true) }
+            more.assertIsNotFocused()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitForIdle()
+            more.assertIsFocused()
+
+            more.performClick()
+            compose.onNodeWithText("Reset all").assertIsDisplayed()
+            compose.runOnIdle { activeModel = nextModel }
+            compose.waitForIdle()
+            compose.onNodeWithText("Reset all").assertDoesNotExist()
+        } finally {
+            scope.cancel()
         }
     }
 

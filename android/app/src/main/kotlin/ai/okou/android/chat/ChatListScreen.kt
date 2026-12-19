@@ -1505,17 +1505,15 @@ private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit)
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
-            WithButtonFocusOutline(colors.onSurface) {
-                TextButton(
-                    onClick = showInbox,
-                    modifier = Modifier.widthIn(max = actionMaxWidth).heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.chat_back_to_inbox),
-                        textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
+            TextButton(
+                onClick = showInbox,
+                modifier = Modifier.widthIn(max = actionMaxWidth).heightIn(min = 48.dp),
+            ) {
+                Text(
+                    stringResource(R.string.chat_back_to_inbox),
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
             }
         }
     }
