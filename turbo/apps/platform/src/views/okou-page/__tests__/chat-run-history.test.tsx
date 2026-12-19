@@ -676,6 +676,42 @@ test.each(["online", "chat event"])(
   },
 );
 
+test("returning to a tab while its statistics stream closes reconnects the same run once", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const run = crypto.randomUUID();
+  let connections = 0;
+  const node = mockLiveDiagnostics({}, (send) => {
+    connections++;
+    send(speedSample(connections * 10));
+  });
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      input(run, 1, "Read manifest"),
+      output(run, 2, "Checking items"),
+    ],
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const pane = transcript(await screen.findByText("Checking items"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText("10.0 t/s");
+
+  mockNow(now() + 60_000, context.signal);
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
+
+  await panel.findByText("20.0 t/s");
+  expect(connections).toBe(2);
+  expect(node.activeConnections()).toBe(1);
+});
+
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   const node = mockLiveDiagnostics({

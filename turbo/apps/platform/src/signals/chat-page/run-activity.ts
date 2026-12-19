@@ -162,7 +162,7 @@ function createActivitySetup(
   threadId: string,
   visible$: State<boolean | null>,
   refresh$: Command<void, []>,
-  subscribe$: Command<Promise<void>, [AbortSignal]>,
+  subscribe$: Command<void, [AbortSignal]>,
 ) {
   return command(
     async (
@@ -205,7 +205,7 @@ function createActivitySetup(
         },
         { signal },
       );
-      await set(subscribe$, signal);
+      set(subscribe$, signal);
     },
   );
 }
