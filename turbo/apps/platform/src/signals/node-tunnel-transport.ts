@@ -26,6 +26,7 @@ import {
   NodeTunnelError,
   type NodeTunnelSession,
 } from "@okouai/core/node-tunnel/session";
+import { probeLoopback } from "@okouai/core/node-tunnel/v3/loopback";
 import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { command, computed, state } from "ccstate";
 import { captureNodeSession } from "../lib/posthog.ts";
@@ -429,10 +430,12 @@ async function acquireControlV3(params: {
     existing,
     pureBrowserDialer,
   } = params;
+  using loopback = existing ? undefined : await probeLoopback(owner);
   const v3Response = await accept(
     api.connectV3({
       body: {
         connectionId,
+        ...(loopback ? { bridge: loopback.proof } : {}),
         services: controlServices(),
       },
       query: { service: "control" },
@@ -466,6 +469,7 @@ async function acquireControlV3(params: {
     client: TUNNEL_CLIENT,
     signal: owner,
     pureBrowserDialer,
+    loopback,
   });
   if (
     connected.session.welcome.services.length !== 1 ||

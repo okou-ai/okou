@@ -45,8 +45,8 @@ it("only accepts a clean FIN between complete control records", async () => {
   }
 });
 
-describe("Tunnel v3 pure-browser connector", () => {
-  it("dials pureBrowserDialer, validates EndpointId, and fails closed when unconfigured", async () => {
+describe("Tunnel v3 browser connector", () => {
+  it("validates the endpoint and never redials after a bridge refusal", async () => {
     const endpointId = makeEd25519EndpointId();
     const wrongEndpointId = makeEd25519EndpointId();
     const nodeId = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -149,6 +149,21 @@ describe("Tunnel v3 pure-browser connector", () => {
     expect(result.transport).toBe("pure-browser-iroh");
     expect(result.session.welcome.endpointId).toBe(endpointId);
     result.session.close("done");
+
+    const refusal = new Error("Local listener changed");
+    await expect(
+      connectNodeTunnelV3({
+        connect,
+        client: { kind: "web", version: "test" },
+        signal: AbortSignal.timeout(5000),
+        loopback: {
+          dial: () => {
+            return Promise.reject(refusal);
+          },
+        },
+        pureBrowserDialer: dialWithWelcomeEndpoint(endpointId),
+      }),
+    ).rejects.toBe(refusal);
 
     await expect(
       connectNodeTunnelV3({

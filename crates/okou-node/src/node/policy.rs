@@ -410,6 +410,7 @@ mod tests {
             jti: "jti-1".into(),
             loopback_only,
             managed_link: managed_link.map(str::to_string),
+            bridge: None,
             endpoint_id: None,
         }
     }

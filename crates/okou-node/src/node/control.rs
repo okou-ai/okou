@@ -223,6 +223,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         ctx.update_state(|state| state.endpoint_id = Some(identity.endpoint_id_hex()));
         let shutdown = CancellationToken::new();
         let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
+        super::iroh::loopback::start(ctx.clone(), identity.clone(), shutdown.clone());
 
         let (relay_watch_task, relay_failure_rx) =
             spawn_relay_watcher(endpoint.clone(), shutdown.clone(), false);

@@ -972,7 +972,11 @@ describe("node tunnel routes", () => {
   const makeIrohTransport = (
     installationId: string,
     opts: { tamperProof?: boolean; relayUrls?: readonly string[] } = {},
-  ): { endpointId: string; transport: IrohHostTransport } => {
+  ): {
+    endpointId: string;
+    transport: IrohHostTransport;
+    sign: (message: string) => string;
+  } => {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const spki = publicKey.export({ format: "der", type: "spki" });
     const endpointId = spki.subarray(-32).toString("hex");
@@ -988,6 +992,11 @@ describe("node tunnel routes", () => {
 
     return {
       endpointId,
+      sign: (message) => {
+        return sign(null, Buffer.from(message), privateKey).toString(
+          "base64url",
+        );
+      },
       transport: {
         endpointId,
         proofTimestamp: nowSec,
@@ -1087,6 +1096,71 @@ describe("node tunnel routes", () => {
     });
     expect(registration.rendezvous).toBeFalsy();
     expect(registration.v3Channel).toBeTypeOf("string");
+  });
+
+  it("binds a browser bridge to the owner, fresh challenge and signed remote routes", async () => {
+    setupOkouRelayEnv();
+    const hosts = createComputerUseBddApi(context);
+    const owner = member();
+    const register = async (user: ApiTestUser & { orgId: string }) => {
+      const installationId = randomUUID();
+      const identity = makeIrohTransport(installationId);
+      const { hostId } = await hosts.startComputerUseHost(user, {
+        installationId,
+        supportedCapabilities: [
+          NODE_TUNNEL_V3_CAPABILITY,
+          "node.service.v1",
+          "node.resources.v1",
+          "node.v3.presence.v1",
+        ],
+        irohTransport: identity.transport,
+      });
+      const challenge = randomUUID();
+      const nonce = randomUUID();
+      const signature = identity.sign(
+        `okou-loopback-v3\n${hostId}\n${challenge}\n${nonce}`,
+      );
+      return { hostId, nonce, challenge, signature };
+    };
+    const foreign = await register(member());
+    await publicPlanLifecycle(context, owner).update("active");
+    const local = await register(owner);
+    const remote = await register(owner);
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    const connect = (bridge: typeof local) => {
+      return nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: remote.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources"],
+          bridge,
+        },
+      });
+    };
+    await accept(connect(foreign), [403]);
+    await accept(connect({ ...local, challenge: randomUUID() }), [403]);
+    const { body } = await accept(connect(local), [200]);
+    expect(body.bridgeNonce).toBe(local.nonce);
+    expect(decodeSegment(body.ticket.split(".")[1])).toMatchObject({
+      aud: remote.hostId,
+      eid: body.target.endpointId,
+      bridge: {
+        nonce: local.nonce,
+        relayUrls: body.target.relayUrls,
+        directAddrs: body.target.directAddrs,
+      },
+    });
   });
 
   it("uses independent presence and a generation-bound single-use pairing on a V3-only host", async () => {
