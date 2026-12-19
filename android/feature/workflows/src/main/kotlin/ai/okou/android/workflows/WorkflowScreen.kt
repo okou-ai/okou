@@ -460,7 +460,7 @@ private fun WorkflowCatalogHeaderRow(
     onCreateFocusRestored: () -> Unit,
     onCreate: (Boolean) -> Unit,
 ) {
-    val actionEnabled = canCreate && canNavigate && !unavailable
+    val actionEnabled = canCreate && canNavigate && !keepCreateFocus && !unavailable
     val pending = canCreate && keepCreateFocus && !unavailable
     val actionFocus =
         rememberWorkflowReturnFocus(
