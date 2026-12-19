@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.36.4](https://github.com/okou-ai/okou/compare/desktop-v1.36.3...desktop-v1.36.4) (2026-12-19)
+
+
+### Performance Improvements
+
+* **node:** pace v3 desktop capture using the selected iroh path ([#57744](https://github.com/okou-ai/okou/issues/57744)) ([8112420](https://github.com/okou-ai/okou/commit/8112420d09ff728ffce6c3aef23574c9d59b6d15))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.36.3](https://github.com/okou-ai/okou/compare/desktop-v1.36.2...desktop-v1.36.3) (2026-12-19)
 
 

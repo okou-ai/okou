@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1331.0](https://github.com/okou-ai/okou/compare/app-v0.1330.0...app-v0.1331.0) (2026-12-19)
+
+
+### Features
+
+* review remote permissions in batches and choose grant durations ([#57698](https://github.com/okou-ai/okou/issues/57698)) ([f8a4517](https://github.com/okou-ai/okou/commit/f8a4517addf30e0762f371198e6d663f7985648f))
+* **tunnel:** bridge chrome v3 control sessions through local iroh ([#57739](https://github.com/okou-ai/okou/issues/57739)) ([216ae76](https://github.com/okou-ai/okou/commit/216ae76f69468b8772dc95b300482b659e3e96a1))
+
+
+### Refactoring
+
+* **platform:** remove browser, bootstrap, and feature guide multi-command handler waivers ([#57743](https://github.com/okou-ai/okou/issues/57743)) ([e5fd758](https://github.com/okou-ai/okou/commit/e5fd758b0037127980c7a20253f0bfdca639fa2a))
+* **platform:** remove onboarding multi-command handler waivers ([#57711](https://github.com/okou-ai/okou/issues/57711)) ([5a2c714](https://github.com/okou-ai/okou/commit/5a2c7146e5534abf3c760c669b7e3123daa915b3))
+* **platform:** remove projects and workflows multi-command handler waivers ([#57729](https://github.com/okou-ai/okou/issues/57729)) ([2b9f114](https://github.com/okou-ai/okou/commit/2b9f114f5d9b628d24983f2e64adabf8ca2b0d64))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.78.0
+    * @okouai/core bumped to 8.1004.0
+    * @okouai/ui bumped to 1.32.19
+
 ## [0.1330.0](https://github.com/okou-ai/okou/compare/app-v0.1329.0...app-v0.1330.0) (2026-12-19)
 
 
