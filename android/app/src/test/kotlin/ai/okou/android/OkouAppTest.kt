@@ -277,7 +277,7 @@ class OkouAppTest {
                         Box(Modifier.heightIn(max = contentHeight.value)) {
                             val appHost =
                                 OkouAppHost(
-                                    settingsContent = { destination, _, _, _ ->
+                                    settingsContent = { destination, _, _, _, _, _ ->
                                         val catalogError =
                                             defaultModel
                                                 ?.takeIf {

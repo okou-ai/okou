@@ -2,7 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -33,9 +35,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 
 enum class ModelAccountProvider {
     ChatGPT,
@@ -97,19 +101,37 @@ private val switchVisibleDestinations =
         SettingsDestination.FeatureSwitches,
     )
 
+private val creditBalanceDestinations =
+    setOf(
+        SettingsDestination.CreditBalance,
+        SettingsDestination.MemberCreditBalances,
+    )
+
+private val adminMemberDestinations =
+    setOf(
+        SettingsDestination.CreditBalance,
+        SettingsDestination.MemberCreditBalances,
+        SettingsDestination.CreditUsage,
+    )
+
 private val accountsSerializer = ListSerializer(ModelAccountSubscription.serializer())
 
 private enum class WorkspaceSettingsResource(val cacheKey: String) {
     Accounts("accounts"),
-    UsagePack("usage-pack"),
-    WorkspaceCredits("workspace-credits"),
+    UsagePack("usage-pack-v2"),
+    WorkspaceCredits("workspace-credits-v2"),
     ConversationSwitches("conversation-switches"),
 }
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class WorkspaceCreditSummary(
     val credits: Double,
     val creditBreakdown: List<WorkspaceCreditBreakdownItem>,
+    val tier: String = "",
+    val autoRecharge: WorkspaceAutoRechargeSummary? = null,
+    val creditGrants: List<WorkspaceCreditGrant> = emptyList(),
 )
 
 enum class SettingsNotice {
@@ -134,13 +156,17 @@ data class WorkspaceSettingsState(
     val accounts: SettingsRead<List<ModelAccountSubscription>> = SettingsRead(),
     val usagePack: SettingsRead<UsagePackCredits> = SettingsRead(),
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
+    val orgMembers: SettingsRead<List<WorkspaceMemberProfile>> = SettingsRead(),
     val conversationOptions: SettingsRead<ConversationSwitches> = SettingsRead(),
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
     val switching: Map<ModelAccountProvider, String> = emptyMap(),
     val resetting: Set<String> = emptySet(),
     val actionFailures: List<FeedbackReceipt<SettingsNotice>> = emptyList(),
-)
+) {
+    val showMemberCreditBalances: Boolean
+        get() = showWorkspaceCredits && (orgMembers.value?.size ?: 0) > 1
+}
 
 /** Lives with the authorized workspace. Reading settings never participates in startup. */
 class WorkspaceSettingsModel(
@@ -245,6 +271,23 @@ class WorkspaceSettingsModel(
             clock = monotonicTimeSource(monotonicMillis),
         )
 
+    val creditUsage =
+        CreditUsageSettings(
+            viewModelScope,
+            service,
+            authorized,
+            ::reportSessionFailure,
+            ::handleAdminAccessRevoked,
+            clock = monotonicTimeSource(monotonicMillis),
+        )
+
+    private val orgMembersClock = monotonicTimeSource(monotonicMillis)
+    private val orgMembersSnapshots =
+        TimedLruSnapshots<Unit, List<WorkspaceMemberProfile>>(
+            capacity = 1,
+            clock = orgMembersClock,
+        )
+
     private fun markUsageSubscriptionTokensDisabled() {
         if (!authorized()) return
         conversationOptionsRead?.cancel()
@@ -299,6 +342,8 @@ class WorkspaceSettingsModel(
     private var accountsRefreshRequested = false
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
+    private var orgMembersRead: Job? = null
+    private var orgMembersRevision = 0L
     private var conversationOptionsRead: Job? = null
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
@@ -378,17 +423,36 @@ class WorkspaceSettingsModel(
             accountsRefreshRequested = false
             accountsRead?.cancel()
         }
-        if (destination != SettingsDestination.CreditBalance) {
-            creditFailureReported = false
-            mutable.update { it.copy(creditRefreshFailure = null) }
+        creditFailureReported = false
+        mutable.update { it.copy(creditRefreshFailure = null) }
+        if (destination !in creditBalanceDestinations) {
             usagePackRead?.cancel()
             workspaceCreditsRead?.cancel()
+        } else if (destination != SettingsDestination.CreditBalance) {
+            workspaceCreditsRead?.cancel()
+        }
+        if (destination !in adminMemberDestinations) {
+            orgMembersRevision++
+            orgMembersRead?.cancel()
+            orgMembersRead = null
+            mutable.update {
+                if (it.orgMembers.refreshing || it.orgMembers.initialReadStartedAt != null) {
+                    it.copy(
+                        orgMembers =
+                            it.orgMembers.copy(refreshing = false, initialReadStartedAt = null),
+                    )
+                } else it
+            }
         }
         if (
             !restored &&
                 restore == null &&
                 destination in
-                    setOf(SettingsDestination.ModelAccounts, SettingsDestination.CreditBalance)
+                    setOf(
+                        SettingsDestination.ModelAccounts,
+                        SettingsDestination.CreditBalance,
+                        SettingsDestination.MemberCreditBalances,
+                    )
         ) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -426,6 +490,12 @@ class WorkspaceSettingsModel(
         }
         synchronizeConversationSwitches()
         refresh()
+        if (
+            (destination == SettingsDestination.MemberCreditBalances ||
+                destination == SettingsDestination.CreditUsage) && authorized()
+        ) {
+            refreshOrgMembers(skipAdminCheck = false)
+        }
     }
 
     fun showConversation(visible: Boolean) {
@@ -546,8 +616,10 @@ class WorkspaceSettingsModel(
     private fun refresh() {
         if (!canRead()) return
         refreshAccounts()
-        if (visible == SettingsDestination.CreditBalance) {
+        if (visible in creditBalanceDestinations) {
             refreshUsagePack()
+        }
+        if (visible == SettingsDestination.CreditBalance) {
             refreshWorkspaceCredits()
         }
     }
@@ -560,11 +632,25 @@ class WorkspaceSettingsModel(
                     read(
                         WorkspaceSettingsResource.UsagePack,
                         UsagePackCredits.serializer(),
-                        service::usagePackCredits,
+                        {
+                            val pack = service.usagePackCredits()
+                            if (!mutable.value.showWorkspaceCredits && pack.memberCredits != null) {
+                                pack.copy(memberCredits = null)
+                            } else pack
+                        },
                         { mutable.value.usagePack },
                         onCachedFailure = ::reportCreditRefreshFailure,
                     ) { data ->
-                        mutable.update { it.copy(usagePack = data) }
+                        mutable.update { current ->
+                            val sanitized =
+                                if (
+                                    !current.showWorkspaceCredits &&
+                                        data.value?.memberCredits != null
+                                ) {
+                                    data.copy(value = data.value.copy(memberCredits = null))
+                                } else data
+                            current.copy(usagePack = sanitized)
+                        }
                     }
                 } finally {
                     if (usagePackRead === currentCoroutineContext()[Job]) usagePackRead = null
@@ -584,11 +670,23 @@ class WorkspaceSettingsModel(
                         WorkspaceCreditSummary.serializer(),
                         {
                             val billing = service.recoveryBilling()
-                            WorkspaceCreditSummary(billing.credits, billing.creditBreakdown)
+                            WorkspaceCreditSummary(
+                                credits = billing.credits,
+                                creditBreakdown = billing.creditBreakdown,
+                                tier = billing.tier,
+                                autoRecharge = billing.autoRecharge,
+                                creditGrants = billing.creditGrants,
+                            )
                         },
                         { mutable.value.workspaceCredits },
                         onCachedFailure = ::reportCreditRefreshFailure,
-                        beforeFetch = ::confirmWorkspaceCreditAccess,
+                        beforeFetch = {
+                            val admin = confirmWorkspaceCreditAccess()
+                            if (admin && visible == SettingsDestination.CreditBalance) {
+                                refreshOrgMembers(skipAdminCheck = true)
+                            }
+                            admin
+                        },
                     ) { data ->
                         mutable.update { it.copy(workspaceCredits = data) }
                     }
@@ -601,31 +699,172 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
+    private fun refreshOrgMembers(skipAdminCheck: Boolean) {
+        if (!authorized() || visible !in adminMemberDestinations) return
+        if (orgMembersRead?.isActive == true) return
+        val fresh = orgMembersSnapshots.getFresh(Unit)
+        if (
+            fresh != null &&
+                mutable.value.orgMembers.value == null &&
+                mutable.value.showWorkspaceCredits
+        ) {
+            mutable.update { it.copy(orgMembers = SettingsRead(fresh)) }
+        }
+        val token = ++orgMembersRevision
+        val freshOnStart = fresh != null
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val before = mutable.value.orgMembers
+                    if (mutable.value.showWorkspaceCredits) {
+                        mutable.update {
+                            it.copy(
+                                orgMembers =
+                                    (if (before.initialFailure) SettingsRead() else before).copy(
+                                        refreshing = before.value != null && !freshOnStart,
+                                        initialReadStartedAt =
+                                            if (before.value == null) {
+                                                markContentReadStart(orgMembersClock)
+                                            } else null,
+                                    ),
+                            )
+                        }
+                    }
+                    var checkAccess: (suspend () -> Boolean)? =
+                        if (skipAdminCheck) null else ::confirmWorkspaceCreditAccess
+                    val members =
+                        readWithBoundedRetry({
+                            authorized() &&
+                                orgMembersRevision == token &&
+                                visible in adminMemberDestinations
+                        }) {
+                            if (checkAccess?.invoke() == false) return@readWithBoundedRetry null
+                            checkAccess = null
+                            service.orgMembers()
+                        } ?: return@launch
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized() || orgMembersRevision != token) return@launch
+                    orgMembersSnapshots.put(Unit, members)
+                    mutable.update { it.copy(orgMembers = SettingsRead(members)) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized() || orgMembersRevision != token) return@launch
+                    if (error.isAccessDeniedFailure()) {
+                        handleAdminAccessRevoked()
+                        return@launch
+                    }
+                    reportSessionFailure(error)
+                    if (!authorized()) return@launch
+                    val current = mutable.value.orgMembers
+                    mutable.update {
+                        it.copy(
+                            orgMembers =
+                                SettingsRead(
+                                    value = current.value,
+                                    unavailable = true,
+                                    refreshing = false,
+                                ),
+                        )
+                    }
+                    if (
+                        current.value != null && visible == SettingsDestination.MemberCreditBalances
+                    ) {
+                        reportCreditRefreshFailure()
+                    }
+                } finally {
+                    if (orgMembersRead === currentCoroutineContext()[Job]) {
+                        orgMembersRead = null
+                        mutable.update {
+                            if (
+                                it.orgMembers.refreshing ||
+                                    it.orgMembers.initialReadStartedAt != null
+                            ) {
+                                it.copy(
+                                    orgMembers =
+                                        it.orgMembers.copy(
+                                            refreshing = false,
+                                            initialReadStartedAt = null,
+                                        ),
+                                )
+                            } else it
+                        }
+                    }
+                }
+            }
+        orgMembersRead = job
+        job.start()
+    }
+
     private suspend fun confirmWorkspaceCreditAccess(): Boolean {
         val admin = readWorkspaceAdmin()
         currentCoroutineContext().ensureActive()
         if (!authorized()) return false
         val current = mutable.value
         if (admin != current.showWorkspaceCredits) {
-            mutable.value =
-                current.copy(
-                    showWorkspaceCredits = admin,
-                    workspaceCredits =
-                        SettingsRead(
-                            initialReadStartedAt =
-                                current.workspaceCredits.initialReadStartedAt.takeIf { admin },
-                        ),
-                )
             if (!admin) {
-                cache?.save(
-                    identity,
-                    WorkspaceSettingsResource.WorkspaceCredits.cacheKey,
-                    WorkspaceCreditSummary.serializer(),
-                    null,
-                )
+                handleAdminAccessRevoked()
+            } else {
+                mutable.update {
+                    it.copy(
+                        showWorkspaceCredits = true,
+                        workspaceCredits =
+                            SettingsRead(
+                                initialReadStartedAt = it.workspaceCredits.initialReadStartedAt,
+                            ),
+                    )
+                }
+                creditUsage.setAdmin(true)
+                if (
+                    visible in creditBalanceDestinations &&
+                        usagePackRead?.isActive != true &&
+                        mutable.value.usagePack.value?.memberCredits == null
+                ) {
+                    refreshUsagePack()
+                }
             }
         }
         return admin
+    }
+
+    private fun handleAdminAccessRevoked() {
+        orgMembersRevision++
+        val retiringCredits = workspaceCreditsRead
+        workspaceCreditsRead = null
+        val retiringMembers = orgMembersRead
+        orgMembersRead = null
+        orgMembersSnapshots.clear()
+        cache?.save(
+            identity,
+            WorkspaceSettingsResource.WorkspaceCredits.cacheKey,
+            WorkspaceCreditSummary.serializer(),
+            null,
+        )
+        val currentPack = mutable.value.usagePack
+        val sanitizedPack =
+            currentPack.value?.takeIf { it.memberCredits != null }?.copy(memberCredits = null)
+        if (sanitizedPack != null && currentPack.readAt != null) {
+            cache?.save(
+                identity,
+                WorkspaceSettingsResource.UsagePack.cacheKey,
+                UsagePackCredits.serializer(),
+                ConfirmedSetting(sanitizedPack, currentPack.readAt),
+            )
+        }
+        mutable.update { current ->
+            current.copy(
+                showWorkspaceCredits = false,
+                workspaceCredits = SettingsRead(),
+                orgMembers = SettingsRead(),
+                usagePack =
+                    if (sanitizedPack != null) current.usagePack.copy(value = sanitizedPack)
+                    else current.usagePack,
+            )
+        }
+        creditUsage.setAdmin(false)
+        retiringCredits?.cancel()
+        retiringMembers?.cancel()
     }
 
     private fun refreshAccounts() {
@@ -930,8 +1169,10 @@ class WorkspaceSettingsModel(
                 reportSessionFailure(error)
                 if (!authorized()) return
                 val current = state()
-                val accessDenied = error is ApiFailure.Http && error.status == 403
-                if (accessDenied) cache?.save(identity, resource.cacheKey, serializer, null)
+                val accessDenied = error.isAccessDeniedFailure()
+                if (accessDenied) {
+                    cache?.save(identity, resource.cacheKey, serializer, null)
+                }
                 val value = current.value.takeUnless { accessDenied }
                 val refreshFailure =
                     if (
@@ -960,7 +1201,7 @@ class WorkspaceSettingsModel(
     }
 
     private fun reportCreditRefreshFailure() {
-        if (visible != SettingsDestination.CreditBalance || creditFailureReported) return
+        if (visible !in creditBalanceDestinations || creditFailureReported) return
         creditFailureReported = true
         mutable.update { it.copy(creditRefreshFailure = SettingsRefreshFailure()) }
     }
@@ -974,6 +1215,8 @@ class WorkspaceSettingsModel(
             if (!fromDefaultModel) defaultModel.evictCatalogOptions()
             if (!fromBuiltInTools) builtInTools?.evictCatalog()
             modelUsage.evictSnapshots()
+            creditUsage.evictSnapshots()
+            orgMembersSnapshots.clear()
         }
         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
         if (!authorized()) {
@@ -986,6 +1229,8 @@ class WorkspaceSettingsModel(
         accountsRefreshRequested = false
         settingsDebugRefreshedForVisit = false
         conversationDebugRefreshedForVisit = false
+        orgMembersRevision++
+        orgMembersSnapshots.clear()
         val retiringRestore = restore
         restore = null
         val retiringDebugRestore = debugRestore
@@ -996,6 +1241,8 @@ class WorkspaceSettingsModel(
         usagePackRead = null
         val retiringCredits = workspaceCreditsRead
         workspaceCreditsRead = null
+        val retiringOrgMembers = orgMembersRead
+        orgMembersRead = null
         val retiringConversationSwitches = conversationOptionsRead
         conversationOptionsRead = null
         val retiringSwitches = switchingJobs.values.toList()
@@ -1007,11 +1254,13 @@ class WorkspaceSettingsModel(
             val accounts = current.accounts.withoutActiveRead()
             val usagePack = current.usagePack.withoutActiveRead()
             val workspaceCredits = current.workspaceCredits.withoutActiveRead()
+            val orgMembers = current.orgMembers.withoutActiveRead()
             val conversationOptions = current.conversationOptions.withoutActiveRead()
             if (
                 accounts == current.accounts &&
                     usagePack == current.usagePack &&
                     workspaceCredits == current.workspaceCredits &&
+                    orgMembers == current.orgMembers &&
                     conversationOptions == current.conversationOptions &&
                     current.switching.isEmpty() &&
                     current.resetting.isEmpty()
@@ -1022,6 +1271,7 @@ class WorkspaceSettingsModel(
                     accounts = accounts,
                     usagePack = usagePack,
                     workspaceCredits = workspaceCredits,
+                    orgMembers = orgMembers,
                     conversationOptions = conversationOptions,
                     switching = emptyMap(),
                     resetting = emptySet(),
@@ -1033,6 +1283,7 @@ class WorkspaceSettingsModel(
         retiringAccounts?.cancel()
         retiringUsagePack?.cancel()
         retiringCredits?.cancel()
+        retiringOrgMembers?.cancel()
         retiringConversationSwitches?.cancel()
         retiringSwitches.forEach(Job::cancel)
         retiringResets.forEach(Job::cancel)
@@ -1042,6 +1293,7 @@ class WorkspaceSettingsModel(
         builtInTools?.synchronizeAfterSessionFailure()
         featureSwitches.synchronizeAfterSessionFailure()
         modelUsage.synchronizeAfterSessionFailure()
+        creditUsage.synchronizeAfterSessionFailure()
     }
 }
 

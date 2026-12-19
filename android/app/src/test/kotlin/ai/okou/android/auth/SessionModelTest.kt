@@ -113,10 +113,24 @@ abstract class SessionModelTestFixture {
 
         override suspend fun usagePackCredits() = canonical.usagePackCredits()
 
+        override suspend fun orgMembers() = canonical.orgMembers()
+
         override suspend fun subscriptionTokenUsage(
             range: ModelUsageRange,
             timezone: String,
         ) = canonical.subscriptionTokenUsage(range, timezone)
+
+        override suspend fun usageRecord(
+            range: ModelUsageRange,
+            timezone: String,
+            page: Int,
+            pageSize: Int,
+        ) = canonical.usageRecord(range, timezone, page, pageSize)
+
+        override suspend fun usageMembers(
+            range: ModelUsageRange,
+            timezone: String,
+        ) = canonical.usageMembers(range, timezone)
 
         var readFeatureSwitches: suspend () -> EnabledFeatureSwitches = canonical::featureSwitches
         var readLabFeatureSwitches: suspend () -> LabFeatureSwitchCatalog =

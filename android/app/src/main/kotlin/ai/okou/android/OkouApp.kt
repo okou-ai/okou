@@ -30,6 +30,7 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
+import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -95,8 +96,10 @@ internal data class OkouAppHost(
         (
             SettingsDestination,
             viewportHeight: Dp,
+            scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
+            openChat: (String) -> Boolean,
         ) -> Unit,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val startupRecovery: @Composable (() -> Unit)? = null,

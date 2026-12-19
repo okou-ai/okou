@@ -216,19 +216,158 @@ data class WorkspaceCreditBreakdownItem(
     val tier: String? = null,
 )
 
+@Serializable
+enum class WorkspaceAutoRechargeDisabledReason {
+    @SerialName("consecutive_failures") CONSECUTIVE_FAILURES,
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+data class WorkspaceAutoRechargeSummary(
+    val enabled: Boolean,
+    val threshold: Double? = null,
+    val amount: Double? = null,
+    val disabledReason: WorkspaceAutoRechargeDisabledReason? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+data class WorkspaceCreditGrant(
+    val id: String,
+    val source: String,
+    val label: String,
+    val amount: Double,
+    val remaining: Double,
+    val overdraftApplied: Long? = null,
+    val createdAt: String,
+    val expiresAt: String,
+)
+
 data class WorkspaceBillingSummary(
     val credits: Double,
     val creditBreakdown: List<WorkspaceCreditBreakdownItem> = emptyList(),
     val planKey: String? = null,
     val tier: String = "",
     val restrictedBuiltInModels: Boolean = false,
+    val autoRecharge: WorkspaceAutoRechargeSummary? = null,
+    val creditGrants: List<WorkspaceCreditGrant> = emptyList(),
 )
 
+@Serializable
+enum class UsagePackGrantType {
+    @SerialName("purchased") PURCHASED,
+    @SerialName("bonus") BONUS,
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+data class UsagePackCreditGrant(
+    val id: String,
+    val grantType: UsagePackGrantType,
+    val amount: Long,
+    val remaining: Long,
+    val createdAt: String,
+    val expiresAt: String,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+data class UsagePackMemberCredits(
+    val memberId: String,
+    val totalCredits: Long,
+    val purchasedCredits: Long,
+    val bonusCredits: Long,
+    val creditGrants: List<UsagePackCreditGrant> = emptyList(),
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class UsagePackCredits(
     val totalCredits: Long,
     val purchasedCredits: Long,
     val bonusCredits: Long,
+    val creditGrants: List<UsagePackCreditGrant> = emptyList(),
+    val hasUsagePack: Boolean? = null,
+    val memberCredits: List<UsagePackMemberCredits>? = null,
+)
+
+data class WorkspaceMemberProfile(
+    val userId: String,
+    val email: String,
+    val firstName: String? = null,
+    val lastName: String? = null,
+    val imageUrl: String? = null,
+)
+
+enum class CreditUsageTab {
+    Mine,
+    Team,
+}
+
+enum class CreditUsageKind {
+    MODEL,
+    IMAGE,
+    VIDEO,
+    CONNECTOR,
+    OTHER,
+}
+
+data class CreditUsageKindCount(val kind: String, val credits: Double)
+
+data class CreditUsageProviderBreakdown(
+    val provider: String,
+    val displayName: String? = null,
+    val credits: Double,
+    val usageKinds: List<CreditUsageKindCount> = emptyList(),
+)
+
+data class CreditUsageKindBreakdown(
+    val kind: CreditUsageKind,
+    val credits: Double,
+    val providers: List<CreditUsageProviderBreakdown>,
+)
+
+data class CreditUsageRecordRow(
+    val threadId: String?,
+    val title: String?,
+    val credits: Double,
+    val tokens: Double,
+    val breakdown: List<CreditUsageKindBreakdown>,
+    val lastActivityAt: String,
+)
+
+data class CreditUsagePagination(
+    val page: Int,
+    val pageSize: Int,
+    val total: Int,
+) {
+    val hasMore: Boolean
+        get() = page * pageSize < total
+}
+
+data class CreditUsageRecordPage(
+    val period: ModelUsagePeriod?,
+    val rows: List<CreditUsageRecordRow>,
+    val totalCredits: Double,
+    val pagination: CreditUsagePagination,
+    val hasMore: Boolean = rows.size < pagination.total && pagination.hasMore,
+)
+
+data class TeamMemberUsageItem(
+    val userId: String,
+    val email: String,
+    val creditsCharged: Double,
+    val breakdown: List<CreditUsageKindBreakdown>,
+)
+
+data class TeamUsageSnapshot(
+    val period: ModelUsagePeriod?,
+    val members: List<TeamMemberUsageItem>,
 )
 
 enum class ModelUsageGranularity {

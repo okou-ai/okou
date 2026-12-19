@@ -184,7 +184,6 @@ class SettingsFeedbackRootTest {
         val pages =
             listOf(
                 Triple("Model accounts", "Manage model accounts on Web", "model"),
-                Triple("Credit balance", "View credit details on Web", "usage"),
                 Triple("Account and security", "Manage account on Web", "preference"),
             )
         for ((page, action, section) in pages) {

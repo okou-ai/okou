@@ -111,7 +111,7 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
         fun seed(owner: WorkspaceIdentity, balance: Long) {
             workspaceSettingsCache.save(
                 owner,
-                "usage-pack",
+                "usage-pack-v2",
                 UsagePackCredits.serializer(),
                 ConfirmedSetting(UsagePackCredits(balance, balance, 0), System.currentTimeMillis()),
             )
