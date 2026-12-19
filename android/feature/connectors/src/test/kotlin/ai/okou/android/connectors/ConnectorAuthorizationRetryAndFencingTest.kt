@@ -8,6 +8,8 @@ import ai.okou.android.CONNECTOR_EXTERNAL_EXAMPLE
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.FixtureCustomConnector
+import ai.okou.android.FixtureCustomField
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
@@ -43,6 +45,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.testTimeSource
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -415,9 +418,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                                         MockResponse().setResponseCode(404)
                                     }
                                     "/api/custom-connectors/$customId/values" ->
-                                        jsonResponse(
-                                            """{"id":"$customId","slug":"_crm","displayName":"CRM","kind":"http","prefixTemplates":[],"iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"headerInjections":[],"connectionId":"$customConnectionId"}""",
-                                        )
+                                        jsonResponse(customValuesJson())
                                     "/api/connector-accounts/$customConnectionId" -> {
                                         readbackCount.incrementAndGet()
                                         when (val code = readbackStatus.get()) {
@@ -654,9 +655,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                                     "/api/custom-connectors/$customId/values" -> {
                                         valuesStarted.countDown()
                                         valuesGate.await()
-                                        jsonResponse(
-                                            """{"id":"$customId","slug":"_crm","displayName":"CRM","kind":"http","prefixTemplates":[],"iconDataUrl":null,"authMode":"manual","oauthConfig":null,"fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}],"headerInjections":[],"connectionId":"$customConnectionId"}""",
-                                        )
+                                        jsonResponse(customValuesJson())
                                     }
                                     "/api/connector-accounts/$customConnectionId" -> {
                                         customReadbackCount.incrementAndGet()
@@ -674,10 +673,11 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                             allowLoopbackCleartext = true,
                         )
                         .use { transport ->
+                            val service = ConnectorService(transport) {}
                             var customAuthorized = true
                             val auth =
                                 CustomConnectorAuthorization(
-                                    ConnectorService(transport) {},
+                                    service,
                                     backgroundScope,
                                     onSessionFailure = { throw AssertionError(it) },
                                     clock = testTimeSource,
@@ -699,6 +699,20 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                             runCurrent()
                             assertEquals(0, customReadbackCount.get())
                             assertNull(auth.state.value)
+                            assertEquals(
+                                customConnectionId,
+                                service.setCustomValues(
+                                    customId,
+                                    null,
+                                    listOf(
+                                        CustomConnectorFieldValue(
+                                            "api_token",
+                                            CustomConnectorFieldKind.Secret,
+                                            "secret-value",
+                                        ),
+                                    ),
+                                ),
+                            )
                         }
                 }
             } finally {
@@ -821,6 +835,17 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
             integrationManaged = false,
             managedStatus = null,
         )
+
+    private fun customValuesJson(): String =
+        FixtureCustomConnector(
+                id = customId,
+                slug = "_crm",
+                displayName = "CRM",
+                authMode = "manual",
+                fields = listOf(FixtureCustomField("api_token", "API Token")),
+            )
+            .toJson(mapOf("connectionId" to JsonPrimitive(customConnectionId)))
+            .toString()
 
     private fun customAccountJson(): String =
         """{"id":"$customConnectionId","target":{"kind":"custom","customConnectorId":"$customId"},"authMethod":"oauth","displayName":"CRM","isDefault":true,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"connected","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[],"configuredFieldKeys":[]}"""
