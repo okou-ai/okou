@@ -47,7 +47,13 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     get(organizationAuthContext$).tokenType === "session" &&
     query.type !== "suggestion" &&
     query.creditExpiry === "1";
-  return await set(readFeedItems$, owner, query, includeCreditExpiry, signal);
+  return await set(
+    readFeedItems$,
+    owner,
+    query.type,
+    includeCreditExpiry,
+    signal,
+  );
 });
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = await set(suggestionAccess$, signal);

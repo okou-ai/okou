@@ -5251,7 +5251,6 @@
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
     "mac": "Mac",
-    "macAccessScope": "すべてのチャットで、エージェントはコマンドの実行、ファイルとネットワークへのアクセス、このMacの操作、リソース使用状況の確認ができます。",
     "manage": "デバイスを管理",
     "minutesLeft": "残り {{minutes}} 分",
     "moreOptions": "{{name}} のその他のオプション",

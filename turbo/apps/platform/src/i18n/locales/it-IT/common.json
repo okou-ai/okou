@@ -5342,7 +5342,6 @@
     "linux": "Linux",
     "loadFailed": "Impossibile caricare i dispositivi remoti.",
     "mac": "Mac",
-    "macAccessScope": "In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.",
     "manage": "Gestisci dispositivi",
     "minutesLeft": "Ancora {{minutes}} min",
     "moreOptions": "Altre opzioni per {{name}}",

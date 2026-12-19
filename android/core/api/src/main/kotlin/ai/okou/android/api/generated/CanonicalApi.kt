@@ -505,7 +505,7 @@ fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ForYouCardsQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all { it in setOf("type", "creditExpiry", "cursor") } &&
+                (value.keys.all { it in setOf("type", "creditExpiry") } &&
                     (!value.containsKey("type") ||
                         value["type"].let { field ->
                             (field is JsonPrimitive &&
@@ -515,13 +515,6 @@ fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
                     (!value.containsKey("creditExpiry") ||
                         value["creditExpiry"].let { field ->
                             (field is JsonPrimitive && field.isString && field.content == "1")
-                        }) &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 256)
                         })),
             )
             .count { it } == 1,

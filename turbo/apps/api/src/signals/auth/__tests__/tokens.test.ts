@@ -557,25 +557,6 @@ async function setupTokenRunMember() {
 }
 
 describe("auth tokens issued through real Run dispatch", () => {
-  it("binds the launch framework to the sandbox token", async () => {
-    const setup = await setupTokenRunMember();
-    const launched = await setup.launchChatRun({
-      prompt: "Verify the sandbox launch framework",
-    });
-    const { runId, execution } = launched;
-    const { sandboxToken, cliAgentType } = execution;
-    expect(
-      decodePrefixedJwtPayload(sandboxToken, "vm0_sandbox_"),
-    ).toMatchObject({
-      scope: "sandbox",
-      runId,
-      launchFramework: cliAgentType,
-    });
-
-    signOutClerk();
-    await setup.finishRun(launched);
-  });
-
   it(
     "tokens-012 gates banking capability behind its feature switch",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

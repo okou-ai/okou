@@ -117,7 +117,6 @@ export function ServiceChoices({
     return null;
   }
   const { action } = policy;
-  const service = device.unifiedAccess ? "mac" : "control";
   async function change(body: RemoteServiceChange) {
     const [outcome] = await Promise.allSettled([save(device.id, body, signal)]);
     if (outcome.status === "rejected" && !signal.aborted) {
@@ -136,13 +135,6 @@ export function ServiceChoices({
   const choices = ["ask", ...durations, "deny"] as const;
   return (
     <>
-      {device.unifiedAccess && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.macAccessScope;
-          })}
-        </p>
-      )}
       {choices.map((value) => {
         const selected =
           value === "always"
@@ -173,8 +165,8 @@ export function ServiceChoices({
         function select() {
           const body: RemoteServiceChange =
             value === "ask" || value === "deny"
-              ? { service, action: value }
-              : { service, action: "allow", expiresIn: value };
+              ? { service: "control", action: value }
+              : { service: "control", action: "allow", expiresIn: value };
           detach(change(body), Reason.DomCallback);
         }
         return inline ? (

@@ -5342,7 +5342,6 @@
     "linux": "Linux",
     "loadFailed": "Impossible de charger les appareils distants.",
     "mac": "Mac",
-    "macAccessScope": "Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.",
     "manage": "Gérer les appareils",
     "minutesLeft": "Encore {{minutes}} min",
     "moreOptions": "Plus d’options pour {{name}}",

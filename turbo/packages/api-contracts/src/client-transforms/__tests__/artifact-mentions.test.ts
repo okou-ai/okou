@@ -241,12 +241,10 @@ const cases = [
     transforms: feedListArtifactTransforms,
     current: {
       items: [suggestion, event],
-      nextCursor: "cursor",
       receipts: [receipt],
     },
     expected: {
       items: [projectedSuggestion, event],
-      nextCursor: "cursor",
       receipts: [receipt],
     },
   },

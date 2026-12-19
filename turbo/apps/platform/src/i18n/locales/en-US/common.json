@@ -5280,7 +5280,6 @@
     "linux": "Linux",
     "loadFailed": "Could not load remote devices.",
     "mac": "Mac",
-    "macAccessScope": "Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.",
     "manage": "Manage devices",
     "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",

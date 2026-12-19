@@ -330,20 +330,12 @@ function useApprovalCopy(
     : t(($) => {
         return $.remoteDevices.approval;
       });
-  const group =
-    scope && scope.target !== "mac"
-      ? serviceGroupLabel(scope.target)
-      : undefined;
-  const description =
-    scope?.target === "mac"
-      ? t(($) => {
-          return $.remoteDevices.macAccessScope;
-        })
-      : scope?.services
-          .map(({ service }) => {
-            return serviceLabel(service);
-          })
-          .join(" · ");
+  const group = scope ? serviceGroupLabel(scope.target) : undefined;
+  const description = scope?.services
+    .map(({ service }) => {
+      return serviceLabel(service);
+    })
+    .join(" · ");
   if (granted && deviceName) {
     return { title: deviceName, summaryTitle: deviceName, description };
   }

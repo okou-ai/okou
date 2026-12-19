@@ -5251,7 +5251,6 @@
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
     "mac": "Mac",
-    "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",

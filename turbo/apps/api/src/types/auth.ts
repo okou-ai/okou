@@ -96,7 +96,6 @@ export interface SandboxAuth extends RunIdentity {
   readonly threadHidden?: boolean;
   readonly scope: "sandbox";
   readonly threadId: string | null;
-  readonly launchFramework?: string;
   readonly modelBillable: boolean;
   readonly modelUsageProvider: string | null;
 }
