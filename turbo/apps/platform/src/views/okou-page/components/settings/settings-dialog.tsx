@@ -24,7 +24,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
-  UserRoundCog,
   Users,
   Wrench,
   Wallet,
@@ -48,7 +47,6 @@ import {
 import { settingsDialogSessionActive$ } from "../../../../signals/okou-page/settings/settings-dialog-session.ts";
 import { billingPlansStandalone$ } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { isOrgAdmin$ } from "../../../../signals/org.ts";
-import { AccountSection } from "./sections/account-section.tsx";
 import { BillingSection } from "./sections/billing-section.tsx";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
@@ -78,7 +76,6 @@ interface SidebarGroup {
 }
 
 const SECTION_CONFIG = {
-  account: { Component: AccountSection, icon: UserRoundCog },
   preference: { Component: PreferenceSection, icon: SlidersHorizontal },
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
@@ -109,16 +106,6 @@ const STATIC_SECTION_META = {
       }),
       description: i18n.t(($) => {
         return $.myOkou.proactiveSettings.description;
-      }),
-    };
-  },
-  account: () => {
-    return {
-      title: i18n.t(($) => {
-        return $.settings.preferences.account.sectionTitle;
-      }),
-      description: i18n.t(($) => {
-        return $.settings.preferences.account.description;
       }),
     };
   },
@@ -289,7 +276,6 @@ function buildSidebarGroups(
   const personalSections = (
     [
       "preference",
-      "account",
       "my-okou",
       "chat",
       "tools",
@@ -556,9 +542,7 @@ function SettingsDialog({
                 <div
                   className={cn(
                     "flex min-h-7 items-center gap-2",
-                    (resolvedSection === "my-okou" ||
-                      resolvedSection === "account") &&
-                      "max-sm:hidden",
+                    resolvedSection === "my-okou" && "max-sm:hidden",
                   )}
                 >
                   <h2 className="hidden h-7 items-center text-xl font-semibold tracking-tight text-foreground sm:flex">
@@ -574,8 +558,6 @@ function SettingsDialog({
               className={cn(
                 "flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-10 [scrollbar-gutter:stable]",
                 resolvedSection === "model" && "pt-6 sm:pt-8",
-                resolvedSection === "account" &&
-                  "min-h-0 overflow-hidden px-0 pt-3 pb-0 [scrollbar-gutter:auto] sm:px-6 sm:pb-6",
                 (resolvedSection === "invoices" ||
                   resolvedSection === "people") &&
                   "flex min-h-0 flex-col overflow-hidden",

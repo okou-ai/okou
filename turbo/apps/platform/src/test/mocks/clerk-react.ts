@@ -185,15 +185,6 @@ function ClerkAuthComponent({
   );
 }
 
-export function UserProfile() {
-  const clerk = useClerk();
-  return createElement(
-    "div",
-    null,
-    clerk.user?.primaryEmailAddress?.emailAddress,
-  );
-}
-
 export function SignIn(props: ClerkAuthComponentProps) {
   return createElement(ClerkAuthComponent, {
     ...props,

@@ -198,18 +198,30 @@ async function accountSettings() {
   return screen.findByRole("dialog", { name: "Settings" });
 }
 
-test("sidebar-account-settings-001 Alex’s account menu opens preferences, embedded account settings and Morning Brief", async () => {
+test("sidebar-account-settings-003 Account settings opens Clerk’s profile dialog from the account menu", async () => {
+  const sdk = context.mocks.clerk();
+  await setupAddAccountPage(context);
+  await openAccountMenu();
+  click(await screen.findByText("Account settings"));
+  await waitFor(() => {
+    expect(mockedClerk.openUserProfile).toHaveBeenCalledWith({
+      apiKeysProps: { hide: true },
+      appearance: expect.objectContaining({ theme: "simple" }),
+    });
+  });
+  expect(sdk.uiRequests).toContain(
+    "https://app.example.test/assets/clerk-ui-test.js",
+  );
+});
+
+test("sidebar-account-settings-001 Alex’s account menu opens preferences and Morning Brief", async () => {
   context.mocks.data.userPreferences({
     timezone: "America/New_York",
     locale: "en-US",
   });
-  context.mocks.clerk();
   const settings = await accountSettings();
   const view = within(settings);
   await view.findByRole("heading", { name: "Preference" });
-  click(await findAction("button", "Account & security", settings));
-  await expect(view.findByText("alex@example.test")).resolves.toBeVisible();
-  expect(location.search).toContain("settings=account");
   click(await findAction("button", "My Okou", settings));
   const proactive = await view.findByRole("region", { name: "Proactive" });
   await expect(

@@ -5382,6 +5382,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "账号设置",
       "addAccount": "添加账号",
       "creditBalance_one": "{{value}} 积分",
       "creditBalance_other": "{{value}} 积分",
@@ -5730,10 +5731,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "description": "管理个人资料、登录方式和已登录的设备。",
-        "sectionTitle": "账号与安全"
-      },
       "appearance": {
         "colorTheme": {
           "description": "让明亮而克制的配色贯穿界面的每一层。",
@@ -5820,7 +5817,7 @@
         "sectionTitle": "邮件订阅",
         "title": "邮件更新",
         "unavailable": "邮件不可用",
-        "unavailableDescription": "请在「账号与安全」中检查你的邮箱；如果邮件被拦截，请联系客服。"
+        "unavailableDescription": "请在「账号设置」中检查邮箱地址。如果邮件被拦截，请联系客服。"
       },
       "language": {
         "description": "选择 {{brandName}} 界面的显示语言",

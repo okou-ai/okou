@@ -5471,6 +5471,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Impostazioni account",
       "addAccount": "Aggiungi account",
       "creditBalance_one": "{{value}} credito",
       "creditBalance_many": "{{value}} crediti",
@@ -5823,10 +5824,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "description": "Gestisci il tuo profilo, i metodi di accesso e i dispositivi.",
-        "sectionTitle": "Conto e sicurezza"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Applica una palette luminosa e delicata a ogni livello dell'interfaccia.",
@@ -5914,7 +5911,7 @@
         "sectionTitle": "Iscrizioni email",
         "title": "Aggiornamenti email",
         "unavailable": "Email non disponibile",
-        "unavailableDescription": "Controlla l’email in Account e sicurezza o contatta l’assistenza se la consegna è bloccata."
+        "unavailableDescription": "Controlla l’email in Impostazioni account o contatta l’assistenza se la consegna è bloccata."
       },
       "language": {
         "description": "Scegli la tua lingua preferita per l'interfaccia {{brandName}}",

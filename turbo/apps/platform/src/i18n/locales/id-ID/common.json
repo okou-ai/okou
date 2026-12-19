@@ -5382,6 +5382,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Pengaturan akun",
       "addAccount": "Tambah akun",
       "creditBalance_one": "{{value}} kredit",
       "creditBalance_other": "{{value}} kredit",
@@ -5730,10 +5731,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "description": "Kelola profil, metode masuk, dan perangkat Anda.",
-        "sectionTitle": "Akun & Keamanan"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
@@ -5820,7 +5817,7 @@
         "sectionTitle": "Langganan email",
         "title": "Pembaruan email",
         "unavailable": "Email tidak tersedia",
-        "unavailableDescription": "Periksa email di Akun & keamanan, atau hubungi dukungan jika pengiriman diblokir."
+        "unavailableDescription": "Periksa email di Pengaturan akun, atau hubungi dukungan jika pengiriman diblokir."
       },
       "language": {
         "description": "Pilih bahasa pilihan Anda untuk antarmuka {{brandName}}",

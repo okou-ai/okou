@@ -1872,8 +1872,8 @@ borrowed-name rule above is what separates the two.
 ## Clerk Customization
 
 This section defines the styling boundary for the hosted Clerk authentication UI
-under `turbo/apps/platform/src/views/auth-v1` and the embedded `UserProfile`
-in account settings. The goal is a branded, legible,
+under `turbo/apps/platform/src/views/auth-v1` and the standalone `UserProfile`
+dialog for account settings. The goal is a branded, legible,
 accessible auth surface that continues to use Clerk's public customization
 contract.
 

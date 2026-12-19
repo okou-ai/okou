@@ -108,9 +108,7 @@ function getCheckedFiles(appRoot = defaultAppRoot) {
   }
 
   collect(authV1Directory);
-  checkedFiles.push(
-    "src/views/okou-page/components/settings/sections/account-section.tsx",
-  );
+  checkedFiles.push("src/signals/clerk-account-settings.ts");
   return checkedFiles.sort();
 }
 

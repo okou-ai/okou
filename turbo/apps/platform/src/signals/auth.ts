@@ -436,17 +436,12 @@ export const setupClerkUser$ = command(
   },
 );
 
-/** React settings load the same optional asset as imperative auth flows. */
-export const clerkUi$ = computed(async (get) => {
-  const runtime = await get(clerkRuntime$);
-  return runtime.ensureUiLoaded();
-});
-
 /** Load Clerk's optional hosted UI for auth pages and account switching. */
 export const ensureClerkUiLoaded$ = command(
   async ({ get }, signal: AbortSignal) => {
+    const runtime = await get(clerkRuntime$);
     signal.throwIfAborted();
-    const ui = await get(clerkUi$);
+    const ui = await runtime.ensureUiLoaded();
     signal.throwIfAborted();
     return ui;
   },

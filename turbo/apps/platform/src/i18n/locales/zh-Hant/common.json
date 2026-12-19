@@ -5382,6 +5382,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "帳號設定",
       "addAccount": "新增帳號",
       "creditBalance_one": "{{value}} 積分",
       "creditBalance_other": "{{value}} 積分",
@@ -5730,10 +5731,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "description": "管理個人資料、登入方式和已登入的裝置。",
-        "sectionTitle": "帳號與安全"
-      },
       "appearance": {
         "colorTheme": {
           "description": "讓明亮而剋制的配色貫穿介面的每一層。",
@@ -5820,7 +5817,7 @@
         "sectionTitle": "郵件訂閱",
         "title": "郵件更新",
         "unavailable": "郵件不可用",
-        "unavailableDescription": "請在「帳號與安全」中檢查你的郵箱；如果郵件被攔截，請聯絡客服。"
+        "unavailableDescription": "請在「帳號設定」中確認電子郵件地址。如果郵件遭到攔截，請聯絡客服。"
       },
       "language": {
         "description": "選擇 {{brandName}} 介面的顯示語言",

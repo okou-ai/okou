@@ -5471,6 +5471,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Paramètres du compte",
       "addAccount": "Ajouter un compte",
       "creditBalance_one": "{{value}} crédit",
       "creditBalance_many": "{{value}} crédits",
@@ -5823,10 +5824,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "description": "Gérez votre profil, vos méthodes de connexion et vos appareils.",
-        "sectionTitle": "Compte et sécurité"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Appliquez une palette lumineuse et subtile à toutes les couches de l’interface.",
@@ -5914,7 +5911,7 @@
         "sectionTitle": "Abonnements aux e-mails",
         "title": "Mises à jour par e-mail",
         "unavailable": "E-mail indisponible",
-        "unavailableDescription": "Vérifiez votre e-mail dans Compte et sécurité ou contactez l’assistance si la livraison est bloquée."
+        "unavailableDescription": "Vérifiez votre e-mail dans Paramètres du compte ou contactez l’assistance si la livraison est bloquée."
       },
       "language": {
         "description": "Choisissez votre langue préférée pour l'interface {{brandName}}",
