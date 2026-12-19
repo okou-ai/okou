@@ -972,12 +972,12 @@ internal fun WorkspaceDerivedStateHost(
         remember(connectorNavigation, hub.selectedConnector, hub.hubCreatingCustomConnector) {
                 derivedStateOf(structuralEqualityPolicy()) {
                     connectorNavigation?.value?.customEditor?.let { editor ->
+                        val selectedCustom = hub.selectedConnector as? ConnectorTarget.Custom
                         when {
                             hub.hubCreatingCustomConnector && editor.session.isCreate ->
                                 editor.saving || editor.session.isDirty
-                            hub.selectedConnector is ConnectorTarget.Custom &&
-                                editor.session.editingId ==
-                                    (hub.selectedConnector as ConnectorTarget.Custom).id -> true
+                            selectedCustom != null &&
+                                editor.session.editingId == selectedCustom.id -> true
                             else -> false
                         }
                     } == true

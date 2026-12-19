@@ -754,8 +754,10 @@ fun ConnectorCatalogBody(
         }
     val restoreFocus = remember { FocusRequester() }
     val createCustomFocus = remember { FocusRequester() }
-    val showCatalogHeader =
-        onCreateCustom != null && !(sections != null && sections.isEmpty && query.isNotEmpty())
+    val createAction = onCreateCustom.takeUnless {
+        sections != null && sections.isEmpty && query.isNotEmpty()
+    }
+    val showCatalogHeader = createAction != null
     val leadingHeading =
         when {
             sections != null && !sections.isEmpty ->
@@ -794,18 +796,17 @@ fun ConnectorCatalogBody(
             onCreateCustomFocusRestored()
         }
     }
-    val headerRow: (@Composable () -> Unit)? =
-        if (showCatalogHeader && onCreateCustom != null) {
-            {
-                ConnectorCatalogHeaderRow(
-                    heading = leadingHeading,
-                    canCreate = canCreateCustom,
-                    unavailable = createUnavailable,
-                    focusRequester = createCustomFocus,
-                    onCreate = onCreateCustom,
-                )
-            }
-        } else null
+    val headerRow: (@Composable () -> Unit)? = createAction?.let { create ->
+        {
+            ConnectorCatalogHeaderRow(
+                heading = leadingHeading,
+                canCreate = canCreateCustom,
+                unavailable = createUnavailable,
+                focusRequester = createCustomFocus,
+                onCreate = create,
+            )
+        }
+    }
     val returnRequest = returnFocus.pending
     val returnRow = restoreRow?.let { key ->
         connectorReturnRowPosition(sections, key, showCatalogHeader)
