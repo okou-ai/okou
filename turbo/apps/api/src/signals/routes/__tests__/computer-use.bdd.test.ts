@@ -285,7 +285,12 @@ describe("desktop computer-use runtime", () => {
       });
       const notesHost = await api.startComputerUseHost(member, {
         hostName: "Apple Notes Desktop",
-        supportedCapabilities: ["app.state", "node.tunnel.v2"],
+        supportedCapabilities: [
+          "app.state",
+          "node.tunnel.v3",
+          "node.v3.presence.v1",
+          "node.service.v1",
+        ],
       });
 
       const run = await launcher.launch();
@@ -307,7 +312,12 @@ describe("desktop computer-use runtime", () => {
         expect.objectContaining({
           id: notesHost.hostId,
           displayName: "Apple Notes Desktop",
-          supportedCapabilities: ["app.state", "node.tunnel.v2"],
+          supportedCapabilities: [
+            "app.state",
+            "node.tunnel.v3",
+            "node.v3.presence.v1",
+            "node.service.v1",
+          ],
         }),
       ]);
     },

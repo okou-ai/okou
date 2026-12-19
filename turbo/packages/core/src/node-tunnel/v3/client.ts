@@ -45,8 +45,6 @@ export interface NodeTunnelV3SessionResult {
 /**
  * Connects a browser session to a Tunnel v3 host via the configured
  * local bridge or `iroh-wasm` dialer and validates the target's `EndpointId`.
- *
- * Strictly fail-closed: zero silent V3 -> V2 fallback.
  */
 export async function connectNodeTunnelV3(
   options: ConnectNodeTunnelV3Options,

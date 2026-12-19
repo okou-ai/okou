@@ -3,7 +3,7 @@
 use crate::{
     config::{NODE_VERSION, config_path, home_dir},
     instance::{self, Instance, Status},
-    node::worker::Worker,
+    node::worker,
     service::{ServiceFile, service_file},
 };
 use semver::Version;
@@ -224,10 +224,10 @@ pub async fn command(check: bool) -> io::Result<()> {
     Ok(())
 }
 
-async fn candidate(exe: &Path, version: &Version) -> io::Result<(tempfile::TempPath, Arc<Worker>)> {
+async fn candidate(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> {
     let staged = stage(exe, version).await?;
-    let worker = Worker::start(&staged, &version.to_string()).await?;
-    Ok((staged, worker))
+    worker::check(&staged, &version.to_string()).await?;
+    Ok(staged)
 }
 
 // Registration was refused before any work could start. The service
@@ -242,7 +242,7 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
         }
         if version > stable(NODE_VERSION)? {
             let inode = exe.metadata()?.ino();
-            let (staged, _worker) = candidate(exe, &version).await?;
+            let staged = candidate(exe, &version).await?;
             let _change = lifecycle_lock(&config_path()?)?;
             if exe.metadata()?.ino() == inode {
                 staged.persist(exe).map_err(|e| e.error)?;
@@ -302,7 +302,7 @@ pub async fn apply(generation: Option<u64>) -> io::Result<()> {
     {
         return Err(io::Error::other("Node installation changed during update"));
     }
-    let staged = candidate.map(|(file, _)| file);
+    let staged = candidate;
     let Some(previous) = previous else {
         // Do not take over foreground, embedded or externally supervised nodes.
         let _lock = service_lock(&exe)?.ok_or_else(|| {

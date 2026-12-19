@@ -1,9 +1,5 @@
 import { memberChannelName } from "@okouai/api-contracts/validators/realtime";
-import {
-  NODE_RENDEZVOUS_CAPABILITY,
-  NODE_V3_PRESENCE,
-} from "@okouai/api-contracts/contracts/node-tunnel";
-import { nodeRequest } from "../services/pipe-grant";
+
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
@@ -17,8 +13,6 @@ import {
   computerUseHostChannelName,
   computerUseAccessChangedEvent,
   computerUseUpdateRequestedEvent,
-  computerUseAccessRevokedEvent,
-  computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
   type BrowserSessionChangedPayload,
@@ -36,7 +30,6 @@ import { waitUntil } from "../context/wait-until";
 import {
   awaitWithSignal,
   bestEffort,
-  settle,
   settleIncludingAbort,
   tapError,
 } from "../utils";
@@ -176,13 +169,6 @@ export async function computerUseHostPresence(
     : { online: present, ablyLatencyMs };
 }
 
-function rtcHostPrefix(hostId: string, generation: number) {
-  return `rtc-host:${hostId}:${generation}`;
-}
-function rtcClientPrefix(orgId: string, userId: string, session: string) {
-  return `rtc-client:${orgId}:${userId}:${session}`;
-}
-
 export async function createComputerUseHostRealtimeToken(
   target: {
     readonly userId: string;
@@ -191,7 +177,6 @@ export async function createComputerUseHostRealtimeToken(
     readonly connectionGeneration: number;
   },
   signal: AbortSignal,
-  presenceOnly = false,
 ): Promise<Ably.TokenRequest> {
   signal.throwIfAborted();
   const channelName = computerUseHostChannelName(
@@ -201,15 +186,7 @@ export async function createComputerUseHostRealtimeToken(
     target.connectionGeneration,
   );
   const token = await ablyClient().auth.createTokenRequest({
-    capability: presenceOnly
-      ? { [channelName]: ["subscribe", "presence"] }
-      : {
-          [channelName]: ["subscribe", "presence"],
-          [`${rtcHostPrefix(target.hostId, target.connectionGeneration)}:*`]: [
-            "subscribe",
-            "history",
-          ],
-        },
+    capability: { [channelName]: ["subscribe", "presence"] },
     ttl: 60 * 60 * 1000,
     clientId: target.userId,
   });
@@ -311,19 +288,12 @@ function platformRealtimeCapability(
 export async function createPlatformRealtimeJwt(
   userId: string,
   orgId: string | undefined,
-  rtcSession: string | undefined,
   signal: AbortSignal,
 ): Promise<string> {
   signal.throwIfAborted();
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const capability = platformRealtimeCapability(userId, orgId);
-  if (orgId && rtcSession) {
-    capability[`${rtcClientPrefix(orgId, userId, rtcSession)}:*`] = [
-      "subscribe",
-      "history",
-    ];
-  }
   const token = await new SignJWT({
     "x-ably-capability": JSON.stringify(capability),
     "x-ably-clientId": userId,
@@ -383,43 +353,6 @@ function publishComputerUseHostEventSafely(
   payload: unknown,
   warningMessage: string,
 ): void {
-  const v2 = target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY);
-  if (target.supportedCapabilities?.includes(NODE_V3_PRESENCE)) {
-    // The API serves the actual policy. A narrower revoke also emits accessChanged.
-    if (event !== computerUseAccessRevokedEvent || payload === null) {
-      publishChannelEventSafely(
-        computerUseHostChannelName(
-          target.userId,
-          target.orgId,
-          target.hostId,
-          target.connectionGeneration,
-        ),
-        event === computerUseAccessRevokedEvent
-          ? computerUseAccessChangedEvent
-          : event,
-        null,
-        warningMessage,
-      );
-    }
-    if (
-      !v2 ||
-      event === computerUseAccessChangedEvent ||
-      event === computerUseWorkspacesChangedEvent
-    ) {
-      return;
-    }
-  }
-  if (v2) {
-    waitUntil(
-      tapError(
-        nodeRequest(target, undefined, { name: event, data: payload }),
-        () => {
-          L.warn(warningMessage, { hostId: target.hostId });
-        },
-      ),
-    );
-    return;
-  }
   publishChannelEventSafely(
     computerUseHostChannelName(
       target.userId,
@@ -435,18 +368,8 @@ function publishComputerUseHostEventSafely(
 
 // Only the server can publish to the current host generation. Never send
 // an executable, URL or installer arguments from the browser.
-export async function requestComputerUpdate(
-  target: ComputerUseHostTarget,
-  signal: AbortSignal,
-  v3: boolean,
-) {
+export async function requestComputerUpdate(target: ComputerUseHostTarget) {
   const event = computerUseUpdateRequestedEvent;
-  if (
-    !v3 &&
-    target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)
-  ) {
-    return nodeRequest(target, signal, { name: event, data: null });
-  }
   const channel = computerUseHostChannelName(
     target.userId,
     target.orgId,
@@ -479,103 +402,6 @@ export function publishComputerUseAccessChangedSafely(
     null,
     "Unable to publish computer-use access change",
   );
-}
-
-/** Notify an online host immediately when its access or credential is revoked. */
-export function publishComputerUseAccessRevokedSafely(
-  target: ComputerUseHostTarget & {
-    readonly agentsOnly?: boolean;
-    readonly service?: "control" | "network";
-  },
-): void {
-  publishComputerUseHostEventSafely(
-    target,
-    computerUseAccessRevokedEvent,
-    target.agentsOnly ? (target.service ?? "agents") : null,
-    "Unable to publish computer-use access revocation",
-  );
-}
-
-// Each peer can publish only to the other peer's realtime channel.
-// No access to wake channels, other grants, or subsequent connections.
-export async function createNodeWebRtcTokens(
-  pipeId: string,
-  exp: number,
-  realtime: {
-    hostId: string;
-    generation: number;
-    orgId: string;
-    userId: string;
-    session: string;
-  },
-) {
-  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
-  const issuedAt = Math.floor(now() / 1000);
-  const key = new TextEncoder().encode(keySecret);
-  const sign = (publish: string) => {
-    return new SignJWT({
-      "x-ably-capability": JSON.stringify({
-        [publish]: ["publish"],
-      }),
-    })
-      .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
-      .setIssuedAt(issuedAt)
-      .setExpirationTime(Math.min(exp, issuedAt + 30))
-      .sign(key);
-  };
-  const offer = `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`;
-  const answer = `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`;
-  const [client, host] = await Promise.all([sign(offer), sign(answer)]);
-  return { client, host, rtcChannels: { offer, answer } };
-}
-
-export interface ComputerUsePipeWakePayload {
-  readonly webRtcToken?: string;
-  readonly rtcChannels?: { offer: string; answer: string };
-  readonly pipeId: string;
-  readonly sub: string;
-  readonly port: number;
-  readonly exp: number;
-  readonly hostSig: string;
-  readonly mode: "tunnel";
-  /** Delivered only to this generation of the host, never to pipe-worker. */
-  readonly desktop?: { readonly ticketId: string; readonly pairingKey: string };
-  readonly relayUrl: string;
-}
-
-/**
- * Push a stateless direct-pipe wake event to one registered host channel.
- * Retries once on transient publish failure and never logs `hostSig`.
- */
-export async function publishComputerUsePipeWake(
-  target: ComputerUseHostTarget,
-  payload: ComputerUsePipeWakePayload,
-): Promise<boolean> {
-  const channelName = computerUseHostChannelName(
-    target.userId,
-    target.orgId,
-    target.hostId,
-    target.connectionGeneration,
-  );
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const result = await settle(
-      ablyClient()
-        .channels.get(channelName)
-        .publish(computerUsePipeWakeEvent, payload),
-    );
-    if (result.ok) {
-      return true;
-    }
-    lastError = result.error;
-  }
-  L.warn("Unable to publish computer-use direct pipe wakeup", {
-    hostId: target.hostId,
-    channelName,
-    mode: payload.mode,
-    error: lastError,
-  });
-  return false;
 }
 
 export async function createBuiltInGenerationRealtimeSubscription(

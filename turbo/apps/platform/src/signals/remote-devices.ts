@@ -20,7 +20,6 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
@@ -218,10 +217,7 @@ export const mountRemoteDeviceDirectory$ = onRef(
       {
         scope: "member",
         topic: "computerUseHostsChanged",
-        invalidations: [
-          invalidateRemoteDeviceDirectory$,
-          invalidateNodeTunnels$,
-        ],
+        invalidations: [invalidateRemoteDeviceDirectory$],
       },
       signal,
     );

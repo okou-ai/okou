@@ -36,7 +36,7 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
   }
 
-  /// Authorize a Node rendezvous socket for this host generation
+  /// Reject obsolete host generations and require registration
   public static func computerUseHostRendezvous(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",

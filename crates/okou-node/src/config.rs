@@ -45,18 +45,6 @@ pub fn validate_https_or_loopback(raw: &str, label: &str) -> Result<Url, String>
     }
 }
 
-/// Require WSS for remote pipe relays; permit plaintext WS only on loopback for local dev/tests.
-pub fn validate_wss_or_loopback(raw: &str) -> Result<Url, String> {
-    let parsed = Url::parse(raw).map_err(|err| format!("Invalid pipe URL: {err}"))?;
-    match parsed.scheme() {
-        "wss" => Ok(parsed),
-        "ws" if is_loopback_host(&parsed) => Ok(parsed),
-        scheme => Err(format!(
-            "Pipe relay URL must use wss:// (got {scheme}:// for non-loopback host)"
-        )),
-    }
-}
-
 /// Create a private (`0700`) directory without a world-readable race window and verify its mode.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     if !dir.exists() {
@@ -472,11 +460,6 @@ mod tests {
         assert!(validate_https_or_loopback("https://api.okou.ai", "API").is_ok());
         assert!(validate_https_or_loopback("http://127.0.0.1:3000", "API").is_ok());
         assert!(validate_https_or_loopback("http://api.okou.ai", "API").is_err());
-
-        assert!(validate_wss_or_loopback("wss://pipe.okou.site/v1/pipes/x").is_ok());
-        assert!(validate_wss_or_loopback("ws://127.0.0.1:9999/v1/pipes/x").is_ok());
-        let insecure_remote = format!("{}://pipe.okou.site/v1/pipes/x", "ws");
-        assert!(validate_wss_or_loopback(&insecure_remote).is_err());
     }
 
     #[test]

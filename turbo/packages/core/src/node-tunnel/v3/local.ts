@@ -115,7 +115,7 @@ export type IrohV3Dial = (
 /**
  * Dials a Tunnel v3 target through the Sandbox Guest `okou-node` Unix socket.
  * Each opened channel on the returned `streams.sock` maps 1:1 to a native iroh
- * QUIC bidirectional stream (zero Yamux, zero WebRTC).
+ * QUIC bidirectional stream.
  */
 export function dialGuestIrohV3(runId: string): IrohV3Dial {
   return async (options) => {

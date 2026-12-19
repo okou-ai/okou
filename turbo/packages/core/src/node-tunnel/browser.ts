@@ -1,49 +1,4 @@
-import { answerNode } from "./trickle";
-import { openRelayTunnel, type NodeTunnelPipeGrant } from "./index";
 import type { NodeTunnelStream } from "./session";
-
-/** One fresh, scoped browser session. Only transport establishment may fall
- * back to the relay. Never replay a service open or application bytes. */
-export async function openBrowserService(options: {
-  readonly authorization: {
-    readonly nodeId: string;
-    readonly ticket: string;
-  };
-  readonly grant: NodeTunnelPipeGrant;
-  readonly version: string;
-  readonly target: string;
-  readonly signal: AbortSignal;
-}) {
-  const { authorization, signal, target } = options;
-  const link = {
-    ticket: authorization.ticket,
-    expectedNodeId: authorization.nodeId,
-    client: { kind: "web" as const, version: options.version },
-    signal,
-  };
-  let direct = true;
-  const session = await openRelayTunnel({
-    onStage(stage) {
-      if (stage === "relay") direct = false;
-    },
-    ...link,
-    grant: options.grant,
-    answerNode,
-  });
-  try {
-    signal.throwIfAborted();
-    if (!session.welcome.services.includes(target)) {
-      throw new UnsupportedServiceError();
-    }
-    const stream = await session.openStream(target, { signal });
-    return { session, stream, direct };
-  } catch (error) {
-    session.close();
-    throw error;
-  }
-}
-export class UnsupportedServiceError extends Error {}
-
 const MAX_RECORD = 16384;
 const TAG = 16;
 function exactReader(next: () => Promise<Uint8Array>) {

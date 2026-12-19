@@ -1,11 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { once } from "node:events";
-import {
-  createConnection,
-  createServer,
-  type AddressInfo,
-  type Socket,
-} from "node:net";
+import { createConnection, createServer, type Socket } from "node:net";
 import {
   EXEC_MESSAGE,
   ExecMessageDecoder,
@@ -16,13 +11,15 @@ import {
   type TestStream,
   encodeJson,
 } from "@okouai/core/node-tunnel/__tests__/test-node";
-import { http, HttpResponse, ws } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebSocketServer } from "ws";
+import { startTunnelSession } from "@okouai/core/node-tunnel/session";
+import type { IrohV3Dial } from "@okouai/core/node-tunnel/v3/local";
 import {
   desktop,
   tickets,
-  relayGrant,
+  target,
+  endpointId,
 } from "../../../commands/__tests__/forwarding";
 import { testContext } from "../../../test/cli-context";
 import {
@@ -64,7 +61,7 @@ function sendDownload(stream: TestStream) {
 }
 
 /**
- * Relay peer that answers svc:exec with a fixed script result, refuses the
+ * V3 peer that answers svc:exec with a fixed script result, refuses the
  * request, resets the stream after the command started, or echoes the
  * command's stdin back on stdout. It accepts every `reauth` and records its
  * ticket.
@@ -74,191 +71,188 @@ function startExecNode(
   answer: () => NodeAnswer,
   reauths: string[],
 ) {
-  const wss = new WebSocketServer({
-    host: "127.0.0.1",
-    port: 0,
-  });
-  wss.on("connection", (socket) => {
-    socket.send(JSON.stringify({ type: "paired" }));
-    const node = new TestNode(
-      (bytes) => {
-        socket.send(bytes);
-      },
-      {
-        control(request) {
-          if (request.type === "reauth") {
-            reauths.push(String(request.ticket));
-            return {
-              type: "reauthOk",
-              ticketExp: Math.floor(Date.now() / 1000) + 300,
-            };
-          }
+  const clients = new Set<TestNode>();
+  const dial: IrohV3Dial = async (options) => {
+    const node = new TestNode({
+      control(request) {
+        if (request.type === "reauth") {
+          reauths.push(String(request.ticket));
           return {
-            type: "welcome",
-            version: 2,
-            nodeId: NODE_ID,
-            kind: "gateway",
-            nodeVersion: "1.7.0",
-            services:
-              request.ticket === "control"
-                ? ["svc:control"]
-                : request.ticket === "network"
-                  ? ["svc:network"]
-                  : ["svc:exec"],
-            limits: {
-              maxStreams: 128,
-            },
-            sessionId: "session",
+            type: "reauthOk",
             ticketExp: Math.floor(Date.now() / 1000) + 300,
           };
-        },
-        async open(stream, route) {
-          await stream.accept();
-          const reader = stream.body().readable.getReader();
-          let request = Buffer.alloc(0);
+        }
+        return {
+          type: "welcome",
+          version: 3,
+          endpointId,
+          nodeId: NODE_ID,
+          kind: "standalone",
+          nodeVersion: "1.7.0",
+          services:
+            request.ticket === "control"
+              ? ["svc:control"]
+              : request.ticket === "network"
+                ? ["svc:network"]
+                : ["svc:exec"],
+          limits: {
+            maxStreams: 128,
+          },
+          sessionId: "session",
+          ticketExp: Math.floor(Date.now() / 1000) + 300,
+        };
+      },
+      async open(stream, route) {
+        await stream.accept();
+        const reader = stream.body().readable.getReader();
+        let request = Buffer.alloc(0);
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return;
+          request = Buffer.concat([request, value]);
+          const headEnd = request.indexOf("\r\n\r\n");
+          if (headEnd === -1) continue;
+          const head = request.toString("utf8", 0, headEnd);
+          if (
+            route.target === "svc:control" &&
+            route.operation === "resources"
+          ) {
+            const data = JSON.stringify({ cores: 8 });
+            stream.send(
+              encoder.encode(
+                "HTTP/1.1 200 OK\r\nContent-Length: " +
+                  data.length +
+                  "\r\n\r\n" +
+                  data,
+              ),
+            );
+            stream.end();
+            return;
+          }
+          const length = Number(/Content-Length: (\d+)/i.exec(head)?.[1] ?? 0);
+          const body = request.subarray(headEnd + 4);
+          if (body.length < length) continue;
+          calls.push({
+            head,
+            body: JSON.parse(body.toString("utf8", 0, length)),
+          });
+          break;
+        }
+        const upgraded = encoder.encode(
+          "HTTP/1.1 101 Switching Protocols\r\nUpgrade: okou-exec/1\r\n\r\n",
+        );
+        if (answer() === "rejected") {
+          const refusal = encoder.encode(
+            JSON.stringify({
+              error: {
+                code: "policy_denied",
+                message: "This ticket does not allow svc:exec",
+              },
+            }),
+          );
+          stream.send(
+            encoder.encode(
+              `HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ${refusal.byteLength}\r\n\r\n`,
+            ),
+          );
+          stream.send(refusal);
+          stream.end();
+          return;
+        }
+        if (answer() === "download") {
+          stream.send(upgraded);
+          sendDownload(stream);
+          return;
+        }
+        if (answer() === "echo") {
+          const input = new ExecMessageDecoder();
+          const chunks: Uint8Array[] = [];
+          stream.send(upgraded);
           for (;;) {
             const { done, value } = await reader.read();
             if (done) return;
-            request = Buffer.concat([request, value]);
-            const headEnd = request.indexOf("\r\n\r\n");
-            if (headEnd === -1) continue;
-            const head = request.toString("utf8", 0, headEnd);
-            if (
-              route.target === "svc:control" &&
-              route.operation === "resources"
-            ) {
-              const data = JSON.stringify({ cores: 8 });
+            for (const message of input.push(value)) {
+              if (message.type === EXEC_MESSAGE.STDIN)
+                chunks.push(message.payload);
+              if (message.type !== EXEC_MESSAGE.STDIN_EOF) continue;
               stream.send(
-                encoder.encode(
-                  "HTTP/1.1 200 OK\r\nContent-Length: " +
-                    data.length +
-                    "\r\n\r\n" +
-                    data,
+                encodeExecMessage(
+                  EXEC_MESSAGE.STDOUT,
+                  Buffer.concat([Buffer.from("from-node:"), ...chunks]),
+                ),
+              );
+              stream.send(
+                encodeExecMessage(
+                  EXEC_MESSAGE.EXIT,
+                  encodeJson({ code: 0, signal: null, timedOut: false }),
                 ),
               );
               stream.end();
               return;
             }
-            const length = Number(
-              /Content-Length: (\d+)/i.exec(head)?.[1] ?? 0,
-            );
-            const body = request.subarray(headEnd + 4);
-            if (body.length < length) continue;
-            calls.push({
-              head,
-              body: JSON.parse(body.toString("utf8", 0, length)),
-            });
-            break;
           }
-          const upgraded = encoder.encode(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: okou-exec/1\r\n\r\n",
-          );
-          if (answer() === "rejected") {
-            const refusal = encoder.encode(
-              JSON.stringify({
-                error: {
-                  code: "policy_denied",
-                  message: "This ticket does not allow svc:exec",
-                },
-              }),
-            );
-            stream.send(
-              encoder.encode(
-                `HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ${refusal.byteLength}\r\n\r\n`,
-              ),
-            );
-            stream.send(refusal);
-            stream.end();
-            return;
-          }
-          if (answer() === "download") {
-            stream.send(upgraded);
-            sendDownload(stream);
-            return;
-          }
-          if (answer() === "echo") {
-            const input = new ExecMessageDecoder();
-            const chunks: Uint8Array[] = [];
-            stream.send(upgraded);
-            for (;;) {
-              const { done, value } = await reader.read();
-              if (done) return;
-              for (const message of input.push(value)) {
-                if (message.type === EXEC_MESSAGE.STDIN)
-                  chunks.push(message.payload);
-                if (message.type !== EXEC_MESSAGE.STDIN_EOF) continue;
-                stream.send(
-                  encodeExecMessage(
-                    EXEC_MESSAGE.STDOUT,
-                    Buffer.concat([Buffer.from("from-node:"), ...chunks]),
-                  ),
-                );
-                stream.send(
-                  encodeExecMessage(
-                    EXEC_MESSAGE.EXIT,
-                    encodeJson({ code: 0, signal: null, timedOut: false }),
-                  ),
-                );
-                stream.end();
-                return;
-              }
-            }
-          }
-          if (answer() === "reset") {
-            stream.send(upgraded);
-            stream.reset();
-            return;
-          }
-          const messages = [
-            upgraded,
-            encodeExecMessage(
-              EXEC_MESSAGE.STARTED,
-              encodeJson({
-                pid: 4242,
-                stdoutPath: REMOTE_STDOUT,
-                stderrPath: "/tmp/okou-remote-host-501/job/stderr",
-              }),
-            ),
-            encodeExecMessage(EXEC_MESSAGE.STDOUT, encoder.encode("alpha\n")),
-            encodeExecMessage(
-              EXEC_MESSAGE.TRUNCATED,
-              encodeJson({
-                stream: "stdout",
-                bytesSent: 6,
-                path: REMOTE_STDOUT,
-              }),
-            ),
-            encodeExecMessage(EXEC_MESSAGE.STDERR, encoder.encode("err-a\n")),
-            encodeExecMessage(
-              EXEC_MESSAGE.EXIT,
-              encodeJson({
-                code: 3,
-                signal: null,
-                timedOut: false,
-                stdoutBytes: 9000,
-                stderrBytes: 6,
-              }),
-            ),
-          ];
-          if (answer() === "interrupted") messages.pop(); // Lost EXIT after STARTED.
-          for (const message of messages) stream.send(message);
-          stream.end();
-        },
+        }
+        if (answer() === "reset") {
+          stream.send(upgraded);
+          stream.reset();
+          return;
+        }
+        const messages = [
+          upgraded,
+          encodeExecMessage(
+            EXEC_MESSAGE.STARTED,
+            encodeJson({
+              pid: 4242,
+              stdoutPath: REMOTE_STDOUT,
+              stderrPath: "/tmp/okou-remote-host-501/job/stderr",
+            }),
+          ),
+          encodeExecMessage(EXEC_MESSAGE.STDOUT, encoder.encode("alpha\n")),
+          encodeExecMessage(
+            EXEC_MESSAGE.TRUNCATED,
+            encodeJson({
+              stream: "stdout",
+              bytesSent: 6,
+              path: REMOTE_STDOUT,
+            }),
+          ),
+          encodeExecMessage(EXEC_MESSAGE.STDERR, encoder.encode("err-a\n")),
+          encodeExecMessage(
+            EXEC_MESSAGE.EXIT,
+            encodeJson({
+              code: 3,
+              signal: null,
+              timedOut: false,
+              stdoutBytes: 9000,
+              stderrBytes: 6,
+            }),
+          ),
+        ];
+        if (answer() === "interrupted") messages.pop(); // Lost EXIT after STARTED.
+        for (const message of messages) stream.send(message);
+        stream.end();
       },
-    );
-    socket.on("message", (data: Buffer, binary) => {
-      if (!binary) {
-        if (data.toString() === "ping") socket.send("pong");
-        return;
-      }
-      node.onData(new Uint8Array(data));
     });
-  });
-  return wss;
+    clients.add(node);
+    void node.closed.then(() => {
+      return clients.delete(node);
+    });
+    return startTunnelSession(node, {
+      ...options,
+      expectedEndpointId: options.target.endpointId,
+    });
+  };
+  return {
+    clients,
+    dial,
+    close() {
+      for (const client of clients) client.close();
+    },
+  };
 }
 
 describe("okou remote exec over the node tunnel", () => {
-  let node: WebSocketServer;
+  let node: ReturnType<typeof startExecNode>;
   let tunnel: CliTunnel | null = null;
   let daemon: RemoteDaemonHandle | null = null;
   const calls: ExecCall[] = [];
@@ -277,23 +271,12 @@ describe("okou remote exec over the node tunnel", () => {
       },
       reauths,
     );
-    await new Promise<void>((resolve) => {
-      node.once("listening", resolve);
-    });
-    const nodePort = (node.address() as AddressInfo).port;
     cli.use(
-      ws
-        .link(`ws://127.0.0.1:${nodePort}/*`)
-        .addEventListener("connection", ({ server: target }) => {
-          target.connect();
-        }),
-      relayGrant(`ws://127.0.0.1:${nodePort}`),
       http.post(tickets, () => {
         return HttpResponse.json({
           ticket: "ticket",
           ticketExp: Math.floor(Date.now() / 1000) + 300,
-          nodeId: NODE_ID,
-          localPort: null,
+          target: target(NODE_ID),
           threadId: "thread-1",
           threadTitle: "检查日志",
         });
@@ -318,18 +301,19 @@ describe("okou remote exec over the node tunnel", () => {
           ticket: service,
           service,
           ticketExp: Math.floor(Date.now() / 1000) + 300,
-          nodeId: NODE_ID,
-          localPort: null,
+          target: target(NODE_ID),
         });
       }),
     );
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       service: "control",
       services: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
     });
     daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
     const network = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       service: "network",
       services: ["tcp"],
@@ -365,12 +349,13 @@ describe("okou remote exec over the node tunnel", () => {
 
   it("runs the command as svc:exec and keeps exec output, pid, and exit code", async () => {
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
     expect(tunnel?.session.welcome.nodeId).toBe(NODE_ID);
     if (!tunnel) throw new Error("expected a tunnel");
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
 
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -439,17 +424,17 @@ describe("okou remote exec over the node tunnel", () => {
         return HttpResponse.json({
           ticket: next.ticket,
           ticketExp: Math.floor(Date.now() / 1000) + next.ttlSeconds,
-          nodeId: NODE_ID,
-          localPort: null,
+          target: target(NODE_ID),
         });
       }),
     );
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
     if (!tunnel) throw new Error("expected a tunnel");
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
 
     await vi.waitFor(
       () => {
@@ -479,16 +464,17 @@ describe("okou remote exec over the node tunnel", () => {
 
   it("stops the daemon when the node closes the session, so the next command opens a new tunnel", async () => {
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
     if (!tunnel) throw new Error("expected a tunnel");
-    const first = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    const first = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
     daemon = first;
     await expect(pingDaemon(first.socketPath)).resolves.toBe(true);
 
     for (const client of node.clients) {
-      client.close(1000, "shutdown");
+      client.close("shutdown");
     }
     await expect(tunnel.session.closed).resolves.toBeDefined();
     await vi.waitFor(() => {
@@ -499,11 +485,12 @@ describe("okou remote exec over the node tunnel", () => {
     // What `ensureRemoteDaemon` does next: a new tunnel and daemon serve the
     // command.
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
     if (!tunnel) throw new Error("expected a tunnel");
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
     vi.spyOn(process.stdout, "write").mockImplementation(() => {
       return true;
     });
@@ -528,11 +515,12 @@ describe("okou remote exec over the node tunnel", () => {
   async function runFailingExecCommand(...options: string[]) {
     const connectionId = desktop(cli);
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId,
       services: ["svc:exec"],
     });
     if (!tunnel) throw new Error("expected a tunnel");
-    daemon = await serveRemoteDaemon(connectionId, tunnel);
+    daemon = await serveRemoteDaemon(connectionId, tunnel, "control");
 
     return cli.runCli([
       "remote",
@@ -643,11 +631,12 @@ describe("okou remote exec over the node tunnel", () => {
   it("bridges an rsync session to an argv exec on the node in both directions", async () => {
     answer = "echo";
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
     if (!tunnel) throw new Error("expected a tunnel");
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
 
     const received = await runRsyncSession(daemon.socketPath, "from-sandbox");
 
@@ -671,6 +660,7 @@ describe("okou remote exec over the node tunnel", () => {
   it("releases a blocked rsync bridge when its local socket closes", async () => {
     answer = "download";
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
@@ -713,11 +703,12 @@ describe("okou remote exec over the node tunnel", () => {
   it("tells the rsync bridge why the node refused the transfer", async () => {
     answer = "rejected";
     tunnel = await openCliTunnel({
+      dialV3: node.dial,
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
     });
     if (!tunnel) throw new Error("expected a tunnel");
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel);
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
 
     const received = await runRsyncSession(daemon.socketPath, "");
 

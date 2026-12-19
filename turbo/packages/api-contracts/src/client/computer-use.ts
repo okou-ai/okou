@@ -121,7 +121,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/rendezvous",
     statuses: {
-      200: true,
       401: true,
       403: true,
       409: true,

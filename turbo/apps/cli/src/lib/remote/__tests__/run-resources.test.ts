@@ -2,8 +2,13 @@ import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { rm } from "node:fs/promises";
-import { createServer, type Socket } from "node:net";
-import { localChannel } from "@okouai/core/node-tunnel/local-channel";
+
+import { guestStreams } from "../../../test/fixtures/guest-streams";
+import {
+  target,
+  endpointId,
+  tickets,
+} from "../../../commands/__tests__/forwarding";
 import { http, HttpResponse } from "msw";
 import { it, expect, vi } from "vitest";
 import { agentContextFixture } from "../../../test/fixtures/agent-context";
@@ -64,23 +69,11 @@ it("replays a visited computer and live connectors without a task summary", asyn
         return HttpResponse.json({ activity: null });
       },
     ),
-    http.post("https://api.okou.ai/api/node-tunnel/tickets", () => {
+    http.post(tickets, () => {
       return HttpResponse.json({
         ticket: "ticket",
         ticketExp,
-        nodeId,
-        localPort: null,
-      });
-    }),
-    http.post("https://api.okou.ai/api/node-tunnel/pipes", () => {
-      return HttpResponse.json({
-        mode: "tunnel",
-        pipeId: randomUUID(),
-        sub: "org_test:user_test",
-        port: 1,
-        exp: ticketExp,
-        clientSig: "C".repeat(43),
-        relayUrl: "wss://relay.example.com",
+        target: target(nodeId),
       });
     }),
   );
@@ -96,46 +89,33 @@ it("replays a visited computer and live connectors without a task summary", asyn
     },
     lifetime.signal,
   );
-  const mux = createServer();
-  const path = "/tmp/test-relay-" + run + ".sock";
-  const sockets: Socket[] = [];
   onTestFinished(async () => {
     lifetime.abort();
-    for (const socket of sockets) socket.destroy();
-    mux.close();
     await publishing;
     await rm("/tmp/okou-computers-" + run, { recursive: true, force: true });
   });
   await guest.register();
-  mux.listen(path);
-  await once(mux, "listening");
-  const welcome = async () => {
-    const control: Socket = (await once(guest.node, "connection"))[0];
-    sockets.push(control);
-    const channel = localChannel(control);
-    await channel.readHeader();
-    const pending = once(mux, "connection");
-    await channel.sendHeader({ path });
-    const stream: Socket = (await pending)[0];
-    sockets.push(stream);
-    const peer = localChannel(stream);
-    expect(await peer.readHeader()).toMatchObject({ type: "hello" });
-    await peer.sendHeader({
-      type: "welcome",
-      version: 2,
-      nodeId,
-      kind: "gateway",
-      nodeVersion: "1.8.0",
-      services: ["tcp"],
-      limits: { maxStreams: 128 },
-      sessionId: "session",
-      ticketExp,
-    });
-  };
-  const [, tunnel] = await Promise.all([
-    welcome(),
-    openCliTunnel({ connectionId, services: ["tcp"] }),
-  ]);
+  guestStreams(
+    run,
+    {
+      control: () => {
+        return {
+          type: "welcome",
+          version: 3,
+          endpointId,
+          nodeId,
+          kind: "standalone",
+          nodeVersion: "1.8.0",
+          services: ["tcp"],
+          limits: { maxStreams: 128 },
+          sessionId: "session",
+          ticketExp,
+        };
+      },
+    },
+    guest.node,
+  );
+  const tunnel = await openCliTunnel({ connectionId, services: ["tcp"] });
   tunnel.close("completed before opening the panel");
   expect(writes).toBe(0);
   const panel = {

@@ -2,7 +2,7 @@ import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
-import { acquireControl$ } from "./node-tunnel-transport.ts";
+import { acquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 
 export const pairBrowserStream$ = command(
   async (
@@ -11,11 +11,18 @@ export const pairBrowserStream$ = command(
     operation: "terminal" | "desktop",
     signal: AbortSignal,
   ) => {
-    const lease = await set(acquireControl$, connectionId, undefined, signal);
+    const [control] = await Promise.allSettled([
+      set(acquireControl$, connectionId, signal),
+    ]);
     signal.throwIfAborted();
-    if (!lease) {
-      return;
+    if (control.status === "rejected") {
+      if (control.reason instanceof ControlRefused) {
+        return control.reason.response;
+      }
+      throw control.reason;
     }
+    const lease = control.value;
+    signal.throwIfAborted();
     const { session, direct, release } = lease;
     const pair = async () => {
       const response = await accept(
@@ -24,7 +31,7 @@ export const pairBrowserStream$ = command(
             connectionId,
             operation,
             sessionId: session.welcome.sessionId,
-            transport: session.welcome.version === 3 ? "iroh" : undefined,
+            transport: "iroh",
           },
           fetchOptions: { signal },
         }),

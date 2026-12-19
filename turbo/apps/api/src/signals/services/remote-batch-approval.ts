@@ -262,7 +262,6 @@ export const approveRemoteBatch$ = command(
         row,
         nowDate(),
         signal,
-        { v3: device.tunnelV3Enabled },
       );
       signal.throwIfAborted();
       if (!availability.online) {

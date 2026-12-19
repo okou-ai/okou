@@ -1,12 +1,8 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
 import { redeemStreamPairing$ } from "../services/node-stream-pairing";
-import { nodeCredentials } from "../services/pipe-grant";
 import {
-  NODE_RENDEZVOUS_CAPABILITY,
-  NODE_TUNNEL_CAPABILITY,
   NODE_V3_PRESENCE,
   supportsTunnelV3,
-  v3HostCapabilities,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
@@ -59,11 +55,7 @@ import {
   stopComputerUseHost$,
   claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import {
-  isTunnelV3Enabled,
-  resolveIrohRelaySession$,
-} from "../services/iroh-transport";
+import { resolveIrohRelaySession$ } from "../services/iroh-transport";
 import {
   listHostWorkspaceTargets$,
   syncOwnedSkills$,
@@ -356,39 +348,6 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-// Select the host transport once per registration. State updates cannot
-// bring a Pipe socket back into a native-only generation.
-const registrationCapabilities$ = command(
-  async (
-    { set },
-    identity: { orgId: string; userId: string },
-    advertised: readonly string[],
-    signal: AbortSignal,
-  ) => {
-    const capabilities = advertised.filter((name) => {
-      return name !== NODE_RENDEZVOUS_CAPABILITY;
-    });
-    // A shared Node serves callers with independent transport selections.
-    // The owner's switch cannot remove another caller's V2 registration.
-    if (
-      !supportsTunnelV3(capabilities) ||
-      capabilities.includes(REMOTE_SHARE_CAPABILITY)
-    ) {
-      return capabilities;
-    }
-    const flags = await set(
-      loadUserFeatureSwitchContext$,
-      identity.orgId,
-      identity.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    return isTunnelV3Enabled(flags)
-      ? v3HostCapabilities(capabilities)
-      : capabilities;
-  },
-);
-
 const registerBody$ = bodyResultOf(contract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
@@ -397,22 +356,7 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
-    const supportedCapabilities = await set(
-      registrationCapabilities$,
-      auth.identity,
-      body.data.supportedCapabilities,
-      signal,
-    );
-    signal.throwIfAborted();
-    const rendezvous =
-      body.data.rendezvous &&
-      supportedCapabilities.includes(NODE_TUNNEL_CAPABILITY) &&
-      body.data.livenessMode === "presence" &&
-      body.data.presenceOnly &&
-      supportedCapabilities.length < 50;
-    if (rendezvous) {
-      supportedCapabilities.push(NODE_RENDEZVOUS_CAPABILITY);
-    }
+    const { supportedCapabilities } = body.data;
     const registration = { ...body.data, supportedCapabilities };
     const result =
       auth.kind === "node"
@@ -472,7 +416,8 @@ const register$ = command(
           ? { presenceOnly: true }
           : {}),
         connectionGeneration: result.connectionGeneration,
-        rendezvous: Boolean(rendezvous),
+        // Required by installed Desktop registration decoders.
+        rendezvous: false as const,
         ...(supportsTunnelV3(supportedCapabilities) &&
         result.livenessMode === "presence-only"
           ? {
@@ -566,17 +511,13 @@ function createHeartbeatHandler(
 const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
 const state$ = createHeartbeatHandler(contract.state, true);
 
-const rendezvous$ = hostBodyHandler(
+// Installed hosts can still have a pre-cutover registration. A fresh
+// registration supplies the Ably channel and will never select this route.
+const retiredRegistration$ = hostBodyHandler(
   pathParamsOf(contract.rendezvous),
   bodyResultOf(contract.rendezvous),
-  async ({ set }, { auth, params, body }, signal) => {
-    const authority = { ...params, ...body, ...auth.identity };
-    const host = await set(resolveComputerUseHost$, authority, signal);
-    if (!host?.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
-      return invalidConnection;
-    }
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    return { status: 200 as const, body: nodeCredentials(authority) };
+  () => {
+    return Promise.resolve(invalidConnection);
   },
 );
 const v3Access$ = hostBodyHandler(
@@ -636,18 +577,10 @@ const realtimeToken$ = hostBodyHandler(
   async ({ set }, { auth, params, body }, signal) => {
     const authority = { ...params, ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
-    if (
-      !host ||
-      (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
-        !host.supportedCapabilities.includes(NODE_V3_PRESENCE))
-    ) {
+    if (!host) {
       return invalidConnection;
     }
-    const token = await createComputerUseHostRealtimeToken(
-      authority,
-      signal,
-      host.supportedCapabilities.includes(NODE_V3_PRESENCE),
-    );
+    const token = await createComputerUseHostRealtimeToken(authority, signal);
     return { status: 200 as const, body: token };
   },
 );
@@ -856,7 +789,7 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.register, handler: hostRoute(register$) },
   { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
-  { route: contract.rendezvous, handler: hostRoute(rendezvous$) },
+  { route: contract.rendezvous, handler: hostRoute(retiredRegistration$) },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
   { route: contract.v3Pair, handler: hostRoute(v3Pair$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },

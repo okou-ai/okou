@@ -174,10 +174,14 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
   );
   expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
   const desktop = await accept(
-    tunnel.openDesktop({
+    tunnel.pairStream({
       headers,
-      query: { screen: "native" },
-      body: { connectionId: deviceId },
+      body: {
+        connectionId: deviceId,
+        transport: "iroh",
+        operation: "desktop",
+        sessionId: randomUUID(),
+      },
     }),
     [403],
   );

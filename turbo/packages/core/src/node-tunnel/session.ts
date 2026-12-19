@@ -1,8 +1,4 @@
-import {
-  MAX_STREAMS,
-  PROTOCOL_VERSION,
-  IROH_CONTROL_VERSION,
-} from "./protocol";
+import { MAX_STREAMS, IROH_CONTROL_VERSION } from "./protocol";
 
 export type NodeKind = "desktop" | "standalone" | "sandbox";
 
@@ -94,8 +90,6 @@ export interface NodeTunnelSession {
       readonly pipelined?: boolean;
     },
   ): Promise<NodeTunnelStream>;
-  /** Round trip to the node, including both legs of a relay connection. */
-  ping(): Promise<number>;
   reauth(ticket: string): Promise<void>;
   close(reason?: string): void;
 }
@@ -106,8 +100,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-// v2 requests name an operation in target. A service ticket instead
-// advertises one target, and each stream selects an operation within it.
+// Grouped services select the operation within the advertised target.
 function streamRoute(services: readonly string[], target: string) {
   const [service] = services;
   if (
@@ -128,16 +121,11 @@ function streamRoute(services: readonly string[], target: string) {
 
 function parseWelcome(
   value: Record<string, unknown>,
-  version: number,
 ): NodeTunnelWelcome | null {
-  // Tunnel v2 has a fixed wire spelling for standalone nodes.
-  const kind =
-    version === PROTOCOL_VERSION && value.kind === "gateway"
-      ? "standalone"
-      : value.kind;
+  const kind = value.kind;
   const limits = value.limits;
   if (
-    value.version !== version ||
+    value.version !== IROH_CONTROL_VERSION ||
     typeof value.nodeId !== "string" ||
     (kind !== "desktop" && kind !== "standalone" && kind !== "sandbox") ||
     typeof value.nodeVersion !== "string" ||
@@ -207,7 +195,6 @@ export interface StreamChannel {
 export interface NativeTunnelLink {
   readonly closed: Promise<string>;
   close(reason: string, mode?: "normal" | "abort"): void;
-  ping?(signal: AbortSignal): Promise<number>;
   readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
   open(): Promise<StreamChannel>;
@@ -219,9 +206,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private computerRelay?: string;
 
   private readonly pendingControls: PendingControl[] = [];
-  // Only end a probe when the link closes. Cancelling one on a live mux
-  // would turn a delayed ACK into an unsolicited ping protocol error.
-  private readonly lifetime = new AbortController();
   private draining = false;
   private closeReason: string | null = null;
   private control!: StreamChannel;
@@ -277,7 +261,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
     ticket: string,
     client: NodeTunnelClientInfo,
     expectedNodeId: string,
-    version: number,
   ): Promise<void> {
     this.control = await this.link.open();
     void this.receiveControl().catch(() => {
@@ -286,13 +269,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
     const message = await this.request({
       type: "hello",
       ...(this.networkStats ? { watchRelay: true } : {}),
-      versions: [version, version],
+      versions: [IROH_CONTROL_VERSION, IROH_CONTROL_VERSION],
       ticket,
       client,
     });
     if (message.type === "error") throw controlError(message);
-    const welcome =
-      message.type === "welcome" ? parseWelcome(message, version) : null;
+    const welcome = message.type === "welcome" ? parseWelcome(message) : null;
     if (!welcome) {
       throw new NodeTunnelError("protocol_error", "Expected welcome from node");
     }
@@ -303,17 +285,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = welcome;
-  }
-
-  async ping() {
-    const { signal } = this.lifetime;
-    signal.throwIfAborted();
-    if (!this.link.ping)
-      throw new NodeTunnelError(
-        "unsupported",
-        "Native relay does not expose probes",
-      );
-    return this.link.ping(signal);
   }
 
   async openStream(
@@ -353,11 +324,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         pairId: options.pairId,
         ...definedLabels(options),
       });
-      if (
-        options.pipelined &&
-        "open" in this.link &&
-        channel.pipelinedWritable
-      ) {
+      if (options.pipelined && channel.pipelinedWritable) {
         const openAck = channel
           .readHeader()
           .then((reply) => {
@@ -478,7 +445,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
   close(reason = "closed by client", mode?: "normal" | "abort"): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
-    this.lifetime.abort();
     const pending = this.pendingControls.splice(0);
     for (const request of pending)
       request.reject(new NodeTunnelError("internal", reason));
@@ -514,7 +480,7 @@ export async function startTunnelSession(
     readonly ticket: string;
     readonly client: NodeTunnelClientInfo;
     readonly expectedNodeId: string;
-    readonly expectedEndpointId?: string;
+    readonly expectedEndpointId: string;
     readonly signal: AbortSignal;
   },
 ): Promise<NodeTunnelSession> {
@@ -529,14 +495,8 @@ export async function startTunnelSession(
       options.ticket,
       options.client,
       options.expectedNodeId,
-      options.expectedEndpointId === undefined
-        ? PROTOCOL_VERSION
-        : IROH_CONTROL_VERSION,
     );
-    if (
-      options.expectedEndpointId !== undefined &&
-      session.welcome.endpointId !== options.expectedEndpointId
-    ) {
+    if (session.welcome.endpointId !== options.expectedEndpointId) {
       throw new NodeTunnelError(
         "endpoint_mismatch",
         "The node answered with an unexpected iroh EndpointId",

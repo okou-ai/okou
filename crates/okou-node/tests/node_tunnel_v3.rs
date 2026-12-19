@@ -569,7 +569,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
 }
 
 #[tokio::test]
-async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
+async fn desktop_node_emits_iroh_transport() {
     ensure_crypto_provider();
     let signer = TestSigner::new([66u8; 32], "k-desk");
     let temp = tempfile::tempdir().unwrap();
@@ -593,7 +593,6 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
             keys_path.to_str().unwrap(),
         ])
         .env("HOME", temp.path())
-        .env_remove("OKOU_TUNNEL_V3")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -3014,7 +3013,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
 }
 
 #[tokio::test]
-async fn desktop_keeps_v2_ready_when_the_iroh_identity_is_unreadable() {
+async fn desktop_reports_an_unreadable_iroh_identity_without_overwriting_it() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join(".okou");
     std::fs::create_dir(&config).unwrap();
@@ -3036,10 +3035,6 @@ async fn desktop_keeps_v2_ready_when_the_iroh_identity_is_unreadable() {
         .output()
         .await
         .unwrap();
-    assert!(output.status.success());
-    let ready: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(ready["protocol"], json!({"min":2,"max":2}));
-    assert!(ready.get("tunnelV3Version").is_none());
-    assert!(ready.get("endpointId").is_none());
+    assert!(!output.status.success());
     assert_eq!(std::fs::read(&key).unwrap(), b"invalid");
 }

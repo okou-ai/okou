@@ -5168,7 +5168,6 @@
   "remoteDesktop": {
     "automatic": "自動",
     "browserRelay": "ブラウザーのホームリレー",
-    "buffer": "ジッターバッファ",
     "clipCopy": "リモートからコピー",
     "clipDisconnected": "クリップボードの接続が切れました",
     "clipFailed": "クリップボードの転送に失敗しました",
@@ -5182,7 +5181,6 @@
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
     "controlling": "操作中",
-    "decode": "デコード",
     "denied": "リモートデバイスでアクセスを許可してから再試行してください。",
     "disconnect": "切断",
     "disconnected": "切断されました。デバイスのアクセス権を確認して再接続してください。",
@@ -5199,7 +5197,6 @@
     "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
     "received": "受信済み",
-    "relay": "リレー",
     "release": "操作を終了",
     "resolution": "キャプチャ解像度",
     "resolutionFailed": "選択した解像度で接続できませんでした。",
@@ -5217,9 +5214,9 @@
     "watching": "表示のみ"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessOff": "アクセスなし",
-    "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessStillActive": "アクセスはまだ有効です",
     "accessUntil": "{{time}} まで",
     "addNode": "ノードを追加",
@@ -5288,7 +5285,7 @@
     "shared": "共有中",
     "shareDevice": "デバイスを共有",
     "sharedWithMe": "自分と共有",
-    "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このデバイスから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このデバイスから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "sharingScope": "共有範囲",
     "specificMembers": "指定したメンバー",
     "stopAndAsk": "停止して次回確認する",
@@ -5306,7 +5303,6 @@
     "usage": {
       "browser": "ブラウザ",
       "computer": "Computer",
-      "computerEgress": "コンピューターの接続元",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直接接続",
@@ -5316,8 +5312,6 @@
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
-      "relay": "中継",
-      "relayNode": "中継ノード",
       "relayRegions": {
         "ap-cn2": "アジア太平洋 CN2",
         "apac": "アジア太平洋",
@@ -5329,7 +5323,6 @@
         "wnam": "北米西部"
       },
       "unavailable": "リソース情報を取得できません",
-      "unknownLocation": "不明",
       "upload": "↑ アップロード"
     },
     "wholeOrganization": "組織全体"

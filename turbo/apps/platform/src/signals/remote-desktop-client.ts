@@ -3,16 +3,12 @@ import {
   type ClipboardEvents,
 } from "../lib/desktop/clipboard.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
-import { desktopCapabilities, desktopVideo } from "./remote-desktop-video.ts";
-import {
-  openBrowserService,
-  secureDesktopStream,
-  UnsupportedServiceError,
-} from "@okouai/core/node-tunnel/browser";
+import { desktopCapabilities } from "./remote-desktop-video.ts";
+import { secureDesktopStream } from "@okouai/core/node-tunnel/browser";
 import type {
-  NodeTunnelPipeGrant,
-  NodeTunnelTicket,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+  NodeTunnelStream,
+  NodeTunnelSession,
+} from "@okouai/core/node-tunnel/session";
 import { monitorDesktop, type DesktopStats } from "./remote-desktop-stats.ts";
 
 export type DesktopPhase =
@@ -81,17 +77,12 @@ function sender(
 
 type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
 
-async function negotiate(
-  secure: Channel,
-  direct: boolean,
-  resolution: CaptureHeight,
-) {
+async function negotiate(secure: Channel, resolution: CaptureHeight) {
   if (new TextDecoder().decode(await secure.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
   const flags =
-    (await desktopCapabilities(direct)) |
-    (captureHeights.indexOf(resolution) << 3);
+    (await desktopCapabilities()) | (captureHeights.indexOf(resolution) << 3);
   await secure.write(Uint8Array.of(flags));
   const header = new DataView((await secure.read(6)).buffer);
   const width = header.getUint16(0);
@@ -107,7 +98,7 @@ async function negotiate(
   ) {
     throw new Error("Invalid desktop display");
   }
-  return { flags, codec, width, height, localCursor: header.getUint8(5) === 1 };
+  return { codec, width, height, localCursor: header.getUint8(5) === 1 };
 }
 
 async function receiveFrames(
@@ -115,22 +106,17 @@ async function receiveFrames(
   worker: Worker,
   input: ReturnType<typeof desktopInput>,
   send: ReturnType<typeof sender>,
-  { direct, lifetime }: { direct: boolean; lifetime: AbortSignal },
+  lifetime: AbortSignal,
 ) {
   while (!lifetime.aborted) {
     const packet = new DataView((await secure.read(5)).buffer);
     const kind = packet.getUint8(0);
     const size = packet.getUint32(1);
-    if (kind === 0 && !size && !direct) {
+    if (kind === 0 && !size) {
       send(Uint8Array.of(0));
     } else if (kind === 3 && size <= 65_536) {
       input.shape(await secure.read(size));
-    } else if (
-      !direct &&
-      (kind === 1 || kind === 2) &&
-      size &&
-      size <= 16 * 1024 * 1024
-    ) {
+    } else if ((kind === 1 || kind === 2) && size && size <= 16 * 1024 * 1024) {
       const data = (await secure.read(size)).buffer;
       worker.postMessage({ data, key: kind === 1 }, [data]);
     } else {
@@ -163,24 +149,14 @@ function createDisplay(width: number, height: number, lifetime: AbortSignal) {
 
 function desktopTraffic(
   secure: Channel,
-  video: Awaited<ReturnType<typeof desktopVideo>>,
-  direct: boolean,
-  isV3: boolean,
   { width, height, codec }: { width: number; height: number; codec: number },
 ) {
   return {
     width,
     height,
     codec: codec === 1 ? "H.264" : "HEVC",
-    transport: video ? "RTP" : isV3 ? "iroh" : direct ? "DataChannel" : "relay",
-    get bufferMs() {
-      return video?.bufferMs;
-    },
-    get decodeMs() {
-      return video?.decodeMs;
-    },
     get received() {
-      return secure.received + (video?.received ?? 0);
+      return secure.received;
     },
     get sent() {
       return secure.sent;
@@ -193,14 +169,13 @@ function listenWorker(
   element: HTMLElement,
   send: ReturnType<typeof sender>,
   stop: () => void,
-  direct: boolean,
 ) {
   worker.addEventListener("error", stop);
   worker.addEventListener("messageerror", stop);
   worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
     if (data === "paint") {
       element.dispatchEvent(new Event("desktop-frame"));
-    } else if (data === "ack" && !direct) {
+    } else if (data === "ack") {
       send(Uint8Array.of(0));
     } else {
       stop();
@@ -208,48 +183,27 @@ function listenWorker(
   });
 }
 
-type DesktopOptions = (
-  | {
-      readonly authorization: NodeTunnelTicket;
-      readonly grant: NodeTunnelPipeGrant;
-    }
-  | {
-      readonly paired: Awaited<ReturnType<typeof openBrowserService>> & {
-        close(): void;
-        ensureFresh(): Promise<void>;
-      };
-    }
-) & {
+interface DesktopOptions {
+  readonly paired: {
+    readonly session: NodeTunnelSession;
+    readonly stream: NodeTunnelStream;
+    close(): void;
+    ensureFresh(): Promise<void>;
+  };
   readonly pairingKey: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
-};
+}
 
 export async function runDesktopClient(
   options: DesktopOptions,
-  version: string,
   element: HTMLElement,
   { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
   update: (phase: DesktopPhase, client?: DesktopClient) => void,
 ) {
   let failure: DesktopPhase = "connectionFailed";
   async function run() {
-    const { session, stream, direct } =
-      "paired" in options
-        ? options.paired
-        : await openBrowserService({
-            ...options,
-            version,
-            target: "svc:screen",
-            signal: lifetime,
-          });
-    const close = () => {
-      if ("paired" in options) {
-        options.paired.close();
-      } else {
-        session.close();
-      }
-    };
+    const { session, stream, close } = options.paired;
     if (lifetime.aborted) {
       close();
       return;
@@ -261,21 +215,15 @@ export async function runDesktopClient(
       options.pairingKey,
       "okou-screen-v2",
     );
-    const isV3 = Boolean(session.welcome.endpointId);
     const { resolution } = options;
-    const { flags, codec, width, height, localCursor } = await negotiate(
+    const { codec, width, height, localCursor } = await negotiate(
       secure,
-      // Grouped sessions and Tunnel v3 carry encoded frames in their encrypted
-      // stream (WebCodecs) without creating an RTCPeerConnection.
-      direct && !("paired" in options) && !isV3,
       resolution,
     );
     lifetime.throwIfAborted();
     const send = sender(secure, stop, lifetime);
-    const video = await desktopVideo(secure, flags, codec, lifetime, {
-      stop,
-      feedback: send,
-    });
+    // OKS2 selects the in-stream video channel with a zero-length offer.
+    await secure.write(new Uint8Array(4));
     lifetime.throwIfAborted();
     const { canvas, worker } = createDisplay(width, height, lifetime);
     const input = desktopInput(
@@ -286,7 +234,7 @@ export async function runDesktopClient(
       // Linux uses X11 wheel buttons. Only macOS accepts pixel deltas.
       session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
     );
-    const traffic = desktopTraffic(secure, video, direct, isV3, {
+    const traffic = desktopTraffic(secure, {
       width,
       height,
       codec,
@@ -298,8 +246,7 @@ export async function runDesktopClient(
           {
             session,
             pairingKey: options.pairingKey,
-            ensureFresh:
-              "paired" in options ? options.paired.ensureFresh : undefined,
+            ensureFresh: options.paired.ensureFresh,
             canvas,
             input,
             ...events,
@@ -326,29 +273,18 @@ export async function runDesktopClient(
         update(enabled ? "controlling" : "watching", client);
       },
     };
-    listenWorker(worker, element, send, stop, Boolean(video));
+    listenWorker(worker, element, send, stop);
     element.append(canvas);
     const surface = canvas.transferControlToOffscreen();
-    worker.postMessage(
-      { surface, codec, stream: video?.stream },
-      video ? [surface, video.stream] : [surface],
-    );
+    worker.postMessage({ surface, codec }, [surface]);
     // Connecting must not redirect typing from the chat. Only click or an
     // explicit switch to control focuses the remote desktop.
     input.control(!options.watching);
     failure = "disconnected";
     update(options.watching ? "watching" : "controlling", client);
-    await receiveFrames(secure, worker, input, send, {
-      direct: Boolean(video),
-      lifetime,
-    });
+    await receiveFrames(secure, worker, input, send, lifetime);
   }
-  const [outcome] = await Promise.allSettled([run()]);
+  await Promise.allSettled([run()]);
   stop();
-  update(
-    outcome.status === "rejected" &&
-      outcome.reason instanceof UnsupportedServiceError
-      ? "unsupported"
-      : failure,
-  );
+  update(failure);
 }

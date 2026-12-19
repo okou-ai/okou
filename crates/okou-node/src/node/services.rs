@@ -89,7 +89,7 @@ async fn route(
             let stream = http::header(req.headers(), "accept") == Some("text/event-stream");
             Resources::handle(ctx, link, stream).await
         }
-        (&Method::GET, "/v1/meta") => meta(&ctx, &link),
+        (&Method::GET, "/v1/meta") => meta(&ctx),
         (&Method::PUT, "/v1/meta/workspaces") => put_workspaces(&ctx, req).await,
         (&Method::GET, "/v1/fs/list") => fs_list(&ctx, &req).await,
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
@@ -129,11 +129,11 @@ async fn authorize(
     Ok(claims)
 }
 
-fn meta(ctx: &NodeContext, link: &LinkKind) -> Response {
+fn meta(ctx: &NodeContext) -> Response {
     let state = ctx.state();
     let body = json!({
         "nodeId": state.node_id,
-        "kind": link.node_kind(ctx.kind),
+        "kind": ctx.kind.as_str(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "versions": { "node": ctx.node_version(), "desktop": ctx.desktop_version },

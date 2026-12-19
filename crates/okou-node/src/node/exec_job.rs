@@ -51,20 +51,9 @@ fn jobs_root() -> PathBuf {
 }
 
 static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
-static JOB_DONE: Notify = Notify::const_new();
 
 pub(super) fn idle() -> bool {
     ACTIVE_JOBS.load(Ordering::Acquire) == 0
-}
-
-pub(super) async fn wait_for_jobs() {
-    loop {
-        let done = JOB_DONE.notified();
-        if idle() {
-            return;
-        }
-        done.await;
-    }
 }
 
 fn remove_expired_jobs(root: &Path) {
@@ -165,7 +154,6 @@ fn touch_dir_mtime(path: &Path) {
 impl Drop for JobFiles {
     fn drop(&mut self) {
         ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel);
-        JOB_DONE.notify_one();
     }
 }
 

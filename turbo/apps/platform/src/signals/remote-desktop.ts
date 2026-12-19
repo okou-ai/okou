@@ -5,12 +5,12 @@ import type {
   ClipboardControls,
 } from "../lib/desktop/clipboard.ts";
 import { reverify$ } from "./reverification.ts";
-import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
+
 import { command, computed, state, type Command, type State } from "ccstate";
 import { uuid } from "zod";
-import { accept } from "../lib/accept.ts";
+
 import { now } from "../lib/time.ts";
-import { apiClient$ } from "./api-client.ts";
+
 import {
   runDesktopClient,
   type CaptureHeight,
@@ -103,28 +103,7 @@ function desktopMount(
           update("connectionFailed");
           return;
         }
-        const [response] = await Promise.allSettled([
-          pair.value ??
-            accept(
-              get(apiClient$)(nodeTunnelContract).openDesktop({
-                query: {
-                  rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-                  screen: "native",
-                },
-                body: { connectionId },
-                fetchOptions: { signal },
-              }),
-              [200, 400, 403, 404, 409, 503],
-              signal,
-              { showErrorToast: false },
-            ),
-        ]);
-        signal.throwIfAborted();
-        if (response.status === "rejected") {
-          update("connectionFailed");
-          return;
-        }
-        const issued = response.value;
+        const issued = pair.value;
         if (issued.status !== 200) {
           if (issued.body.error.code === "HOST_UNSUPPORTED") {
             update("unsupported");
@@ -135,10 +114,7 @@ function desktopMount(
           }
           return;
         }
-        const expiresAt =
-          "paired" in issued.body
-            ? now() + issued.body.lifetimeMs
-            : issued.body.authorization.ticketExp * 1000;
+        const expiresAt = now() + issued.body.lifetimeMs;
         const lifetime = set(resetSession$, signal);
         const preference = get(preference$);
         await runDesktopClient(
@@ -151,7 +127,6 @@ function desktopMount(
                 ? preference.resolution
                 : 0,
           },
-          __OKOU_APP_VERSION__,
           element,
           {
             lifetime,

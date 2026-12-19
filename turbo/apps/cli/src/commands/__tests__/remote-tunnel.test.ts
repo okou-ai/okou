@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { EventEmitter, once } from "node:events";
+
 import { createServer } from "node:net";
-import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
-import {
-  PROTOCOL_VERSION,
-  MAX_STREAMS,
-} from "@okouai/core/node-tunnel/protocol";
-import { http, HttpResponse, ws } from "msw";
-import { describe, it, expect, onTestFinished, vi } from "vitest";
+import { guestStreams } from "../../test/fixtures/guest-streams";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
+import { MAX_STREAMS } from "@okouai/core/node-tunnel/protocol";
+import { http, HttpResponse } from "msw";
+import { describe, it, expect, vi, onTestFinished } from "vitest";
 import { testContext } from "../../test/cli-context";
 import {
   desktop,
@@ -16,98 +14,95 @@ import {
   listen,
   pipe,
   tickets,
-  relayGrant,
+  target,
+  endpointId,
 } from "./forwarding";
 
+import { serveRemoteDaemon } from "../../lib/remote/daemon";
+import { openCliTunnel } from "../../lib/remote/tunnel";
 const cli = testContext();
 
-function echoNode(resources = false) {
-  const relayUrl = "wss://pipe.okou.test";
-  const link = ws.link(`${relayUrl}/*`);
+async function echoNode(connectionId: string, resources = false) {
+  vi.stubEnv("TMPDIR", await cli.directory());
+  const service = resources ? "control" : "network";
+  const runId = randomUUID();
+  vi.stubEnv(
+    "OKOU_TOKEN",
+    capturedRunToken(["computer-use:shell:write"], runId),
+  );
   const nodeId = randomUUID();
   const threadId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
-  const events = new EventEmitter();
+
   const issued: unknown[] = [];
   const streams: unknown[] = [];
-  const close = () => {
-    for (const peer of link.clients) peer.close(1000, "Studio offline");
-  };
-  onTestFinished(close);
   cli.use(
     http.post(tickets, async ({ request }) => {
       issued.push(await request.json());
       return HttpResponse.json({
-        nodeId,
+        target: target(nodeId),
+        service,
         ticket: "studio-ticket",
         ticketExp,
         threadId,
         threadTitle: "Preview",
-        localPort: null,
-      });
-    }),
-    relayGrant(relayUrl),
-    link.addEventListener("connection", ({ client }) => {
-      client.send(JSON.stringify({ type: "paired" }));
-      const node = new TestNode(
-        (bytes) => {
-          client.send(bytes.buffer);
-        },
-        {
-          control: () => {
-            return {
-              type: "welcome",
-              version: PROTOCOL_VERSION,
-              nodeId,
-              kind: "desktop",
-              nodeVersion: "1.8.0",
-              sessionId: randomUUID(),
-              ticketExp,
-              services: resources ? ["svc:resources"] : ["tcp"],
-              limits: { maxStreams: MAX_STREAMS },
-            };
-          },
-          async open(stream, request) {
-            streams.push(request);
-            await stream.accept();
-            const { readable, writable } = stream.body();
-            const payload = await new Response(readable).blob();
-            if (resources) {
-              const text = await payload.text();
-              expect(text).toContain("GET /v1/resources HTTP/1.1");
-              expect(text).toContain("Bearer studio-ticket");
-              const reply = new Blob([
-                'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"cores":16}',
-              ]);
-              await reply.stream().pipeTo(writable);
-              return;
-            }
-            await payload.stream().pipeTo(writable);
-          },
-        },
-      );
-      client.addEventListener("close", () => {
-        node.onTransportClosed();
-        events.emit("disconnected");
-      });
-      client.addEventListener("message", ({ data }) => {
-        if (typeof data === "string") {
-          if (data === "ping") client.send("pong");
-          return;
-        }
-        if (!(data instanceof ArrayBuffer || data instanceof Uint8Array))
-          throw new Error("Expected binary tunnel data");
-        node.onData(new Uint8Array(data));
       });
     }),
   );
-  return { threadId, issued, streams, close, events };
+  const node = guestStreams(runId, {
+    control: () => {
+      return {
+        type: "welcome",
+        version: 3,
+        endpointId,
+        nodeId,
+        kind: "desktop",
+        nodeVersion: "1.8.0",
+        sessionId: randomUUID(),
+        ticketExp,
+        services: ["svc:" + service],
+        limits: { maxStreams: MAX_STREAMS },
+      };
+    },
+    async open(stream, request) {
+      streams.push(request);
+      await stream.accept();
+      const { readable, writable } = stream.body();
+      const payload = await new Response(readable).blob();
+      if (resources) {
+        const text = await payload.text();
+        expect(text).toContain("GET /v1/resources HTTP/1.1");
+        expect(text).toContain("Bearer studio-ticket");
+        const reply = new Blob([
+          'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"cores":16}',
+        ]);
+        await reply.stream().pipeTo(writable);
+        return;
+      }
+      await payload.stream().pipeTo(writable);
+    },
+  });
+
+  const close = () => {
+    return node.close();
+  };
+  const tunnel = await openCliTunnel({
+    connectionId,
+    service,
+    services: resources ? ["svc:resources"] : ["tcp"],
+  });
+  const daemon = await serveRemoteDaemon(connectionId, tunnel, service);
+  onTestFinished(async () => {
+    tunnel.close("done");
+    await daemon.close();
+  });
+  return { threadId, issued, streams, close };
 }
 
 describe("remote resources", () => {
   it("requests just a resource ticket for a snapshot", async () => {
     const id = desktop(cli, "allow");
-    const node = echoNode(true);
+    const node = await echoNode(id, true);
     const result = await cli.runCli([
       "remote",
       "resources",
@@ -140,19 +135,20 @@ describe("remote resources", () => {
 describe("node tunnel forwarding", () => {
   it("delivers a response after the caller half-closes and labels the remote activity", async () => {
     const id = desktop(cli);
-    const node = echoNode();
+    const node = await echoNode(id);
     const result = await forward(cli, id, 8080, node.close);
     expect(node.issued).toEqual([{ connectionId: id, services: ["tcp"] }]);
     expect(node.streams).toEqual([
       {
-        target: "tcp://127.0.0.1:8080",
+        target: "svc:network",
+        operation: "tcp",
+        address: "127.0.0.1:8080",
         threadId: node.threadId,
         threadTitle: "Preview",
         reason: "Preview service",
       },
     ]);
     expect(result.stderr).toContain("computer 127.0.0.1:8080");
-    expect(result.stderr).toContain("pipe closed:");
   });
 
   it.each([
@@ -163,10 +159,12 @@ describe("node tunnel forwarding", () => {
     "forwards to %s through the node with the TCP grant",
     async (host, address) => {
       const id = desktop(cli);
-      const node = echoNode();
+      const node = await echoNode(id);
       const result = await forward(cli, id, 80, node.close, host);
       expect(node.issued).toEqual([{ connectionId: id, services: ["tcp"] }]);
-      expect(node.streams).toMatchObject([{ target: `tcp://${address}:80` }]);
+      expect(node.streams).toMatchObject([
+        { target: "svc:network", operation: "tcp", address: `${address}:80` },
+      ]);
       expect(result.stderr).toContain(`computer ${address}:80`);
     },
   );
@@ -205,19 +203,20 @@ describe("node tunnel forwarding", () => {
           return HttpResponse.json({ error: { code, message } }, { status });
         }),
       );
-      // A busy port makes an out-of-order bind observable as the wrong error.
-      await using busy = createServer();
-      const result = await cli.runCli(pipe(id, await listen(busy)));
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain(message);
-      expect(result.stderr).not.toContain("forwarding 127.0.0.1");
+      await expect(
+        openCliTunnel({
+          connectionId: id,
+          services: ["tcp"],
+          service: "network",
+        }),
+      ).rejects.toThrow(message);
     },
   );
 
-  it("disconnects an admitted node when another service owns the local port", async () => {
+  it("leaves an existing listener in place when the local port is taken", async () => {
     const id = desktop(cli);
-    const node = echoNode();
-    const disconnected = once(node.events, "disconnected");
+    const node = await echoNode(id);
+
     await using owner = createServer((socket) => {
       socket.resume();
       socket.end("original service");
@@ -227,7 +226,7 @@ describe("node tunnel forwarding", () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("EADDRINUSE");
     expect(result.stderr).not.toContain("forwarding 127.0.0.1");
-    await disconnected;
+
     expect(node.streams).toEqual([]);
     expect(await exchange(port)).toBe("original service");
   });

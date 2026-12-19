@@ -39,10 +39,6 @@
     "ws": "^8.23.0"
   },
   "dependencies": {
-    "@libp2p/interface": "3.4.0",
-    "@libp2p/logger": "6.2.17",
-    "@libp2p/utils": "7.4.7",
-    "@libp2p/yamux": "8.0.12",
     "@okouai/api-contracts": "workspace:*",
     "diff": "8.0.4",
     "entities": "7.0.1",

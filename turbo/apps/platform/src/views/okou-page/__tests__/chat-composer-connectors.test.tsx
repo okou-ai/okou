@@ -478,7 +478,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
   );
   expect(
     sidebar.getByText(
-      "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+      "Revocation blocks new access across chats. Existing connections may stay open.",
     ),
   ).toBeInTheDocument();
   click(await findFastControl("button", "Close remote devices", panel));

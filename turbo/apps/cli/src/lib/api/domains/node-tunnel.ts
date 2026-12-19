@@ -3,9 +3,7 @@ import type { infer as Infer } from "zod";
 import { runActivitySchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   nodeTunnelContract,
-  type NodeTunnelPipeGrant,
   type NodeTunnelService,
-  type NodeTunnelTicket,
   type NodeTunnelV3ConnectResponse,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
@@ -35,32 +33,6 @@ async function getNodeTunnelClient() {
   return initClient(nodeTunnelContract, await clientConfig());
 }
 
-export async function delegateNodePipe(body: {
-  readonly connectionId: string;
-  readonly services: NodeTunnelService[];
-}): Promise<string> {
-  const client = await getNodeTunnelClient();
-  const result = await client.delegate({ body });
-  if (result.status === 200) return result.body.ticket;
-  handleError(result, "Failed to delegate node access");
-}
-
-export async function createNodeTunnelTicket(
-  body: {
-    readonly connectionId: string;
-    readonly services: NodeTunnelService[];
-  },
-  service?: "control" | "network",
-): Promise<NodeTunnelTicket> {
-  const client = await getNodeTunnelClient();
-  const result = await client.createTicket({
-    body,
-    ...(service ? { query: { service } } : {}),
-  });
-  if (result.status === 200) return result.body;
-  handleError(result, "Failed to authorize the device tunnel");
-}
-
 export async function connectNodeTunnelV3(
   body: {
     readonly connectionId: string;
@@ -75,22 +47,6 @@ export async function connectNodeTunnelV3(
   });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device v3 tunnel");
-}
-
-export async function createNodeTunnelPipe(
-  body: {
-    readonly services?: NodeTunnelService[];
-    readonly connectionId: string;
-  },
-  service?: "control" | "network",
-): Promise<NodeTunnelPipeGrant> {
-  const client = await getNodeTunnelClient();
-  const result = await client.createPipe({
-    body,
-    ...(service ? { query: { service } } : {}),
-  });
-  if (result.status === 200) return result.body;
-  handleError(result, "Failed to authorize the device tunnel relay");
 }
 
 export async function claimSandboxTarget(

@@ -5196,7 +5196,6 @@
   "remoteDesktop": {
     "automatic": "Automatic",
     "browserRelay": "Browser home relay",
-    "buffer": "Jitter buffer",
     "clipCopy": "Copy from remote",
     "clipDisconnected": "Clipboard disconnected",
     "clipFailed": "Clipboard transfer failed",
@@ -5210,7 +5209,6 @@
     "connectionFailed": "Could not connect to the desktop. Try again.",
     "control": "Take control",
     "controlling": "In control",
-    "decode": "Decode",
     "denied": "Allow access in Remote Devices, then try again.",
     "disconnect": "Disconnect",
     "disconnected": "Disconnected. Check your device access before reconnecting.",
@@ -5227,7 +5225,6 @@
     "pathRelay": "Selected path relay",
     "popout": "Open in a new tab",
     "received": "Received",
-    "relay": "Relay",
     "release": "Stop control",
     "resolution": "Capture resolution",
     "resolutionFailed": "Couldn’t connect at the selected resolution.",
@@ -5245,9 +5242,9 @@
     "watching": "View only"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "accessImmediateHelp": "Revocation blocks new access across chats. Existing connections may stay open.",
     "accessOff": "Access off",
-    "accessScope": "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "accessScope": "Revocation blocks new access across chats. Existing connections may stay open.",
     "accessStillActive": "Access still active",
     "accessUntil": "until {{time}}",
     "addNode": "Add node",
@@ -5317,7 +5314,7 @@
     "shared": "Shared",
     "shareDevice": "Share device",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this device can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this device can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing connections may stay open.",
     "sharingScope": "Sharing scope",
     "specificMembers": "Specific members",
     "stopAndAsk": "Stop and ask next time",
@@ -5335,7 +5332,6 @@
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Computer egress",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU usage",
       "direct": "Direct",
@@ -5345,8 +5341,6 @@
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
-      "relay": "Relay",
-      "relayNode": "Relay node",
       "relayRegions": {
         "ap-cn2": "Asia Pacific CN2",
         "apac": "Asia Pacific",
@@ -5358,7 +5352,6 @@
         "wnam": "Western North America"
       },
       "unavailable": "Resources unavailable",
-      "unknownLocation": "Unknown",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Entire organization"

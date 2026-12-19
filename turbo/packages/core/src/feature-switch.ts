@@ -342,13 +342,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.NodeTunnelV3]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use Tunnel v3 for encrypted connections to computers running a compatible version of Okou Desktop or Okou Node.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
 };
 
 interface ResolvedHashes {

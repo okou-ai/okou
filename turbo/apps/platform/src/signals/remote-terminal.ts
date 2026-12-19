@@ -1,15 +1,13 @@
 import { pairBrowserStream$ } from "./pair-browser-stream.ts";
 import { reverify$ } from "./reverification.ts";
-import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { openBrowserService } from "@okouai/core/node-tunnel/browser";
+
 import {
   terminalChannel,
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
 import { command, computed, state, type Computed, type Command } from "ccstate";
 import { uuid } from "zod";
-import { accept } from "../lib/accept.ts";
-import { apiClient$ } from "./api-client.ts";
+
 import { searchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
 import { monotonicNow } from "../lib/time.ts";
@@ -45,50 +43,18 @@ interface TerminalNavigation {
   empty$: Command<void, []>;
 }
 const openTerminal$ = command(
-  async ({ get, set }, connectionId: string, signal: AbortSignal) => {
-    const issue = get(apiClient$)(nodeTunnelContract);
-    const paired = await set(
+  async ({ set }, connectionId: string, signal: AbortSignal) => {
+    const response = await set(
       pairBrowserStream$,
       connectionId,
       "terminal",
       signal,
     );
     signal.throwIfAborted();
-    const response =
-      paired ??
-      (await accept(
-        issue.openTerminal({
-          query: {
-            rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-          },
-          body: { connectionId },
-          fetchOptions: { signal },
-        }),
-        [200, 400, 403, 404, 409, 503],
-        signal,
-        { showErrorToast: false },
-      ));
-    signal.throwIfAborted();
     if (response.status !== 200) {
       return response;
     }
-    const opened =
-      "paired" in response.body
-        ? response.body.paired
-        : await openBrowserService({
-            ...response.body,
-            target: "svc:terminal",
-            version: __OKOU_APP_VERSION__,
-            signal,
-          });
-    const { stream } = opened;
-    const close = () => {
-      if ("paired" in response.body) {
-        response.body.paired.close();
-      } else {
-        opened.session.close();
-      }
-    };
+    const { stream, close } = response.body.paired;
     return {
       status: 200 as const,
       stream,

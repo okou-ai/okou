@@ -8,7 +8,7 @@ use iroh::endpoint::{RecvStream, SendStream};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 /// Pairs an `iroh` QUIC `SendStream` and `RecvStream` into a single `AsyncRead + AsyncWrite`
-/// stream with zero Yamux framing or intermediate channel copies.
+/// stream without intermediate channel copies.
 pub struct IrohBiStream {
     send: SendStream,
     recv: RecvStream,

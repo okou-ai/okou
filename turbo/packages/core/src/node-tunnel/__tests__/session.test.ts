@@ -1,21 +1,13 @@
 import { createControlPool } from "../control-pool";
 import { describe, expect, it } from "vitest";
-import { openRelayTunnel } from "../index";
 import {
   EXEC_MESSAGE,
   ExecMessageDecoder,
   encodeExecMessage,
 } from "../exec-codec";
 import { openNodeExec } from "../exec";
-import { yamux } from "@libp2p/yamux";
-import {
-  TestNode,
-  TestTransport,
-  encodeJson,
-  type NodeHandlers,
-} from "./test-node";
+import { TestNode, encodeJson, type NodeHandlers } from "./test-node";
 import { nodeTunnelFetch } from "../http";
-import { yamuxSessionLink, type TunnelLink } from "../links";
 import { NodeTunnelError, startTunnelSession } from "../session";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -24,7 +16,8 @@ const decoder = new TextDecoder();
 
 const WELCOME = {
   type: "welcome",
-  version: 2,
+  version: 3,
+  endpointId: "test-node",
   nodeId: NODE_ID,
   kind: "desktop",
   nodeVersion: "1.8.0",
@@ -37,45 +30,19 @@ const WELCOME = {
 };
 
 function fakeNode(open?: NodeHandlers["open"], welcome: unknown = WELCOME) {
-  const transport = new TestTransport("outbound", (bytes) => {
-    queueMicrotask(() => {
-      return node.onData(bytes);
-    });
+  return new TestNode({
+    control: (message) => {
+      return message.type === "hello"
+        ? welcome
+        : { type: "reauthOk", ticketExp: 42 };
+    },
+    open,
   });
-  const node = new TestNode(
-    (bytes) => {
-      queueMicrotask(() => {
-        return transport.onData(bytes);
-      });
-    },
-    {
-      control: (message) => {
-        return message.type === "hello"
-          ? welcome
-          : { type: "reauthOk", ticketExp: 42 };
-      },
-      open,
-    },
-  );
-  const mux = yamux({ enableKeepAlive: false })().createStreamMuxer(transport);
-  let settle!: (reason: string) => void;
-  const closed = new Promise<string>((resolve) => {
-    settle = resolve;
-  });
-  return {
-    node,
-    mux,
-    closed,
-    close(reason: string) {
-      settle(reason);
-      mux.abort(new Error(reason));
-      transport.onTransportClosed();
-    },
-  };
 }
 
-function start(link: TunnelLink) {
-  return startTunnelSession(yamuxSessionLink(link), {
+function start(link: TestNode) {
+  return startTunnelSession(link, {
+    expectedEndpointId: "test-node",
     ticket: "ticket",
     client: { kind: "cli", version: "test" },
     expectedNodeId: NODE_ID,
@@ -193,169 +160,18 @@ describe("Control session ownership", () => {
   });
 });
 
-describe("remote tunnel routing", () => {
-  const grant = {
-    pipeId: "new-pipe",
-    sub: "org:user",
-    port: 1,
-    clientSig: "signature",
-    exp: WELCOME.ticketExp,
-    relayUrl: "wss://relay.example.com",
-    rtcSocket: "wss://relay.example.com/signal",
-  };
-
-  function connection(pipe: TunnelLink, signal = new AbortController().signal) {
-    return {
-      grant,
-      signal,
-      ticket: "ticket",
-      expectedNodeId: NODE_ID,
-      client: { kind: "web", version: "test" } as const,
-      dial: () => {
-        return start(pipe);
-      },
-    };
-  }
-
-  it("uses direct for the first stream and never replays work after a disconnect", async () => {
-    const stages: string[] = [];
-    const pipe = fakeNode();
-    const channel = Object.assign(new MessageChannel().port1, {
-      binaryType: "arraybuffer",
-      readyState: "open",
-      bufferedAmount: 0,
-    });
-    const direct = new TestNode(
-      (bytes) => {
-        queueMicrotask(() => {
-          channel.dispatchEvent(
-            new MessageEvent("message", { data: bytes.buffer }),
-          );
-        });
-      },
-      {
-        control: () => {
-          return WELCOME;
-        },
-        open: (stream) => {
-          return stream.accept();
-        },
-      },
-    );
-    const session = await openRelayTunnel({
-      ...connection(pipe),
-      onStage(stage) {
-        stages.push(stage);
-      },
-      answerNode() {
-        const peer = new EventTarget();
-        return {
-          channel,
-          peer: Object.assign(peer, {
-            connectionState: "connected",
-            iceConnectionState: "connected",
-            close: () => {
-              return channel.close();
-            },
-          }),
-          async start() {
-            peer.dispatchEvent(new Event("iceconnectionstatechange"));
-            channel.dispatchEvent(new Event("open"));
-          },
-          send(bytes) {
-            queueMicrotask(() => {
-              direct.onData(bytes);
-            });
-          },
-        };
-      },
-    });
-    expect(stages).toStrictEqual(["grant", "trickle", "ice", "channel"]);
-    await session.openStream("svc:exec");
-    channel.dispatchEvent(new Event("close"));
-    await session.closed;
-    await expect(session.openStream("svc:exec")).rejects.toThrow();
-    expect(direct.opens).toHaveLength(1);
-    expect(pipe.node.controls).toHaveLength(0);
-  });
-
-  it("opens Pipe when the grant offers only relay", async () => {
-    const pipe = fakeNode((stream) => {
-      return stream.accept();
-    });
-    const stages: string[] = [];
-    const session = await openRelayTunnel({
-      ...connection(pipe),
-      grant: { ...grant, rtcSocket: undefined },
-      onStage(stage) {
-        stages.push(stage);
-      },
-    });
-    await session.openStream("svc:meta");
-    expect(stages).toStrictEqual(["grant", "relay"]);
-    expect(pipe.node.opens).toHaveLength(1);
-    session.close();
-  });
-
-  it("uses Pipe and renews its ticket after direct setup fails", async () => {
-    const pipe = fakeNode((stream) => {
-      return stream.accept();
-    });
-    const session = await openRelayTunnel({
-      ...connection(pipe),
-      answerNode() {
-        throw new Error("WebRTC unavailable");
-      },
-    });
-    await session.reauth("renewed");
-    expect(session.welcome.ticketExp).toBe(42);
-    await session.openStream("svc:meta");
-    expect(pipe.node.opens).toHaveLength(1);
-    session.close();
-  });
-
-  it("does not start a Pipe after the caller cancels negotiation", async () => {
-    const controller = new AbortController();
-    const pipe = fakeNode();
-    const opening = openRelayTunnel({
-      ...connection(pipe, controller.signal),
-      answerNode() {
-        controller.abort(new Error("cancelled"));
-        throw new Error("WebRTC unavailable");
-      },
-    });
-    await expect(opening).rejects.toThrow("cancelled");
-    expect(pipe.node.controls).toHaveLength(0);
-  });
-});
-
 describe("node tunnel session", () => {
   it("completes the handshake and exposes the welcome", async () => {
     const link = fakeNode();
     const session = await start(link);
     expect(session.welcome.nodeId).toBe(NODE_ID);
-    const hello = link.node.controls[0];
+    const hello = link.controls[0];
     expect(hello).toMatchObject({
       type: "hello",
-      versions: [2, 2],
+      versions: [3, 3],
       ticket: "ticket",
       client: { kind: "cli", version: "test" },
     });
-  });
-
-  it("measures a round trip to the paired node without opening a service", async () => {
-    const link = fakeNode();
-    const session = await start(link);
-    await expect(session.ping()).resolves.toBeGreaterThanOrEqual(0);
-    expect(link.node.opens).toHaveLength(0);
-    session.close();
-  });
-
-  it("settles a pending latency probe when the session closes", async () => {
-    const session = await start(fakeNode());
-    const probe = session.ping();
-    session.close();
-    await expect(probe).rejects.toThrow();
   });
 
   it("rejects a node whose ID does not match the expected device", async () => {
@@ -393,7 +209,7 @@ describe("node tunnel session", () => {
   it("refuses new streams after GOAWAY", async () => {
     const link = fakeNode();
     const session = await start(link);
-    await link.node.control?.sendHeader({ type: "goaway", reason: "upgrade" });
+    await link.control?.sendHeader({ type: "goaway", reason: "upgrade" });
     await session.reauth("next");
     await expect(session.openStream("svc:meta")).rejects.toMatchObject({
       code: "going_away",
@@ -469,7 +285,7 @@ describe("node tunnel session", () => {
       threadTitle: "检查日志",
     });
     await session.openStream("tcp://127.0.0.1:3000");
-    const opens = link.node.opens;
+    const opens = link.opens;
     expect(opens).toStrictEqual([
       {
         target: "tcp://127.0.0.1:3000",
@@ -522,7 +338,7 @@ describe("node tunnel session", () => {
     channel.cancel();
     await expect
       .poll(() => {
-        return link.node.resets;
+        return link.resets;
       })
       .toHaveLength(1);
   });
@@ -673,7 +489,7 @@ describe("node tunnel session", () => {
     ];
     await expect
       .poll(() => {
-        return link.node.opens;
+        return link.opens;
       })
       .toHaveLength(3);
     controller.abort(new Error("user aborted"));
@@ -685,7 +501,7 @@ describe("node tunnel session", () => {
     ).toStrictEqual(["rejected", "rejected", "rejected"]);
     await expect
       .poll(() => {
-        return link.node.resets;
+        return link.resets;
       })
       .toHaveLength(3);
   });
@@ -727,7 +543,7 @@ describe("node tunnel session", () => {
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: okou-exec/1\r\n\r\n",
           ),
         );
-      } else stream.stream.pause();
+      }
     });
     const session = await start(link);
     const idle = await session.openStream("tcp://127.0.0.1:5432");
@@ -741,10 +557,10 @@ describe("node tunnel session", () => {
     const opening = session.openStream("svc:fs");
     await expect
       .poll(() => {
-        return link.node.opens;
+        return link.opens;
       })
       .toHaveLength(4);
-    link.close("relay connection lost");
+    link.close("connection lost");
 
     const outcomes = await Promise.allSettled([
       read,
@@ -757,6 +573,6 @@ describe("node tunnel session", () => {
         return outcome.status;
       }),
     ).toStrictEqual(["rejected", "rejected", "rejected", "rejected"]);
-    await expect(opening).rejects.toThrow("relay connection lost");
+    await expect(opening).rejects.toThrow("connection lost");
   });
 });

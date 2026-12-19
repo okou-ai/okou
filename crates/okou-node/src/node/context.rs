@@ -23,8 +23,7 @@ impl NodeKind {
         match self {
             Self::Sandbox => "sandbox",
             Self::Desktop => "desktop",
-            // Tunnel v2 clients validate this wire value before opening streams.
-            Self::Standalone => "gateway",
+            Self::Standalone => "standalone",
         }
     }
 }
@@ -52,21 +51,16 @@ pub struct NodeState {
 
 pub struct NodeContext {
     pub kind: NodeKind,
-    worker: RwLock<Option<Arc<super::worker::Worker>>>,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
-    pub(crate) desktops: super::desktop::Pairings,
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
-    v2: Mutex<CancellationToken>,
     v3: RwLock<Option<Arc<super::v3_presence::Client>>>,
-    pub(super) control_revocations: watch::Sender<()>,
-    pub(super) network_revocations: watch::Sender<()>,
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
@@ -114,25 +108,20 @@ impl NodeContext {
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             kind: options.kind,
-            worker: RwLock::default(),
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
             fs_index: caches.fs_index,
             terminals: Default::default(),
             native_screen: watch::channel(false).0,
-            desktops: Default::default(),
             shell_env: caches.shell_env,
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
-            control_revocations: watch::channel(()).0,
-            network_revocations: watch::channel(()).0,
             agent_revocations: watch::channel(()).0,
             resources: caches.resources,
             revoke: Mutex::new(shutdown.child_token()),
-            v2: Mutex::new(shutdown.child_token()),
             v3: RwLock::default(),
             goaway,
             shutdown,
@@ -178,22 +167,9 @@ impl NodeContext {
         self.state().endpoint_id
     }
 
-    pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
-        *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
-    }
-    pub(super) fn worker(&self) -> Option<Arc<super::worker::Worker>> {
-        self.worker
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
     pub fn node_version(&self) -> String {
-        self.worker().map_or_else(
-            || crate::config::NODE_VERSION.into(),
-            |worker| worker.version.clone(),
-        )
+        crate::config::NODE_VERSION.into()
     }
-
     pub async fn verify_ticket(&self, ticket: &str) -> Result<TicketClaims, TicketError> {
         let Some(node_id) = self.node_id() else {
             return Err(TicketError::Invalid);
@@ -211,7 +187,7 @@ impl NodeContext {
         }
     }
 
-    /// Why a cancelled session token ended: node shutdown or rendezvous `accessRevoked`.
+    /// Why a cancelled session token ended: node shutdown or access revocation.
     pub fn cancel_reason(&self) -> &'static str {
         if self.shutdown.is_cancelled() {
             "shutdown"
@@ -220,7 +196,7 @@ impl NodeContext {
         }
     }
 
-    /// Cancel sessions without a signed owner claim, on either transport.
+    /// Cancel sessions without a signed owner claim, on agent revocation.
     pub fn revoke_agents(&self) {
         self.agent_revocations.send_replace(());
     }
@@ -238,20 +214,7 @@ impl NodeContext {
             previous.disconnect();
         }
     }
-    pub(super) fn v2_session(&self) -> CancellationToken {
-        self.v2
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .child_token()
-    }
-    pub(super) fn disconnect_v2(&self) {
-        self.desktops.clear();
-        let mut v2 = self.v2.lock().unwrap_or_else(|e| e.into_inner());
-        v2.cancel();
-        *v2 = self.shutdown.child_token();
-    }
     pub fn revoke_all(&self) {
-        self.disconnect_v2();
         self.terminals.clear();
         if let Ok(mut token) = self.revoke.lock() {
             token.cancel();
@@ -277,7 +240,6 @@ impl NodeContext {
     }
 
     pub fn shutdown(&self) {
-        self.desktops.clear();
         self.terminals.clear();
         self.shutdown.cancel();
     }

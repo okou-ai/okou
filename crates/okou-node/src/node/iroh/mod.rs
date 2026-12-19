@@ -2,7 +2,7 @@
 //!
 //! Uses upstream `iroh` (`presets::Minimal`, zero n0 relays/DNS/PKARR, zero mesh)
 //! and maps Okou Tunnel streams directly onto native QUIC bidirectional streams
-//! with no Yamux, no WebRTC/ICE/SCTP stack.
+//! with native QUIC flow control.
 
 pub mod cli;
 pub mod client;
@@ -14,7 +14,7 @@ pub mod relay_server;
 pub mod server;
 pub mod stream;
 
-/// Native control handshake. Never negotiate down to a Pipe session.
+/// Native control handshake version.
 pub const CONTROL_VERSION: u32 = 3;
 
 /// Dedicated ALPN for Okou Tunnel v3 over native `iroh` QUIC.

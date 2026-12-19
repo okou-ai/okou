@@ -1,6 +1,5 @@
 //! A dedicated, single-use encrypted byte stream to the native screen helper.
-//! The private wake and HTTPS response pair the two endpoints independently
-//! of the Yamux carrier. Never put pairing material in the ticket or relay URL.
+//! Pairing material is exchanged via the authenticated host API.
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     agreement::{self, ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey},
@@ -8,72 +7,11 @@ use aws_lc_rs::{
     hkdf,
     rand::SystemRandom,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use serde::Deserialize;
-use std::{collections::HashMap, fmt, io, sync::Mutex, time::Duration};
+use std::{io, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::Notify,
-    time::{Instant, timeout},
+    time::timeout,
 };
-
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Pairing {
-    ticket_id: String,
-    pairing_key: String,
-}
-impl fmt::Debug for Pairing {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Pairing(REDACTED)")
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Pairings {
-    keys: Mutex<HashMap<String, (Instant, [u8; 32])>>,
-    changed: Notify,
-}
-impl Pairings {
-    pub fn clear(&self) {
-        self.keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    }
-    pub fn register(&self, pairing: Pairing) {
-        let mut key = [0; 32];
-        if URL_SAFE_NO_PAD.decode_slice(pairing.pairing_key, &mut key) != Ok(32) {
-            return;
-        }
-        let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        keys.retain(|_, (expiry, _)| *expiry > now);
-        if keys.len() < 64 {
-            keys.insert(pairing.ticket_id, (now + Duration::from_secs(45), key));
-            self.changed.notify_waiters();
-        }
-    }
-    pub async fn take(&self, id: &str) -> Option<[u8; 32]> {
-        // A local client can beat delivery of its private wake.
-        timeout(Duration::from_secs(4), async {
-            loop {
-                let changed = self.changed.notified();
-                tokio::pin!(changed);
-                changed.as_mut().enable();
-                let entry = self
-                    .keys
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(id);
-                if let Some((expiry, key)) = entry {
-                    return (expiry > Instant::now()).then_some(key);
-                }
-                changed.await;
-            }
-        })
-        .await
-        .ok()
-        .flatten()
-    }
-}
 
 const MAX_RECORD: usize = 16384;
 const TAG: usize = 16;
@@ -170,7 +108,7 @@ async fn handshake(
 pub(super) async fn serve(
     mut stream: super::session::TunnelStream,
     secret: [u8; 32],
-    connection: Option<iroh::endpoint::Connection>,
+    connection: iroh::endpoint::Connection,
     opened: impl FnOnce(tokio::sync::mpsc::Sender<super::session::TunnelStream>),
 ) -> io::Result<()> {
     let (rx, tx) = timeout(
@@ -308,31 +246,6 @@ mod tests {
                 .await
                 .is_err()
         );
-    }
-
-    #[tokio::test]
-    async fn pairing_take_wakes_immediately_when_registered_concurrently() {
-        use std::sync::Arc;
-        let pairings = Arc::new(Pairings::default());
-        let key_bytes = [0x42u8; 32];
-        let encoded = URL_SAFE_NO_PAD.encode(key_bytes);
-
-        for i in 0..50 {
-            let id = format!("ticket-{i}");
-            let p_take = pairings.clone();
-            let id_take = id.clone();
-            let taker = tokio::spawn(async move { p_take.take(&id_take).await });
-            tokio::task::yield_now().await;
-            pairings.register(Pairing {
-                ticket_id: id,
-                pairing_key: encoded.clone(),
-            });
-            let got = timeout(Duration::from_millis(500), taker)
-                .await
-                .expect("take must not miss notify_waiters")
-                .unwrap();
-            assert_eq!(got, Some(key_bytes));
-        }
     }
 
     #[tokio::test]

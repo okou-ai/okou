@@ -93,7 +93,7 @@ owning surface.
 - [Credential trust boundary](credential-trust-boundary.md): sandbox-visible
   token authority, trusted-host credentials and HTTP-time resolution.
 - [Node tunnel protocol](node-tunnel-protocol.md): wire contract between Okou Node
-  and its clients for loopback and relay links, Yamux streams,
+  and its clients for iroh connections, QUIC streams, browser loopback,
   sessions, tickets, targets, and services.
 - [Testing](testing.md): strategy, [external behavior](testing.md#external-behavior),
   [shared patterns](testing.md#shared-patterns), [anti-patterns](testing.md#anti-patterns),

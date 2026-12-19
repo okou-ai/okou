@@ -46,19 +46,6 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Forward a local port to one authorized target. Reads the delegation JWT from stdin.
-    Pipe {
-        #[arg(long)]
-        connection_id: uuid::Uuid,
-        /// Local port on 127.0.0.1.
-        port: u16,
-        /// tcp://127.0.0.1:PORT or a service such as svc:fs.
-        #[arg(long)]
-        target: String,
-        /// Trusted issuer to use for ticket verification.
-        #[arg(long,default_value=okou_node::config::DEFAULT_API_URL)]
-        api_url: String,
-    },
     /// Run a Guest-owned ephemeral node without enrolling a permanent host.
     #[command(hide = true)]
     Sandbox { run_id: uuid::Uuid },
@@ -141,7 +128,6 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    // WebRTC enables ring alongside the existing AWS-LC TLS provider.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = Cli::parse();
 
@@ -188,12 +174,8 @@ fn main() -> ExitCode {
 }
 
 fn init_tracing() {
-    // ICE diagnostics can contain private and public candidate addresses.
     use tracing_subscriber::{filter::Targets, prelude::*};
-    let filter = Targets::new()
-        .with_default(tracing::Level::INFO)
-        .with_target("webrtc", tracing::level_filters::LevelFilter::OFF)
-        .with_target("dtls", tracing::level_filters::LevelFilter::OFF);
+    let filter = Targets::new().with_default(tracing::Level::INFO);
     let _ = tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
@@ -216,12 +198,6 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         Command::Worker => okou_node::node::worker::run()
             .await
             .map_err(|e| e.to_string()),
-        Command::Pipe {
-            connection_id,
-            port,
-            target,
-            api_url,
-        } => okou_node::node::pipe::run(connection_id, port, target, &api_url).await,
         Command::Sandbox { run_id } => okou_node::node::sandbox::run(run_id).await,
         Command::Login {
             api_url,

@@ -78,7 +78,7 @@ const computerUseRuntimeBodySchema = object({
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
-  /** Accepted for older hosts. Tunnel clients connect with a pipe grant. */
+  /** Accepted from installed hosts. */
   localPort: number().int().min(1).max(65535).nullable().optional(),
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
   irohTransport: irohHostTransportSchema.nullable().optional(),
@@ -88,7 +88,6 @@ const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   installationId: hostInstallationIdSchema,
   livenessMode: literal("presence").optional(),
   presenceOnly: boolean().optional(),
-  rendezvous: boolean().optional(),
 });
 
 export const computerUseHostSchema = object({
@@ -282,7 +281,8 @@ export const computerUseSessionHostsContract = c.router({
       200: sessionHostGenerationSchema.extend({
         hostId: uuid(),
         commandNotifications: computerUseCommandNotificationsSchema,
-        rendezvous: boolean().optional(),
+        // Installed Desktop 1.36.x decoders require this field on registration.
+        rendezvous: literal(false),
         v3Channel: string().optional(),
         livenessMode: zEnum(["heartbeat", "presence"]).optional(),
         presenceOnly: boolean().optional(),
@@ -328,17 +328,16 @@ export const computerUseSessionHostsContract = c.router({
     },
     summary: "Synchronize changed computer-use host state",
   },
+  // A session registered before promotion may still call this path. It has
+  // to register again to obtain the current presence channel.
   rendezvous: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/rendezvous",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
     body: sessionHostGenerationSchema,
-    responses: {
-      200: object({ url: string(), key: string() }),
-      ...sessionHostResponses,
-    },
-    summary: "Authorize a Node rendezvous socket for this host generation",
+    responses: sessionHostResponses,
+    summary: "Reject obsolete host generations and require registration",
   },
   v3Access: {
     method: "POST",

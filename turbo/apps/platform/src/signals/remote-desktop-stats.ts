@@ -9,9 +9,6 @@ interface Traffic {
   readonly width: number;
   readonly height: number;
   readonly codec: string;
-  readonly transport: string;
-  readonly bufferMs: number | undefined;
-  readonly decodeMs: number | undefined;
   readonly received: number;
   readonly sent: number;
 }
@@ -33,8 +30,6 @@ export interface DesktopStats extends Traffic {
 const SAMPLE_MS = 1000;
 const STALE_MS = 3 * SAMPLE_MS;
 
-// The viewer owns both loops. Waiting for a slow tunnel ping must never
-// delay paint/traffic sampling or create overlapping probes.
 export function monitorDesktop(
   element: HTMLElement,
   session: NodeTunnelSession,
@@ -47,8 +42,6 @@ export function monitorDesktop(
   let sent = traffic.sent;
   let history: Point[] = [];
   let frames = 0;
-  let generation = 0;
-  let lastPing: { at: number; ms: number } | undefined;
 
   // The renderer reports at most one presented picture per animation frame.
   element.addEventListener(
@@ -63,30 +56,23 @@ export function monitorDesktop(
 
   // QUIC keeps its own RTT estimate. Sample it together with the selected
   // path so a handover never pairs the new relay with an old probe.
-  function networkSample(at: number) {
+  function networkSample() {
     const network = document.hidden ? undefined : session.networkStats?.();
-    const latency = network
-      ? network.rttMs === undefined
-        ? null
-        : Math.round(network.rttMs)
-      : lastPing && at - lastPing.at <= STALE_MS
-        ? lastPing.ms
-        : null;
+    const latency =
+      network?.rttMs === undefined ? null : Math.round(network.rttMs);
     return { network, latency };
   }
 
   function reset() {
-    generation++;
     baseline = monotonicNow();
     received = traffic.received;
     sent = traffic.sent;
     frames = 0;
     history = [];
-    lastPing = undefined;
     publish({
       ...traffic,
       history,
-      ...networkSample(baseline),
+      ...networkSample(),
       fps: null,
       download: null,
       upload: null,
@@ -94,29 +80,6 @@ export function monitorDesktop(
   }
   document.addEventListener("visibilitychange", reset, { signal });
   reset();
-
-  if (!session.networkStats) {
-    setLoop(
-      async () => {
-        if (!document.hidden) {
-          const start = generation;
-          const at = monotonicNow();
-          const [result] = await Promise.allSettled([session.ping()]);
-          if (
-            start === generation &&
-            result.status === "fulfilled" &&
-            result.value >= 0
-          ) {
-            lastPing = { at, ms: result.value };
-          }
-        }
-        return false;
-      },
-      SAMPLE_MS,
-      signal,
-      { testIntervalMs: 10 },
-    );
-  }
 
   setLoop(
     () => {
@@ -143,7 +106,7 @@ export function monitorDesktop(
       publish({
         ...traffic,
         history,
-        ...networkSample(at),
+        ...networkSample(),
         fps,
         download,
         upload,

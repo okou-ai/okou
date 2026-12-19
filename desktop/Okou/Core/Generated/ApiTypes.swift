@@ -11,22 +11,19 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let v3Channel: String?
   public let irohRelays: [String]?
   public let irohRelayToken: String?
-  public let rendezvous: Bool
 
   public init(
     connectionGeneration: Int,
     hostId: String,
     v3Channel: String? = nil,
     irohRelays: [String]? = nil,
-    irohRelayToken: String? = nil,
-    rendezvous: Bool
+    irohRelayToken: String? = nil
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
     self.v3Channel = v3Channel
     self.irohRelays = irohRelays
     self.irohRelayToken = irohRelayToken
-    self.rendezvous = rendezvous
   }
 }
 

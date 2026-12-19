@@ -169,11 +169,6 @@ async fn gpu() -> Option<Value> {
 }
 
 impl Resources {
-    #[cfg(test)]
-    pub(super) async fn is_warm(&self) -> bool {
-        self.0.lock().await.is_some()
-    }
-
     async fn snapshot(&self) -> io::Result<(Value, Duration)> {
         let mut cache = self.0.lock().await;
         if let Some(last) = cache.as_ref()

@@ -12,11 +12,7 @@ import type {
   IrohHostTransport,
   IrohSandboxTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
@@ -143,20 +139,6 @@ export function normalizeAllowedIrohRelayUrl(raw: string): string | null {
     return parsed.hostname === suffix || parsed.hostname.endsWith(`.${suffix}`);
   });
   return matchesAllowedDomain ? parsed.origin : null;
-}
-
-/**
- * An explicit deployment-wide opt-in takes precedence over the user's
- * Tunnel v3 rollout default and Lab override.
- */
-export function isTunnelV3Enabled(flags?: FeatureSwitchContext): boolean {
-  if (env("OKOU_TUNNEL_V3_ENABLED") === "true") {
-    return true;
-  }
-  return (
-    flags !== undefined &&
-    isFeatureEnabled(FeatureSwitchKey.NodeTunnelV3, flags)
-  );
 }
 
 const getRelayTokenSigningKey = envSingleton(
@@ -318,7 +300,7 @@ function parseRelayDirectoryBody(body: unknown): string[] | null {
  * Reads the active `okou-relay` fleet list from `GET https://relay.okou.site/v1/relays`
  * with an in-memory 5-minute TTL cache. On transient fetch failure, reuses the
  * last cached list if present; if unreachable with no cache, returns `null`
- * (fail closed, never falling back to hardcoded default relays or V2).
+ * (fail closed, never falling back to hardcoded default relays).
  */
 export async function fetchOkouRelayUrls(
   signal?: AbortSignal,

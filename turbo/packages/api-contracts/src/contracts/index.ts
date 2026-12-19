@@ -1388,7 +1388,7 @@ export {
 } from "./chat-input-status";
 
 export {
-  NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
   type NodeTunnelService,
 } from "./node-tunnel";

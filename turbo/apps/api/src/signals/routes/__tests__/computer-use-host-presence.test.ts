@@ -1,12 +1,11 @@
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
-import { http, HttpResponse } from "msw";
 
 import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { server } from "../../../mocks/server";
+
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { computerUseRoutes } from "../computer-use";
@@ -59,7 +58,11 @@ function desktopSession(actor: ApiTestUser, status = "active") {
 
 function runtimeBody(
   hostName = "BDD Desktop",
-  supportedCapabilities = ["node.tunnel.v2"],
+  supportedCapabilities = [
+    "node.tunnel.v3",
+    "node.v3.presence.v1",
+    "node.service.v1",
+  ],
 ) {
   return {
     hostName,
@@ -133,7 +136,7 @@ async function registerPresenceHost(
         ...runtimeBody(),
         installationId,
         livenessMode: "presence",
-        ...(options.presenceOnly ? { presenceOnly: true } : {}),
+        presenceOnly: true,
       },
     }),
     [200],
@@ -247,39 +250,6 @@ test("the host list reports registration state while presence is unavailable", a
   ]);
 });
 
-test("an unreachable rendezvous makes only that host's presence unavailable", async () => {
-  const healthy = await presentAdminHost();
-  await publicPlanLifecycle(context, healthy.actor).update("active");
-  const unreachable = await computerUse.startComputerUseHost(healthy.actor, {
-    rendezvous: true,
-  });
-  server.use(
-    http.get(
-      `*/v1/nodes/${unreachable.hostId}/${unreachable.connectionGeneration}/presence`,
-      () => {
-        return new HttpResponse(null, { status: 502 });
-      },
-    ),
-  );
-
-  const { hosts } = await computerUse.listComputerUseHosts(healthy.actor);
-  expect(
-    hosts.map((listed) => {
-      return listed.id;
-    }),
-  ).toStrictEqual(expect.arrayContaining([healthy.hostId, unreachable.hostId]));
-  await expect(liveHost(healthy)).resolves.toMatchObject({ status: "online" });
-  const failed = await computerUse.requestReadComputerUseHost(
-    healthy.actor,
-    unreachable.hostId,
-    [503],
-  );
-  expect(failed.body.error).toStrictEqual({
-    code: "PROVIDER_UNAVAILABLE",
-    message: "Computer presence is temporarily unavailable",
-  });
-});
-
 test("another member's host is not readable", async () => {
   const host = await presentAdminHost();
   const bdd = createBddApi(context);
@@ -367,10 +337,6 @@ test("computer-use-host-presence-002 issues current-generation realtime capabili
   expect(params).toStrictEqual({
     capability: {
       [hostChannel]: ["subscribe", "presence"],
-      [`rtc-host:${host.hostId}:${host.connectionGeneration}:*`]: [
-        "subscribe",
-        "history",
-      ],
     },
     ttl: 60 * 60 * 1000,
     clientId: host.actor.userId,

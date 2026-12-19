@@ -6,30 +6,19 @@ import {
   dialProcessIrohV3,
   type IrohV3Dial,
 } from "@okouai/core/node-tunnel/v3/local";
-import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
-import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type {
   NodeTunnelService,
-  NodeTunnelTicket,
   NodeTunnelV3ConnectResponse,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   claimSandboxTarget,
   connectNodeTunnelV3,
-  createNodeTunnelPipe,
-  createNodeTunnelTicket,
 } from "../api/domains/node-tunnel";
 
 declare const __CLI_VERSION__: string;
 
-// Each relay attempt asks for a fresh pipe, which wakes the node again, and
-// waits one window for it to pair (`openWokenRelayTunnel`). Wakes go out at
-// 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
-// open gives up after 90 s, the legacy pipe's pairing timeout.
-const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
 // Renew one minute before expiry. A failed renewal leaves open streams intact.
-const V2_RENEW_RETRY_MS = 15_000;
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
@@ -49,21 +38,6 @@ export interface CliTunnel {
   close(reason: string): void;
 }
 
-function v3TicketMetadata(
-  response: NodeTunnelV3ConnectResponse,
-): NodeTunnelTicket {
-  return {
-    ticket: response.ticket,
-    ticketExp: response.ticketExp,
-    nodeId: response.target.nodeId,
-    localPort: null,
-    managed: response.managed,
-    service: response.service,
-    threadId: response.threadId,
-    threadTitle: response.threadTitle,
-  };
-}
-
 // A Sandbox offer is already waiting. Never wake a device or retry a consumed grant.
 export async function openSandboxTunnel(
   runId: string,
@@ -72,23 +46,14 @@ export async function openSandboxTunnel(
 ): Promise<CliTunnel> {
   const source = uuid().safeParse(decodeSandboxTokenPayload()?.runId);
   if (!source.success) throw new Error("Use --run-id from a running Sandbox.");
-  const { authorization, grant, v3 } = await claimSandboxTarget(runId, target);
-  // Fail closed when the target Sandbox advertises Tunnel v3: never fall back to V2.
-  const session = v3
-    ? await (options?.dialV3 ?? dialGuestIrohV3(source.data))({
-        target: v3.target,
-        ticket: authorization.ticket,
-        expectedNodeId: authorization.nodeId,
-        client: CLIENT,
-        signal: AbortSignal.timeout(15_000),
-      })
-    : await dialGuestRelay(source.data)({
-        grant,
-        ticket: authorization.ticket,
-        expectedNodeId: authorization.nodeId,
-        client: CLIENT,
-        signal: AbortSignal.timeout(15_000),
-      });
+  const { authorization, v3 } = await claimSandboxTarget(runId, target);
+  const session = await (options?.dialV3 ?? dialGuestIrohV3(source.data))({
+    target: v3.target,
+    ticket: authorization.ticket,
+    expectedNodeId: authorization.nodeId,
+    client: CLIENT,
+    signal: AbortSignal.timeout(15_000),
+  });
   return {
     session,
     ticket: () => {
@@ -151,24 +116,16 @@ async function openCliTunnelV3(options: {
     if (next.service !== options.service) {
       throw new Error("Service session negotiation failed");
     }
-    return v3TicketMetadata(next);
+    return next;
   };
-  return manageTunnel(
-    session,
-    v3TicketMetadata(issuedV3),
-    renewV3,
-    options.log,
-  );
+  return manageTunnel(session, issuedV3, renewV3, options.log);
 }
 
 export async function openCliTunnel(options: {
-  readonly v3?: boolean;
   readonly service?: "control" | "network";
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
   readonly log?: (message: string) => void;
-  /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
-  readonly relayWindowsMs?: readonly number[];
   /** Custom native Tunnel v3 dialer (defaults to Guest socket or `okou-node iroh mux`). */
   readonly dialV3?: IrohV3Dial;
 }): Promise<CliTunnel> {
@@ -179,91 +136,23 @@ export async function openCliTunnel(options: {
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
 
-  if (options.v3) {
-    const issuedV3 = await connectNodeTunnelV3(body, options.service);
-    return openCliTunnelV3({
-      service: options.service,
-      connectionId: options.connectionId,
-      body,
-      issuedV3,
-      runId,
-      started,
-      log: options.log,
-      dialV3: options.dialV3,
-    });
-  }
-
-  async function authorize() {
-    const issued = await createNodeTunnelTicket(body, options.service);
-    if (issued.service !== options.service)
-      throw new Error("Service session negotiation failed");
-    return issued;
-  }
-  const issued = await authorize();
-  const ticket = issued.ticket;
-  const base = {
-    expectedNodeId: issued.nodeId,
-    client: CLIENT,
-  };
-
-  const session = await openWokenRelayTunnel({
-    ...base,
-    ticket,
-    ...(runId ? { dial: dialGuestRelay(runId) } : {}),
-    requestPipe: () => {
-      return createNodeTunnelPipe(
-        {
-          connectionId: options.connectionId,
-          ...(issued.managed || options.service
-            ? { services: options.services }
-            : {}),
-        },
-        options.service,
-      );
-    },
-    windowsMs: options.relayWindowsMs ?? RELAY_WINDOWS_MS,
-    // The CLI command owns no cancellation; its process exit ends the open.
-    signal: new AbortController().signal,
-    onRewake: (attempt, total) => {
-      options.log?.(
-        `the node has not connected to the relay; waking it again (attempt ${attempt} of ${total})`,
-      );
-    },
+  const issuedV3 = await connectNodeTunnelV3(body, options.service);
+  return openCliTunnelV3({
+    service: options.service,
+    connectionId: options.connectionId,
+    body,
+    issuedV3,
+    runId,
+    started,
+    log: options.log,
+    dialV3: options.dialV3,
   });
-
-  if (
-    options.service &&
-    (session.welcome.services.length !== 1 ||
-      session.welcome.services[0] !== "svc:" + options.service)
-  ) {
-    session.close("Service negotiation failed");
-    throw new Error("Unexpected tunnel service");
-  }
-  if (options.service)
-    options.log?.(
-      "service=" +
-        options.service +
-        " service_version=1 transport=relay reason=cli setup_ms=" +
-        (Date.now() - started),
-    );
-  if (runId && session.welcome.kind !== "sandbox") {
-    await recordComputer(runId, options.connectionId);
-  }
-  return manageTunnel(
-    session,
-    issued,
-    authorize,
-    options.log,
-    V2_RENEW_RETRY_MS,
-  );
 }
-
 function manageTunnel(
   opened: NodeTunnelSession,
-  issued: NodeTunnelTicket,
-  renew: () => Promise<NodeTunnelTicket>,
+  issued: NodeTunnelV3ConnectResponse,
+  renew: () => Promise<NodeTunnelV3ConnectResponse>,
   log?: (message: string) => void,
-  retryMs?: number,
 ): CliTunnel {
   let ticket = issued.ticket;
   let renewal: ReturnType<typeof setTimeout> | null = null;
@@ -291,10 +180,6 @@ function manageTunnel(
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
-        if (retryMs !== undefined) {
-          renewal = setTimeout(renewTicket, retryMs);
-          renewal.unref();
-        }
       });
   }
   scheduleFromExpiry(issued.ticketExp);

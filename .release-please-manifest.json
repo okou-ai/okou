@@ -8,7 +8,6 @@
   "turbo/apps/platform": "0.1331.0",
   "turbo/apps/app-worker": "1.17.4",
   "turbo/apps/host-worker": "1.12.110",
-  "turbo/apps/pipe-worker": "1.5.0",
   "turbo/packages/api-contracts": "3.78.0",
   "turbo/packages/connectors": "3.34.1",
   "turbo/packages/db": "3.42.0",

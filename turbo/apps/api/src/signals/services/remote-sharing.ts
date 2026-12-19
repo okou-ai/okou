@@ -6,7 +6,6 @@ import {
   eq,
   exists,
   inArray,
-  ne,
   notInArray,
   or,
   sql,
@@ -18,7 +17,6 @@ import {
   remoteShares as shares,
   remoteMemberGrants as grants,
   remoteMemberVersions as versions,
-  remotePipes as pipes,
 } from "@okouai/db/schema/remote-sharing";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
@@ -28,7 +26,6 @@ import {
 } from "../external/realtime";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
-import { revokeRemotePipes$, departedPipes } from "./remote-pipes";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
 import { shareableHost } from "./remote-audience";
 
@@ -269,21 +266,9 @@ export const shareConnection$ = command(
     }
     signal.throwIfAborted();
     publishComputerUseAccessChangedSafely({ ...owner, ...target });
-    const confirmed =
-      access.scope === "organization" ||
-      (await set(
-        revokeRemotePipes$,
-        and(
-          eq(pipes.connectionId, connectionId),
-          ne(pipes.userId, owner.userId),
-          members.length ? notInArray(pipes.userId, members) : undefined,
-        ),
-        signal,
-      ));
-    signal.throwIfAborted();
     await publishRemoteDevicesChangedSafely(owner);
     signal.throwIfAborted();
-    return confirmed ? "saved" : "pending";
+    return "saved";
   },
 );
 
@@ -356,10 +341,5 @@ export const removeMemberRemoteAccess$ = command(
     for (const target of affected) {
       publishComputerUseAccessChangedSafely(target);
     }
-    return set(
-      revokeRemotePipes$,
-      departedPipes(actor.orgId, actor.userId),
-      signal,
-    );
   },
 );

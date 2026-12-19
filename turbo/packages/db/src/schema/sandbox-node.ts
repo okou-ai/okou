@@ -14,7 +14,7 @@ import { activeAgentRuns } from "./active-agent-run";
 
 /**
  * One pending lease per live sandbox. The historical pipe_id and pipe_exp
- * columns store a lease identifier and expiry. V3 never issues a Pipe grant.
+ * columns store a lease identifier and expiry.
  * Completion removes the lease with the Run. A new publisher cannot take
  * over an existing publisher's address or extend its lease.
  */
@@ -38,7 +38,7 @@ export const sandboxNodes = pgTable("sandbox_nodes", {
   leaseUntil: timestamp("lease_until").notNull(),
 });
 
-// Each loopback port has its own one-use relay, independent of Agent Context.
+// Each loopback port has its own single-use publication, independent of Agent Context.
 // nodeId identifies the publisher so a late release cannot remove its successor.
 export const sandboxPorts = pgTable(
   "sandbox_ports",

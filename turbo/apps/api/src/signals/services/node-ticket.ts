@@ -8,10 +8,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-import type {
-  NodeTunnelPipeGrant,
-  NodeTunnelService,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
 
@@ -89,11 +86,9 @@ export function signNodeTicket(
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
     readonly accessDeadline?: number | undefined;
-    readonly managedPort?: number;
-    readonly delegation?: NodeTunnelPipeGrant;
     readonly accessVersion?: NodeAccessVersion;
     /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
-    readonly endpointId?: string;
+    readonly endpointId: string;
     readonly bridge?: {
       readonly nonce: string;
       readonly relayUrls: readonly string[];
@@ -112,7 +107,7 @@ export function signNodeTicket(
     Math.min(lifetime, params.maxTtlSeconds ?? lifetime),
   );
   const exp = Math.min(iat + ttlSeconds, params.accessDeadline ?? Infinity);
-  // A v2 session retains its initial access deadline across reauth. Keep
+  // A session retains its initial access deadline across reauth. Keep
   // short-lived service grants out of sessions opened with a longer lifetime.
   // Re-authentication cannot switch between an agent and the device owner.
   const accessor = `${params.orgId}:${params.userId}`;
@@ -143,20 +138,12 @@ export function signNodeTicket(
       : {}),
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
-    ...(params.endpointId ? { eid: params.endpointId } : {}),
+    eid: params.endpointId,
     iat,
     exp,
     access_exp: params.accessDeadline,
     access_version: params.accessVersion,
     jti: params.ticketId ?? randomUUID(),
-    ...(params.delegation
-      ? {
-          link: `relay:delegate:${params.delegation.pipeId}`,
-          grant: params.delegation,
-        }
-      : params.managedPort
-        ? { link: `relay:${accessor}:${params.managedPort}` }
-        : {}),
   })}`;
   const signature = sign(
     null,

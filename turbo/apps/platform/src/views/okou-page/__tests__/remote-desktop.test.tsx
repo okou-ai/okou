@@ -233,149 +233,96 @@ function arrangeDesktop(
   if (!terminal) {
     mockDesktopRenderer();
   }
-  const nodeId = controlId ?? crypto.randomUUID();
+  const endpointId = "f".repeat(64);
   const sessionId = crypto.randomUUID();
   const pairId = crypto.randomUUID();
   const renewals: string[] = [];
   let paired = false;
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => Promise<void>>();
-  const grant = {
-    mode: "tunnel" as const,
-    pipeId: "A".repeat(43),
-    sub: "org:test",
-    port: 1,
-    exp: ticketExp,
-    clientSig: "B".repeat(43),
-    relayUrl: "wss://pipe.okou.test",
-  };
-  function mockDesktopControl(connectionId: string) {
-    mockDevice(connectionId, undefined, true);
-    context.mocks.api(
-      nodeTunnelContract.createTicket,
-      ({ body, query, respond }) => {
-        expect(body.connectionId).toBe(connectionId);
-        expect(query.service).toBe("control");
-        return respond(200, {
-          ticket: query.wake ? "first" : "renewed",
-          ticketExp: Math.floor(now() / 1000) + 300,
-          service: "control",
-          nodeId,
-          localPort: null,
-          ...(query.wake ? { grant } : {}),
-        });
-      },
-    );
-    context.mocks.api(nodeTunnelContract.pairStream, ({ body, respond }) => {
-      expect(body).toStrictEqual({
-        connectionId,
-        operation: "desktop",
-        sessionId,
-      });
-      return respond(200, { pairId, pairingKey });
-    });
-  }
   if (controlId) {
-    mockDesktopControl(controlId);
+    mockDevice(controlId);
   }
+  let requests = 0;
   context.mocks.api(
-    terminal ? nodeTunnelContract.openTerminal : nodeTunnelContract.openDesktop,
-    ({ respond }) => {
+    nodeTunnelContract.connectV3,
+    ({ body, query, respond }) => {
+      expect(query.service).toBe("control");
       return respond(200, {
-        authorization: {
-          ticket: "test-ticket",
-          ticketExp,
-          nodeId,
-          localPort: null,
+        service: "control",
+        ticket: ++requests === 1 ? "first" : "renewed",
+        ticketExp: Math.floor(now() / 1000) + 300,
+        target: {
+          nodeId: body.connectionId,
+          endpointId,
+          relayUrls: ["https://wnam.relay.okou.site"],
+          directAddrs: [],
         },
-        ...(terminal ? {} : { screen: "native" as const }),
-        pairingKey,
-        grant,
       });
     },
   );
-  const nodes = new Map<number, TestNode>();
-  let pipeUrl = "";
-  const sockets = context.mocks.browser.webSocket(
-    () => {
-      return null;
-    },
-    {
-      onConnecting(url, socket) {
-        pipeUrl = url;
-        queueMicrotask(() => {
-          socket.open();
-          socket.receive(JSON.stringify({ type: "paired" }));
-        });
+  context.mocks.api(nodeTunnelContract.pairStream, ({ body, respond }) => {
+    expect(body).toMatchObject({
+      operation: terminal ? "terminal" : "desktop",
+      sessionId,
+      transport: "iroh",
+    });
+    return respond(200, { pairId, pairingKey });
+  });
+  const nodes = new Set<TestNode>();
+  context.store.set(setPureBrowserIrohDialer$, ({ target }) => {
+    const node = new TestNode({
+      control(request) {
+        if (request.type === "reauth") {
+          renewals.push(String(request.ticket));
+          return {
+            type: "reauthOk",
+            ticketExp: Math.floor(now() / 1000) + 300,
+          };
+        }
+        return {
+          type: "welcome",
+          version: 3,
+          endpointId,
+          nodeId: target.nodeId,
+          kind: "desktop",
+          nodeVersion: "1.18.0",
+          screenFeatures,
+          services: ["svc:control"],
+          limits: { maxStreams: 2 },
+          sessionId,
+          ticketExp,
+        };
       },
-      onBinary(bytes, _url, peer) {
-        queueMicrotask(() => {
-          let node = nodes.get(peer.id);
-          if (!node) {
-            node = new TestNode(
-              (chunk) => {
-                peer.receiveBinary(chunk);
-              },
-              {
-                control(request) {
-                  if (request.type === "reauth") {
-                    renewals.push(String(request.ticket));
-                    return {
-                      type: "reauthOk",
-                      ticketExp: Math.floor(now() / 1000) + 300,
-                    };
-                  }
-                  return {
-                    type: "welcome",
-                    version: 2,
-                    nodeId,
-                    kind: "desktop",
-                    nodeVersion: "1.18.0",
-                    screenFeatures,
-                    services: [
-                      controlId
-                        ? "svc:control"
-                        : terminal
-                          ? "svc:terminal"
-                          : "svc:screen",
-                    ],
-                    limits: { maxStreams: 2 },
-                    sessionId,
-                    ticketExp,
-                  };
-                },
-                async open(stream, header) {
-                  if (controlId) {
-                    expect(header).toMatchObject({
-                      target: "svc:control",
-                      operation: "desktop",
-                    });
-                    expect(header.pairId).toBe(paired ? undefined : pairId);
-                    paired = true;
-                  }
-                  if (terminal) {
-                    await listTerminals(stream, terminal);
-                    return;
-                  }
-                  const draw = await open(stream);
-                  if (draw && !ready.settled()) {
-                    ready.resolve(draw);
-                  }
-                },
-              },
-            );
-            nodes.set(peer.id, node);
-          }
-          node.onData(bytes);
-        });
+      async open(stream, header) {
+        if (controlId) {
+          expect(header).toMatchObject({
+            target: "svc:control",
+            operation: "desktop",
+          });
+          expect(header.pairId).toBe(paired ? undefined : pairId);
+          paired = true;
+        }
+        if (terminal) {
+          await listTerminals(stream, terminal);
+          return;
+        }
+        const draw = await open(stream);
+        if (draw && !ready.settled()) {
+          ready.resolve(draw);
+        }
       },
-    },
-  );
+    });
+    nodes.add(node);
+    return Promise.resolve({ link: node });
+  });
   return {
     ready: ready.promise,
     renewals,
     disconnect: () => {
-      sockets.disconnect(pipeUrl, { code: 1006, wasClean: false });
+      for (const node of nodes) {
+        node.close("Disconnected");
+      }
     },
   };
 }
@@ -719,7 +666,7 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   const endpointId = "b".repeat(64);
   const ticketExp = Math.floor(now() / 1000) + 300;
   mockDesktopRenderer();
-  mockDevice(nodeId, undefined, true, true);
+  mockDevice(nodeId);
   context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(200, {
       service: "control",
@@ -912,7 +859,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();
   expect(panel.getByText("8 × 8 · H.264")).toBeInTheDocument();
-  expect(panel.getByText("Relay")).toBeInTheDocument();
+  expect(panel.getByText("QUIC")).toBeInTheDocument();
   expect(panel.getByText("72 bps")).toBeInTheDocument();
   expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 2000;
@@ -963,12 +910,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(
-  connectionId: string,
-  desktopUpdateRequired?: true,
-  serviceSessions = false,
-  supportsTunnelV3 = false,
-) {
+function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -977,9 +919,8 @@ function mockDevice(
           displayName: "Build Mac",
           ownerAccess: true,
           desktopUpdateRequired,
-          serviceSessions,
-          supportsTunnelV3,
-          tunnelV3Enabled: supportsTunnelV3,
+          serviceSessions: true,
+          supportsTunnelV3: true,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [

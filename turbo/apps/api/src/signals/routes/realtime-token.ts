@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 
@@ -31,18 +30,16 @@ const getInner$ = command(async ({ set }, signal: AbortSignal) => {
 
   set(setAuthContext$, auth);
 
-  const rtcSession = auth.orgId ? randomUUID() : undefined;
   const token = await createPlatformRealtimeJwt(
     auth.userId,
     auth.orgId,
-    rtcSession,
     signal,
   );
   signal.throwIfAborted();
 
   return {
     status: 200 as const,
-    body: { token, ...(rtcSession ? { rtcSession } : {}) },
+    body: { token },
   };
 });
 

@@ -36,7 +36,6 @@ export interface ComputerUseTestConnection {
 }
 
 interface ComputerUseHostStartOptions {
-  readonly rendezvous?: boolean;
   readonly permissions?: {
     readonly accessibility: boolean;
     readonly screenRecording: boolean;
@@ -51,19 +50,18 @@ interface ComputerUseHostStartOptions {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = ["node.tunnel.v2"] as const;
+const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = [
+  "node.tunnel.v3",
+  "node.v3.presence.v1",
+  "node.service.v1",
+] as const;
 
 function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
-    ...(options.rendezvous ||
-    options.supportedCapabilities?.includes("node.v3.presence.v1")
-      ? {
-          rendezvous: options.rendezvous === true,
-          presenceOnly: true,
-          livenessMode: "presence" as const,
-        }
+    ...(options.supportedCapabilities?.includes("node.v3.presence.v1")
+      ? { presenceOnly: true, livenessMode: "presence" as const }
       : {}),
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
@@ -160,12 +158,15 @@ export function createComputerUseBddApi(
   }
 
   return {
-    requestTunnelPipe(auth: ComputerUseAuth, connectionId: string) {
+    requestTunnel(auth: ComputerUseAuth, connectionId: string) {
       return run(() => {
         return accept(
           setupApp({ context, routes: nodeTunnelRoutes })(
             nodeTunnelContract,
-          ).createPipe({ headers: authenticate(auth), body: { connectionId } }),
+          ).connectV3({
+            headers: authenticate(auth),
+            body: { connectionId, services: ["svc:fs"] },
+          }),
           [403],
         );
       });
@@ -188,14 +189,6 @@ export function createComputerUseBddApi(
             body: { ...request.body, ticketId },
           }),
           [200, 409],
-        );
-      });
-    },
-    rendezvous(connection: ComputerUseTestConnection) {
-      return run(() => {
-        return accept(
-          sessionHostsClient().rendezvous(hostRequest(connection)),
-          [200],
         );
       });
     },

@@ -28,7 +28,6 @@ function makeV3DirectoryDevice(hostId: string) {
     displayName: "Okou V3 Mac",
     ownerAccess: true,
     serviceSessions: true,
-    tunnelV3Enabled: true,
     supportsTunnelV3: true,
     accessAllowed: false,
     accessExpiresAt: null,
@@ -150,9 +149,8 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     [503, "IROH_RELAY_UNAVAILABLE"],
     [503, "SERVICE_UNAVAILABLE"],
   ] as const)(
-    "fails closed without V2 fallback when connectV3 returns %s (%s)",
+    "reports authorization failures when connectV3 returns %s (%s)",
     async (status, code) => {
-      const v2Calls: string[] = [];
       context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
         return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
       });
@@ -161,30 +159,15 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           error: { code, message: "V3 connect refused" },
         });
       });
-      context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-        v2Calls.push("createTicket");
-        return respond(500, {
-          error: { code: "UNEXPECTED", message: "V2 called" },
-        });
-      });
-      context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-        v2Calls.push("createPipe");
-        return respond(500, {
-          error: { code: "UNEXPECTED", message: "V2 called" },
-        });
-      });
       await setupPage({ context, path: "/" });
 
       await expect(
-        context.store.set(acquireControl$, HOST_ID, undefined, context.signal),
+        context.store.set(acquireControl$, HOST_ID, context.signal),
       ).rejects.toMatchObject({ code });
-
-      expect(v2Calls).toStrictEqual([]);
     },
   );
 
-  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3 with zero V2 calls", async () => {
-    const v2Calls: string[] = [];
+  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {
     const openedStreams: Record<string, unknown>[] = [];
     const ticketExp = Math.floor(now() / 1000) + 300;
 
@@ -209,24 +192,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
       return respond(200, {
         pairId: PAIR_ID,
         pairingKey: "K".repeat(43),
-      });
-    });
-    context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-      v2Calls.push("createTicket");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
-      });
-    });
-    context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
-      v2Calls.push("openDesktop");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
-      });
-    });
-    context.mocks.api(nodeTunnelContract.openTerminal, ({ respond }) => {
-      v2Calls.push("openTerminal");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
       });
     });
     await setupPage({ context, path: "/" });
@@ -284,11 +249,9 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         pairId: PAIR_ID,
       }),
     );
-    expect(v2Calls).toStrictEqual([]);
   });
 
-  it("fails closed with zero V2 fallback when pure-browser iroh-wasm dialer fails", async () => {
-    const v2Calls: string[] = [];
+  it("surfaces the transport error when pure-browser iroh-wasm dialer fails", async () => {
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
       return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
     });
@@ -306,12 +269,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         },
       });
     });
-    context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-      v2Calls.push("createTicket");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
-      });
-    });
     await setupPage({ context, path: "/" });
 
     const failingDialer = vi
@@ -320,9 +277,8 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     context.store.set(setPureBrowserIrohDialer$, failingDialer);
 
     await expect(
-      context.store.set(acquireControl$, HOST_ID, undefined, context.signal),
+      context.store.set(acquireControl$, HOST_ID, context.signal),
     ).rejects.toThrow("iroh-wasm relay unreachable");
     expect(failingDialer).toHaveBeenCalledTimes(1);
-    expect(v2Calls).toStrictEqual([]);
   });
 });

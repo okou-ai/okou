@@ -129,9 +129,17 @@ describe("standalone Computer Use host directory", () => {
     const owner = bdd.user({ orgRole: "org:member" });
     const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
     await publicPlanLifecycle(context, owner).update("active");
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
     const host = await api.startComputerUseHost(owner, {
       appVersion: "1.27.0",
-      supportedCapabilities: ["node.tunnel.v2", "node.update.v1"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+        "node.update.v1",
+      ],
     });
     const legacy = await api.startComputerUseHost(owner, {
       appVersion: "1.27.0",
