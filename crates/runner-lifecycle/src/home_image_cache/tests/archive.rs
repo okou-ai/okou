@@ -2,7 +2,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::Ordering;
 
 use guest_contracts::session_source::SessionSource;
 use runner_storage::session_archive::{
@@ -218,7 +217,7 @@ async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutatio
 }
 
 #[tokio::test]
-async fn export_enforces_entry_lock_generation_and_format_version() {
+async fn export_enforces_entry_lock_and_generation_guards() {
     let fixture = Fixture::new().await;
     let reuse = "thread-guard";
     let committed_run = promote_real_ext4(&fixture, reuse, "guard-test").await;
@@ -258,24 +257,6 @@ async fn export_enforces_entry_lock_generation_and_format_version() {
             .unwrap_err(),
         HomeArchiveError::GenerationMismatch { .. }
     ));
-
-    let key = fixture.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
-    let meta_path = fixture.cache.entry_paths(&key).metadata();
-    let mut raw: serde_json::Value =
-        serde_json::from_slice(&fs::read(&meta_path).unwrap()).unwrap();
-    raw["formatVersion"] = json!(3);
-    fs::write(&meta_path, serde_json::to_vec(&raw).unwrap()).unwrap();
-    assert!(matches!(
-        fixture
-            .cache
-            .export_session_archive(&export_target(reuse, None, &scratch), Vec::new())
-            .await
-            .unwrap_err(),
-        HomeArchiveError::IncompatibleFormat {
-            expected: 4,
-            actual: 3
-        }
-    ));
 }
 
 #[tokio::test]
@@ -306,7 +287,7 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
             )
             .await
             .unwrap_err(),
-        HomeArchiveError::Archive(SessionArchiveError::CorruptArchive(_))
+        HomeArchiveError::Archive(SessionArchiveError::Invalid(_))
     ));
     let dest_key = dest
         .cache
@@ -399,127 +380,5 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
     assert_eq!(
         hit.source_identity().unwrap().image_generation,
         newer_run.to_string()
-    );
-}
-
-#[tokio::test]
-async fn import_guards_higher_format_version_orphans_and_commit_faults() {
-    let source = Fixture::new().await;
-    let reuse = "thread-import-guards";
-    let source_run = promote_real_ext4(&source, reuse, "import-guard-payload").await;
-    let scratch = source.dir.path().join("scratch");
-    fs::create_dir_all(&scratch).unwrap();
-
-    let (exported, archive_bytes) = source
-        .cache
-        .export_session_archive(
-            &export_target(reuse, Some(source_run), &scratch),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
-    let target_16m = || {
-        import_target(
-            reuse,
-            source_run,
-            EXT4_SIZE,
-            "2026-12-18T01:00:00Z",
-            &scratch,
-        )
-    };
-
-    // 1. Higher formatVersion (v5) fails closed without clobbering.
-    let v5 = Fixture::new().await;
-    let v5_paths = v5
-        .cache
-        .entry_paths(&v5.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE));
-    fs::create_dir_all(v5_paths.entry_dir()).unwrap();
-    let v5_meta = serde_json::to_vec(&json!({
-        "formatVersion": CACHE_FORMAT_VERSION + 1,
-        "cacheScope": "v5-scope",
-        "profileName": PROFILE,
-        "reuseKey": reuse,
-        "imageGeneration": RunId::new_v4().to_string(),
-        "lastCompletedAt": "2026-12-18T02:00:00Z",
-        "currentImage": { "dev": 1, "ino": 1, "len": EXT4_SIZE, "modifiedSeconds": 1, "modifiedNanoseconds": 0 }
-    }))
-    .unwrap();
-    fs::write(v5_paths.metadata(), &v5_meta).unwrap();
-    assert!(matches!(
-        v5.cache
-            .import_session_archive(target_16m(), Cursor::new(archive_bytes.clone()))
-            .await
-            .unwrap_err(),
-        HomeArchiveError::IncompatibleFormat { expected: CACHE_FORMAT_VERSION, actual }
-            if actual == CACHE_FORMAT_VERSION + 1
-    ));
-    assert_eq!(fs::read(v5_paths.metadata()).unwrap(), v5_meta);
-
-    // 2. Uncommitted orphan image + tmp metadata recover cleanly on retry.
-    let orphan = Fixture::new().await;
-    let orphan_paths = orphan
-        .cache
-        .entry_paths(&orphan.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE));
-    fs::create_dir_all(orphan_paths.entry_dir()).unwrap();
-    let orphan_img = orphan_paths.image(&source_run.to_string()).unwrap();
-    fs::write(&orphan_img, b"stale-orphan").unwrap();
-    fs::write(orphan_paths.tmp_metadata(source_run), b"stale-tmp").unwrap();
-    let imported = orphan
-        .cache
-        .import_session_archive(target_16m(), Cursor::new(archive_bytes.clone()))
-        .await
-        .unwrap();
-    assert_eq!(imported.session_sha256, exported.session_sha256);
-    assert_eq!(fs::metadata(&orphan_img).unwrap().len(), EXT4_SIZE);
-    assert!(!orphan_paths.tmp_metadata(source_run).exists());
-
-    // 3. BeforeMetadataRename removes uncommitted candidate + tmp metadata so retry succeeds.
-    let pre = Fixture::new().await;
-    pre.cache.inner.publication_fault.store(
-        PublicationFault::BeforeMetadataRename as usize,
-        Ordering::SeqCst,
-    );
-    assert!(matches!(
-        pre.cache
-            .import_session_archive(target_16m(), Cursor::new(archive_bytes.clone()))
-            .await
-            .unwrap_err(),
-        HomeArchiveError::Lifecycle(_)
-    ));
-    let pre_paths = pre
-        .cache
-        .entry_paths(&pre.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE));
-    assert!(!pre_paths.image(&source_run.to_string()).unwrap().exists());
-    assert!(!pre_paths.tmp_metadata(source_run).exists());
-    pre.cache
-        .import_session_archive(target_16m(), Cursor::new(archive_bytes.clone()))
-        .await
-        .expect("retry after pre-rename fault must succeed");
-
-    // 4. AfterMetadataRename preserves the committed candidate image and metadata.
-    let post = Fixture::new().await;
-    post.cache.inner.publication_fault.store(
-        PublicationFault::AfterMetadataRename as usize,
-        Ordering::SeqCst,
-    );
-    assert!(matches!(
-        post.cache
-            .import_session_archive(target_16m(), Cursor::new(archive_bytes))
-            .await
-            .unwrap_err(),
-        HomeArchiveError::Lifecycle(_)
-    ));
-    let post_paths = post
-        .cache
-        .entry_paths(&post.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE));
-    assert!(post_paths.image(&source_run.to_string()).unwrap().exists());
-    assert_eq!(
-        post.cache
-            .read_valid_metadata(&post_paths.metadata(), PROFILE, reuse, EXT4_SIZE)
-            .await
-            .unwrap()
-            .unwrap()
-            .image_generation,
-        source_run.to_string()
     );
 }

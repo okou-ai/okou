@@ -147,29 +147,6 @@ impl HomeImageCache {
         parse_home_cache_metadata(&bytes, path)
     }
 
-    pub(super) async fn read_metadata_format_version(
-        &self,
-        path: &Path,
-    ) -> LifecycleResult<Option<u32>> {
-        let bytes = match runner_host::state_file::read_to_bytes_required(
-            path,
-            runner_host::state_file::HOME_METADATA_MAX_BYTES,
-            runner_host::state_file::OwnerCheck::None,
-        )
-        .await
-        {
-            Ok(bytes) => bytes,
-            Err(runner_host::HostError::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(None);
-            }
-            Err(err) => return Err(err.into()),
-        };
-        Ok(serde_json::from_slice::<serde_json::Value>(&bytes)
-            .ok()
-            .and_then(|val| val.get("formatVersion")?.as_u64())
-            .map(|ver| u32::try_from(ver).unwrap_or(u32::MAX)))
-    }
-
     pub(super) fn serialize_metadata(metadata: &HomeCacheMetadata) -> LifecycleResult<Vec<u8>> {
         serde_json::to_vec(metadata)
             .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))

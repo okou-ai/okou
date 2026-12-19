@@ -28,10 +28,8 @@ pub struct SessionCopy {
     pub home: TempDir,
     /// Path relative to the root of the clean Home.
     pub relative_path: PathBuf,
-    /// Length of the staged file as stored on disk, including any original compression.
+    /// Length of the staged file, including any original compression.
     pub bytes: u64,
-    /// Decoded byte length verified during source-format validation (equals `bytes` when uncompressed).
-    pub decoded_bytes: u64,
     /// SHA-256 of the staged file as stored.
     pub sha256: [u8; 32],
 }
@@ -72,10 +70,9 @@ impl SessionSource {
     /// Copy the observed Session into a new private directory on a separate trusted tree.
     ///
     /// Success verifies file identity and source format, consolidates Antigravity SQLite WAL
-    /// frames into a standalone database, and computes stored length, decoded length, and
-    /// SHA-256 digest without imposing a size cap or pruning policy. The CLI still decides
-    /// which Session to resume. The source must have no concurrent writers. Never publish
-    /// the result if the enclosing Home generation changes. Run on a blocking worker.
+    /// frames into a standalone database, and computes stored length and SHA-256 digest. The CLI
+    /// still decides which Session to resume. The source must have no concurrent writers. Never
+    /// publish the result if the enclosing Home generation changes. Run on a blocking worker.
     pub fn copy_to(&self, home: &Path, destination: &Path) -> io::Result<SessionCopy> {
         let source = SourceFiles::open(home, self)?;
         Dir::open_absolute(destination)?;
@@ -104,33 +101,18 @@ impl SessionSource {
             hash: Sha256::new(),
             read: 0,
         };
-        let decoded_bytes = match self {
-            Self::ClaudeCode(id) => {
-                jsonl::validate_claude(BufReader::new(&mut input), id)?;
-                bytes
-            }
+        match self {
+            Self::ClaudeCode(id) => jsonl::validate_claude(BufReader::new(&mut input), id)?,
             Self::Codex(id) if path.extension() == Some(OsStr::new("zst")) => {
                 let decoded = zstd::stream::read::Decoder::new(&mut input)?;
-                let mut counted = CountingReader {
-                    inner: decoded,
-                    count: 0,
-                };
-                jsonl::validate_codex(BufReader::new(&mut counted), id)?;
-                counted.count
+                jsonl::validate_codex(BufReader::new(decoded), id)?;
             }
-            Self::Codex(id) => {
-                jsonl::validate_codex(BufReader::new(&mut input), id)?;
-                bytes
-            }
-            Self::Pi { id, .. } => {
-                pi::validate(BufReader::new(&mut input), id, staged.path())?;
-                bytes
-            }
+            Self::Codex(id) => jsonl::validate_codex(BufReader::new(&mut input), id)?,
+            Self::Pi { id, .. } => pi::validate(BufReader::new(&mut input), id, staged.path())?,
             Self::Antigravity(_) => {
                 io::copy(&mut input, &mut io::sink())?;
-                bytes
             }
-        };
+        }
         if input.read != bytes {
             return Err(invalid());
         }
@@ -139,7 +121,6 @@ impl SessionSource {
             home: staged,
             relative_path: source.relative_path,
             bytes,
-            decoded_bytes,
             sha256: input.hash.finalize().into(),
         })
     }
@@ -169,19 +150,6 @@ impl Read for HashingReader {
         let n = self.file.read(buf)?;
         self.hash.update(buf.get(..n).ok_or_else(invalid)?);
         self.read += n as u64;
-        Ok(n)
-    }
-}
-
-struct CountingReader<R> {
-    inner: R,
-    count: u64,
-}
-
-impl<R: Read> Read for CountingReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.count = self.count.checked_add(n as u64).ok_or_else(invalid)?;
         Ok(n)
     }
 }

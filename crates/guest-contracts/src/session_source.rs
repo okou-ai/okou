@@ -24,6 +24,14 @@ pub enum SessionSource {
     Antigravity(String),
 }
 
+impl std::fmt::Debug for SessionSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SessionSource")
+            .field(&self.framework_name())
+            .finish()
+    }
+}
+
 impl SessionSource {
     /// Stable framework name for diagnostics without leaking Session IDs.
     #[must_use]
