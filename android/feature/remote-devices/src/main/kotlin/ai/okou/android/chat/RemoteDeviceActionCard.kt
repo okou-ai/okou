@@ -183,7 +183,8 @@ fun RemoteDeviceApprovalCard(
                     !cardState.followup.isReceipt &&
                     request.callbackPrompt != null
             if (showAllowActions || showContinueAction) {
-                val showDuration = showAllowActions && cardState.durations != listOf("1h")
+                val showDuration =
+                    showAllowActions && (cardState.durations != listOf("1h") || duration != "1h")
                 val compact = showDuration && settingsDetailsStacked()
                 if (showDuration) RemoteDuration(cardState, duration, compact) { duration = it }
                 val padding =

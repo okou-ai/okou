@@ -1501,6 +1501,23 @@ describe("Native Computer Use session authentication", () => {
           }),
         ]),
       };
+      const flags = setupApp({ context, routes: featureSwitchesRoutes })(
+        featureSwitchesContract,
+      );
+      const switchBatch = (enabled: boolean) => {
+        return accept(
+          flags.update({
+            headers: sessionHeaders,
+            body: {
+              switches: { [FeatureSwitchKey.RemoteBatchApproval]: enabled },
+            },
+          }),
+          [200],
+        );
+      };
+      await switchBatch(false);
+      await accept(client.requestBatch({ headers, body: request }), [404]);
+      await switchBatch(true);
       await accept(client.requestBatch({ headers, body: request }), [204]);
       const approve = () => {
         return client.approveBatch({
@@ -1519,7 +1536,10 @@ describe("Native Computer Use session authentication", () => {
         return (await accept(client.list({ headers: sessionHeaders }), [200]))
           .body.devices;
       };
+      await switchBatch(false);
+      await accept(approve(), [404]);
       await accept(change("deny"), [204]);
+      await switchBatch(true);
       await accept(approve(), [409]);
       expect(
         (await read()).find((d) => {

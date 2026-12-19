@@ -459,6 +459,31 @@ class RemoteDeviceActionLayoutTest {
     }
 
     @Test
+    fun aTighterLimitLetsTheUserReplaceAnInvalidSelectionBeforeApproving() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var limits = listOf("1h", "24h")
+        val desktop = serviceItem(RemoteDevicePolicyService.DESKTOP, RemoteDevicePolicyAction.ASK)
+        val service =
+            remoteDeviceService(
+                directory = {
+                    val host = device(services = listOf(desktop)).copy(accessDurations = limits)
+                    RemoteDeviceDirectorySnapshot(listOf(host))
+                },
+            )
+        setApprovalCard(service, request(service = RemoteDeviceService.DESKTOP), changes = changes)
+        compose.onNodeWithText("1 hour").performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        compose.runOnIdle {
+            limits = listOf("1h")
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Allow").assertIsNotEnabled()
+        compose.onNodeWithText("Access duration").performClick()
+        compose.onNodeWithText("1 hour").performClick()
+        compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
+    }
+
+    @Test
     fun deniedServiceShowsUnavailableAndRecoversWhenPolicyChangesToAsk() {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var action = RemoteDevicePolicyAction.DENY
@@ -937,6 +962,7 @@ class RemoteDeviceActionLayoutTest {
                                 scope,
                                 {},
                                 {},
+                                batchEnabled = { true },
                             ),
                     )
                 }

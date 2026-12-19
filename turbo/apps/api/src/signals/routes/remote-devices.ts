@@ -2,7 +2,12 @@ import {
   requestRemoteBatch$,
   approveRemoteBatch$,
 } from "../services/remote-batch-approval";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  createUserFeatureSwitchContext,
+  loadUserFeatureSwitchContext$,
+} from "../services/feature-switches.service";
 import { isTunnelV3Enabled } from "../services/iroh-transport";
 import {
   supportsServiceSessions,
@@ -41,7 +46,7 @@ import {
   auditDetailsSql,
   remoteConnectionAuditSql,
 } from "../services/audit-event-sql";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
@@ -415,8 +420,19 @@ const applyServiceChange$ = command(
   },
 );
 
+const batchFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
+const batchEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.RemoteBatchApproval,
+    await get(batchFeatures$),
+  );
+});
+
 const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
+  const enabled = await get(batchEnabled$);
+  signal.throwIfAborted();
+  if (!enabled) return missing;
   const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
   signal.throwIfAborted();
   if (!body.ok) {
@@ -443,6 +459,9 @@ const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
+  const enabled = await get(batchEnabled$);
+  signal.throwIfAborted();
+  if (!enabled) return missing;
   const body = await get(bodyResultOf(remoteDevicesContract.approveBatch));
   signal.throwIfAborted();
   if (!body.ok) {

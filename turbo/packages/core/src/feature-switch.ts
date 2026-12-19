@@ -128,6 +128,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
+  [FeatureSwitchKey.RemoteBatchApproval]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Review and approve remote access to multiple computer services together.",
+    enabled: true,
+  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",

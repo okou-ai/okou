@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { uuid } from "zod";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
@@ -139,6 +141,15 @@ export function createRemoteBatchSignals(
   const saved$ = state(false);
   const continued$ = state(false);
   const status$ = computed(async (get) => {
+    if (!(await get(featureSwitches$))[FeatureSwitchKey.RemoteBatchApproval]) {
+      return {
+        rows: [],
+        pending: 0,
+        durations: [],
+        valid: false,
+        enabled: false,
+      };
+    }
     const rows = await Promise.all(
       entries.map((entry) => {
         return get(entry);
@@ -154,6 +165,7 @@ export function createRemoteBatchSignals(
     });
     return {
       rows,
+      enabled: true,
       pending: pending.length,
       durations,
       valid: rows.every((row) => {
