@@ -136,6 +136,9 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     const connection: NodeConnection = { ticket: "" };
     return new TestNode(
       {
+        onClose(closed) {
+          active.delete(closed);
+        },
         control(message) {
           if (message.type === "hello") {
             const { ticket } = helloSchema.parse(message);
@@ -293,19 +296,15 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     return new Blob([head, body]).stream();
   }
 
-  async function forgetClosed(link: TestNode) {
-    await link.closed;
-    active.delete(link);
-  }
-
   context.store.set(setPureBrowserIrohDialer$, () => {
     const link = createNode();
     active.add(link);
-    void forgetClosed(link);
     return Promise.resolve({ link });
   });
   return {
-    activeConnections: () => active.size,
+    activeConnections() {
+      return active.size;
+    },
     crash() {
       for (const node of active) {
         node.close("Node offline");

@@ -38,6 +38,7 @@ export class TestStream extends ByteStreamChannel {
 
 type Header = Record<string, unknown>;
 export interface NodeHandlers {
+  onClose?: (node: TestNode) => void;
   control: (request: Header) => unknown;
   open?: (stream: TestStream, request: Header) => void | Promise<void>;
 }
@@ -67,7 +68,9 @@ export class TestNode implements NativeTunnelLink {
   }
 
   close(reason = "closed") {
+    if (this.stopped) return;
     this.stopped = true;
+    this.handlers.onClose?.(this);
     this.settle(reason);
     for (const abort of this.streams) abort(new Error(reason));
   }

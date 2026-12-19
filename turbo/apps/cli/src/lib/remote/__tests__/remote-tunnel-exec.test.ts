@@ -74,6 +74,9 @@ function startExecNode(
   const clients = new Set<TestNode>();
   const dial: IrohV3Dial = async (options) => {
     const node = new TestNode({
+      onClose(closed) {
+        clients.delete(closed);
+      },
       control(request) {
         if (request.type === "reauth") {
           reauths.push(String(request.ticket));
@@ -231,9 +234,6 @@ function startExecNode(
       },
     });
     clients.add(node);
-    void node.closed.then(() => {
-      return clients.delete(node);
-    });
     return startTunnelSession(node, {
       ...options,
       expectedEndpointId: options.target.endpointId,
