@@ -276,7 +276,7 @@ test(
     const first = await mockStorage(t, ok);
     const second = await mockStorage(t, ok);
     // Only transport ownership is exercised; database and telemetry are unused.
-    const worker = Object.freeze({ nativeTelemetry: true });
+    const worker = Object.freeze({ signal: t.signal });
     let currentConfig;
     const getClient = clientFactory(runtime, () => {
       return currentConfig;

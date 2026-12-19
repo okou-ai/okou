@@ -204,7 +204,7 @@ describe("db-instrumentation", () => {
     >();
 
     const runtime: RequestRuntime = {
-      nativeTelemetry: true,
+      signal: new AbortController().signal,
       database() {
         throw new Error(
           "database() should not be called directly in this test",

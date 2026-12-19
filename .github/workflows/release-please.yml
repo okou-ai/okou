@@ -2239,7 +2239,6 @@ jobs:
           GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_PRODUCTION }}
           CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION_PRODUCTION }}
           CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION_PRODUCTION }}
-          CF_API_NATIVE_TELEMETRY: "false"
         run: node .github/scripts/api-worker-preview.cjs deploy-production
 
       - name: Verify API Worker production release

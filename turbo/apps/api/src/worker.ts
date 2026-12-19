@@ -20,7 +20,6 @@ import { createDeferredPromise, settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings {
   readonly HYPERDRIVE: Hyperdrive;
-  readonly API_NATIVE_TELEMETRY?: string;
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
 
@@ -139,7 +138,7 @@ function workerFetch(
       "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
     });
     const runtime: RequestRuntime = {
-      nativeTelemetry: bindings.API_NATIVE_TELEMETRY === "true",
+      signal,
       gcpMtls: bindings.GCP_MTLS,
       database() {
         if (closing) {

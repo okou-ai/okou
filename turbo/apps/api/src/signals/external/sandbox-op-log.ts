@@ -1,7 +1,8 @@
 import { Axiom } from "@axiomhq/js";
 
 import { env } from "../../lib/env";
-import { logger } from "../../lib/log";
+import { logger, writeNativeTelemetry } from "../../lib/log";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
@@ -83,11 +84,6 @@ function recordOperationTimings(
     return;
   }
 
-  const client = telemetryAxiomClient();
-  if (!hasIngest(client)) {
-    return;
-  }
-
   const dataset = `vm0-sandbox-op-log-${env("AXIOM_DATASET_SUFFIX")}`;
   const events = attrsList.map((attrs) => {
     return {
@@ -106,6 +102,17 @@ function recordOperationTimings(
       ...attrs.dimensions,
     };
   });
+  if (currentRequestRuntime()) {
+    for (const event of events) {
+      writeNativeTelemetry(dataset, event);
+    }
+    return;
+  }
+
+  const client = telemetryAxiomClient();
+  if (!hasIngest(client)) {
+    return;
+  }
   const ingestResult = safeSync(() => {
     return client.ingest(dataset, events);
   });

@@ -12,7 +12,8 @@ export interface RequestQuerySpan {
 
 /** Only Workers supply this context; Node/Vercel retain their existing owners. */
 export interface RequestRuntime {
-  readonly nativeTelemetry: boolean;
+  /** Ends after response streaming and registered background work settle. */
+  readonly signal: AbortSignal;
   /** The host owns the client-certificate private key and TLS handshake. */
   readonly gcpMtls?: {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
