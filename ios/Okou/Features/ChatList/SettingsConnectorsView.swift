@@ -7,22 +7,34 @@ import SwiftUI
 struct SettingsConnectionsSection: View {
   let openConnectors: () -> Void
   let openRemoteDevices: () -> Void
+  @ResolvedValue private var computers: Bool?
+
+  init(
+    resources: RemoteDeviceResources, openConnectors: @escaping () -> Void,
+    openRemoteDevices: @escaping () -> Void
+  ) {
+    self.openConnectors = openConnectors
+    self.openRemoteDevices = openRemoteDevices
+    _computers = ResolvedValue(resources.computersEnabled)
+  }
 
   var body: some View {
     Section {
-      row("Connectors", icon: "plug", action: openConnectors)
-      row("Remote devices", icon: "monitor", action: openRemoteDevices)
+      row(Text("Connectors"), icon: "plug", action: openConnectors)
+      row(
+        computers == true ? Text("Computers", tableName: "Computers") : Text("Remote devices"),
+        icon: "monitor", action: openRemoteDevices)
     } header: {
       Text("Connections").okouSectionHeader()
     }
   }
 
   private func row(
-    _ title: LocalizedStringKey, icon: String, action: @escaping () -> Void
+    _ title: Text, icon: String, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       HStack {
-        OkouRowLabel(title, okouSymbol: icon)
+        OkouRowLabel(title) { OkouIcon(icon, size: OkouIconSize.standard) }
         Spacer(minLength: 0)
         OkouIcon("chevron-right", size: OkouIconSize.inline)
           .foregroundStyle(OkouColor.mutedForeground)

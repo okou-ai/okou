@@ -7,6 +7,15 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate,
 {
   let notifications: NotificationService
 
+  func application(
+    _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
+  ) -> UIInterfaceOrientationMask {
+    guard let delegate = window?.windowScene?.delegate as? NewChatSceneDelegate,
+      delegate.landscapeComputer != nil
+    else { return .portrait }
+    return .landscape
+  }
+
   override init() {
     notifications = NotificationService()
     super.init()

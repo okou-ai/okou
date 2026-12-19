@@ -45,7 +45,18 @@ private struct ChatComposerContent: View {
   /// The connector choices' writes, which gate sending, kept in the session Store.
   @ResolvedValue private var resolvedConnectors: ComposerConnectorStore.Status?
 
+  @ResolvedValue private var computersEnabled: Bool?
+  @State private var showsComputers = false
+
+  private var computerResources: RemoteDeviceResources? {
+    guard computersEnabled == true, !writesDirection else { return nil }
+    return (connectorSelection ?? modelSelection?.connectors)?.remoteDevices
+  }
+
   init(configuration: ChatComposerView) {
+    let connectors = configuration.connectorSelection ?? configuration.modelSelection?.connectors
+    _computersEnabled = ResolvedValue(
+      connectors?.remoteDevices?.computersEnabled ?? RemoteDeviceResources.unavailable)
     self.configuration = configuration
     _draftPresentation = ResolvedValue(configuration.draftState.presentation)
     _resolvedModels = ResolvedValue(
@@ -158,7 +169,8 @@ private struct ChatComposerContent: View {
       || current.draft.document.hasFeedback || showsModels
   }
   private var presentsTool: Bool {
-    showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsPhotos
+    showsAddSheet || showsComputers || pendingAdd != nil || showsModels || showsConnectors
+      || showsPhotos
       || showsFiles || showsCamera || showsScanner
   }
   private var showsStop: Bool { canStop && !hasContent }
@@ -272,6 +284,7 @@ private struct ChatComposerContent: View {
         let hidesEditor = voiceActive && !expandsInput
         OkouComposerSurface(
           isExpanded: expandsInput,
+          compactLeadingCount: computerResources == nil ? 1 : 2,
           compactTrailingCount: draftState.voice == nil ? 1 : 2,
           showsBottomBar: voiceActive
         ) {
@@ -303,6 +316,19 @@ private struct ChatComposerContent: View {
                 ? "Confirm connector settings before sending" : ""
             )
             .disabled(isBusy || needsUpgrade)
+            if computerResources != nil {
+              Button {
+                showsComputers = true
+              } label: {
+                OkouToolbarIcon("monitor")
+                  .frame(width: actionSize, height: actionSize)
+                  .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel(Text("Computers", tableName: "Computers"))
+              .accessibilityIdentifier("composer-computers")
+              .disabled(needsUpgrade)
+            }
           }
         } trailing: {
           trailingActions
@@ -369,6 +395,12 @@ private struct ChatComposerContent: View {
         pendingAdd = action
         showsAddSheet = false
       }
+    }
+    .onChange(of: computerResources.map(ObjectIdentifier.init)) { _, _ in
+      showsComputers = false
+    }
+    .sheet(isPresented: $showsComputers) {
+      if let computerResources { ChatComputerPicker(resources: computerResources) }
     }
     .sheet(isPresented: $showsModels) {
       if let modelSelection { ChatModelPickerView(selection: modelSelection) }

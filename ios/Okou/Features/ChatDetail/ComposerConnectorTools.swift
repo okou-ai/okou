@@ -50,7 +50,7 @@ struct ComposerConnectorTools: View {
       }
     }
     if let devices = store.remoteDevices {
-      RemoteDeviceRows(resources: devices, webURL: store.webURL)
+      ComputerDestination(resources: devices, webURL: store.webURL, inChat: true)
     }
   }
 }

@@ -109,6 +109,8 @@ struct NewChatNavigation: ViewModifier {
 
 /// SwiftUI's window scene receives both cold-launch and running-app quick actions.
 final class NewChatSceneDelegate: NSObject, UIWindowSceneDelegate {
+  weak var landscapeComputer: UIView?
+
   func sceneDidEnterBackground(_ scene: UIScene) {
     NewChatRequests.shared.cancelPendingVoiceInput()
   }

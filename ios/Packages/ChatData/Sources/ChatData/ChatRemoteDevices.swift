@@ -9,6 +9,8 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
     public let kind: Kind
     public let displayName: String
     public let lastSeenAt: Date?
+    public let supportsTerminal: Bool?
+    public let supportsRemoteDesktop: Bool?
   }
 
   public let id: UUID
@@ -23,6 +25,19 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public let services: [Grant]?
   public let resourcePolicy: Grant?
   public let accessDurations: [String]?
+  public struct Software: Decodable, Sendable, Equatable {
+    public let product: String
+    public let version: String
+  }
+  public struct Sharing: Decodable, Sendable, Equatable { public let scope: String }
+  public let software: Software?
+  public let sharedWithMe: Bool?
+  public let sharing: Sharing?
+  public let unifiedAccess: Bool?
+  public let desktopUpdateRequired: Bool?
+  public let tunnelV3Enabled: Bool?
+  public let supportsTunnelV3: Bool?
+  public let serviceSessions: Bool?
 
   public var availablePolicies: [ChatRemoteDevices.Policy] {
     let policies = ChatRemoteDevices.Policy.allCases
@@ -62,7 +77,7 @@ public struct ChatRemoteDevices: Sendable {
     let displayName: String
   }
   private struct Rename: Encodable { let displayName: String }
-  private let client: APIClient
+  let client: APIClient
 
   public init(client: APIClient) { self.client = client }
 
@@ -105,11 +120,12 @@ public struct ChatRemoteDevices: Sendable {
       body: JSONEncoder().encode(body))
   }
 
-  public func setControl(_ policy: Policy?, deviceID: UUID) async throws {
+  public func setControl(_ policy: Policy?, deviceID: UUID, unified: Bool = false) async throws {
     let duration = policy == .denied ? nil : policy?.rawValue
     let action = policy == nil ? "ask" : (policy == .denied ? "deny" : "allow")
     try await change(
-      ServiceChange(service: "control", action: action, expiresIn: duration), deviceID: deviceID)
+      ServiceChange(service: unified ? "mac" : "control", action: action, expiresIn: duration),
+      deviceID: deviceID)
   }
 
   public func approveBatch(

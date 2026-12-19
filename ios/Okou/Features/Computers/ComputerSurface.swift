@@ -1,0 +1,269 @@
+import ChatData
+import SwiftUI
+import WebKit
+
+/// An imperative input adapter for one mounted WebKit viewport. Commands are
+/// argument values, never interpolated into JavaScript source.
+@MainActor
+final class ComputerInput {
+  weak var view: WKWebView?
+
+  func rotate(landscape: Bool, failed: @escaping @MainActor () -> Void) {
+    guard let view, let window = view.window, let scene = window.windowScene,
+      let delegate = scene.delegate as? NewChatSceneDelegate
+    else {
+      failed()
+      return
+    }
+    delegate.landscapeComputer = landscape ? view : nil
+    var controller = window.rootViewController
+    while let presented = controller?.presentedViewController { controller = presented }
+    controller?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    scene.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscape : .portrait)) {
+      [weak delegate, weak controller] _ in
+      delegate?.landscapeComputer = nil
+      controller?.setNeedsUpdateOfSupportedInterfaceOrientations()
+      failed()
+    }
+  }
+
+  func send(_ action: String, _ value: String = "", delta: CGSize = .zero) {
+    let command: [String: Any] = [
+      "action": action, "value": value, "x": delta.width, "y": delta.height
+    ]
+    view?.callAsyncJavaScript(
+      "window.computerInput?.(command)", arguments: ["command": command],
+      in: nil, contentWorld: .defaultClient, completionHandler: nil)
+  }
+}
+
+struct ComputerFrame: Equatable {
+  var phase = "connecting"
+  var ids: [String] = []
+  var titles: [String: String] = [:]
+  var current = ""
+  var control = false
+
+  var canType: Bool { phase == "controlling" || (phase == "ready" && control && !current.isEmpty) }
+
+  var failure: String? {
+    switch phase {
+    case "connecting", "watching", "controlling", "ready": nil
+    case "offline": computerText("This computer is offline.")
+    case "denied": computerText("Access was denied. Verify your account and try again.")
+    case "unsupported": computerText("Update Okou on this computer to connect.")
+    case "nativeUnavailable":
+      computerText(
+        "Couldn’t display the desktop. Check screen recording permissions on the computer.")
+    case "expired": computerText("The session expired.")
+    case "unavailable": computerText("This terminal is unavailable.")
+    case "disconnected": computerText("The connection closed.")
+    default: computerText("Couldn’t connect to this computer.")
+    }
+  }
+
+  func title(_ id: String) -> String {
+    if let name = titles[id], !name.isEmpty { return name }
+    guard let index = ids.firstIndex(of: id) else { return computerText("Terminal") }
+    return computerText("Terminal") + " \(index + 1)"
+  }
+}
+
+/// Only bundled scripts run in this document. In particular no sign-in cookie,
+/// account token, external web content or API proxy is available to the renderer.
+struct ComputerSurface: UIViewRepresentable {
+  let resources: RemoteDeviceResources
+  let session: ChatComputer.Session
+  let input: ComputerInput
+  let watching: Bool
+  let resume: String
+  let changed: (ComputerFrame) -> Void
+
+  private static let document = """
+    <!doctype html><html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'wasm-unsafe-eval'; worker-src blob:; connect-src wss: data:; style-src 'unsafe-inline'; img-src data:">
+    <style>
+      * { box-sizing:border-box }
+      body { margin:0; background:#101113; color:white; overflow:hidden }
+      #screen { width:100vw; height:100dvh; overflow:hidden; container-type:size; }
+      #screen.desktop { display:grid; place-items:center; touch-action:none; }
+      #screen.terminal { overflow:auto; padding:4px; }
+    </style></head><body><div id="screen"></div></body></html>
+    """
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeUIView(context: Context) -> WKWebView {
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.preferences.javaScriptCanOpenWindowsAutomatically = false
+    let scripts = config.userContentController
+    scripts.addScriptMessageHandler(
+      context.coordinator, contentWorld: .defaultClient, name: "computer")
+    let view = WKWebView(frame: .zero, configuration: config)
+    input.view = view
+    view.isOpaque = false
+    view.navigationDelegate = context.coordinator
+    view.scrollView.isScrollEnabled = false
+    view.scrollView.contentInsetAdjustmentBehavior = .never
+    context.coordinator.mount(view, document: Self.document)
+    return view
+  }
+
+  func updateUIView(_ view: WKWebView, context: Context) {}
+
+  static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+    coordinator.close(view)
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+    private let surface: ComputerSurface
+    private var started = false
+    private var paired = false
+    private var closed = false
+    private var opening: Task<Void, Never>?
+    private var pairing: Task<Data, Error>?
+
+    init(_ surface: ComputerSurface) { self.surface = surface }
+
+    func mount(_ view: WKWebView, document: String) {
+      guard let url = Bundle.main.url(forResource: "ComputerClient", withExtension: "js"),
+        let source = try? String(contentsOf: url, encoding: .utf8)
+      else {
+        Task { @MainActor [weak self] in self?.fail() }
+        return
+      }
+      view.configuration.userContentController.addUserScript(
+        WKUserScript(
+          source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true,
+          in: .defaultClient))
+      // A secure, non-routable origin enables WebCrypto without loading a URL.
+      view.loadHTMLString(document, baseURL: URL(string: "https://computer.invalid/"))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
+      -> WKNavigationActionPolicy
+    {
+      guard !started, !closed, action.targetFrame?.isMainFrame == true,
+        let url = action.request.url,
+        url.absoluteString == "about:blank"
+          || url.absoluteString == "https://computer.invalid/"
+      else { return .cancel }
+      return .allow
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+      guard !started, !closed else { return }
+      started = true
+      opening = Task { [weak self, weak view] in
+        guard let self, let view else { return }
+        do {
+          let session = surface.session
+          let data = try await surface.resources.authorize(session, pair: nil)
+          try Task.checkCancellation()
+          guard !closed else { return }
+          var config =
+            [
+              "mode": session.mode.rawValue, "authorization": String(decoding: data, as: UTF8.self),
+              "resume": surface.resume,
+              "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+                as? String ?? "ios"
+            ] as [String: Any]
+          config["watching"] = surface.watching
+          if session.usesV3 {
+            guard let url = Bundle.main.url(forResource: "ComputerTunnel.wasm", withExtension: "gz")
+            else { throw APIClientError.invalidResponse }
+            config["tunnel"] = try Data(contentsOf: url).base64EncodedString()
+          }
+          _ = try await view.callAsyncJavaScript(
+            "document.getElementById('screen').className = config.mode; window.startComputer(config);",
+            arguments: ["config": config], in: nil, contentWorld: .defaultClient)
+        } catch {
+          guard !Task.isCancelled else { return }
+          fail(error)
+        }
+      }
+    }
+
+    func userContentController(
+      _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+    ) async -> (Any?, String?) {
+      guard !closed, started, message.frameInfo.isMainFrame, message.webView === surface.input.view,
+        let body = message.body as? [String: Any]
+      else { return (nil, "Unavailable") }
+      if let id = body["pair"] as? String, let sessionID = UUID(uuidString: id),
+        !paired, surface.session.usesV3
+      {
+        paired = true
+        let task = Task { [surface] in
+          try await surface.resources.authorize(surface.session, pair: sessionID)
+        }
+        pairing = task
+        do {
+          let data = try await task.value
+          guard !closed else { return (nil, "Closed") }
+          return (String(decoding: data, as: UTF8.self), nil)
+        } catch {
+          fail(error)
+          return (nil, "Pairing failed")
+        }
+      }
+      guard let phase = body["phase"] as? String else { return (nil, "Invalid message") }
+      surface.changed(
+        ComputerFrame(
+          phase: phase, ids: body["ids"] as? [String] ?? [],
+          titles: body["titles"] as? [String: String] ?? [:],
+          current: body["current"] as? String ?? "", control: body["control"] as? Bool == true))
+      return ("", nil)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+      fail(error)
+    }
+
+    func webView(
+      _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+      withError error: Error
+    ) {
+      fail(error)
+    }
+
+    private func fail(_ error: Error? = nil) {
+      guard !closed else { return }
+      let api = error as? APIClientError
+      let phase: String
+      switch api?.serverCode {
+      case "HOST_OFFLINE": phase = "offline"
+      case "HOST_UNSUPPORTED": phase = "unsupported"
+      default: phase = api?.statusCode == 403 ? "denied" : "connectionFailed"
+      }
+      surface.changed(ComputerFrame(phase: phase))
+    }
+
+    func close(_ view: WKWebView) {
+      closed = true
+      opening?.cancel()
+      pairing?.cancel()
+      if surface.input.view === view {
+        if let delegate = view.window?.windowScene?.delegate as? NewChatSceneDelegate,
+          delegate.landscapeComputer === view
+        {
+          surface.input.rotate(landscape: false) {}
+        }
+        surface.input.view = nil
+      }
+      view.navigationDelegate = nil
+      let scripts = view.configuration.userContentController
+      scripts.removeScriptMessageHandler(forName: "computer", contentWorld: .defaultClient)
+      scripts.removeAllUserScripts()
+      view.callAsyncJavaScript(
+        "window.stopComputer?.()", arguments: [:], in: nil, contentWorld: .defaultClient,
+        completionHandler: nil)
+      view.stopLoading()
+    }
+  }
+}
