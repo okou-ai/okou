@@ -110,9 +110,6 @@ internal fun Modifier.conversationSelectionContextMenu(
         }
 }
 
-private fun selectionRawText(selectedTexts: List<AnnotatedString>): String =
-    selectedTexts.joinToString("\n") { it.text }.replace("\u2060", "")
-
 private fun isEntireSelection(
     selectedTexts: List<AnnotatedString>,
     selectableTexts: List<AnnotatedString>,

@@ -696,6 +696,13 @@ internal class ComposerFeedbackUiTest {
             label = "Private",
             exported = false,
         )
+        registerProcessTextActivity(
+            packageName = "com.example.protectedapp",
+            className = "com.example.protectedapp.ProtectedActivity",
+            label = "Protected",
+            exported = true,
+            permission = "com.example.permission.PROTECTED",
+        )
         val text = "Alpha bravo charlie delta echo."
         val (_, items) = openReplyMenu(assistantReply(text, seqId = 12), text)
         val copyIndex = items.indexOfFirst { it.key == TextContextMenuKeys.CopyKey }
@@ -714,6 +721,7 @@ internal class ComposerFeedbackUiTest {
         assertTrue(translateIndex > selectAllIndex)
         assertFalse(items.any { it.key is ProcessTextKey })
         assertFalse(items.any { it.label == "Private" })
+        assertFalse(items.any { it.label == "Protected" })
 
         val session = FakeSession()
         compose.runOnIdle { items[translateIndex].onClick.invoke(session) }
@@ -727,7 +735,8 @@ internal class ComposerFeedbackUiTest {
             launched.component,
         )
         assertTrue(launched.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false))
-        assertFalse(launched.getStringExtra(Intent.EXTRA_PROCESS_TEXT).isNullOrEmpty())
+        val processText = checkNotNull(launched.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
+        assertTrue(processText.isNotEmpty() && text.contains(processText))
     }
 
     @Test
