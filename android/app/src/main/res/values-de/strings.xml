@@ -187,4 +187,8 @@
     <string name="elicitation_min_length">Muss mindestens %1$s Zeichen lang sein.</string>
     <string name="elicitation_min_number">Muss mindestens %1$s sein.</string>
     <string name="elicitation_select_at_least_one">Wählen Sie mindestens eine Option aus.</string>
+    <string name="elicitation_view_details">Details ansehen</string>
+    <string name="elicitation_load_failed">Diese Anfrage konnte nicht geladen werden.</string>
+    <string name="elicitation_notify_approval">Gespeicherte Zustimmung an den Chat senden</string>
+    <string name="elicitation_notify_refusal">Gespeicherte Ablehnung an den Chat senden</string>
 </resources>

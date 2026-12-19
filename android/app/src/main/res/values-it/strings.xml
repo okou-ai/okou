@@ -188,4 +188,8 @@
     <string name="elicitation_min_length">Deve contenere almeno %1$s caratteri.</string>
     <string name="elicitation_min_number">Deve essere almeno %1$s.</string>
     <string name="elicitation_select_at_least_one">Seleziona almeno un\'opzione.</string>
+    <string name="elicitation_view_details">Visualizza dettagli</string>
+    <string name="elicitation_load_failed">Impossibile caricare questa richiesta.</string>
+    <string name="elicitation_notify_approval">Invia l’approvazione salvata alla chat</string>
+    <string name="elicitation_notify_refusal">Invia il rifiuto salvato alla chat</string>
 </resources>

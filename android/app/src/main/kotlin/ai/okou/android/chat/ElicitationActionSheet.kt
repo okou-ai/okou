@@ -26,7 +26,8 @@ internal fun ElicitationActionSheet(
     onDismiss: () -> Unit = { model.dismiss(editor.request) },
 ) {
     val request = editor.request
-    val schema = request.payload.schema
+    val payload = editor.payload
+    val schema = payload.schema
     val inputs = editor.textInputs
     val fieldPositions =
         remember(request.resourceKey, schema.fields) {
@@ -43,7 +44,7 @@ internal fun ElicitationActionSheet(
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
     SettingsSheet(
-        title = request.payload.title ?: stringResource(R.string.elicitation_title),
+        title = payload.title ?: stringResource(R.string.elicitation_title),
         onDismiss = onDismiss,
         modifier = Modifier.testTag("elicitation-action-sheet"),
         contentKey = request.resourceKey,
@@ -69,8 +70,9 @@ internal fun ElicitationActionSheet(
             }
         },
     ) {
-        request.payload.source?.let { ConversationActionText(it) }
-        ConversationActionText(request.payload.message)
+        payload.source?.let { ConversationActionText(it) }
+        payload.toolContext?.let { ConversationActionText(it) }
+        ConversationActionText(payload.message)
         LaunchedEffect(editor.validationAttempt) {
             if (editor.validationAttempt == 0) return@LaunchedEffect
             val firstInvalid =

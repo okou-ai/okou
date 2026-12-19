@@ -186,4 +186,8 @@
     <string name="elicitation_min_length">%1$s 文字以上で入力してください。</string>
     <string name="elicitation_min_number">%1$s 以上にしてください。</string>
     <string name="elicitation_select_at_least_one">1つ以上選択してください。</string>
+    <string name="elicitation_view_details">詳細を表示</string>
+    <string name="elicitation_load_failed">このリクエストを読み込めませんでした。</string>
+    <string name="elicitation_notify_approval">保存済みの承認をチャットに送信</string>
+    <string name="elicitation_notify_refusal">保存済みの拒否をチャットに送信</string>
 </resources>
