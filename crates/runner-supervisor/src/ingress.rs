@@ -5,6 +5,7 @@
 //! terminates TLS and preserves the original URI.
 
 pub(crate) mod dispatch;
+mod dispatch_telemetry;
 mod framing;
 mod memory_warm;
 mod route;
@@ -34,6 +35,7 @@ use route::{ControlRoute, IngressRoute};
 use runner_host::runner_ingress_socket::RunnerIngressSocket;
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_lifecycle::active_runs::ActiveRuns;
+use runner_network::axiom_ingest::{AxiomIngest, IngestGuard};
 use runner_provider::RunCancellationRegistry;
 use runner_types::ids::RunId;
 use subtle::ConstantTimeEq;
@@ -43,7 +45,6 @@ use tokio_util::sync::CancellationToken;
 const MAX_CONNECTIONS: usize = 32;
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_HEALTH_RESPONSE_BYTES: usize = 2;
-const DISPATCH_TIMING_HEADER: &str = "x-okou-runner-dispatch-timing";
 
 /// Required only for official, non-local Runner startup.
 pub struct IngressConfig {
@@ -59,6 +60,7 @@ struct IngressHandler {
     token: String,
     runner_version: &'static str,
     dispatch: OnceLock<dispatch::DispatchIntake>,
+    dispatch_telemetry: OnceLock<tokio::sync::mpsc::Sender<dispatch_telemetry::Operation>>,
     memory_warm: OnceLock<memory_warm::MemoryWarm>,
     active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
@@ -78,6 +80,7 @@ impl IngressHandler {
             token: token.to_owned(),
             runner_version,
             dispatch: OnceLock::new(),
+            dispatch_telemetry: OnceLock::new(),
             memory_warm: OnceLock::new(),
             active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
@@ -165,12 +168,25 @@ impl IngressHandler {
             ControlRoute::Activity(run_id) => self.handle_run_activity(request, run_id).await,
             ControlRoute::WssTicket(run_id) => self.handle_run_wss_ticket(request, run_id).await,
             ControlRoute::Dispatch(run_id) => {
+                let attempt_id = dispatch_telemetry::attempt_id(request.headers());
                 let mut timing = dispatch::DispatchTiming::start(self.runner_version);
-                let mut reply = self.handle_dispatch(request, run_id, &mut timing).await;
-                if let Ok(encoded) = serde_json::to_string(&timing)
-                    && let Ok(header) = HeaderValue::try_from(encoded)
-                {
-                    reply.headers_mut().insert(DISPATCH_TIMING_HEADER, header);
+                let result = self.handle_dispatch(request, run_id, &mut timing).await;
+                let reply = match result {
+                    Ok(verdict) => self.dispatch_response(run_id, verdict),
+                    Err(status) => response(status, ""),
+                };
+                if let Some(queue) = self.dispatch_telemetry.get() {
+                    let op = dispatch_telemetry::Operation::new(
+                        self.identity,
+                        run_id,
+                        attempt_id,
+                        timing,
+                        result,
+                        reply.status(),
+                    );
+                    if queue.try_send(op).is_err() {
+                        tracing::warn!("dispatch telemetry queue unavailable");
+                    }
                 }
                 reply
             }
@@ -213,20 +229,17 @@ impl IngressHandler {
         request: Request<Incoming>,
         run_id: RunId,
         timing: &mut dispatch::DispatchTiming,
-    ) -> Response<Full<Bytes>> {
-        let gzip = match validate_json_control_request(
+    ) -> Result<dispatch::Disposition, StatusCode> {
+        let gzip = validate_json_control_request(
             &request,
             ContentEncodingPolicy::AllowGzip,
             dispatch::MAX_BODY,
-        ) {
-            Ok(gzip) => gzip,
-            Err(status) => return response(status, ""),
-        };
+        )?;
         let Some(intake) = self.dispatch.get() else {
-            return self.dispatch_response(run_id, dispatch::Disposition::Unknown);
+            return Ok(dispatch::Disposition::Unknown);
         };
         let Some(permit) = intake.try_reserve() else {
-            return self.dispatch_response(run_id, dispatch::Disposition::Busy);
+            return Ok(dispatch::Disposition::Busy);
         };
         let read_started = Instant::now();
         let mut first_data_at = None;
@@ -245,10 +258,7 @@ impl IngressHandler {
         timing.body_read_ms = Some(read_started.elapsed().as_secs_f64() * 1000.0);
         timing.body_first_frame_ms =
             first_data_at.map(|at| at.duration_since(read_started).as_secs_f64() * 1000.0);
-        let bytes = match read {
-            Ok(bytes) => bytes,
-            Err(status) => return response(status, ""),
-        };
+        let bytes = read?;
         timing.body_first_to_last_frame_ms = first_data_at
             .zip(last_data_at)
             .map(|(first, last)| last.duration_since(first).as_secs_f64() * 1000.0);
@@ -256,10 +266,7 @@ impl IngressHandler {
             let started = Instant::now();
             let decoded = decode_dispatch_gzip(&bytes);
             timing.body_gzip_decode_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
-            match decoded {
-                Ok(decoded) => decoded,
-                Err(status) => return response(status, ""),
-            }
+            decoded?
         } else {
             bytes
         };
@@ -273,7 +280,7 @@ impl IngressHandler {
                 timing,
             )
             .await;
-        self.dispatch_response(run_id, verdict)
+        Ok(verdict)
     }
 
     fn dispatch_response(
@@ -339,6 +346,7 @@ pub struct IngressRuntime {
     handler: Arc<IngressHandler>,
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
+    telemetry: Option<IngestGuard>,
 }
 
 impl IngressRuntime {
@@ -370,6 +378,7 @@ impl IngressRuntime {
             handler: handler.clone(),
             cancel: CancellationToken::new(),
             task: None,
+            telemetry: None,
         };
         let cancel = runtime.cancel.clone();
         runtime.task = Some(tokio::spawn(async move {
@@ -427,6 +436,15 @@ impl IngressRuntime {
         self.handler.check_public().await
     }
 
+    pub(crate) fn enable_dispatch_telemetry(&mut self, ingest: AxiomIngest) {
+        let (queue, guard) = ingest.spawn(256, Duration::from_secs(1));
+        assert!(
+            self.handler.dispatch_telemetry.set(queue).is_ok(),
+            "dispatch telemetry configured once"
+        );
+        self.telemetry = Some(guard);
+    }
+
     pub(crate) fn enable_dispatch(&self, intake: dispatch::DispatchIntake) {
         assert!(
             self.handler.dispatch.set(intake).is_ok(),
@@ -469,6 +487,9 @@ impl IngressRuntime {
         self.cancel.cancel();
         if let Some(task) = self.task.take() {
             let _ = task.await;
+        }
+        if let Some(guard) = self.telemetry.take() {
+            guard.shutdown().await;
         }
     }
 }

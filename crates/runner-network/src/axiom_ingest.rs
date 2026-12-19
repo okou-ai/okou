@@ -105,6 +105,20 @@ impl AxiomIngest {
         })
     }
 
+    /// Share the connection pool and destination without copying pending events.
+    pub fn new_batcher(&self) -> Self {
+        Self {
+            client: self.client.clone(),
+            url: self.url.clone(),
+            token: self.token.clone(),
+            max_bytes: self.max_bytes,
+            max_events: self.max_events,
+            report_failure: self.report_failure,
+            body: Vec::new(),
+            events: 0,
+        }
+    }
+
     /// Start a bounded queue that flushes using the sink's positive interval.
     ///
     /// # Panics
