@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
 @Config(
     sdk = [35],
     application = ArtifactsTestApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
+    qualifiers = "en-rUS-w412dp-h892dp-xxhdpi",
 )
 internal class ArtifactPdfFindTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -162,6 +162,7 @@ internal class ArtifactPdfFindTest {
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         assertTrue(controller.canFind)
+        compose.waitUntil(5_000) { lockStates.lastOrNull() == false }
 
         compose.runOnIdle { controller.open() }
         compose.waitUntil(5_000) { lockStates.lastOrNull() == true }
