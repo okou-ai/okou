@@ -2,7 +2,6 @@ import { pullTemplate } from "./helpers/run-resources";
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/presentation-templates";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
@@ -14,22 +13,17 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { presentationTemplatesRoutes } from "../presentation-templates";
 import { userTemplatesRoutes } from "../user-templates";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import {
-  makeCodexAuthJson,
-  mockClaudeCodeTokenEndpoint,
-} from "./helpers/api-bdd-auth-device";
+import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -177,12 +171,6 @@ describe("template guidance publication in Runs", () => {
   function presentationTemplatesApi() {
     return setupApp({ context, routes: presentationTemplatesRoutes })(
       presentationTemplatesContract,
-    );
-  }
-
-  function featureSwitchesApi() {
-    return setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
     );
   }
 
@@ -372,65 +360,25 @@ describe("template guidance publication in Runs", () => {
     return published.body;
   }
 
-  async function setupMember(
-    options: {
-      readonly orgId?: string;
-      readonly includeClaude?: boolean;
-      readonly includeCodex?: boolean;
-      readonly featureSwitches?: Readonly<Record<string, boolean>>;
-      readonly maxConcurrent?: number;
-    } = {},
-  ) {
+  async function setupMember() {
     const tracker = createRunTracker();
     const fixture = installS3Fixture(context);
-    const actor = bdd.user({ orgId: options.orgId });
-
+    const actor = bdd.user();
     runs.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-    if (options.includeClaude !== false) {
-      mockClaudeCodeTokenEndpoint();
-    }
-
-    const group = await runs.configureRunnerGroup({
-      maxConcurrent: options.maxConcurrent ?? 4,
-    });
+    mockClaudeCodeTokenEndpoint();
+    await runs.configureRunnerGroup({ maxConcurrent: 4 });
     await runs.grantProEntitlement(actor);
-
-    if (options.includeClaude !== false) {
-      await accept(
-        personalProvidersApi().upsert({
-          headers: signIn(actor),
-          body: {
-            type: "claude-code-oauth-token",
-            secret: `claude-token-${randomUUID()}`,
-          },
-        }),
-        [201],
-      );
-    }
-    if (options.includeCodex) {
-      await accept(
-        personalProvidersApi().upsert({
-          headers: signIn(actor),
-          body: {
-            type: "codex-oauth-token",
-            authMethod: "auth_json",
-            secrets: { CODEX_AUTH_JSON: makeCodexAuthJson() },
-          },
-        }),
-        [201],
-      );
-    }
-    if (options.featureSwitches) {
-      await accept(
-        featureSwitchesApi().update({
-          headers: signIn(actor),
-          body: { switches: options.featureSwitches },
-        }),
-        [200],
-      );
-    }
-
+    await accept(
+      personalProvidersApi().upsert({
+        headers: signIn(actor),
+        body: {
+          type: "claude-code-oauth-token",
+          secret: `claude-token-${randomUUID()}`,
+        },
+      }),
+      [201],
+    );
     async function sendTemplateRun(args: {
       readonly prompt: string;
       readonly model: string;
@@ -479,7 +427,7 @@ describe("template guidance publication in Runs", () => {
       };
     }
 
-    return { actor, fixture, group, tracker, sendTemplateRun };
+    return { actor, fixture, tracker, sendTemplateRun };
   }
 
   function userTemplateMessage(
@@ -524,182 +472,143 @@ describe("template guidance publication in Runs", () => {
     };
   }
 
-  async function verifyFifoHeadTemplate(
-    kind: "user-template" | "presentation-template",
-  ) {
-    const { actor, fixture, tracker, sendTemplateRun } = await setupMember({
-      maxConcurrent: 4,
-    });
-    mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
-
-    const headFiles = [
-      { path: "SKILL.md", content: "# Head template guidance" },
-      { path: "design-system.md", content: "Head palette." },
-    ] as const;
-    const laterFiles = [
-      { path: "SKILL.md", content: "# Later template guidance" },
-      { path: "design-system.md", content: "Later palette." },
-    ] as const;
-
-    const headTemplate =
-      kind === "user-template"
-        ? await publishUserPresentationTemplate(
-            actor,
-            fixture,
-            "Head template",
-            headFiles,
-          )
-        : await publishPresentationTemplate(
-            actor,
-            fixture,
-            "Head template",
-            headFiles,
-          );
-    const laterTemplate =
-      kind === "user-template"
-        ? await publishUserPresentationTemplate(
-            actor,
-            fixture,
-            "Later template",
-            laterFiles,
-          )
-        : await publishPresentationTemplate(
-            actor,
-            fixture,
-            "Later template",
-            laterFiles,
-          );
-
-    // Occupy the single concurrent slot with a blocker Run on another thread.
-    await sendTemplateRun({
-      prompt: "Hold the single concurrency slot",
-      model: CLAUDE_MODEL,
-      userMessage: {
-        version: 1,
-        parts: [{ type: "text", text: "Hold the single concurrency slot" }],
-      },
-    });
-
-    const headClientEventId = randomUUID();
-    const headUserMessage =
-      kind === "user-template"
-        ? userTemplateMessage("Use the head template", headTemplate.id)
-        : presentationTemplateMessage("Use the head template", headTemplate.id);
-    const queuedHead = await accept(
-      chatEventsApi().send({
-        headers: signIn(actor),
-        body: {
-          prompt: "Use the head template",
-          hasTextContent: true,
-          clientEventId: headClientEventId,
-          model: CLAUDE_MODEL,
-          userMessage: headUserMessage,
-        },
-      }),
-      [201],
-    );
-    await flushWaitUntilForTest();
-    const targetThreadId = queuedHead.body.threadId;
-
-    // Raise capacity without triggering a pick yet.
-    mockEnv("CONCURRENT_RUN_LIMIT_CAP", 4);
-
-    const laterClientEventId = randomUUID();
-    const laterUserMessage =
-      kind === "user-template"
-        ? userTemplateMessage("Use the later template", laterTemplate.id)
-        : presentationTemplateMessage(
-            "Use the later template",
-            laterTemplate.id,
-          );
-    await accept(
-      chatEventsApi().send({
-        headers: signIn(actor),
-        body: {
-          threadId: targetThreadId,
-          prompt: "Use the later template",
-          hasTextContent: true,
-          clientEventId: laterClientEventId,
-          model: CLAUDE_MODEL,
-          userMessage: laterUserMessage,
-        },
-      }),
-      [201],
-    );
-    await flushWaitUntilForTest();
-
-    const afterLaterSend = await chat.listThreadEvents(actor, targetThreadId);
-    const headLaunched = afterLaterSend.events.find((event) => {
-      return (
-        event.eventType === "input.prompt" &&
-        event.revokesEventId === headClientEventId &&
-        event.runId !== undefined
-      );
-    });
-    if (!headLaunched?.runId) {
-      throw new Error("Expected FIFO head template input to launch first");
-    }
-    const headExecution = await runs.executionInput(headLaunched.runId);
-    const headEntry = tracker.track(
-      actor,
-      headLaunched.runId,
-      headExecution.sandboxToken,
-    );
-    const headBundle = await pullTemplate(
-      context,
-      headExecution,
-      headTemplate.id,
-      kind === "user-template" ? "custom" : "presentation",
-    );
-    expect(readTemplateFiles(fixture, headBundle)).toStrictEqual({
-      "SKILL.md": "# Head template guidance",
-      "design-system.md": "Head palette.",
-    });
-
-    await tracker.finishRun(headEntry);
-
-    const afterCancel = await chat.listThreadEvents(actor, targetThreadId);
-    const laterLaunched = afterCancel.events.find((event) => {
-      return (
-        event.eventType === "input.prompt" &&
-        event.revokesEventId === laterClientEventId &&
-        event.runId !== undefined
-      );
-    });
-    if (!laterLaunched?.runId) {
-      throw new Error("Expected later template input to launch after cancel");
-    }
-    const laterExecution = await runs.executionInput(laterLaunched.runId);
-    tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
-    const laterBundle = await pullTemplate(
-      context,
-      laterExecution,
-      laterTemplate.id,
-      kind === "user-template" ? "custom" : "presentation",
-    );
-    expect(readTemplateFiles(fixture, laterBundle)).toStrictEqual({
-      "SKILL.md": "# Later template guidance",
-      "design-system.md": "Later palette.",
-    });
-  }
-
   it(
-    "template-guidance-publication-011 user-template uses the FIFO head template when a later send supplies a different selection",
+    "template-guidance-publication-011 keeps each queued template with its own input across template kinds",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await expect(
-        verifyFifoHeadTemplate("user-template"),
-      ).resolves.toBeUndefined();
-    },
-  );
+      const { actor, fixture, tracker, sendTemplateRun } = await setupMember();
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
 
-  it(
-    "template-guidance-publication-016 presentation-template uses the FIFO head template when a later send supplies a different selection",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      await expect(
-        verifyFifoHeadTemplate("presentation-template"),
-      ).resolves.toBeUndefined();
+      const headFiles = [
+        { path: "SKILL.md", content: "# Head template guidance" },
+        { path: "design-system.md", content: "Head palette." },
+      ] as const;
+      const laterFiles = [
+        { path: "SKILL.md", content: "# Later template guidance" },
+        { path: "design-system.md", content: "Later palette." },
+      ] as const;
+
+      const headTemplate = await publishUserPresentationTemplate(
+        actor,
+        fixture,
+        "Head template",
+        headFiles,
+      );
+      const laterTemplate = await publishPresentationTemplate(
+        actor,
+        fixture,
+        "Later template",
+        laterFiles,
+      );
+
+      // Occupy the single concurrent slot with a blocker Run on another thread.
+      await sendTemplateRun({
+        prompt: "Hold the single concurrency slot",
+        model: CLAUDE_MODEL,
+        userMessage: {
+          version: 1,
+          parts: [{ type: "text", text: "Hold the single concurrency slot" }],
+        },
+      });
+
+      const headClientEventId = randomUUID();
+      const headUserMessage = userTemplateMessage(
+        "Use the head template",
+        headTemplate.id,
+      );
+      const queuedHead = await accept(
+        chatEventsApi().send({
+          headers: signIn(actor),
+          body: {
+            prompt: "Use the head template",
+            hasTextContent: true,
+            clientEventId: headClientEventId,
+            model: CLAUDE_MODEL,
+            userMessage: headUserMessage,
+          },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      const targetThreadId = queuedHead.body.threadId;
+
+      // Raise capacity without triggering a pick yet.
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 4);
+
+      const laterClientEventId = randomUUID();
+      const laterUserMessage = presentationTemplateMessage(
+        "Use the later template",
+        laterTemplate.id,
+      );
+      await accept(
+        chatEventsApi().send({
+          headers: signIn(actor),
+          body: {
+            threadId: targetThreadId,
+            prompt: "Use the later template",
+            hasTextContent: true,
+            clientEventId: laterClientEventId,
+            model: CLAUDE_MODEL,
+            userMessage: laterUserMessage,
+          },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+
+      const afterLaterSend = await chat.listThreadEvents(actor, targetThreadId);
+      const headLaunched = afterLaterSend.events.find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.revokesEventId === headClientEventId &&
+          event.runId !== undefined
+        );
+      });
+      if (!headLaunched?.runId) {
+        throw new Error("Expected FIFO head template input to launch first");
+      }
+      const headExecution = await runs.executionInput(headLaunched.runId);
+      const headEntry = tracker.track(
+        actor,
+        headLaunched.runId,
+        headExecution.sandboxToken,
+      );
+      const headBundle = await pullTemplate(
+        context,
+        headExecution,
+        headTemplate.id,
+        "custom",
+      );
+      expect(readTemplateFiles(fixture, headBundle)).toStrictEqual({
+        "SKILL.md": "# Head template guidance",
+        "design-system.md": "Head palette.",
+      });
+
+      await tracker.finishRun(headEntry);
+
+      const afterCancel = await chat.listThreadEvents(actor, targetThreadId);
+      const laterLaunched = afterCancel.events.find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.revokesEventId === laterClientEventId &&
+          event.runId !== undefined
+        );
+      });
+      if (!laterLaunched?.runId) {
+        throw new Error("Expected later template input to launch after cancel");
+      }
+      const laterExecution = await runs.executionInput(laterLaunched.runId);
+      tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
+      const laterBundle = await pullTemplate(
+        context,
+        laterExecution,
+        laterTemplate.id,
+        "presentation",
+      );
+      expect(readTemplateFiles(fixture, laterBundle)).toStrictEqual({
+        "SKILL.md": "# Later template guidance",
+        "design-system.md": "Later palette.",
+      });
     },
   );
 

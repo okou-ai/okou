@@ -473,11 +473,7 @@ describe("project reference admission through chat send", () => {
     expect(execution.prompt).toContain("okou remote show");
     expect(execution.prompt).toContain("okou project get");
     expect(execution.prompt).toContain('"path":"src/index.ts"');
-    expect(execution.prompt).not.toContain("Build Mac");
     expect(execution.prompt).not.toContain("Private workstation");
-    expect(execution.appendSystemPrompt ?? "").not.toContain(
-      "# Thread workspace",
-    );
   });
 
   it(

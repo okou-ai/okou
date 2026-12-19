@@ -678,6 +678,10 @@ export const clientDescriptorManifest = [
     contracts: ["runPhaseTimingContract"],
   },
   {
+    module: "run-resources",
+    contracts: ["runResourcesContract"],
+  },
+  {
     module: "run-routes",
     contracts: ["runsCancelContract", "runsQueueContract"],
   },

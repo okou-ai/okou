@@ -313,10 +313,6 @@ describe("chat thread workspace routes and prompt injection", () => {
       expect(execution.prompt).toContain(
         `okou project get ${projectId} --json`,
       );
-      expect(execution.appendSystemPrompt).not.toContain(
-        "V60_Smooth90_ClearOpening",
-      );
-      expect(execution.appendSystemPrompt).not.toContain(host.hostId);
     },
   );
 

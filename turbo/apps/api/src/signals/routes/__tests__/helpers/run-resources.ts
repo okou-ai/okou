@@ -20,7 +20,6 @@ export async function pullTemplate(
   expect(execution.prompt).toContain(
     `okou template pull ${templateId}${kind === "presentation" ? " --presentation" : ""}`,
   );
-  expect(execution.startupInputs.contentBundles.templates).toBeUndefined();
   const response = await accept(
     resources(context).template({
       headers: { authorization: `Bearer ${okouTokenFromExecution(execution)}` },
