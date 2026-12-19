@@ -16,14 +16,14 @@ import {
   captureSourceOnboardingSlackInstallStarted$,
 } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import { agentPhoneLinkStatus$ } from "../../signals/okou-page/agentphone.ts";
-import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connect-signals.ts";
 import { discordOrgData$ } from "../../signals/okou-page/discord.ts";
 import { slackOrgData$ } from "../../signals/okou-page/slack.ts";
 import { teamsEntryUrl } from "../../signals/okou-page/teams-connect-context.ts";
 import { teamsOrgData$ } from "../../signals/okou-page/teams.ts";
 import { telegramBots$ } from "../../signals/okou-page/telegram.ts";
-import { authorizeTelegramBot$ } from "../../signals/okou-page/telegram-authorization.ts";
 import {
+  connectOnboardingDiscord$,
+  connectOnboardingTelegram$,
   onboardingPhoneCode$,
   requestOnboardingPhoneCode$,
 } from "../../signals/onboarding/onboarding-chat-channels.ts";
@@ -222,9 +222,8 @@ function InstalledChannelButton({
 
 function TelegramButton({ connected }: { readonly connected: boolean }) {
   const { t } = useTranslation();
-  const captureChannelClicked = useSet(captureSourceOnboardingChannelClicked$);
   const pageSignal = useGet(pageSignal$);
-  const [connection, connect] = useLoadableSet(authorizeTelegramBot$);
+  const [connection, connect] = useLoadableSet(connectOnboardingTelegram$);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
       <Button
@@ -235,12 +234,7 @@ function TelegramButton({ connected }: { readonly connected: boolean }) {
         aria-pressed={connected}
         disabled={connected || connection.state === "loading"}
         onClick={() => {
-          captureChannelClicked("telegram", true);
-          detach(
-            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-            connect(OFFICIAL_TELEGRAM_BOT_ID, "onboarding", pageSignal),
-            Reason.DomCallback,
-          );
+          detach(connect(pageSignal), Reason.DomCallback);
         }}
       >
         <ChannelButtonContent channel="telegram" connected={connected} />
@@ -259,9 +253,8 @@ function TelegramButton({ connected }: { readonly connected: boolean }) {
 }
 
 function DiscordButton({ data }: { readonly data: DiscordOrgStatus | null }) {
-  const captureChannelClicked = useSet(captureSourceOnboardingChannelClicked$);
   const pageSignal = useGet(pageSignal$);
-  const [connection, connect] = useLoadableSet(connectDiscordFromWorks$);
+  const [connection, connect] = useLoadableSet(connectOnboardingDiscord$);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
       <Button
@@ -274,9 +267,7 @@ function DiscordButton({ data }: { readonly data: DiscordOrgStatus | null }) {
           !data || !canAuthorizeDiscord(data) || connection.state === "loading"
         }
         onClick={() => {
-          captureChannelClicked("discord", true);
-          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-          detach(connect({}, pageSignal), Reason.DomCallback);
+          detach(connect(pageSignal), Reason.DomCallback);
         }}
       >
         <ChannelButtonContent

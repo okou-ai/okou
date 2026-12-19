@@ -1,9 +1,19 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
+import { integrationsTelegramContract } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  mockSlack,
+  mockTeams,
+} from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  authorizationService,
+  browserPeer,
+  harbor,
+} from "../../okou-page/__tests__/discord-consent-fixtures.ts";
 import {
   onboardingOAuth,
   connectedGmailSource,
@@ -129,6 +139,50 @@ test("onboarding-sources-first-telemetry-003 opening Notion authorization from t
           source_origin: "grid",
           connector_slug: "notion",
           step_key: "sources",
+          is_owner: true,
+        }),
+      }),
+    );
+  }
+});
+test("onboarding-sources-first-telemetry-006 clicking Telegram and Discord records channel clicks before authorization", async () => {
+  const events = context.mocks.posthog().events;
+  context.mocks.data.onboardingStatus({
+    isAdmin: true,
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  mockSlack(context);
+  mockTeams(context);
+  const service = authorizationService(context, {}, { isAdmin: true });
+  context.mocks.api(
+    integrationsTelegramContract.getLinkStatus,
+    ({ respond }) => {
+      return respond(200, {
+        linked: false,
+        readinessError: "bot_not_configured",
+      });
+    },
+  );
+  context.mocks.browser.open(context.mocks.browser.authWindow());
+  await setupPage({ context, path: "/onboarding/slack", auth: harbor.auth });
+  click(await findAction("button", "Telegram"));
+  await screen.findByText(
+    "Telegram connection is not configured yet. Please contact support.",
+  );
+  context.mocks.browser.open(browserPeer(context));
+  click(await findAction("button", "Discord"));
+  await service.checking.promise;
+  service.approve();
+  service.release.resolve();
+  for (const channel of ["telegram", "discord"]) {
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        name: "Onboarding: ChannelClicked",
+        properties: expect.objectContaining({
+          channel,
+          added: true,
+          step_key: "slack",
           is_owner: true,
         }),
       }),

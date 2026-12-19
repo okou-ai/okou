@@ -276,15 +276,6 @@ export const updateSourcesFirstDraft$ = command(
   },
 );
 
-export const editStartingPrompt$ = command(
-  ({ set }, next: string, promptKey: string): void => {
-    set(updateSourcesFirstDraft$, {
-      startingPromptKey: promptKey,
-      startingPromptDraft: next,
-    });
-  },
-);
-
 export const selectStartingPromptOutput$ = command(
   (
     { get, set },
