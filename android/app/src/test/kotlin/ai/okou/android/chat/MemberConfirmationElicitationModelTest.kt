@@ -614,6 +614,48 @@ class MemberConfirmationElicitationModelTest {
     }
 
     @Test
+    fun passiveReceiptDuringReverifyAbortsBeforeAnsweringForm() = runWithModel {
+        val formPayload =
+            memberPayload(
+                fields = """"reason":{"type":"string","title":"Reason"}""",
+                required = """"reason"""",
+            )
+        val reverifyGate = CompletableDeferred<Unit>()
+        backend.onRead = { _, _ ->
+            MemberConfirmationForm.Pending(
+                formPayload,
+                MemberConfirmationTestToken,
+                MemberConfirmationSource.Okou,
+            )
+        }
+        backend.onReverify = { reverifyGate.await() }
+        model.activate(request)
+        model.loadMemberConfirmation(request)
+        runCurrent()
+        assertTrue(model.open(request))
+        model.edit(request, "reason", JsonPrimitive("Audit"))
+
+        model.submit(request)
+        runCurrent()
+        try {
+            history.value =
+                historyWithInput(request.threadId, request.requestId, FollowupDelivery.Revoked)
+        } finally {
+            reverifyGate.complete(Unit)
+        }
+        runCurrent()
+
+        history.value = ConversationUiState()
+        runCurrent()
+        val settled = card()
+        assertEquals(Revoked, settled.entry)
+        assertNull(settled.editor)
+        assertEquals(1, backend.reverifyCount)
+        assertTrue(backend.answers.isEmpty())
+        assertTrue(composer.writes.isEmpty())
+    }
+
+    @Test
     fun actionsAreBlockedBeforeAuthoritativePayloadLoads() = runWithModel {
         val spoofed =
             memberConfirmationFixtureRequest(

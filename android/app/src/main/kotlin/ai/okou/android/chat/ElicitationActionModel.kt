@@ -588,11 +588,20 @@ internal constructor(
     private fun setMemberConfirmation(
         key: ElicitationReceiptKey,
         member: MemberConfirmationState,
+        entry: FollowupState? = null,
         closeEditor: Boolean = false,
     ) {
         var removedEditor: ElicitationEditor? = null
         mutable.update { current ->
-            val dropEditor = closeEditor && current.editor?.request?.receiptKey == key
+            val resolvedEntry =
+                if (entry == null) {
+                    null
+                } else {
+                    effectiveEntry(key, current).takeIf(FollowupState::isReceipt) ?: entry
+                }
+            val dropEditor =
+                (closeEditor || resolvedEntry?.isReceipt == true) &&
+                    current.editor?.request?.receiptKey == key
             removedEditor = if (dropEditor) current.editor else null
             val nextMembers =
                 if (member == MemberConfirmationState.Unloaded) {
@@ -601,6 +610,18 @@ internal constructor(
                     current.memberConfirmations + (key to member)
                 }
             current.copy(
+                entries =
+                    if (resolvedEntry != null) current.entries + (key to resolvedEntry)
+                    else current.entries,
+                inlineChoices =
+                    if (resolvedEntry?.isReceipt == true) current.inlineChoices - key
+                    else current.inlineChoices,
+                pendingActions =
+                    if (resolvedEntry != null && resolvedEntry != FollowupState.Sending) {
+                        current.pendingActions - key
+                    } else {
+                        current.pendingActions
+                    },
                 memberConfirmations = nextMembers,
                 editor = if (dropEditor) null else current.editor,
             )
@@ -676,6 +697,7 @@ internal constructor(
                     handleMemberWriteFailure(key, error, closeEditor = false)
                     return@launchExclusive
                 }
+                if (reconcileRecorded(key)) return@launchExclusive
             }
             setMemberConfirmation(key, pending.copy(answerUnconfirmed = true))
             val callback =
@@ -719,9 +741,9 @@ internal constructor(
                     setMemberConfirmation(
                         key,
                         MemberConfirmationState.Answered(form.payload, form.callback),
+                        entry = FollowupState.Idle,
                         closeEditor = true,
                     )
-                    if (!reconcileRecorded(key)) setEntry(key, FollowupState.Idle)
                     null
                 }
             }
@@ -731,9 +753,9 @@ internal constructor(
                 setMemberConfirmation(
                     key,
                     MemberConfirmationState.Unavailable,
+                    entry = FollowupState.Idle,
                     closeEditor = true,
                 )
-                if (!reconcileRecorded(key)) setEntry(key, FollowupState.Idle)
             } else {
                 handleMemberWriteFailure(key, error, closeEditor = false)
             }
