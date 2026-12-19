@@ -177,7 +177,7 @@ class ConnectorServiceTest {
             assertEquals(CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID, pending.serverClientId)
             assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, pending.state)
             assertTrue("https://www.googleapis.com/auth/gmail.modify" in pending.scopes)
-            service.completeGoogleNative("gmail", pending.state, CONNECTOR_GOOGLE_NATIVE_CODE)
+            service.completeNativeCode("gmail", pending.state, CONNECTOR_GOOGLE_NATIVE_CODE)
             assertEquals(
                 CONNECTOR_GMAIL_ACCOUNT,
                 service.oauthCompletion("gmail", pending.attemptId),
