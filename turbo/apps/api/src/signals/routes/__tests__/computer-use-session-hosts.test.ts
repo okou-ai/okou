@@ -51,8 +51,8 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.36.2";
-const supportedDesktopVersion = "1.36.3";
+const previousDesktopVersion = "1.36.3";
+const supportedDesktopVersion = "1.36.4";
 const previousNodeVersion = "1.32.1";
 const supportedNodeVersion = "1.32.2";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
