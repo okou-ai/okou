@@ -645,12 +645,12 @@ private constructor(
                         owner.bankingActions?.let { service ->
                             BankingActionModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 chats::refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 clock = clock,
-                                history = history,
+                                allowLoopbackCleartext = BuildConfig.DEBUG,
                             )
                         },
                     browserUserActions =

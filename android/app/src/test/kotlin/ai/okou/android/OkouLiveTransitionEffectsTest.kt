@@ -7,10 +7,11 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.ViewerPagingFocus
-import ai.okou.android.chat.BankingActionCard
 import ai.okou.android.chat.BankingActionModel
 import ai.okou.android.chat.BankingApiFixture
 import ai.okou.android.chat.BankingCardKey
+import ai.okou.android.chat.BankingConversationCard
+import ai.okou.android.chat.ChatActionContinuation
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationRoute
@@ -690,7 +691,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                                 bankingActions =
                                     BankingActionModel(
                                         api.service,
-                                        api.composer.service,
+                                        ChatActionContinuation(api.composer.service),
                                         {},
                                         { throw it },
                                         scope,
@@ -720,7 +721,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                             LocalDestinationInteractive provides interactive,
                             LocalConversationActionCards provides cards,
                         ) {
-                            BankingActionCard(bankingBlock, "message")
+                            BankingConversationCard(bankingBlock, "message")
                         }
                     }
                 }

@@ -9,6 +9,7 @@ import {
 } from "zod";
 import {
   generatedKotlinArtifactsRelativeDirectory,
+  generatedKotlinBankingRelativeDirectory,
   generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
@@ -269,6 +270,12 @@ describe("selected Kotlin wire generation", () => {
     const artifactsModels = files.get(
       `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsModels.kt`,
     )!;
+    const bankingApi = files.get(
+      `${generatedKotlinBankingRelativeDirectory}/BankingApi.kt`,
+    )!;
+    const bankingModels = files.get(
+      `${generatedKotlinBankingRelativeDirectory}/BankingModels.kt`,
+    )!;
     const browserApi = files.get(
       `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,
     )!;
@@ -354,6 +361,30 @@ describe("selected Kotlin wire generation", () => {
     expect(artifactsModels).toContain("data class ArtifactCatalog(");
     expect(artifactsModels).not.toContain("data object CanonicalTrue");
 
+    expect(bankingApi).toContain(
+      "package ai.okou.android.api.generated.banking",
+    );
+    expect(bankingApi).toContain("interface BankingApi {");
+    expect(bankingApi).toContain(
+      '@GET("/api/banking/access-requests/current")',
+    );
+    expect(bankingApi).toContain(
+      '@POST("/api/banking/workspace/connect-sessions")',
+    );
+    expect(bankingApi).toContain('@POST("/api/banking/workspace/grant")');
+    expect(bankingApi).toContain(
+      '@POST("/api/banking/workspace/grant/revoke")',
+    );
+    expect(bankingModels).toContain(
+      "package ai.okou.android.api.generated.banking",
+    );
+    expect(bankingModels).toContain("data class BankingWorkspaceStatus(");
+    expect(bankingModels).toContain(
+      "data class CreateBankingConnectSessionRequest(",
+    );
+    expect(bankingModels).toContain("data class BankingConnectSession(");
+    expect(bankingModels).toContain("data class SaveBankingGrantRequest(");
+    expect(bankingModels).toContain("data object RevokeBankingGrantRequest");
     expect(browserApi).toContain(
       "package ai.okou.android.api.generated.browser",
     );
@@ -587,6 +618,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
     expect(coreApi).not.toContain("/api/artifact-references");
     expect(coreApi).not.toContain("/api/host/sites");
+    expect(coreApi).not.toContain("/api/banking/");
     expect(coreApi).not.toContain("/api/browser/");
     expect(coreApi).not.toContain("/api/chat-threads/{threadId}/browser");
     expect(coreApi).not.toContain("/api/connector-catalog");
@@ -611,6 +643,13 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data object CanonicalTrue");
     expect(coreModels).not.toContain("data class ArtifactCatalog(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");
+    expect(coreModels).not.toContain("data class BankingWorkspaceStatus(");
+    expect(coreModels).not.toContain(
+      "data class CreateBankingConnectSessionRequest(",
+    );
+    expect(coreModels).not.toContain("data class BankingConnectSession(");
+    expect(coreModels).not.toContain("data class SaveBankingGrantRequest(");
+    expect(coreModels).not.toContain("data object RevokeBankingGrantRequest");
     expect(coreModels).not.toContain("data class BrowserUserActionResponse(");
     expect(coreModels).not.toContain("data class BrowserSessionResponse(");
     expect(coreModels).not.toContain("data class BrowserAuthorizationRequest(");

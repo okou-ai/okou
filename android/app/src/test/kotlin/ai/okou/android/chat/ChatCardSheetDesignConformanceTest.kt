@@ -576,7 +576,13 @@ class ChatCardSheetDesignConformanceTest {
             compose.setContent {
                 val scope = rememberCoroutineScope()
                 val model = remember {
-                    BankingActionModel(api.service, api.composer.service, {}, { throw it }, scope)
+                    BankingActionModel(
+                        api.service,
+                        ChatActionContinuation(api.composer.service),
+                        {},
+                        { throw it },
+                        scope,
+                    )
                 }
                 OkouTheme(dark = false) {
                     BankingAccessSheet(

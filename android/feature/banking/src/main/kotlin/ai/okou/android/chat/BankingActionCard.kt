@@ -2,9 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
-import ai.okou.android.R
-import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.banking.R as BankingR
 import ai.okou.android.openWebLink
 import android.text.format.DateUtils
 import androidx.compose.material3.Button
@@ -14,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -21,40 +21,55 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-internal fun BankingActionCard(
-    block: ConversationActionBlock.Banking,
-    messageKey: String,
+fun BankingActionCard(
+    key: BankingCardKey,
+    request: BankingAccessRequest,
+    model: BankingActionModel?,
     modifier: Modifier = Modifier,
+    reviewFocusRequester: FocusRequester? = null,
+    onReview: (() -> Unit)? = null,
 ) {
-    val cards = LocalConversationActionCards.current
-    val model = cards?.bankingActions
-    if (cards == null || model == null) {
+    if (model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
-    val key =
-        remember(block, messageKey) {
-            BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
-        }
-    val card = model.activeCard(key, block.request)
+    BankingActionCard(
+        key = key,
+        request = request,
+        card = model.activeCard(key, request),
+        model = model,
+        modifier = modifier,
+        reviewFocusRequester = reviewFocusRequester,
+        onReview = onReview,
+    )
+}
+
+@Composable
+fun BankingActionCard(
+    key: BankingCardKey,
+    request: BankingAccessRequest,
+    card: BankingCardState,
+    model: BankingActionModel,
+    modifier: Modifier = Modifier,
+    reviewFocusRequester: FocusRequester? = null,
+    onReview: (() -> Unit)? = null,
+) {
     val state = card.workspace
     val followup = card.followup
-    val matchesRequest = state.matches(block.request)
-    val focus =
-        rememberCardOverlayFocus(
-            cards,
-            key,
-            busy = state.busy,
-            enabled = !state.disabled && state.hasManageableAccounts,
-        )
-    val review = { focus.open(ConversationCardOverlay.Banking(key, block.request)) }
+    val matchesRequest = state.matches(request)
+    val focus = reviewFocusRequester ?: remember(model, key) { FocusRequester() }
+    val review = onReview ?: { model.openEditor(key, request) }
     if (state.disabled) {
         ConversationUnavailableActionCard(modifier)
         return
     }
-    ConversationActionCard(R.string.banking_title, modifier, testTag = "banking-action-card") {
-        ConversationActionText(block.request.reason)
-        ConversationActionText(stringResource(R.string.banking_scope))
+    ConversationActionCard(
+        BankingR.string.banking_title,
+        modifier,
+        testTag = "banking-action-card",
+    ) {
+        ConversationActionText(request.reason)
+        ConversationActionText(stringResource(BankingR.string.banking_scope))
         if (state.status == null && state.reading) {
             ConversationActionSkeleton(key, "banking-skeleton")
         } else {
@@ -72,7 +87,7 @@ internal fun BankingActionCard(
             BankingStatusNote(
                 state,
                 followup,
-                block.request,
+                request,
                 showConnectProgress = !(showsConnectButton && connectingThisCard),
             )
             if (state.status != null) {
@@ -85,15 +100,15 @@ internal fun BankingActionCard(
                             val sending = followup == FollowupState.Sending
                             OkouActionButton(
                                 label = if (sending) sendingLabel else continueLabel,
-                                onClick = { model.continueRequest(key, block.request) },
+                                onClick = { model.continueRequest(key, request) },
                                 enabled = ready,
                                 layoutLabels = listOf(continueLabel, sendingLabel),
                                 retainDisabledFocus = sending,
                             )
                         }
                         !state.hasManageableAccounts -> {
-                            val connectLabel = stringResource(R.string.banking_connect)
-                            val connectingLabel = stringResource(R.string.banking_connecting)
+                            val connectLabel = stringResource(BankingR.string.banking_connect)
+                            val connectingLabel = stringResource(BankingR.string.banking_connecting)
                             OkouActionButton(
                                 label = if (connectingThisCard) connectingLabel else connectLabel,
                                 onClick = { model.startConnect(key) },
@@ -105,19 +120,19 @@ internal fun BankingActionCard(
                         !matchesRequest ->
                             Button(
                                 onClick = review,
-                                modifier = Modifier.focusRequester(focus.requester),
+                                modifier = Modifier.focusRequester(focus),
                                 enabled = ready,
                             ) {
-                                Text(stringResource(R.string.banking_review))
+                                Text(stringResource(BankingR.string.banking_review))
                             }
                     }
                     if (matchesRequest) {
                         OutlinedButton(
                             onClick = review,
-                            modifier = Modifier.focusRequester(focus.requester),
+                            modifier = Modifier.focusRequester(focus),
                             enabled = ready,
                         ) {
-                            Text(stringResource(R.string.banking_manage))
+                            Text(stringResource(BankingR.string.banking_manage))
                         }
                     }
                 }
@@ -127,7 +142,7 @@ internal fun BankingActionCard(
 }
 
 @Composable
-internal fun BankingActionModel.activeCard(
+fun BankingActionModel.activeCard(
     key: BankingCardKey,
     request: BankingAccessRequest,
 ): BankingCardState {
@@ -163,33 +178,33 @@ internal fun BankingStatusNote(
 ) {
     val writeErrorRes =
         when (state.failedWrite) {
-            BankingWrite.Save -> R.string.banking_write_failed
-            BankingWrite.Connect -> R.string.banking_connect_start_failed
-            BankingWrite.Revoke -> R.string.banking_revoke_failed
+            BankingWrite.Save -> BankingR.string.banking_write_failed
+            BankingWrite.Connect -> BankingR.string.banking_connect_start_failed
+            BankingWrite.Revoke -> BankingR.string.banking_revoke_failed
             BankingWrite.Continue,
             null -> null
         }
     val note =
         when {
             state.activeWrite == BankingWrite.Connect ->
-                if (showConnectProgress) ActionStatusNote(R.string.banking_connecting) else null
+                if (showConnectProgress) ActionStatusNote(BankingR.string.banking_connecting)
+                else null
             state.activeWrite == BankingWrite.Revoke ->
-                if (showRevokeProgress) ActionStatusNote(R.string.banking_revoking) else null
+                if (showRevokeProgress) ActionStatusNote(BankingR.string.banking_revoking) else null
             writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
             followup == FollowupState.Failed && state.matches(request) ->
                 followupStatusCopy(followup, failedRes = UiR.string.chat_connector_followup_failed)
             else ->
                 followupStatusCopy(followup)
                     ?: when {
-                        state.failed -> ActionStatusNote(R.string.banking_read_failed)
-                        state.pendingConnection -> ActionStatusNote(R.string.banking_pending)
-                        state.status?.session?.status ==
-                            BankingWorkspaceStatusSessionStatus.FAILED ->
-                            ActionStatusNote(R.string.banking_connect_failed, error = true)
+                        state.failed -> ActionStatusNote(BankingR.string.banking_read_failed)
+                        state.pendingConnection -> ActionStatusNote(BankingR.string.banking_pending)
+                        state.status?.session?.status == BankingSessionStatus.FAILED ->
+                            ActionStatusNote(BankingR.string.banking_connect_failed, error = true)
                         state.grantExpired -> ActionStatusNote(UiR.string.access_expired)
                         showRepairNotice &&
                             state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
-                            ActionStatusNote(R.string.banking_repair_needed, error = true)
+                            ActionStatusNote(BankingR.string.banking_repair_needed, error = true)
                         else -> null
                     }
         }
@@ -201,7 +216,7 @@ internal fun BankingStatusNote(
 internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequest) {
     if (!state.matches(request)) return
     ConversationActionNote(
-        stringResource(R.string.banking_active, state.activeGrantAccountIds.size),
+        stringResource(BankingR.string.banking_active, state.activeGrantAccountIds.size),
         announced = true,
     )
     state.activeDeadline?.let { instant ->
@@ -212,7 +227,7 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
             )
         ConversationActionNote(
-            stringResource(R.string.banking_expires, formatted),
+            stringResource(BankingR.string.banking_expires, formatted),
             announced = true,
         )
     }

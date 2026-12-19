@@ -202,6 +202,42 @@ internal fun BrowserUserActionConversationCard(
 }
 
 @Composable
+internal fun BankingConversationCard(
+    block: ConversationActionBlock.Banking,
+    messageKey: String,
+    modifier: Modifier = Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.bankingActions
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val key =
+        remember(block, messageKey) {
+            BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
+        }
+    val card = model.activeCard(key, block.request)
+    val state = card.workspace
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            key,
+            busy = state.busy,
+            enabled = !state.disabled && state.hasManageableAccounts,
+        )
+    BankingActionCard(
+        key = key,
+        request = block.request,
+        card = card,
+        model = model,
+        modifier = modifier,
+        reviewFocusRequester = focus.requester,
+        onReview = { focus.open(Banking(key, block.request)) },
+    )
+}
+
+@Composable
 private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
     val model = checkNotNull(cards.codexResets)
     val entry = model.activeEntry(target.request)

@@ -920,7 +920,7 @@ private fun HistoryMarkdownContent(
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.Banking ->
-                            BankingActionCard(
+                            BankingConversationCard(
                                 insert.block,
                                 imageScope.messageBlock,
                                 Modifier.conversationFrame(),

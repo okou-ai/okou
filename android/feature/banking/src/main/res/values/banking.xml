@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="banking_title">Personal banking access</string>
+    <string name="banking_scope">Read-only access · Automation runs off</string>
+    <string name="banking_connect">Connect bank</string>
+    <string name="banking_review">Select accounts</string>
+    <string name="banking_manage">Manage</string>
+    <string name="banking_write_failed">Couldn’t update access. Your selection is kept.</string>
+    <string name="banking_connect_start_failed">Couldn’t start bank connection. Try again.</string>
+    <string name="banking_revoke_failed">Couldn’t revoke banking access. Try again.</string>
+    <string name="banking_read_failed">Couldn’t load banking access.</string>
+    <string name="banking_connecting">Starting bank connection…</string>
+    <string name="banking_revoking">Revoking banking access…</string>
+    <string name="banking_pending">Waiting for bank connection…</string>
+    <string name="banking_connect_failed">Bank connection failed. Connect again to continue.</string>
+    <string name="banking_repair_needed">Bank connection needs repair.</string>
+    <string name="banking_active">Accounts with access: %1$d</string>
+    <string name="banking_expires">Expires %1$s</string>
+    <string name="banking_allow">Allow access</string>
+    <string name="banking_institution">Bank institution</string>
+    <string name="banking_repair">Repair</string>
+    <string name="banking_no_accounts">No healthy accounts available. Connect or repair a bank to continue.</string>
+    <string name="banking_last_four">Ending in %1$s</string>
+    <string name="banking_change">Change</string>
+    <string name="banking_revoke">Revoke</string>
+    <string name="banking_revoke_title">Revoke banking access?</string>
+    <string name="banking_revoke_body">Okou will lose access to the selected accounts in this workspace. Your bank connection will remain.</string>
+    <string name="banking_month">30 days</string>
+</resources>

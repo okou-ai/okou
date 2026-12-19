@@ -2,15 +2,24 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
-import ai.okou.android.api.generated.*
 import ai.okou.android.jsonResponse
 import java.io.Closeable
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.mockwebserver.RecordedRequest
 
 internal const val BANK_ACCOUNT = "77777777-7777-4777-8777-777777777777"
@@ -31,15 +40,15 @@ internal fun bankingStatusFixture(
     granted: Boolean = false,
     repair: Boolean = false,
     pending: Boolean = false,
-): BankingWorkspaceStatus =
-    BankingWorkspaceStatus(
+): BankingWorkspaceSnapshot =
+    BankingWorkspaceSnapshot(
         if (connected)
-            BankingWorkspaceStatusConnection(
+            BankingConnection(
                 BANK_CONNECTION,
-                if (repair) BankingWorkspaceStatusConnectionStatus.REPAIR_REQUIRED
-                else BankingWorkspaceStatusConnectionStatus.ACTIVE,
+                if (repair) BankingConnectionStatus.REPAIR_REQUIRED
+                else BankingConnectionStatus.ACTIVE,
                 listOf(
-                    BankingWorkspaceStatusConnectionAccountsItem(
+                    BankingAccount(
                         BANK_ACCOUNT,
                         "Business checking",
                         "Example Bank",
@@ -50,7 +59,7 @@ internal fun bankingStatusFixture(
                 ) +
                     if (repair)
                         listOf(
-                            BankingWorkspaceStatusConnectionAccountsItem(
+                            BankingAccount(
                                 BANK_REPAIR_ACCOUNT,
                                 "Savings",
                                 "Other Bank",
@@ -62,7 +71,7 @@ internal fun bankingStatusFixture(
                     else emptyList(),
                 if (repair)
                     listOf(
-                        BankingWorkspaceStatusConnectionRepairInstitutionsItem(
+                        BankingRepairInstitution(
                             "institution-login",
                             "Other Bank",
                         ),
@@ -71,22 +80,77 @@ internal fun bankingStatusFixture(
             )
         else null,
         if (pending)
-            BankingWorkspaceStatusSession(
+            BankingSession(
                 BANK_SESSION,
-                BankingWorkspaceStatusSessionMode.CONNECT,
-                BankingWorkspaceStatusSessionStatus.PENDING,
+                BankingSessionMode.CONNECT,
+                BankingSessionStatus.PENDING,
                 null,
             )
         else null,
         if (granted)
-            BankingWorkspaceStatusGrant(
-                BankingWorkspaceStatusGrantStatus.ACTIVE,
+            BankingGrant(
+                BankingGrantStatus.ACTIVE,
                 listOf(BANK_ACCOUNT),
                 BANK_REASON,
                 (Clock.System.now() + 1.days).toString(),
             )
         else null,
     )
+
+private fun BankingWorkspaceSnapshot.toWireJson(): String = buildJsonObject {
+    val conn = connection
+    if (conn == null) {
+        put("connection", JsonNull)
+    } else {
+        putJsonObject("connection") {
+            put("id", conn.id)
+            put("status", conn.status.name.lowercase(Locale.ROOT))
+            putJsonArray("accounts") {
+                for (account in conn.accounts) {
+                    addJsonObject {
+                        put("id", account.id)
+                        put("name", account.name)
+                        put("institutionName", account.institutionName)
+                        put("type", account.type)
+                        put("last4", account.last4)
+                        put("repairRequired", account.repairRequired)
+                    }
+                }
+            }
+            putJsonArray("repairInstitutions") {
+                for (inst in conn.repairInstitutions) {
+                    addJsonObject {
+                        put("institutionLoginId", inst.institutionLoginId)
+                        put("institutionName", inst.institutionName)
+                    }
+                }
+            }
+        }
+    }
+    val sess = session
+    if (sess == null) {
+        put("session", JsonNull)
+    } else {
+        putJsonObject("session") {
+            put("id", sess.id)
+            put("mode", sess.mode.name.lowercase(Locale.ROOT))
+            put("status", sess.status.name.lowercase(Locale.ROOT))
+            put("institutionLoginId", sess.institutionLoginId)
+        }
+    }
+    val g = grant
+    if (g == null) {
+        put("grant", JsonNull)
+    } else {
+        putJsonObject("grant") {
+            put("status", g.status.name.lowercase(Locale.ROOT))
+            putJsonArray("accountIds") { g.accountIds.forEach(::add) }
+            put("purpose", g.purpose)
+            put("expiresAt", g.expiresAt)
+        }
+    }
+}
+    .toString()
 
 /** HTTP fixture shared by host interaction tests and temporary native acceptance recipes. */
 internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
@@ -102,7 +166,6 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
     @Volatile var beforeRead: () -> Unit = {}
     @Volatile var beforeWrite: () -> Unit = {}
     val requests = CopyOnWriteArrayList<RecordedRequest>()
-    private val json = Json { ignoreUnknownKeys = true }
 
     init {
         val previous = composer.chats.commandResponse
@@ -117,7 +180,7 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                             """{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""",
                         )
                         .setResponseCode(readStatus)
-                return@response jsonResponse(json.encodeToString(status))
+                return@response jsonResponse(status.toWireJson())
             }
             beforeWrite()
             if (mutationStatus == 200 || applyBeforeFailure) {
@@ -127,28 +190,30 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                             status.copy(
                                 grant =
                                     status.grant?.copy(
-                                        status = BankingWorkspaceStatusGrantStatus.REVOKED,
+                                        status = BankingGrantStatus.REVOKED,
                                     ),
                             )
                     path.endsWith("/grant") -> {
                         val body =
-                            json.decodeFromString<SaveBankingGrantRequest>(
-                                request.body.clone().readUtf8(),
-                            )
+                            Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                        val accountIds =
+                            body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content }
+                        val purpose = body.getValue("purpose").jsonPrimitive.content
                         val lifetime =
-                            when (body.duration) {
-                                SaveBankingGrantRequestDuration.VALUE_1H -> 1.hours
-                                SaveBankingGrantRequestDuration.VALUE_24H -> 24.hours
-                                SaveBankingGrantRequestDuration.VALUE_7D -> 7.days
-                                SaveBankingGrantRequestDuration.VALUE_30D -> 30.days
+                            when (val duration = body.getValue("duration").jsonPrimitive.content) {
+                                "1h" -> 1.hours
+                                "24h" -> 24.hours
+                                "7d" -> 7.days
+                                "30d" -> 30.days
+                                else -> error("Unexpected duration: $duration")
                             }
                         status =
                             status.copy(
                                 grant =
-                                    BankingWorkspaceStatusGrant(
-                                        BankingWorkspaceStatusGrantStatus.ACTIVE,
-                                        body.accountIds,
-                                        body.purpose,
+                                    BankingGrant(
+                                        BankingGrantStatus.ACTIVE,
+                                        accountIds,
+                                        purpose,
                                         (Clock.System.now() + lifetime).toString(),
                                     ),
                             )
@@ -158,9 +223,9 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                             status.copy(
                                 connection =
                                     status.connection
-                                        ?: BankingWorkspaceStatusConnection(
+                                        ?: BankingConnection(
                                             BANK_CONNECTION,
-                                            BankingWorkspaceStatusConnectionStatus.ACTIVE,
+                                            BankingConnectionStatus.ACTIVE,
                                             emptyList(),
                                             emptyList(),
                                         ),
@@ -176,8 +241,14 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                     )
                     .setResponseCode(mutationStatus)
             if (path.endsWith("/connect-sessions"))
-                jsonResponse(json.encodeToString(BankingConnectSession(BANK_SESSION, connectUrl)))
-            else jsonResponse(json.encodeToString(status))
+                jsonResponse(
+                    buildJsonObject {
+                        put("sessionId", BANK_SESSION)
+                        put("url", connectUrl)
+                    }
+                        .toString(),
+                )
+            else jsonResponse(status.toWireJson())
         }
     }
 

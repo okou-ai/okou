@@ -1,12 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
-import ai.okou.android.jsonResponse
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -20,8 +16,7 @@ import org.junit.Test
 class BankingActionModelTest {
     private val key = cardKey("message")
 
-    private fun cardKey(id: String) =
-        BankingCardKey.forCard(bankingRequest, id, bankingBlock.originalUrl)
+    private fun cardKey(id: String) = BankingCardKey.forCard(bankingRequest, id, bankingUrl)
 
     private fun granted() = bankingStatusFixture(granted = true)
 
@@ -31,7 +26,7 @@ class BankingActionModelTest {
         }
 
     private inner class Env(
-        val api: BankingApiFixture,
+        val api: BankingTestServer,
         val model: BankingActionModel,
         val accepted: AtomicInteger,
         val recreate: () -> Env,
@@ -42,12 +37,7 @@ class BankingActionModelTest {
 
         fun followup(card: BankingCardKey = key) = model.currentCard(card, bankingRequest).followup
 
-        fun sortEventId() =
-            api.composer.inputs
-                .getValue(key.clientEventId)
-                .getValue("chatThreadSortEventId")
-                .toString()
-                .trim('"')
+        fun sortEventId() = api.continuation.inputs.getValue(key.clientEventId).sortEventId
 
         suspend fun awaitState(pred: (BankingState) -> Boolean) {
             val _ = model.state.first(pred)
@@ -72,7 +62,7 @@ class BankingActionModelTest {
 
         suspend fun save(
             accounts: Set<String> = setOf(BANK_ACCOUNT),
-            duration: SaveBankingGrantRequestDuration = SaveBankingGrantRequestDuration.VALUE_7D,
+            duration: BankingGrantDuration = BankingGrantDuration.VALUE_7D,
         ) {
             model.saveGrant(bankingRequest, accounts, duration)
             awaitIdle()
@@ -102,40 +92,37 @@ class BankingActionModelTest {
     }
 
     private fun bankingTest(
-        status: BankingWorkspaceStatus? = null,
+        status: BankingWorkspaceSnapshot? = null,
         changes: Flow<ChatChanges> = emptyFlow(),
         clock: Clock = Clock.System,
-        history: StateFlow<ConversationUiState>? = null,
         onFail: (ApiFailure) -> Unit = { throw it },
         activate: BankingCardKey? = key,
         block: suspend Env.() -> Unit,
     ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        val jobs = mutableListOf<Job>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val ownerJobs = mutableListOf<Job>()
         val accepted = AtomicInteger()
         try {
-            BankingApiFixture().use { api ->
+            BankingTestServer().use { api ->
                 fun makeEnv(): Env {
-                    val cards =
-                        ConversationActionCards.forTesting(changes) {
-                            val m =
-                                BankingActionModel(
-                                    api.service,
-                                    api.composer.service,
-                                    {
-                                        val _ = accepted.incrementAndGet()
-                                    },
-                                    onFail,
-                                    it,
-                                    clock = clock,
-                                    history = history,
-                                )
-                            ConversationActionCardStores(bankingActions = m)
-                        }
-                    jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
-                    store.put("cards", cards)
-                    return Env(api, checkNotNull(cards.bankingActions), accepted, ::makeEnv)
+                    ownerJobs.forEach { it.cancel() }
+                    val ownerJob = SupervisorJob()
+                    ownerJobs += ownerJob
+                    val scope = CoroutineScope(ownerJob + Dispatchers.Main)
+                    val m =
+                        BankingActionModel(
+                            api.service,
+                            api.continuation,
+                            {
+                                val _ = accepted.incrementAndGet()
+                            },
+                            onFail,
+                            scope,
+                            clock = clock,
+                        )
+                    scope.launch { changes.collect(m::onChatChanges) }
+                    return Env(api, m, accepted, ::makeEnv)
                 }
                 try {
                     if (status != null) api.status = status
@@ -143,20 +130,20 @@ class BankingActionModelTest {
                     if (activate != null) env.activateAndAwait(activate)
                     env.block()
                 } finally {
-                    store.clear()
+                    ownerJobs.forEach { it.cancel() }
                 }
             }
         } finally {
-            store.clear()
-            jobs.forEach { it.join() }
+            ownerJobs.forEach { it.cancel() }
+            runCurrent()
+            ownerJobs.forEach { it.join() }
             Dispatchers.resetMain()
         }
     }
 
     @Test
     fun savesAndRevokesUseCanonicalStatusAndDistinctFollowupIdsOnceAcrossRecreation() {
-        val history = MutableStateFlow(ConversationUiState())
-        bankingTest(history = history) {
+        bankingTest {
             save()
             assertTrue(st().matches(bankingRequest))
             assertEquals(
@@ -166,12 +153,15 @@ class BankingActionModelTest {
             model.continueRequest(key, bankingRequest)
             model.continueRequest(key, bankingRequest)
             awaitState { it.continuations[key.clientEventId] == Sent }
-            assertEquals(1, api.composer.inputs.size)
+            assertEquals(1, api.continuation.inputs.size)
             assertEquals(key.sortEventId, sortEventId())
             assertNotEquals(key.clientEventId, key.sortEventId)
 
-            history.value =
-                historyWithInput(bankingRequest.threadId, key.clientEventId, FollowupDelivery.Sent)
+            api.continuation.record(
+                bankingRequest.threadId,
+                key.clientEventId,
+                FollowupDelivery.Sent,
+            )
             val next = recreate()
             next.model.activate(key)
             val _ =
@@ -179,7 +169,7 @@ class BankingActionModelTest {
                     it.followup == Sent && !it.workspace.reading
                 }
             next.model.continueRequest(key, bankingRequest)
-            assertEquals(1, api.composer.inputs.size)
+            assertEquals(1, api.continuation.inputs.size)
             assertEquals(1, accepted.get())
             next.revoke()
             assertNull(next.st().activeGrant)
@@ -260,19 +250,18 @@ class BankingActionModelTest {
     @Test
     fun failedFollowupRemainsRetryableWithSameIdempotentId() =
         bankingTest(granted()) {
-            val original = api.composer.chats.commandResponse
-            api.failFollowupWithUnavailable()
+            api.continuation.failWithUnavailable()
             cont()
             assertEquals(Failed, st().continuations[key.clientEventId])
             assertFalse(st().writeFailed)
             assertFalse(st().failed)
             assertEquals(0, accepted.get())
 
-            api.composer.chats.commandResponse = original
+            api.continuation.failWith = null
             model.continueRequest(key, bankingRequest)
             awaitFollowup(Sent)
             assertEquals(1, accepted.get())
-            assertEquals(setOf(key.clientEventId), api.composer.inputs.keys)
+            assertEquals(setOf(key.clientEventId), api.continuation.inputs.keys)
             assertEquals(key.sortEventId, sortEventId())
         }
 
@@ -351,7 +340,7 @@ class BankingActionModelTest {
             model.continueRequest(other, bankingRequest)
             awaitFollowup(Sent, other)
 
-            api.failFollowupWithUnavailable()
+            api.continuation.failWithUnavailable()
             cont()
             assertFollowups(Failed)
 
@@ -365,10 +354,10 @@ class BankingActionModelTest {
 
             val postsBefore = count("POST")
             api.mutationStatus = 400
-            save(duration = SaveBankingGrantRequestDuration.VALUE_1H)
+            save(duration = BankingGrantDuration.VALUE_1H)
             assertTrue(st().writeFailed)
             api.mutationStatus = 200
-            save(duration = SaveBankingGrantRequestDuration.VALUE_1H)
+            save(duration = BankingGrantDuration.VALUE_1H)
             assertTrue(st().matches(bankingRequest))
             assertFalse(st().writeFailed)
             assertEquals(postsBefore + 2, count("POST"))
@@ -377,11 +366,11 @@ class BankingActionModelTest {
             cont()
             assertEquals(Failed, followup())
             now = Instant.parse(checkNotNull(st().activeGrant?.expiresAt))
-            val followupRequestsBefore = api.composer.requests.size
+            val followupRequestsBefore = api.continuation.attempts.get()
             cont()
             assertTrue(st().grantExpired)
             assertFalse(st().matches(bankingRequest))
-            assertEquals(followupRequestsBefore, api.composer.requests.size)
+            assertEquals(followupRequestsBefore, api.continuation.attempts.get())
             assertFollowups(Idle)
 
             api.status = granted()
@@ -391,8 +380,7 @@ class BankingActionModelTest {
             assertEquals(Failed, followup())
             api.status =
                 api.status.copy(
-                    grant =
-                        api.status.grant!!.copy(status = BankingWorkspaceStatusGrantStatus.EXPIRED),
+                    grant = api.status.grant!!.copy(status = BankingGrantStatus.EXPIRED),
                 )
             refresh { it.grantExpired }
             assertFollowups(Idle)
@@ -401,36 +389,32 @@ class BankingActionModelTest {
 
     @Test
     fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() {
-        val history = MutableStateFlow(ConversationUiState())
-        bankingTest(granted(), history = history) {
-            withGate { gate ->
-                val prev = api.composer.chats.commandResponse
-                api.composer.chats.commandResponse = { req ->
-                    if (req.method == "POST" && req.requestUrl?.encodedPath == "/api/chat/events") {
-                        gate.hold {
-                            jsonResponse(
-                                    """{"error":{"code":"SERVICE_UNAVAILABLE","message":"Down"}}""",
-                                )
-                                .setResponseCode(503)
-                        }
-                    } else prev(req)
+        bankingTest(granted()) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            try {
+                api.continuation.failWithUnavailable()
+                api.continuation.onSend = {
+                    entered.complete(Unit)
+                    release.await()
                 }
                 model.continueRequest(key, bankingRequest)
-                gate.awaitEntered()
-                history.value =
-                    historyWithInput(
-                        bankingRequest.threadId,
-                        key.clientEventId,
-                        FollowupDelivery.Revoked,
-                    )
-                gate.open()
+                entered.await()
+                api.continuation.record(
+                    bankingRequest.threadId,
+                    key.clientEventId,
+                    FollowupDelivery.Revoked,
+                )
+                release.complete(Unit)
                 awaitIdle()
 
-                history.value = ConversationUiState()
+                api.continuation.clearRecorded()
                 model.deactivate(key)
                 activateAndAwait(cardKey("other-card"))
                 assertEquals(Revoked, st().continuations[key.clientEventId])
                 assertEquals(Revoked, followup())
+            } finally {
+                release.complete(Unit)
             }
         }
     }
@@ -442,7 +426,7 @@ class BankingActionModelTest {
         bankingTest(granted(), activate = sentKey) {
             model.continueRequest(sentKey, bankingRequest)
             awaitFollowup(Sent, sentKey)
-            api.failFollowupWithUnavailable()
+            api.continuation.failWithUnavailable()
             model.activate(failedKey)
             model.continueRequest(failedKey, bankingRequest)
             awaitFollowup(Failed, failedKey)
@@ -470,7 +454,7 @@ class BankingActionModelTest {
                 assertNull(st().activeWrite)
                 assertEquals(write, st().failedWrite)
             }
-            withGate { gate ->
+            withBankingGate { gate ->
                 api.mutationStatus = 503
                 api.beforeWrite = { gate.hold() }
                 model.startConnect(key)
@@ -500,7 +484,7 @@ class BankingActionModelTest {
         var now = Clock.System.now()
         bankingTest(granted(), clock = testClock { now }) {
             fun confirming() = st().editor?.confirmingRevoke
-            fun openAndBegin(g: BankingWorkspaceStatusGrant) {
+            fun openAndBegin(g: BankingGrant) {
                 assertTrue(model.openEditor(key, bankingRequest))
                 model.beginRevoke(key, g)
                 assertEquals(g, confirming())

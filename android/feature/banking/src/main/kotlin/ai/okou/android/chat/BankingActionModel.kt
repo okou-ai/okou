@@ -1,15 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.BankingWorkspaceStatus
-import ai.okou.android.api.generated.BankingWorkspaceStatusGrant
-import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
-import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
-import ai.okou.android.api.generated.CreateBankingConnectSessionRequest
-import ai.okou.android.api.generated.CreateBankingConnectSessionRequestMode
-import ai.okou.android.api.generated.SaveBankingGrantRequest
-import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -31,13 +22,13 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal data class BankingAccessRequest(
+data class BankingAccessRequest(
     val threadId: String,
     val reason: String,
     val callbackPrompt: String,
 )
 
-internal data class BankingCardKey(val clientEventId: String, val sortEventId: String) {
+data class BankingCardKey(val clientEventId: String, val sortEventId: String) {
     companion object {
         fun forCard(
             request: BankingAccessRequest,
@@ -53,40 +44,40 @@ internal data class BankingCardKey(val clientEventId: String, val sortEventId: S
     }
 }
 
-internal data class BankingConnectLaunch(
+data class BankingConnectLaunch(
     val cardId: String,
     val sessionId: String,
     val url: HttpUrl?,
 )
 
-internal data class BankingEditor(
+data class BankingEditor(
     val key: BankingCardKey,
     val request: BankingAccessRequest,
     // A null selection shows the summary. Only Change may prefill a selection.
     val selectedAccountIds: Set<String>? = null,
-    val duration: SaveBankingGrantRequestDuration = SaveBankingGrantRequestDuration.VALUE_7D,
-    val confirmingRevoke: BankingWorkspaceStatusGrant? = null,
+    val duration: BankingGrantDuration = BankingGrantDuration.VALUE_7D,
+    val confirmingRevoke: BankingGrant? = null,
 )
 
-private val BankingWorkspaceStatus?.healthyAccounts
+private val BankingWorkspaceSnapshot?.healthyAccounts
     get() = this?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
 
-private val BankingWorkspaceStatus.activeDeadline: Instant?
+private val BankingWorkspaceSnapshot.activeDeadline: Instant?
     get() =
         grant
-            ?.takeIf { it.status == BankingWorkspaceStatusGrantStatus.ACTIVE }
+            ?.takeIf { it.status == BankingGrantStatus.ACTIVE }
             ?.expiresAt
             ?.let { Instant.parseOrNull(it) }
 
-internal enum class BankingWrite {
+enum class BankingWrite {
     Save,
     Connect,
     Revoke,
     Continue,
 }
 
-internal data class BankingState(
-    val status: BankingWorkspaceStatus? = null,
+data class BankingState(
+    val status: BankingWorkspaceSnapshot? = null,
     val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
@@ -118,12 +109,12 @@ internal data class BankingState(
                 status?.connection?.repairInstitutions?.isNotEmpty() == true
 
     val grantExpired
-        get() = locallyExpired || status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED
+        get() = locallyExpired || status?.grant?.status == BankingGrantStatus.EXPIRED
 
     val activeGrant
         get() =
             status?.grant?.takeIf {
-                !locallyExpired && it.status == BankingWorkspaceStatusGrantStatus.ACTIVE
+                !locallyExpired && it.status == BankingGrantStatus.ACTIVE
             }
 
     val activeDeadline
@@ -140,43 +131,41 @@ internal data class BankingState(
         activeGrant?.purpose == request.reason && activeGrantAccountIds.isNotEmpty()
 
     val pendingConnection
-        get() = status?.session?.status == BankingWorkspaceStatusSessionStatus.PENDING
+        get() = status?.session?.status == BankingSessionStatus.PENDING
 }
 
-internal data class BankingCardState(
+data class BankingCardState(
     val workspace: BankingState,
     val followup: FollowupState = FollowupState.Idle,
 )
 
 /** One workspace owner serializes writes and coalesces visible cards' canonical reads. */
-class BankingActionModel
-internal constructor(
+class BankingActionModel(
     private val service: BankingActionService,
-    composer: ChatComposerService,
+    private val continuation: ConversationActionContinuation,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.System,
-    private val history: StateFlow<ConversationUiState>? = null,
+    private val allowLoopbackCleartext: Boolean = false,
 ) {
-    private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow(BankingState())
-    internal val state = mutable.asStateFlow()
+    val state: StateFlow<BankingState> = mutable.asStateFlow()
 
-    internal fun currentCard(key: BankingCardKey, request: BankingAccessRequest): BankingCardState =
+    fun currentCard(key: BankingCardKey, request: BankingAccessRequest): BankingCardState =
         projectCard(key, mutable.value, continuation.recorded(request.threadId, key.clientEventId))
 
-    internal fun observe(
+    fun observe(
         key: BankingCardKey,
         request: BankingAccessRequest,
     ): Flow<BankingCardState> {
-        val receipts =
-            history
-                ?.map { continuation.recorded(request.threadId, key.clientEventId, it) }
-                ?.distinctUntilChanged()
+        val receipts = continuation.observeRecorded(request.threadId, key.clientEventId)
         return (receipts?.let {
                 combine(mutable, it) { state, recorded -> projectCard(key, state, recorded) }
-            } ?: mutable.map { projectCard(key, it, recorded = null) })
+            }
+                ?: mutable.map {
+                    projectCard(key, it, continuation.recorded(request.threadId, key.clientEventId))
+                })
             .distinctUntilChanged()
     }
 
@@ -206,11 +195,11 @@ internal constructor(
     private val visible = VisibleConversationCards<BankingCardKey>()
     private val reads = ConversationCardTracker<Unit>(scope)
 
-    internal fun onChatChanges(changes: ChatChanges) {
+    fun onChatChanges(changes: ChatChanges) {
         if (changes.resync || changes.bankingAccess) refresh()
     }
 
-    internal fun activate(key: BankingCardKey) {
+    fun activate(key: BankingCardKey) {
         if (visible.enter(key)) {
             checkExpiry()
             pruneContinuations()
@@ -218,7 +207,7 @@ internal constructor(
         }
     }
 
-    internal fun deactivate(key: BankingCardKey) {
+    fun deactivate(key: BankingCardKey) {
         visible.leave(key)
         if (key !in visible.keys) {
             if (mutable.value.connectLaunch?.cardId == key.clientEventId) {
@@ -232,7 +221,7 @@ internal constructor(
         if (visible.keys.isEmpty()) reads.cancel(Unit)
     }
 
-    internal fun refresh() {
+    fun refresh() {
         if (visible.keys.isEmpty()) return
         reads.launchCoalesced(
             Unit,
@@ -295,7 +284,7 @@ internal constructor(
         }
     }
 
-    internal fun openEditor(key: BankingCardKey, request: BankingAccessRequest): Boolean {
+    fun openEditor(key: BankingCardKey, request: BankingAccessRequest): Boolean {
         checkExpiry()
         var opened = false
         mutable.update { state ->
@@ -314,20 +303,20 @@ internal constructor(
         return opened
     }
 
-    internal fun dismissEditor(key: BankingCardKey): Boolean {
+    fun dismissEditor(key: BankingCardKey): Boolean {
         if (mutable.value.busy) return false
         closeEditor(key)
         return true
     }
 
-    internal fun closeEditor(key: BankingCardKey? = null) {
+    fun closeEditor(key: BankingCardKey? = null) {
         mutable.update { state ->
             val editor = state.editor ?: return@update state
             if (key != null && editor.key != key) state else state.copy(editor = null)
         }
     }
 
-    internal fun beginChange(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+    fun beginChange(key: BankingCardKey, displayed: BankingGrant) {
         if (!recheckGrant(displayed)) return
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
@@ -343,7 +332,7 @@ internal constructor(
         }
     }
 
-    internal fun beginRevoke(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+    fun beginRevoke(key: BankingCardKey, displayed: BankingGrant) {
         if (!recheckGrant(displayed)) return
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
@@ -352,7 +341,7 @@ internal constructor(
         }
     }
 
-    internal fun dismissRevoke(key: BankingCardKey) {
+    fun dismissRevoke(key: BankingCardKey) {
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
             if (editor.confirmingRevoke == null) state
@@ -360,12 +349,12 @@ internal constructor(
         }
     }
 
-    internal fun confirmRevoke(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+    fun confirmRevoke(key: BankingCardKey, displayed: BankingGrant) {
         dismissRevoke(key)
         revokeGrant(displayed, key.clientEventId)
     }
 
-    internal fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
+    fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
             if (state.busy || state.disabled) return@update state
@@ -378,7 +367,7 @@ internal constructor(
         }
     }
 
-    internal fun selectDuration(key: BankingCardKey, duration: SaveBankingGrantRequestDuration) {
+    fun selectDuration(key: BankingCardKey, duration: BankingGrantDuration) {
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
             if (state.busy || state.disabled) return@update state
@@ -386,7 +375,7 @@ internal constructor(
         }
     }
 
-    internal fun saveEditorGrant(key: BankingCardKey) {
+    fun saveEditorGrant(key: BankingCardKey) {
         val editor = mutable.value.editor?.takeIf { it.key == key } ?: return
         saveGrant(
             editor.request,
@@ -397,7 +386,7 @@ internal constructor(
     }
 
     private fun publish(
-        status: BankingWorkspaceStatus,
+        status: BankingWorkspaceSnapshot,
         resetDraft: Boolean = false,
     ) {
         val now = clock.now()
@@ -444,24 +433,22 @@ internal constructor(
         return true
     }
 
-    internal fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
+    fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
         if (!begin(BankingWrite.Connect, institutionLoginId, cardId = key.clientEventId)) return
         scope.launch {
             var needsRefresh = false
             try {
                 val result =
                     service.connect(
-                        CreateBankingConnectSessionRequest(
-                            if (institutionLoginId == null)
-                                CreateBankingConnectSessionRequestMode.CONNECT
-                            else CreateBankingConnectSessionRequestMode.FIX,
-                            institutionLoginId,
-                        ),
+                        mode =
+                            if (institutionLoginId == null) BankingConnectMode.CONNECT
+                            else BankingConnectMode.FIX,
+                        institutionLoginId = institutionLoginId,
                     )
                 ensureActive()
                 val url =
                     result.url.toHttpUrlOrNull()?.takeIf {
-                        isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                        isAllowedTransportUrl(it, allowLoopbackCleartext = allowLoopbackCleartext)
                     }
                 needsRefresh = url != null
                 mutable.update {
@@ -488,7 +475,7 @@ internal constructor(
         }
     }
 
-    internal fun consumeConnectLaunch(sessionId: String): BankingConnectLaunch? {
+    fun consumeConnectLaunch(sessionId: String): BankingConnectLaunch? {
         while (true) {
             val current = mutable.value
             val launch = current.connectLaunch?.takeIf { it.sessionId == sessionId } ?: return null
@@ -496,19 +483,18 @@ internal constructor(
         }
     }
 
-    internal fun saveGrant(
+    fun saveGrant(
         request: BankingAccessRequest,
         accountIds: Set<String>,
-        duration: SaveBankingGrantRequestDuration,
+        duration: BankingGrantDuration,
         cardId: String? = null,
     ) {
         val eligible = mutable.value.healthyAccountIds
         val filtered = accountIds.filter { it in eligible }
         if (filtered.isEmpty() || !begin(BankingWrite.Save, cardId = cardId)) return
-        val body = SaveBankingGrantRequest(filtered, duration, request.reason)
         scope.launch {
             try {
-                val result = service.save(body)
+                val result = service.save(filtered, duration, request.reason)
                 ensureActive()
                 publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
@@ -520,13 +506,13 @@ internal constructor(
         }
     }
 
-    internal fun recheckGrant(displayed: BankingWorkspaceStatusGrant): Boolean {
+    fun recheckGrant(displayed: BankingGrant): Boolean {
         checkExpiry()
         return mutable.value.activeGrant == displayed
     }
 
-    internal fun revokeGrant(
-        confirmedGrant: BankingWorkspaceStatusGrant,
+    fun revokeGrant(
+        confirmedGrant: BankingGrant,
         cardId: String? = null,
     ) {
         if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke, cardId = cardId)) return
@@ -544,7 +530,7 @@ internal constructor(
         }
     }
 
-    internal fun continueRequest(key: BankingCardKey, request: BankingAccessRequest) {
+    fun continueRequest(key: BankingCardKey, request: BankingAccessRequest) {
         checkExpiry()
         val current = currentCard(key, request)
         if (
