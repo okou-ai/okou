@@ -171,7 +171,7 @@ unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
-vt100 = { version = "0.17", default-features = false }
+vt100 = { version = "0.18", default-features = false }
 wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }
