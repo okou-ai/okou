@@ -13,6 +13,7 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
+import { loopbackChallengeSchema } from "../validators/computer-use";
 import { apiErrorSchema } from "./errors";
 
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
@@ -101,6 +102,7 @@ export const sandboxV3ConnectSchema = object({
 });
 
 export const nodeTunnelV3ConnectResponseSchema = object({
+  bridgeNonce: uuid().optional(),
   service: zEnum(["control", "network"]).optional(),
   ticket: string().min(1),
   ticketExp: number().int().positive(),
@@ -453,6 +455,7 @@ export const nodeTunnelContract = initContract().router({
     }),
     headers: authHeadersSchema,
     body: object({
+      bridge: loopbackChallengeSchema.optional(),
       connectionId: uuid(),
       services: nodeTunnelServicesSchema,
     }).strict(),

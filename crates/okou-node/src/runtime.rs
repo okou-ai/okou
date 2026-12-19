@@ -130,6 +130,11 @@ pub async fn run_node_service(
         node.update_state(|state| state.endpoint_id = Some(iroh_identity.endpoint_id_hex()));
         let iroh_shutdown = shutdown.child_token();
         let iroh_server = spawn_server(iroh_endpoint.clone(), node.clone(), iroh_shutdown.clone());
+        crate::node::iroh::loopback::start(
+            node.clone(),
+            iroh_identity.clone(),
+            iroh_shutdown.clone(),
+        );
 
         let (endpoint_tx, _) = tokio::sync::watch::channel(iroh_endpoint);
         Ok::<_, String>(ActiveIrohRuntime {

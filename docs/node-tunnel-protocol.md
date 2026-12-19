@@ -34,6 +34,29 @@ lease ID, subject and relay credentials. Rotation names the previous lease.
 A claim must match the published transport and returns an endpoint-bound
 ticket and iroh addresses. No Pipe signature or wake event is required.
 
+### Browser loopback adapter
+
+On a new V3 Control session, Chromium on `https://app.okou.ai` can open
+`ws://127.0.0.1:18443/v3` using WebSocketStream. If the socket cannot open
+(including permission denial), use browser iroh for this page. Once open,
+authentication or dial failures end the attempt. Renewal keeps the same link.
+
+The resident node checks Host and Origin. It signs the newline-separated
+values `okou-loopback-v3`, local host ID, browser challenge and fresh node
+nonce with its registered iroh key. The existing connect request verifies
+the proof against the user's non-revoked host in the current organization.
+The browser waits for that nonce in the API response before sending credentials.
+The node verifies the ticket and nonce and dials only the signed endpoint and
+routes. The local process is trusted with the ticket and unwrapped stream
+contents. Interactive pairing and the remote service policies remain in force.
+
+The initial socket owns the QUIC connection, carries cancellation IDs and
+answers `stats` requests with the selected path, RTT and relay hostnames.
+Each additional socket presents the session handle and verifies a separate
+listener key before carrying one bidirectional stream. Binary messages contain
+up to 64 KiB of stream bytes. An empty binary message closes one direction.
+A reset interrupts both halves even when the data socket is blocked.
+
 ### Presence and pairing
 
 A host registered for V3 receives `v3Channel` and `rendezvous: false`.

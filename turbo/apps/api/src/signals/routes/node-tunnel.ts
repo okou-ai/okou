@@ -1,14 +1,15 @@
 import type { NodeAccessVersion } from "../services/node-access-versions";
 import { issueStreamPairing$ } from "../services/node-stream-pairing";
 import { checkReverification$ } from "../auth/reverification";
-import { sql } from "drizzle-orm";
-import { writeDb$ } from "../external/db";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
+import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { registerRemotePipe$ } from "../services/remote-pipes";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
@@ -35,6 +36,7 @@ import {
 } from "../services/computer-use.service";
 import {
   isTunnelV3Enabled,
+  verifyEd25519Hex,
   resolveIrohRelaySession$,
 } from "../services/iroh-transport";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
@@ -459,6 +461,51 @@ function v3IrohRelayUnavailable() {
   };
 }
 
+// A listening port proves nothing. Verify the browser challenge against the
+// user's registered node before releasing any credential to the local socket.
+const verifiedBridgeNonce$ = computed(async (get) => {
+  const body = await get(connectV3Body$);
+  if (!body.ok || !body.data.bridge) {
+    return undefined;
+  }
+  const { bridge } = body.data;
+  const auth = get(organizationAuthContext$);
+  if (
+    auth.tokenType !== "session" ||
+    get(queryOf(nodeTunnelContract.connectV3)).service !== "control"
+  ) {
+    return null;
+  }
+  const [local] = await get(db$)
+    .select({ transport: computerUseHosts.irohTransport })
+    .from(computerUseHosts)
+    .where(
+      and(
+        eq(computerUseHosts.id, bridge.hostId),
+        eq(computerUseHosts.orgId, auth.orgId),
+        eq(computerUseHosts.userId, auth.userId),
+        isNull(computerUseHosts.revokedAt),
+      ),
+    );
+  if (!local?.transport) {
+    return null;
+  }
+  const valid = verifyEd25519Hex(
+    local.transport.endpointId,
+    `okou-loopback-v3\n${bridge.hostId}\n${bridge.challenge}\n${bridge.nonce}`,
+    bridge.signature,
+  );
+  return valid ? bridge.nonce : null;
+});
+
+function loopbackGrant(
+  nonce: string | undefined,
+  relayUrls: readonly string[],
+  directAddrs: readonly string[],
+) {
+  return nonce ? { bridge: { nonce, relayUrls, directAddrs } } : {};
+}
+
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(connectV3Body$);
@@ -484,6 +531,12 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
     return servicesNotAllowed;
+  }
+
+  const bridgeNonce = await get(verifiedBridgeNonce$);
+  signal.throwIfAborted();
+  if (bridgeNonce === null) {
+    return deviceAccessRequired;
   }
 
   const access = await set(
@@ -518,7 +571,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (!relaySession || relaySession.relayUrls.length === 0) {
+  if (!relaySession) {
     return v3IrohRelayUnavailable();
   }
   const { relayUrls, relayToken } = relaySession;
@@ -547,6 +600,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     accessDeadline: access.accessDeadline,
     accessVersion: access.accessVersion,
     endpointId: targetEndpointId,
+    ...loopbackGrant(bridgeNonce, relayUrls, directAddrs),
   });
 
   return {
@@ -555,6 +609,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       ...(service ? { service } : {}),
       ticket,
       ticketExp,
+      bridgeNonce,
       target: {
         nodeId: access.hostId,
         endpointId: targetEndpointId,

@@ -59,6 +59,14 @@ pub struct AccessVersion {
     pub network: u64,
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeGrant {
+    pub nonce: uuid::Uuid,
+    pub relay_urls: Vec<String>,
+    pub direct_addrs: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
     pub service: Option<Service>,
@@ -74,6 +82,7 @@ pub struct TicketClaims {
     pub managed_link: Option<String>,
     /// Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim).
     pub endpoint_id: Option<String>,
+    pub bridge: Option<BridgeGrant>,
 }
 
 impl TicketClaims {
@@ -148,6 +157,7 @@ struct Payload {
     link: Option<String>,
     /// Target `iroh` `EndpointId` for Tunnel v3.
     eid: Option<String>,
+    bridge: Option<BridgeGrant>,
 }
 
 pub const LINK_LOOPBACK: &str = "loopback";
@@ -258,6 +268,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
             .link
             .filter(|link| super::policy::is_relay_link(link)),
         endpoint_id: payload.eid,
+        bridge: payload.bridge,
     })
 }
 
