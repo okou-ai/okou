@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
@@ -184,19 +185,21 @@ private fun DestinationChip(
             )
     // Anchor the visible container. Compose still expands the hit area for an enabled chip.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        InputChip(
-            selected = true,
-            onClick = { if (enabled) picker() },
-            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            modifier = modifier.testTag("composer_destination").then(accessibility),
-            enabled = enabled,
-            leadingIcon = destination.icon?.let { icon -> { DestinationIcon(icon) } },
-            trailingIcon =
-                if (select != null) {
-                    { DestinationIcon(UiR.drawable.okou_ic_expand_more) }
-                } else null,
-            colors = colors,
-        )
+        WithButtonFocusOutline(MaterialTheme.colorScheme.onSecondaryContainer) {
+            InputChip(
+                selected = true,
+                onClick = { if (enabled) picker() },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = modifier.testTag("composer_destination").then(accessibility),
+                enabled = enabled,
+                leadingIcon = destination.icon?.let { icon -> { DestinationIcon(icon) } },
+                trailingIcon =
+                    if (select != null) {
+                        { DestinationIcon(UiR.drawable.okou_ic_expand_more) }
+                    } else null,
+                colors = colors,
+            )
+        }
     }
 }
 

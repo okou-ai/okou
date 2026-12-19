@@ -14,16 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,16 +36,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
-private val confirmationRipple =
-    RippleConfiguration(
-        focus =
-            RippleConfiguration.Focus.InsetRing(
-                outerStrokeColor = Color.Transparent,
-                innerStrokeColor = Color.Transparent,
-            ),
-    )
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OkouConfirmationDialog(
     title: String,
@@ -115,17 +101,15 @@ fun OkouConfirmationDialog(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             actionStatus?.invoke()
-                            WithButtonFocusOutline(colors.onBackground) {
-                                FlowRow(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(8.dp, Alignment.End),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    val buttonPadding =
-                                        if (compact)
-                                            PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                                        else ButtonDefaults.TextButtonContentPadding
+                            FlowRow(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val buttonPadding =
+                                    if (compact) PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                    else ButtonDefaults.TextButtonContentPadding
+                                WithButtonFocusOutline(colors.onSurface) {
                                     TextButton(
                                         onClick = onDismiss,
                                         modifier = Modifier.heightIn(min = 48.dp),
@@ -134,35 +118,22 @@ fun OkouConfirmationDialog(
                                     ) {
                                         Text(dismissLabel)
                                     }
-                                    // Keep the focus outline visible when the pending state removes
-                                    // the ripple from the still-focused Material button.
-                                    CompositionLocalProvider(
-                                        LocalRippleConfiguration provides
-                                            if (confirmPending) null else confirmationRipple,
-                                    ) {
-                                        OkouActionButton(
-                                            label =
-                                                if (confirmPending) pendingConfirmLabel ?: confirm
-                                                else confirm,
-                                            onClick = onConfirm,
-                                            modifier =
-                                                Modifier.heightIn(min = 48.dp)
-                                                    .updateFocusOutline(
-                                                        ButtonDefaults.textShape,
-                                                        colors.onBackground,
-                                                        keyboardOnly = true,
-                                                    ),
-                                            enabled = confirmEnabled && !confirmPending,
-                                            treatment = OkouActionTreatment.Text,
-                                            layoutLabels =
-                                                if (pendingConfirmLabel == null) emptyList()
-                                                else listOf(confirm, pendingConfirmLabel),
-                                            retainDisabledFocus = confirmPending,
-                                            contentPadding = buttonPadding,
-                                            destructive = destructive,
-                                        )
-                                    }
                                 }
+                                OkouActionButton(
+                                    label =
+                                        if (confirmPending) pendingConfirmLabel ?: confirm
+                                        else confirm,
+                                    onClick = onConfirm,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    enabled = confirmEnabled && !confirmPending,
+                                    treatment = OkouActionTreatment.Text,
+                                    layoutLabels =
+                                        if (pendingConfirmLabel == null) emptyList()
+                                        else listOf(confirm, pendingConfirmLabel),
+                                    retainDisabledFocus = confirmPending,
+                                    contentPadding = buttonPadding,
+                                    destructive = destructive,
+                                )
                             }
                         }
                     },

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.contentFade
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -207,30 +208,33 @@ internal fun ComposerActionButton(
             .semantics { contentDescription = label }
             .voiceGesture(capture, request, enabled) { hold = it }
     // Retire the old press and semantics immediately. Only the glyphs share the transition.
+    val colors = MaterialTheme.colorScheme
     key(showMic) {
-        FilledIconButton(
-            onClick = { if (request == null) onSend() else request(false) },
-            enabled = enabled,
-            shape = CircleShape,
-            modifier = actionModifier,
-        ) {
-            // A graphics layer on each icon would expose child semantics and separate the
-            // Android accessibility label from the clickable button.
-            val mic = painterResource(R.drawable.ic_mic)
-            val send = painterResource(R.drawable.ic_arrow_upward)
-            val tint = ColorFilter.tint(LocalContentColor.current)
-            Canvas(Modifier.size(24.dp)) {
-                val fraction = progress?.value ?: target
-                fun glyph(painter: Painter, diameter: Float, alpha: Float) {
-                    if (alpha == 0f) return
-                    val side = diameter * (.75f + .25f * alpha)
-                    val inset = (size.width - side) / 2f
-                    translate(inset, inset) {
-                        with(painter) { draw(Size(side, side), alpha, tint) }
+        WithButtonFocusOutline(if (enabled) colors.onPrimary else colors.onSurface) {
+            FilledIconButton(
+                onClick = { if (request == null) onSend() else request(false) },
+                enabled = enabled,
+                shape = CircleShape,
+                modifier = actionModifier,
+            ) {
+                // A graphics layer on each icon would expose child semantics and separate the
+                // Android accessibility label from the clickable button.
+                val mic = painterResource(R.drawable.ic_mic)
+                val send = painterResource(R.drawable.ic_arrow_upward)
+                val tint = ColorFilter.tint(LocalContentColor.current)
+                Canvas(Modifier.size(24.dp)) {
+                    val fraction = progress?.value ?: target
+                    fun glyph(painter: Painter, diameter: Float, alpha: Float) {
+                        if (alpha == 0f) return
+                        val side = diameter * (.75f + .25f * alpha)
+                        val inset = (size.width - side) / 2f
+                        translate(inset, inset) {
+                            with(painter) { draw(Size(side, side), alpha, tint) }
+                        }
                     }
+                    glyph(mic, size.width, fraction)
+                    glyph(send, 20.dp.toPx(), 1f - fraction)
                 }
-                glyph(mic, size.width, fraction)
-                glyph(send, 20.dp.toPx(), 1f - fraction)
             }
         }
     }

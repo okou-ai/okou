@@ -1,6 +1,11 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+import ai.okou.android.resolvePalette
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import java.nio.ByteBuffer
 import java.util.Base64
 import kotlin.math.abs
@@ -101,9 +106,9 @@ class CustomConnectorIconTest {
     }
 
     @Test
-    fun monogramHueMatchesWebFnv1aDeterministically() {
-        // Empty string in JS: Math.abs(0x811c9dc5) % 360 === 2166136261 % 360 === 61.
-        assertEquals(61f, customConnectorMonogramHue(""), 0f)
+    fun monogramColorIndexMatchesFnv1aDeterministically() {
+        // Empty string in JS: Math.abs(0x811c9dc5) % 12 === 2166136261 % 12 === 1.
+        assertEquals(1, customConnectorMonogramColorIndex(""))
         val samples =
             listOf(
                 "44444444-4444-4444-8444-444444444444",
@@ -113,10 +118,62 @@ class CustomConnectorIconTest {
                 "a",
             )
         for (id in samples) {
-            val expected = referenceJsFnv1aHue(id)
-            val actual = customConnectorMonogramHue(id)
-            assertEquals("Hue mismatch for $id", expected, actual, 0f)
-            assertTrue("Hue out of bounds for $id: $actual", actual in 0f..<360f)
+            val expected = referenceFnv1aBucket(id)
+            val actual = customConnectorMonogramColorIndex(id)
+            assertEquals("Color bucket mismatch for $id", expected, actual)
+            assertTrue(
+                "Color bucket out of bounds for $id: $actual",
+                actual in 0 until OkouCategoricalPalette.size,
+            )
+            val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            assertEquals(
+                customConnectorMonogramColors(id, dark = false, colorScheme = scheme),
+                customConnectorMonogramColors(id, dark = false, colorScheme = scheme),
+            )
+        }
+    }
+
+    @Test
+    fun monogramColorsGuaranteeWcagAaContrastAcrossAllIdsAndPalettes() {
+        fun contrast(foreground: Color, background: Color): Float {
+            val brighter = maxOf(foreground.luminance(), background.luminance())
+            val darker = minOf(foreground.luminance(), background.luminance())
+            return (brighter + 0.05f) / (darker + 0.05f)
+        }
+
+        val bucketIds = mutableMapOf<Int, String>()
+        var seed = 0
+        while (bucketIds.size < OkouCategoricalPalette.size) {
+            val id = "connector-$seed"
+            bucketIds.putIfAbsent(customConnectorMonogramColorIndex(id), id)
+            seed++
+        }
+
+        for (dark in listOf(false, true)) {
+            for (palette in OkouColorPalette.entries) {
+                val colors = resolvePalette(palette, dark)
+                for ((bucket, id) in bucketIds) {
+                    val monogram = customConnectorMonogramColors(id, dark, colors)
+                    val textRatio = contrast(monogram.content, monogram.container)
+                    assertTrue(
+                        "$palette/$dark bucket $bucket ($id) text contrast $textRatio",
+                        textRatio >= 4.5f,
+                    )
+                    for (surface in
+                        listOf(
+                            colors.surface,
+                            colors.surfaceContainerLow,
+                            colors.surfaceVariant,
+                            colors.secondaryContainer,
+                        )) {
+                        val containerRatio = contrast(monogram.container, surface)
+                        assertTrue(
+                            "$palette/$dark bucket $bucket ($id) surface contrast $containerRatio",
+                            containerRatio >= 3.0f,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -131,13 +188,13 @@ class CustomConnectorIconTest {
         assertEquals("?", customConnectorMonogram("   \t\n "))
     }
 
-    private fun referenceJsFnv1aHue(id: String): Float {
-        if (id.isEmpty()) return (0x811c9dc5L % 360L).toFloat()
+    private fun referenceFnv1aBucket(id: String): Int {
+        if (id.isEmpty()) return (0x811c9dc5L % OkouCategoricalPalette.size.toLong()).toInt()
         var hash = 0x811c9dc5.toInt()
         for (ch in id) {
             hash = (hash xor ch.code) * 0x01000193
         }
-        return (abs(hash.toLong()) % 360L).toFloat()
+        return (abs(hash.toLong()) % OkouCategoricalPalette.size.toLong()).toInt()
     }
 
     private fun pngDataUrl(bytes: ByteArray): String =

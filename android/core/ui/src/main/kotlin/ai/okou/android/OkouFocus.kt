@@ -26,6 +26,26 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val ActionButtonFocusTheme =
+    RippleThemeConfiguration(
+        focus =
+            RippleThemeConfiguration.Focus.InsetRing(
+                outerStrokeInset = 1.dp,
+                outerStrokeWidth = 2.dp,
+                innerStrokeInset = 0.dp,
+                innerStrokeWidth = 0.dp,
+            ),
+    )
+
+private val SuppressedFocusRipple =
+    RippleConfiguration(
+        focus =
+            RippleConfiguration.Focus.InsetRing(
+                outerStrokeColor = Color.Transparent,
+                innerStrokeColor = Color.Transparent,
+            ),
+    )
+
 /** Material buttons use the ripple's inset ring to preserve its clipping and state layers. */
 @Composable
 fun WithButtonFocusOutline(
@@ -57,6 +77,53 @@ fun WithButtonFocusOutline(
             ),
         content = content,
     )
+}
+
+/**
+ * Keeps Material hover/press ripples while enabled, suppresses them while pending, and suppresses
+ * Material's own focus ring so [actionButtonFocusOutline] stays visible across `null` ripple
+ * detachments without losing focus state on replay-0 interaction sources.
+ */
+@Composable
+internal fun WithActionButtonRipple(
+    suppressRipple: Boolean,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalRippleThemeConfiguration provides ActionButtonFocusTheme,
+        LocalRippleConfiguration provides if (suppressRipple) null else SuppressedFocusRipple,
+        content = content,
+    )
+}
+
+@Composable
+internal fun Modifier.actionButtonFocusOutline(
+    shape: Shape,
+    color: Color,
+    insetForTouchTarget: Boolean = false,
+): Modifier {
+    val focused = remember { mutableStateOf(false) }
+    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    return onFocusChanged { focused.value = it.isFocused }
+        .drawWithContent {
+            drawContent()
+            if (focused.value && keyboardMode) {
+                val width = 2.dp.toPx()
+                val horizontal = 2.dp.toPx()
+                // Material 3 filled and outlined buttons center a 40 dp pill inside a 48 dp target.
+                val vertical =
+                    if (insetForTouchTarget && size.height <= 48.dp.toPx() + 0.5f) {
+                        6.dp.toPx()
+                    } else horizontal
+                inset(horizontal = horizontal, vertical = vertical) {
+                    drawOutline(
+                        shape.createOutline(size, layoutDirection, this),
+                        color,
+                        style = Stroke(width),
+                    )
+                }
+            }
+        }
 }
 
 /** Custom surfaces can draw an inset focus outline without clipping ripples or content. */
