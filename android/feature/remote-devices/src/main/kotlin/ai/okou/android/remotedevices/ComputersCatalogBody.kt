@@ -88,6 +88,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -267,6 +268,7 @@ fun ComputersCatalogBody(
     ) directoryContent@{
         if (
             !showCloudCard &&
+                startupRecovery == null &&
                 sections == null &&
                 directory.directoryFailure != null &&
                 !directory.directoryRefreshing
@@ -799,6 +801,35 @@ private fun CloudConcurrencyKpis(
     }
 }
 
+internal data class CloudBarSegment(
+    val left: Float,
+    val width: Float,
+)
+
+internal fun layoutCloudConcurrencySegments(
+    totalWidth: Float,
+    gapPx: Float,
+    counts: List<Int>,
+    rtl: Boolean,
+): List<CloudBarSegment> {
+    if (totalWidth <= 0f || counts.isEmpty()) return emptyList()
+    val total = counts.sum()
+    if (total <= 0) return emptyList()
+    val totalGap = gapPx * (counts.size - 1)
+    val usableWidth = (totalWidth - totalGap).coerceAtLeast(0f)
+    var x = 0f
+    return buildList(counts.size) {
+        for ((index, count) in counts.withIndex()) {
+            val width =
+                if (index == counts.lastIndex) (totalWidth - x).coerceAtLeast(0f)
+                else usableWidth * (count.toFloat() / total.toFloat())
+            val left = if (rtl) (totalWidth - x - width).coerceAtLeast(0f) else x
+            add(CloudBarSegment(left = left, width = width))
+            x += width + gapPx
+        }
+    }
+}
+
 @Composable
 private fun CloudConcurrencyBar(
     mine: Int,
@@ -806,7 +837,6 @@ private fun CloudConcurrencyBar(
     available: Int,
 ) {
     val colors = MaterialTheme.colorScheme
-    val total = (mine + others + available).coerceAtLeast(0)
     Canvas(
         modifier =
             Modifier.fillMaxWidth()
@@ -815,28 +845,25 @@ private fun CloudConcurrencyBar(
                 .background(colors.surfaceVariant)
                 .testTag("cloud-concurrency-bar"),
     ) {
-        if (total <= 0) return@Canvas
-        val gapPx = 2.dp.toPx()
         val segments = buildList {
             if (mine > 0) add(mine to colors.primary)
             if (others > 0) add(others to colors.secondary)
             if (available > 0) add(available to colors.surfaceVariant)
         }
         if (segments.isEmpty()) return@Canvas
-        val totalGap = gapPx * (segments.size - 1)
-        val usableWidth = (size.width - totalGap).coerceAtLeast(0f)
-        var x = 0f
-        for ((index, segment) in segments.withIndex()) {
-            val (count, color) = segment
-            val width =
-                if (index == segments.lastIndex) (size.width - x).coerceAtLeast(0f)
-                else usableWidth * (count.toFloat() / total.toFloat())
-            drawRect(
-                color = color,
-                topLeft = Offset(x, 0f),
-                size = Size(width, size.height),
+        val bounds =
+            layoutCloudConcurrencySegments(
+                totalWidth = size.width,
+                gapPx = 2.dp.toPx(),
+                counts = segments.map { it.first },
+                rtl = layoutDirection == LayoutDirection.Rtl,
             )
-            x += width + gapPx
+        for ((index, bound) in bounds.withIndex()) {
+            drawRect(
+                color = segments[index].second,
+                topLeft = Offset(bound.left, 0f),
+                size = Size(bound.width, size.height),
+            )
         }
     }
 }

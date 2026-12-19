@@ -260,4 +260,88 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
             h.model.uiState.value.presenceFor(first)?.state,
         )
     }
+
+    @Test
+    fun unavailableDirectoryRefreshCancelsProbesAndClearsPresenceAndUpdatingState() =
+        runHarness { h ->
+            val device =
+                ownedDevice(
+                    id = "dev-1",
+                    hostIds = listOf("host-1"),
+                    software =
+                        RemoteDeviceSoftwareInfo(
+                            product = RemoteDeviceSoftwareProduct.DESKTOP,
+                            version = "1.0.0",
+                            supportsRemoteUpdate = true,
+                        ),
+                )
+            var listAttempts = 0
+            h.service.listDevicesHandler = {
+                listAttempts++
+                if (listAttempts == 1) listOf(device)
+                else throw ApiFailure.Http(403, "FORBIDDEN", "Access denied", null)
+            }
+            val pendingProbe = CompletableDeferred<RemoteDeviceHostPresence>()
+            h.service.hostStatusHandler = { pendingProbe.await() }
+
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            h.model.requestRemoteUpdate(device.id)
+            runCurrent()
+            assertEquals(
+                RemoteDeviceHostLiveState.Checking,
+                h.model.uiState.value.presenceByHostId["host-1"]?.state,
+            )
+            assertTrue(h.model.uiState.value.isUpdating(device))
+
+            h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+            runCurrent()
+            pendingProbe.complete(
+                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z"),
+            )
+            runCurrent()
+
+            val state = h.model.uiState.value
+            assertNull(state.devices)
+            assertEquals(RemoteDeviceReadFailure.Unavailable, state.directoryFailure)
+            assertTrue(state.presenceByHostId.isEmpty())
+            assertTrue(state.updatingDeviceVersions.isEmpty())
+        }
+
+    @Test
+    fun cloudConcurrencyBarLayoutMirrorsSegmentsInRtl() {
+        val ltr =
+            layoutCloudConcurrencySegments(
+                totalWidth = 100f,
+                gapPx = 2f,
+                counts = listOf(1, 1, 2),
+                rtl = false,
+            )
+        assertEquals(3, ltr.size)
+        assertEquals(0f, ltr[0].left, 0.01f)
+        assertEquals(24f, ltr[0].width, 0.01f)
+        assertEquals(26f, ltr[1].left, 0.01f)
+        assertEquals(24f, ltr[1].width, 0.01f)
+        assertEquals(52f, ltr[2].left, 0.01f)
+        assertEquals(48f, ltr[2].width, 0.01f)
+
+        val rtl =
+            layoutCloudConcurrencySegments(
+                totalWidth = 100f,
+                gapPx = 2f,
+                counts = listOf(1, 1, 2),
+                rtl = true,
+            )
+        assertEquals(3, rtl.size)
+        assertEquals(76f, rtl[0].left, 0.01f)
+        assertEquals(24f, rtl[0].width, 0.01f)
+        assertEquals(50f, rtl[1].left, 0.01f)
+        assertEquals(24f, rtl[1].width, 0.01f)
+        assertEquals(0f, rtl[2].left, 0.01f)
+        assertEquals(48f, rtl[2].width, 0.01f)
+
+        assertTrue(
+            layoutCloudConcurrencySegments(0f, 2f, listOf(1), rtl = true).isEmpty(),
+        )
+    }
 }

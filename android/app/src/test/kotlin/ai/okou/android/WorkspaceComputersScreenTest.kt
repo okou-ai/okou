@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.chat.ChatListUiState
@@ -63,7 +64,8 @@ class WorkspaceComputersScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private class StubDirectoryService(
-        private val devices: List<RemoteDeviceItem>,
+        private val devices: List<RemoteDeviceItem> = emptyList(),
+        private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
         private val usage: CloudComputersUsage =
             CloudComputersUsage(
                 limit = 2,
@@ -84,7 +86,8 @@ class WorkspaceComputersScreenTest {
     ) : RemoteDeviceDirectoryService {
         val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
 
-        override suspend fun listDevices(): List<RemoteDeviceItem> = devices
+        override suspend fun listDevices(): List<RemoteDeviceItem> =
+            listHandler?.invoke() ?: devices
 
         override suspend fun releases(): RemoteDeviceReleasesInfo = releases
 
@@ -382,11 +385,20 @@ class WorkspaceComputersScreenTest {
 
     @Test
     fun startupRecoveryHidesCloudComputersSection() {
+        val failingModel =
+            buildModel(
+                service =
+                    StubDirectoryService(
+                        listHandler = {
+                            throw ApiFailure.Http(403, "FORBIDDEN", "Access denied", null)
+                        },
+                    ),
+            )
         compose.setContent {
             OkouTheme(false) {
                 WorkspaceHubStandalone(
                     initialType = WorkspaceSearchType.Computers,
-                    computers = null,
+                    computers = failingModel,
                     currentUserId = "user-1",
                     isWorkspaceAdmin = true,
                     startupRecovery = { Text("Workspace startup recovery") },
@@ -398,6 +410,7 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithText("Workspace startup recovery").assertIsDisplayed()
         compose.onNodeWithTag("cloud-computers-section").assertDoesNotExist()
         compose.onNodeWithTag("cloud-manage-limit").assertDoesNotExist()
+        compose.onNodeWithText("Couldn’t load computers").assertDoesNotExist()
     }
 
     @Test

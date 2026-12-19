@@ -699,8 +699,13 @@ class RemoteDeviceDirectoryModel(
                         } else {
                             RemoteDeviceReadFailure.Transient
                         }
+                    val clearData = failure == RemoteDeviceReadFailure.Unavailable
+                    if (clearData) {
+                        presenceJobs.values.forEach { it.cancel() }
+                        presenceJobs.clear()
+                        probedHostsThisVisit.clear()
+                    }
                     mutableState.update { current ->
-                        val clearData = failure == RemoteDeviceReadFailure.Unavailable
                         current.copy(
                             devices = if (clearData) null else current.devices,
                             directoryConfirmedAt =
@@ -709,6 +714,10 @@ class RemoteDeviceDirectoryModel(
                             directoryStartedAt = null,
                             directoryFailure = failure,
                             directoryFailureRound = nextPaneFeedbackOrder(),
+                            presenceByHostId =
+                                if (clearData) emptyMap() else current.presenceByHostId,
+                            updatingDeviceVersions =
+                                if (clearData) emptyMap() else current.updatingDeviceVersions,
                         )
                     }
                 } finally {
