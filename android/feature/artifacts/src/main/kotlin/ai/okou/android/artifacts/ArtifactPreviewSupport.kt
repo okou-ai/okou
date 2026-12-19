@@ -127,6 +127,7 @@ fun ArtifactPreviewViewportBody(
     mediaState: ArtifactPreviewMediaState? = null,
     webScrollPosition: MutableIntState? = null,
     onPdfLockPagingChanged: (Boolean) -> Unit = {},
+    find: PreviewFindController? = null,
 ) {
     when (mode) {
         ArtifactPreviewMode.Image -> {
@@ -176,6 +177,7 @@ fun ArtifactPreviewViewportBody(
                 pagingFocus = pagingFocus,
                 chrome = chrome,
                 onLockPagingChanged = onPdfLockPagingChanged,
+                find = find,
             )
         }
         ArtifactPreviewMode.Presentation -> {

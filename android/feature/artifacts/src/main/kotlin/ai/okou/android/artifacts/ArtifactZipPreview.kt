@@ -24,8 +24,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -37,10 +39,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
@@ -116,11 +123,49 @@ fun ArtifactZipArchiveBody(
     modifier: Modifier = Modifier,
     returnFocusKey: String? = null,
     onReturnFocusConsumed: () -> Unit = {},
+    find: PreviewFindController? = null,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
     val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     val flatIndexByKey =
         remember(index) { index.entries.withIndex().associate { (i, entry) -> entry.key to i } }
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && index.entries.isNotEmpty(),
+        mode = PreviewFindMode.FilterFiles,
+    )
+    val findOpen = active && find?.isOpen == true
+    val filterQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
+    val filteredGroups by
+        produceState(initialValue = index.groups, index, filterQuery) {
+            value =
+                if (filterQuery.isBlank()) {
+                    index.groups
+                } else {
+                    withContext(Dispatchers.Default) {
+                        filterZipArchiveGroups(index.groups, filterQuery)
+                    }
+                }
+        }
+    LaunchedEffect(find, findOpen, filterQuery, filteredGroups, index.entries.size) {
+        if (!findOpen || find == null) return@LaunchedEffect
+        if (filterQuery.isBlank()) {
+            find.updateStatus(PreviewFindStatus.Idle)
+        } else {
+            find.updateStatus(
+                PreviewFindStatus.Filtered(
+                    matched = filteredGroups.sumOf { it.entries.size },
+                    total = index.entries.size,
+                ),
+            )
+        }
+    }
+    val hasReturnFocusRow =
+        returnFocusKey != null &&
+            filteredGroups.any { group -> group.entries.any { it.key == returnFocusKey } }
+    if (active && returnFocusKey != null && !hasReturnFocusRow) {
+        LaunchedWhenInteractive(returnFocusKey, filterQuery) { currentOnReturnFocusConsumed() }
+    }
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -137,7 +182,24 @@ fun ArtifactZipArchiveBody(
                 color = colors.onSurfaceVariant,
             )
         }
-        for (group in index.groups) {
+        if (filterQuery.isNotBlank() && filteredGroups.isEmpty()) {
+            Text(
+                stringResource(R.string.artifact_find_no_matching_files),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                        .then(
+                            if (interactiveActive) {
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            } else Modifier,
+                        )
+                        .testTag("artifact_zip_empty_filter"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        for (group in filteredGroups) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!group.isRoot) {
                     Row(
@@ -156,7 +218,12 @@ fun ArtifactZipArchiveBody(
                             tint = colors.onSurfaceVariant,
                         )
                         Text(
-                            group.directoryPath,
+                            highlightInlineMatches(
+                                group.directoryPath,
+                                filterQuery,
+                                colors.secondaryContainer,
+                                colors.onSecondaryContainer,
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 2,
@@ -212,7 +279,12 @@ fun ArtifactZipArchiveBody(
                                 },
                             ) {
                                 Text(
-                                    entry.filename,
+                                    highlightInlineMatches(
+                                        entry.filename,
+                                        filterQuery,
+                                        colors.secondaryContainer,
+                                        colors.onSecondaryContainer,
+                                    ),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )

@@ -1,0 +1,295 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.OkouTheme
+import android.graphics.RectF
+import android.net.Uri
+import android.util.SparseArray
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.pdf.Highlight
+import androidx.pdf.content.PageMatchBounds
+import androidx.pdf.view.PdfView
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    application = ArtifactsTestApplication::class,
+    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
+)
+internal class ArtifactPdfFindTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+
+    private fun tempPdf(name: String): File =
+        temporary.newFile(name).apply { writeText("%PDF-1.7") }
+
+    private fun readAppliedHighlights(): List<Highlight> = compose.runOnIdle {
+        val pdfView =
+            checkNotNull(findPdfView(compose.activity.window.decorView)) {
+                "Expected PdfView in hierarchy"
+            }
+        val field =
+            pdfView.javaClass.getDeclaredField("appliedHighlights").apply {
+                isAccessible = true
+            }
+        @Suppress("UNCHECKED_CAST") (field.get(pdfView) as? List<Highlight>).orEmpty()
+    }
+
+    private fun findPdfView(view: View): PdfView? {
+        if (view is PdfView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                val found = findPdfView(view.getChildAt(index))
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    @Test
+    fun pdfWithoutSearchFeatureHidesFindCapability() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("unsupported.pdf")
+        val handle = FakePdfDocumentHandle(Uri.fromFile(file), pageCount = 3)
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides
+                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfTextSearchSupported provides false,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-unsupported")
+                    PdfViewerPage(
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                        description = "Unsupported.pdf",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                        find = controller,
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        assertFalse(controller.canFind)
+    }
+
+    @Test
+    fun pdfSearchChunksPagesAppliesMultiplyHighlightsLocksPagingAndClearsOnClose() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("chunked.pdf")
+        val handle =
+            FakePdfDocumentHandle(
+                uri = Uri.fromFile(file),
+                pageCount = 20,
+                searchHandler = { query, pageRange ->
+                    val results = SparseArray<List<PageMatchBounds>>()
+                    if (query.equals("budget", ignoreCase = true)) {
+                        if (0 in pageRange) {
+                            results.put(
+                                0,
+                                listOf(PageMatchBounds(listOf(RectF(10f, 20f, 80f, 36f)), 0)),
+                            )
+                        }
+                        if (18 in pageRange) {
+                            results.put(
+                                18,
+                                listOf(PageMatchBounds(listOf(RectF(20f, 40f, 90f, 56f)), 0)),
+                            )
+                        }
+                    }
+                    results
+                },
+            )
+        val lockStates = mutableListOf<Boolean>()
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides
+                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfTextSearchSupported provides true,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-chunked")
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = false,
+                        ) {}
+                        PdfViewerPage(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                            description = "Chunked.pdf",
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            active = true,
+                            onLockPagingChanged = { lockStates.add(it) },
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        assertTrue(controller.canFind)
+
+        compose.runOnIdle { controller.open() }
+        compose.waitUntil(5_000) { lockStates.lastOrNull() == true }
+        compose.onNodeWithTag("artifact_find_input").performTextInput("budget")
+        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+
+        assertEquals(
+            listOf("budget" to (0..15), "budget" to (16..19)),
+            handle.searchedRanges.toList(),
+        )
+        compose.waitUntil(5_000) { readAppliedHighlights().isNotEmpty() }
+        val firstHighlights = readAppliedHighlights()
+        assertTrue(
+            firstHighlights.any { it.area.pageNum == 0 && it.color == PdfHighlightActiveColor },
+        )
+
+        // Navigate to second match on page 18 (outside initial viewport -> still highlighted).
+        compose.onNodeWithTag("artifact_find_next").performClick()
+        compose.waitUntilExactlyOneExists(hasText("2 / 2"), 5_000)
+        compose.waitUntil(5_000) {
+            readAppliedHighlights().any {
+                it.area.pageNum == 18 && it.color == PdfHighlightActiveColor
+            }
+        }
+
+        // Closing Find clears highlights and releases paging lock.
+        compose.onNodeWithContentDescription("Close find").performClick()
+        compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
+        compose.waitUntil(5_000) { lockStates.lastOrNull() == false }
+    }
+
+    @Test
+    fun pdfThemeToggleReappliesHighlightsWithoutClosingDocument() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("themed-find.pdf")
+        val darkMode = mutableStateOf(false)
+        val handle =
+            FakePdfDocumentHandle(
+                uri = Uri.fromFile(file),
+                pageCount = 2,
+                searchHandler = { query, pageRange ->
+                    val results = SparseArray<List<PageMatchBounds>>()
+                    if (query == "okou" && 0 in pageRange) {
+                        results.put(0, listOf(PageMatchBounds(listOf(RectF(5f, 5f, 40f, 20f)), 0)))
+                    }
+                    results
+                },
+            )
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = darkMode.value) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides
+                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfTextSearchSupported provides true,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-theme")
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = false,
+                        ) {}
+                        PdfViewerPage(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                            description = "Themed.pdf",
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        compose.runOnIdle { controller.open() }
+        compose.onNodeWithTag("artifact_find_input").performTextInput("okou")
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        compose.waitUntil(5_000) {
+            readAppliedHighlights().any { it.color == PdfHighlightActiveColor }
+        }
+
+        compose.runOnIdle { darkMode.value = true }
+        compose.waitForIdle()
+        assertFalse(handle.closed.get())
+        compose.waitUntil(5_000) {
+            readAppliedHighlights().any { it.color == PdfHighlightActiveColor }
+        }
+    }
+
+    @Test
+    fun pdfFindShowsZeroMatchesWhenNoHitsFound() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("empty-hits.pdf")
+        val handle = FakePdfDocumentHandle(uri = Uri.fromFile(file), pageCount = 2)
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides
+                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfTextSearchSupported provides true,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-zero")
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = false,
+                        ) {}
+                        PdfViewerPage(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                            description = "Zero.pdf",
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        compose.runOnIdle { controller.open() }
+        compose.onNodeWithTag("artifact_find_input").performTextInput("missing")
+        compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
+        compose.onNodeWithTag("artifact_find_bar").assertIsDisplayed()
+        assertTrue(readAppliedHighlights().isEmpty())
+    }
+}

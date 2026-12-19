@@ -406,10 +406,12 @@ fun ImageViewerToolbar(
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
     onOpenWith: (() -> Unit)? = null,
+    onFind: (() -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions =
-        onOpenInBrowser != null ||
+        onFind != null ||
+            onOpenInBrowser != null ||
             onOpenWith != null ||
             onShare != null ||
             onSave != null ||
@@ -472,6 +474,14 @@ fun ImageViewerToolbar(
         }
         if (hasActions) {
             val previewItems = buildList {
+                if (onFind != null)
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.artifact_find),
+                            UiR.drawable.okou_ic_search,
+                            onClick = onFind,
+                        ),
+                    )
                 if (onOpenInBrowser != null)
                     add(
                         WorkspaceMenuItem(

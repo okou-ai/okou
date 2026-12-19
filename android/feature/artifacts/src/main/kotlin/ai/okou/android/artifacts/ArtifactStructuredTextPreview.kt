@@ -8,6 +8,7 @@ import ai.okou.android.chat.codeHighlight
 import ai.okou.android.chat.pagerAwareHorizontalScroll
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -29,18 +32,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +76,8 @@ fun ArtifactStructuredTextPreview(
     structured: ArtifactStructuredText,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
+    find: PreviewFindController? = null,
 ) {
     when (structured) {
         is ArtifactStructuredText.Table ->
@@ -72,6 +85,8 @@ fun ArtifactStructuredTextPreview(
                 table = structured,
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
+                active = active,
+                find = find,
             )
         is ArtifactStructuredText.FormattedJson ->
             ArtifactCodePreview(
@@ -83,6 +98,8 @@ fun ArtifactStructuredTextPreview(
                 sourceTag = "artifact_json_source",
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
+                active = active,
+                find = find,
             )
         is ArtifactStructuredText.Code ->
             ArtifactCodePreview(
@@ -94,6 +111,8 @@ fun ArtifactStructuredTextPreview(
                 sourceTag = "artifact_code_source",
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
+                active = active,
+                find = find,
             )
     }
 }
@@ -103,10 +122,40 @@ private fun ArtifactTablePreview(
     table: ArtifactStructuredText.Table,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
+    find: PreviewFindController? = null,
 ) {
     val rows = table.rows
     if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
+    val interactiveActive = active && LocalDestinationInteractive.current
+    val totalDataRows = (rows.size - 1).coerceAtLeast(0)
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && totalDataRows > 0,
+        mode = PreviewFindMode.FilterRows,
+    )
+    val findOpen = active && find?.isOpen == true
+    val filterQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
+    val filteredDataRows by
+        produceState(initialValue = rows.drop(1), rows, filterQuery) {
+            value =
+                if (filterQuery.isBlank()) {
+                    rows.drop(1)
+                } else {
+                    withContext(Dispatchers.Default) { filterTableDataRows(rows, filterQuery) }
+                }
+        }
+    LaunchedEffect(find, findOpen, filterQuery, filteredDataRows, totalDataRows) {
+        if (!findOpen || find == null) return@LaunchedEffect
+        if (filterQuery.isBlank()) {
+            find.updateStatus(PreviewFindStatus.Idle)
+        } else {
+            find.updateStatus(
+                PreviewFindStatus.Filtered(matched = filteredDataRows.size, total = totalDataRows),
+            )
+        }
+    }
     val copy =
         rememberStructuredCopyAction(
             text = { table.toClipboardTsv() },
@@ -118,6 +167,8 @@ private fun ArtifactTablePreview(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widths = structuredTableColumnWidths(rows = rows, available = maxWidth)
         val gridWidth = widths.fold(0.dp, Dp::plus)
+        val headerRow = rows.first()
+        val emptyFilter = filterQuery.isNotBlank() && filteredDataRows.isEmpty()
         Surface(
             modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
             shape = RoundedCornerShape(12.dp),
@@ -140,26 +191,61 @@ private fun ArtifactTablePreview(
                 ) {
                     val bodyStyle = MaterialTheme.typography.bodyMedium
                     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
-                    for ((index, row) in rows.withIndex()) {
-                        if (index != 0) HorizontalDivider(color = colors.outlineVariant)
+                    Row(Modifier.background(colors.surfaceContainerHigh)) {
+                        for ((column, value) in headerRow.withIndex()) {
+                            Text(
+                                text = value,
+                                modifier =
+                                    Modifier.width(widths[column])
+                                        .padding(StructuredTableCellPadding),
+                                style = headerStyle,
+                            )
+                        }
+                    }
+                    for ((dataIndex, row) in filteredDataRows.withIndex()) {
+                        HorizontalDivider(color = colors.outlineVariant)
                         Row(
-                            when {
-                                index == 0 -> Modifier.background(colors.surfaceContainerHigh)
-                                index % 2 == 0 -> Modifier.background(colors.surfaceContainerLow)
-                                else -> Modifier
-                            },
+                            if (dataIndex % 2 == 1) Modifier.background(colors.surfaceContainerLow)
+                            else Modifier,
                         ) {
-                            val cellStyle = if (index == 0) headerStyle else bodyStyle
                             for ((column, value) in row.withIndex()) {
                                 Text(
-                                    text = value,
+                                    text =
+                                        highlightInlineMatches(
+                                            value,
+                                            filterQuery,
+                                            colors.secondaryContainer,
+                                            colors.onSecondaryContainer,
+                                        ),
                                     modifier =
                                         Modifier.width(widths[column])
                                             .padding(StructuredTableCellPadding),
-                                    style = cellStyle,
+                                    style = bodyStyle,
                                 )
                             }
                         }
+                    }
+                }
+                if (emptyFilter) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    DisableSelection {
+                        Text(
+                            text = stringResource(R.string.artifact_find_no_matching_rows),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                                    .then(
+                                        if (interactiveActive) {
+                                            Modifier.semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            }
+                                        } else Modifier,
+                                    )
+                                    .testTag("artifact_csv_empty_filter"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }
@@ -184,9 +270,46 @@ private fun ArtifactCodePreview(
     sourceTag: String,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
+    find: PreviewFindController? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && displayText.isNotEmpty(),
+        mode = PreviewFindMode.NavigateMatches,
+    )
+    val findOpen = active && find?.isOpen == true
+    val findQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
+    val matches by
+        produceState(initialValue = TextFindMatches(emptyList()), displayText, findQuery) {
+            value =
+                if (findQuery.isBlank()) {
+                    TextFindMatches(emptyList())
+                } else {
+                    withContext(Dispatchers.Default) {
+                        findTextMatchesSuspend(displayText, findQuery)
+                    }
+                }
+        }
+    LaunchedEffect(find, findOpen, findQuery, matches) {
+        if (!findOpen || find == null) return@LaunchedEffect
+        if (findQuery.isBlank()) {
+            find.updateStatus(PreviewFindStatus.Idle)
+        } else {
+            val activeIdx =
+                if (matches.ranges.isEmpty()) 0
+                else find.activeMatchIndex.coerceIn(0, matches.ranges.lastIndex)
+            find.updateStatus(
+                PreviewFindStatus.Matches(
+                    activeIndex = activeIdx,
+                    count = matches.ranges.size,
+                    hasMore = matches.hasMore,
+                ),
+            )
+        }
+    }
     val copy =
         rememberStructuredCopyAction(
             text = { copyText },
@@ -215,7 +338,7 @@ private fun ArtifactCodePreview(
                         },
                 )
         }
-    val shownText =
+    val baseText =
         if (
             highlighted.language == language &&
                 highlighted.colors == colors &&
@@ -226,6 +349,35 @@ private fun ArtifactCodePreview(
         } else {
             AnnotatedString(displayText)
         }
+    val activeMatchIndex = find?.activeMatchIndex ?: 0
+    val shownText =
+        remember(baseText, findOpen, matches, activeMatchIndex, colors) {
+            if (!findOpen || matches.ranges.isEmpty()) {
+                baseText
+            } else {
+                applyTextFindHighlights(
+                    base = baseText,
+                    matches = matches.ranges,
+                    activeIndex = activeMatchIndex,
+                    matchBackground = colors.secondaryContainer,
+                    matchForeground = colors.onSecondaryContainer,
+                    activeBackground = colors.primary,
+                    activeForeground = colors.onPrimary,
+                )
+            }
+        }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val activeRange =
+        if (findOpen && matches.ranges.isNotEmpty()) {
+            matches.ranges.getOrNull(activeMatchIndex.coerceIn(0, matches.ranges.lastIndex))
+        } else null
+    BringTextRangeIntoView(
+        bringIntoView = bringIntoView,
+        textLayout = textLayout,
+        activeRange = activeRange,
+        navigationKey = Pair(findQuery, find?.navigationEpoch ?: 0),
+    )
     Surface(
         modifier = modifier.fillMaxWidth().testTag(previewTag),
         shape = MaterialTheme.shapes.medium,
@@ -250,7 +402,9 @@ private fun ArtifactCodePreview(
                 ) {
                     Text(
                         text = shownText,
+                        modifier = Modifier.bringIntoViewRequester(bringIntoView),
                         softWrap = false,
+                        onTextLayout = { textLayout = it },
                         style =
                             MaterialTheme.typography.bodyMedium.copy(
                                 color = colors.onSurface,

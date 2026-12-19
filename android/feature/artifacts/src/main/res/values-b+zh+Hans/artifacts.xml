@@ -93,4 +93,22 @@
     <string name="artifact_table_truncated_of_total">当前仅显示前 %1$s 行（共 %2$s）。</string>
     <string name="artifact_table_truncated_exportable">当前仅显示前 %1$s 行。保存或打开文件可查看完整表格。</string>
     <string name="artifact_table_truncated">当前仅显示前 %1$s 行。</string>
+    <string name="artifact_find_hint">在预览中查找</string>
+    <string name="artifact_find_filter_files_hint">筛选文件</string>
+    <string name="artifact_find_filter_rows_hint">筛选行</string>
+    <string name="artifact_find_close">关闭查找</string>
+    <string name="artifact_find_previous">上一个匹配项</string>
+    <string name="artifact_find_next">下一个匹配项</string>
+    <string name="artifact_find_searching">正在搜索</string>
+    <string name="artifact_find_no_matches">无匹配项</string>
+    <string name="artifact_find_no_matching_files">无匹配文件</string>
+    <string name="artifact_find_no_matching_rows">无匹配行</string>
+    <string name="artifact_find_match_position">第 %1$s 项，共 %2$s 项</string>
+    <string name="artifact_find_match_position_capped">第 %1$s 项，超过 %2$s 项</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">共 %2$d 个文件中的 %1$d 个</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">共 %2$d 行中的 %1$d 行</item>
+    </plurals>
 </resources>

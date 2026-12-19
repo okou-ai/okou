@@ -30,6 +30,7 @@ import ai.okou.android.state.rememberImageViewerExpanded
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -106,6 +107,11 @@ internal fun ArtifactDocumentHost(
         addAll(zipStack)
     }
     val rootReading = rememberArtifactPageHolder()
+    val zipFindStores = remember { mutableMapOf<Long, PreviewFindStore>() }
+    LaunchedEffect(zipStack) {
+        val activeIds = zipStack.mapTo(mutableSetOf()) { it.overlayId }
+        zipFindStores.keys.retainAll(activeIds)
+    }
     val topZip = zipStack.lastOrNull()
     val backHandler: (() -> Unit)? =
         when {
@@ -185,6 +191,7 @@ internal fun ArtifactDocumentHost(
                         live.access?.save != null
                 },
                 isCurrentOverlay = { model.previewStore.zipEntryStack.lastOrNull() === entry },
+                findStore = zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() },
             )
             return@OkouNavDisplay
         }

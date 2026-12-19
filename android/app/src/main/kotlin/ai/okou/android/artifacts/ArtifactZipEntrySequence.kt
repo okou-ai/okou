@@ -97,6 +97,7 @@ internal fun ZipEntrySequenceScreen(
     onConsumeReturnFocus: (ZipReturnFocus) -> Unit = {},
     canExportArchive: () -> Boolean = { true },
     isCurrentOverlay: () -> Boolean = { true },
+    findStore: PreviewFindStore? = null,
 ) {
     val entries = overlay.index.entries
     if (entries.isEmpty()) return
@@ -108,6 +109,8 @@ internal fun ZipEntrySequenceScreen(
     val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
     val settledIndex = pager.settledPage.coerceIn(0, entries.lastIndex)
     val settledEntry = entries[settledIndex]
+    val findPageKey = Pair(overlay.overlayId, settledIndex)
+    val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
 
     LaunchedEffect(overlay, settledIndex) { overlay.settledEntryIndex = settledIndex }
 
@@ -388,46 +391,58 @@ internal fun ZipEntrySequenceScreen(
         activeKey = settledEntry.key,
         expandedState = expandedState,
         toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel = R.string.artifact_zip_back,
-                onBack = {
-                    export.cancelHandoff()
-                    onBack()
-                },
+            PreviewFindToolbarHost(
+                find = find,
                 wide = wide,
                 expanded = fullWindow,
-                onExpand = toggle,
-                saveEnabled = export.enabled,
-                onSave =
-                    if (canExportSettled) {
-                        { export.save(settledEntry.key, safeFilename, exportMediaType) }
-                    } else null,
-                onShare =
-                    if (canExportSettled) {
-                        {
-                            val shareKey = settledEntry.key
-                            val shareEntry = settledEntry
-                            export.share(shareKey) {
-                                shareOriginalFile(
-                                    context = context,
-                                    filename = safeFilename,
-                                    contentType = exportMediaType,
-                                    canCommit = { canCommitEntry(shareKey) },
-                                ) { copy ->
-                                    streamZipEntryToExport(overlay, shareEntry) {
-                                        copy.outputStream()
+                wideDetailInset = !settledUsesFullViewport,
+                resetKey = findPageKey,
+            ) { onFind ->
+                ImageViewerToolbar(
+                    backLabel = R.string.artifact_zip_back,
+                    onBack = {
+                        export.cancelHandoff()
+                        onBack()
+                    },
+                    wide = wide,
+                    expanded = fullWindow,
+                    onExpand = toggle,
+                    saveEnabled = export.enabled,
+                    onSave =
+                        if (canExportSettled) {
+                            { export.save(settledEntry.key, safeFilename, exportMediaType) }
+                        } else null,
+                    onShare =
+                        if (canExportSettled) {
+                            {
+                                val shareKey = settledEntry.key
+                                val shareEntry = settledEntry
+                                export.share(shareKey) {
+                                    shareOriginalFile(
+                                        context = context,
+                                        filename = safeFilename,
+                                        contentType = exportMediaType,
+                                        canCommit = { canCommitEntry(shareKey) },
+                                    ) { copy ->
+                                        streamZipEntryToExport(overlay, shareEntry) {
+                                            copy.outputStream()
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } else null,
-                onSource = null,
-                links = null,
-                scopeTitle = overlay.archiveName,
-                imageActions = settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
-                wideDetailInset = !settledUsesFullViewport,
-                onOpenWith = openSettledExternally,
-            )
+                        } else null,
+                    onSource = null,
+                    links = null,
+                    restoreSourceFocus = find.pendingRestoreTriggerFocus,
+                    onSourceFocusRestored = find::consumeRestoreTriggerFocus,
+                    scopeTitle = overlay.archiveName,
+                    imageActions =
+                        settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
+                    wideDetailInset = !settledUsesFullViewport,
+                    onOpenWith = openSettledExternally,
+                    onFind = onFind,
+                )
+            }
         },
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
         val entry = entries[index]
@@ -495,6 +510,7 @@ internal fun ZipEntrySequenceScreen(
                                 onLockPagingChanged = { locked ->
                                     if (active) pdfPagingLocked = locked
                                 },
+                                find = find.takeIf { active },
                             )
                         ZipEntryKind.Video ->
                             VideoViewerPage(
@@ -540,6 +556,7 @@ internal fun ZipEntrySequenceScreen(
                         onReturnFocusConsumed = {
                             if (matchingReturn != null) onConsumeReturnFocus(matchingReturn)
                         },
+                        find = find.takeIf { active },
                         modifier = pageModifier,
                     )
             }
@@ -565,6 +582,7 @@ private fun ZipEntryReadingPage(
     onOpenNestedZip: (File, ZipArchiveIndex, Int) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
+    find: PreviewFindController?,
     modifier: Modifier,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
@@ -602,6 +620,8 @@ private fun ZipEntryReadingPage(
                     truncation = prepared.truncation,
                     canExport = canExport,
                     onCopyFeedback = onFeedback,
+                    active = active,
+                    find = find,
                 )
             is ZipEntryPrepared.FileReady ->
                 if (entry.kind == ZipEntryKind.Audio) {
@@ -633,6 +653,7 @@ private fun ZipEntryReadingPage(
                     modifier = surface,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
                 )
             ZipEntryPrepared.NestedZipEmpty ->
                 Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }

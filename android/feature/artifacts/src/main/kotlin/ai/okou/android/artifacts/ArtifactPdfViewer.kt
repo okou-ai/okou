@@ -163,6 +163,19 @@ val LocalPdfPasswordUnlockSupported = staticCompositionLocalOf {
     supportsPdfPasswordUnlock()
 }
 
+fun supportsPdfTextSearch(
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    sExtensionVersion: () -> Int = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S)
+        } else {
+            0
+        }
+    },
+): Boolean = supportsPdfPasswordUnlock(sdkInt, sExtensionVersion)
+
+val LocalPdfTextSearchSupported = staticCompositionLocalOf { supportsPdfTextSearch() }
+
 sealed interface PdfExternalLink {
     val displayDestination: String
 
@@ -237,6 +250,7 @@ fun PdfViewerPage(
     pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
     chrome: ViewerPageChrome = ViewerPageChrome(),
     onLockPagingChanged: (Boolean) -> Unit = {},
+    find: PreviewFindController? = null,
 ) {
     val preview = source.preview
     val model = source.model
@@ -247,6 +261,7 @@ fun PdfViewerPage(
     val scope = rememberCoroutineScope()
     val opener = LocalPdfDocumentOpener.current
     val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
+    val textSearchSupported = LocalPdfTextSearchSupported.current
     val linkLauncher = LocalPdfExternalLinkLauncher.current
     val snackbar = chrome.shareSnackbar ?: remember { SnackbarHostState() }
     val currentOnFeedback by rememberUpdatedState(chrome.onFeedback)
@@ -428,6 +443,80 @@ fun PdfViewerPage(
         )
 
     val readyDocument = (loadState as? PdfDocumentLoadState.Ready)?.document
+    val searchSupported =
+        textSearchSupported && readyDocument != null && readyDocument.pageCount > 0
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && searchSupported,
+        mode = PreviewFindMode.NavigateMatches,
+    )
+    val findOpen = active && searchSupported && find?.isOpen == true
+    val findQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
+    var pdfMatches by remember(readyDocument) { mutableStateOf<List<PdfSearchMatch>>(emptyList()) }
+    var pdfAutoScrolledQuery by remember(readyDocument) { mutableStateOf<String?>(null) }
+    LaunchedEffect(readyDocument, find, findOpen, findQuery) {
+        if (!findOpen || readyDocument == null || findQuery.isBlank()) {
+            pdfMatches = emptyList()
+            pdfAutoScrolledQuery = null
+            if (findOpen) find?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        pdfMatches = emptyList()
+        pdfAutoScrolledQuery = null
+        find?.updateStatus(PreviewFindStatus.Searching)
+        val accumulated = ArrayList<PdfSearchMatch>()
+        try {
+            for (chunk in pdfSearchChunks(readyDocument.pageCount)) {
+                ensureActive()
+                val chunkResults =
+                    withContext(Dispatchers.Default) {
+                        readyDocument.searchDocument(findQuery, chunk)
+                    }
+                ensureActive()
+                val chunkMatches = collectPdfSearchChunkMatches(chunk, chunkResults)
+                if (chunkMatches.isNotEmpty()) {
+                    accumulated.addAll(chunkMatches)
+                    val snapshot = accumulated.toList()
+                    pdfMatches = snapshot
+                    val activeIdx = find?.activeMatchIndex?.coerceIn(0, snapshot.lastIndex) ?: 0
+                    find?.updateStatus(
+                        PreviewFindStatus.Matches(
+                            activeIndex = activeIdx,
+                            count = snapshot.size,
+                            searching = true,
+                        ),
+                    )
+                }
+            }
+            val finalMatches = accumulated.toList()
+            pdfMatches = finalMatches
+            val activeIdx =
+                if (finalMatches.isEmpty()) 0
+                else (find?.activeMatchIndex?.coerceIn(0, finalMatches.lastIndex) ?: 0)
+            find?.updateStatus(
+                PreviewFindStatus.Matches(
+                    activeIndex = activeIdx,
+                    count = finalMatches.size,
+                    searching = false,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            val finalMatches = accumulated.toList()
+            pdfMatches = finalMatches
+            val activeIdx =
+                if (finalMatches.isEmpty()) 0
+                else (find?.activeMatchIndex?.coerceIn(0, finalMatches.lastIndex) ?: 0)
+            find?.updateStatus(
+                PreviewFindStatus.Matches(
+                    activeIndex = activeIdx,
+                    count = finalMatches.size,
+                    searching = false,
+                ),
+            )
+        }
+    }
     val passwordDialogState =
         (loadState as? PdfDocumentLoadState.PasswordRequired)?.takeIf { it.promptOpen }
     val modalOpen = passwordDialogState != null || pendingExternalLink != null
@@ -436,11 +525,11 @@ fun PdfViewerPage(
         if (!active) currentOnLockPagingChanged(false)
         onDispose { currentOnLockPagingChanged(false) }
     }
-    LaunchedEffect(active, modalOpen, readyDocument) {
+    LaunchedEffect(active, modalOpen, findOpen, readyDocument) {
         if (!active) {
             currentOnLockPagingChanged(false)
         } else if (readyDocument == null) {
-            currentOnLockPagingChanged(modalOpen)
+            currentOnLockPagingChanged(modalOpen || findOpen)
         }
     }
 
@@ -498,10 +587,11 @@ fun PdfViewerPage(
                             }
                         if (widest > 0) visiblePageWidthPt = widest
                     }
-                    LaunchedEffect(pdfState, active, modalOpen) {
+                    LaunchedEffect(pdfState, active, modalOpen, findOpen) {
                         snapshotFlow {
                             active &&
                                 (modalOpen ||
+                                    findOpen ||
                                     pdfZoomLocksPaging(
                                         zoom = pdfState.zoom,
                                         viewportWidthPx = currentViewportWidthPx,
@@ -531,6 +621,60 @@ fun PdfViewerPage(
                                 true
                             },
                         )
+                    }
+                    val activeMatchIndex = find?.activeMatchIndex ?: 0
+                    val navigationEpoch = find?.navigationEpoch ?: 0
+                    val scopedHighlights =
+                        remember(
+                            findOpen,
+                            pdfMatches,
+                            activeMatchIndex,
+                            pdfState.firstVisiblePage,
+                            pdfState.visiblePagesCount,
+                            readyDocument.pageCount,
+                        ) {
+                            if (!findOpen || pdfMatches.isEmpty()) {
+                                emptyList()
+                            } else {
+                                buildScopedPdfHighlights(
+                                    matches = pdfMatches,
+                                    activeIndex = activeMatchIndex,
+                                    firstVisiblePage = pdfState.firstVisiblePage,
+                                    visiblePagesCount = pdfState.visiblePagesCount,
+                                    pageCount = readyDocument.pageCount,
+                                )
+                            }
+                        }
+                    LaunchedEffect(pdfState, scopedHighlights) {
+                        pdfState.setHighlights(scopedHighlights)
+                    }
+                    DisposableEffect(pdfState) {
+                        onDispose { pdfState.setHighlights(emptyList()) }
+                    }
+                    var lastScrolledEpoch by
+                        remember(readyDocument, findQuery) { mutableStateOf(-1) }
+                    val targetMatch =
+                        if (findOpen && pdfMatches.isNotEmpty()) {
+                            pdfMatches.getOrNull(activeMatchIndex.coerceIn(0, pdfMatches.lastIndex))
+                        } else null
+                    LaunchedEffect(pdfState, findOpen, findQuery, targetMatch, navigationEpoch) {
+                        if (!findOpen || targetMatch == null) return@LaunchedEffect
+                        val shouldScrollInitial = pdfAutoScrolledQuery != findQuery
+                        val shouldScrollNavigation =
+                            navigationEpoch > 0 && navigationEpoch != lastScrolledEpoch
+                        if (shouldScrollInitial || shouldScrollNavigation) {
+                            pdfAutoScrolledQuery = findQuery
+                            lastScrolledEpoch = navigationEpoch
+                            pdfMatchCenterPoint(targetMatch)?.let { point ->
+                                try {
+                                    pdfState.scrollToPosition(point)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    // PdfView can cancel scroll if detached mid-frame.
+                                }
+                            }
+                        }
                     }
                     // PdfView only mounts after async open completes, so its per-page Parcelable
                     // state can never restore across recreation and otherwise grows with page
