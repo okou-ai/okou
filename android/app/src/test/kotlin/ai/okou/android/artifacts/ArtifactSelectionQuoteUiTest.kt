@@ -1008,7 +1008,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 wide = false,
                 previewOnly = false,
                 onBack = {},
-                onOpenNestedZip = { _, _, _, _, _ -> false },
+                onOpenNestedZip = { _, _, _, _, _ -> },
                 returnFocus = null,
                 onConsumeReturnFocus = {},
                 canExportArchive = { true },
