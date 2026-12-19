@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.53](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.52...runner-storage-v0.13.53) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.13.52](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.51...runner-storage-v0.13.52) (2026-12-18)
 
 ## [0.13.51](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.50...runner-storage-v0.13.51) (2026-12-18)
