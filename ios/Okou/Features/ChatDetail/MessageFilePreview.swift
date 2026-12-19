@@ -3,29 +3,8 @@ import ChatDomain
 import QuickLook
 import SwiftUI
 
-extension View {
-  /// A sheet has its own interactive pull even when dismissal is disabled. Give the
-  /// image gesture sole ownership of the transition, including the navigation bar.
-  func messagePreview<Preview: View>(
-    kind: ChatArtifact.Kind?, dismiss: @escaping () -> Void,
-    @ViewBuilder preview: @escaping () -> Preview
-  ) -> some View {
-    func presented(_ active: Bool) -> Binding<Bool> {
-      Binding(get: { active }, set: { if !$0 { dismiss() } })
-    }
-    return
-      self
-      .sheet(isPresented: presented(kind != nil && kind != .image), content: preview)
-      .fullScreenCover(isPresented: presented(kind == .image)) {
-        ImagePreviewSwipeDismiss(dismiss: dismiss, content: preview)
-      }
-  }
-}
-
-/// Shared navigation and actions for uploaded attachments and generated results.
+/// One presentation surface for uploaded attachments and generated results.
 struct MessagePreviewSheet<Content: View, Actions: View>: View {
-  @Environment(\.imagePreviewInMotion) private var inMotion
-  @State private var restingHeight: CGFloat?
   let title: String
   let dismiss: () -> Void
   var imageNavigation: MessageImageNavigation?
@@ -35,7 +14,7 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
 
   var body: some View {
     NavigationStack {
-      viewport
+      pageContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -49,24 +28,6 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
           ToolbarSpacer(.fixed, placement: .topBarTrailing)
           OkouCloseToolbarItem(action: dismiss)
         }
-    }
-  }
-
-  // UIKit updates the navigation stack's safe area as it moves past the home indicator.
-  // Keep the photo and page counter in their resting positions until the pull finishes.
-  @ViewBuilder private var viewport: some View {
-    if let inMotion {
-      GeometryReader { geometry in
-        let size = geometry.size
-        let height = inMotion ? restingHeight ?? size.height : size.height
-        pageContent
-          .frame(width: size.width, height: height)
-          .onChange(of: size.height, initial: true) { _, height in
-            if !inMotion && height > 0 { restingHeight = height }
-          }
-      }
-    } else {
-      pageContent
     }
   }
 

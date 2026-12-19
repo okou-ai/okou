@@ -66,7 +66,6 @@ struct MessageWebImage: UIViewRepresentable {
   }
 
   func updateUIView(_ view: MessageImageWebView, context: Context) {
-    view.handlePan = context.environment.imagePreviewPan
     context.coordinator.zoomChanged = context.environment.imagePreviewZoomChanged
     context.coordinator.updatePan(view.scrollView)
   }
@@ -131,11 +130,7 @@ struct MessageWebImage: UIViewRepresentable {
   }
 }
 
-/// WebKit owns pinch and pan inside the image. Observe the same native scroll view for dismissal.
 final class MessageImageWebView: WKWebView {
-  var handlePan: (@MainActor (UIPanGestureRecognizer) -> Void)?
-  private let panDelegate = ImagePreviewPan.Coordinator()
-
   init() {
     let configuration = WKWebViewConfiguration()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -145,10 +140,6 @@ final class MessageImageWebView: WKWebView {
     backgroundColor = .clear
     scrollView.backgroundColor = .clear
     scrollView.contentInsetAdjustmentBehavior = .never
-    let pan = UIPanGestureRecognizer(target: self, action: #selector(didPan(_:)))
-    panDelegate.configure(pan)
-    scrollView.addGestureRecognizer(pan)
-    scrollView.panGestureRecognizer.require(toFail: pan)
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
     doubleTap.numberOfTapsRequired = 2
     scrollView.addGestureRecognizer(doubleTap)
@@ -160,8 +151,6 @@ final class MessageImageWebView: WKWebView {
   }
 
   required init?(coder: NSCoder) { nil }
-
-  @objc private func didPan(_ pan: UIPanGestureRecognizer) { handlePan?(pan) }
 
   @objc private func toggleZoom(_ tap: UITapGestureRecognizer) {
     let fit = scrollView.minimumZoomScale

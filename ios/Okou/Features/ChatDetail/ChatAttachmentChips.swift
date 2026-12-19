@@ -25,15 +25,13 @@ struct ChatAttachmentChips: View {
     }
     .scrollIndicators(.hidden)
     .quickLookPreview($previewURL)
-    .fullScreenCover(item: $previewImage) { item in
-      ImagePreviewSwipeDismiss(dismiss: closeImagePreview) {
-        MessagePreviewSheet(title: item.file.filename, dismiss: closeImagePreview) {
-          MessageImagePreview(
-            file: item.file, thumbnail: item.file.thumbnail.flatMap(UIImage.init(data:)))
-        } actions: {
-          ShareLink(item: item.file.url) { OkouToolbarIcon("share") }
-            .accessibilityLabel("Share or save to Files")
-        }
+    .sheet(item: $previewImage) { item in
+      MessagePreviewSheet(title: item.file.filename, dismiss: closeImagePreview) {
+        MessageImagePreview(
+          file: item.file, thumbnail: item.file.thumbnail.flatMap(UIImage.init(data:)))
+      } actions: {
+        ShareLink(item: item.file.url) { OkouToolbarIcon("share") }
+          .accessibilityLabel("Share or save to Files")
       }
     }
   }

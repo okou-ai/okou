@@ -24,8 +24,10 @@ private struct MessageArtifactPreviewPresentation: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    let preview = (presentation ?? viewer.presentation).preview
-    content.messagePreview(kind: preview?.artifact.kind, dismiss: viewer.dismiss) {
+    let isPresented = (presentation ?? viewer.presentation).preview != nil
+    content.sheet(
+      isPresented: Binding(get: { isPresented }, set: { if !$0 { viewer.dismiss() } })
+    ) {
       MessageArtifactPreview(viewer: viewer, markdown: markdown)
     }
   }
