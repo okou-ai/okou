@@ -441,14 +441,15 @@ class WorkspaceSettingsModel(
             accountsRefreshRequested = false
             accountsRead?.cancel()
         }
+        creditFailureReported = false
+        mutable.update { it.copy(creditRefreshFailure = null) }
         if (destination !in creditBalanceDestinations) {
-            creditFailureReported = false
             usagePackRefreshRequested = false
             workspaceCreditsRefreshRequested = false
-            mutable.update { it.copy(creditRefreshFailure = null) }
             usagePackRead?.cancel()
             workspaceCreditsRead?.cancel()
         } else if (destination != SettingsDestination.CreditBalance) {
+            workspaceCreditsRefreshRequested = false
             workspaceCreditsRead?.cancel()
         }
         if (destination !in adminMemberDestinations) {
@@ -884,6 +885,13 @@ class WorkspaceSettingsModel(
                     )
                 }
                 creditUsage.setAdmin(true)
+                if (
+                    visible in creditBalanceDestinations &&
+                        usagePackRead?.isActive != true &&
+                        mutable.value.usagePack.value?.memberCredits == null
+                ) {
+                    refreshUsagePack()
+                }
             }
         }
         return admin

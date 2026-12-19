@@ -309,7 +309,7 @@ private fun WorkspaceBalanceCard(
         summary.creditGrants.map { grant ->
             CreditAdditionRowData(
                 id = grant.id,
-                label = workspaceGrantDisplayLabel(grant),
+                label = grant.label,
                 amount = grant.amount,
                 remaining = grant.remaining,
                 createdAt = grant.createdAt,
@@ -949,23 +949,6 @@ private fun workspaceBreakdownDescriptionRes(
         WorkspaceBillingCategory.PROMOTIONAL -> R.string.settings_credit_desc_promotional
         WorkspaceBillingCategory.PAYASYOUGO -> R.string.settings_credit_desc_pay_as_you_go
     }
-}
-
-@Composable
-private fun workspaceGrantDisplayLabel(grant: WorkspaceCreditGrant): String {
-    val rawLabel = grant.label.trim()
-    if (rawLabel.isNotEmpty()) return rawLabel
-    val res =
-        when (grant.source.lowercase()) {
-            "auto_recharge" -> R.string.settings_credit_auto_recharge
-            "pay_as_you_go",
-            "top_up" -> R.string.settings_credit_top_up
-            "promotional",
-            "referral" -> R.string.settings_credit_promotional
-            "free" -> R.string.settings_credit_free
-            else -> R.string.settings_credit_plan
-        }
-    return stringResource(res)
 }
 
 @Composable

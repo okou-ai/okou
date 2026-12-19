@@ -26,6 +26,7 @@ data class CreditUsageState(
     val timezone: String? = null,
     val myData: SettingsRead<CreditUsageRecordPage> = SettingsRead(),
     val teamData: SettingsRead<TeamUsageSnapshot> = SettingsRead(),
+    val mySyncPending: Boolean = false,
     val loadingMore: Boolean = false,
     val loadMoreFailed: Boolean = false,
 ) {
@@ -402,6 +403,7 @@ class CreditUsageSettings(
         mutable.update {
             it.copy(
                 myData = it.myData.copy(refreshing = false, initialReadStartedAt = null),
+                mySyncPending = false,
                 loadingMore = false,
             )
         }
@@ -447,6 +449,7 @@ class CreditUsageSettings(
                                     if (current.value == null) markContentReadStart(clock)
                                     else null,
                             ),
+                        mySyncPending = true,
                         loadingMore = false,
                         loadMoreFailed = false,
                     )
@@ -473,6 +476,7 @@ class CreditUsageSettings(
                     mutable.update {
                         it.copy(
                             myData = SettingsRead(result),
+                            mySyncPending = false,
                             loadingMore = false,
                             loadMoreFailed = false,
                         )
@@ -503,13 +507,18 @@ class CreditUsageSettings(
                     if (myReadJob === currentCoroutineContext()[Job]) {
                         myReadJob = null
                         mutable.update {
-                            if (it.myData.refreshing || it.myData.initialReadStartedAt != null) {
+                            if (
+                                it.mySyncPending ||
+                                    it.myData.refreshing ||
+                                    it.myData.initialReadStartedAt != null
+                            ) {
                                 it.copy(
                                     myData =
                                         it.myData.copy(
                                             refreshing = false,
                                             initialReadStartedAt = null,
                                         ),
+                                    mySyncPending = false,
                                 )
                             } else it
                         }
