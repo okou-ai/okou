@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.connectors.DropboxAuthorizationReturn
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
@@ -141,5 +142,83 @@ class ConnectorAuthorizationCallbackActivityTest {
         assertEquals(second, inbox.consume(second.id))
         assertNull(inbox.pending.value)
         assertFalse(inbox.consume(second.id) != null)
+    }
+
+    @Test
+    fun dropboxCallbackSubmitsCodeStripsExtrasForwardsToMainAndRejectsUnconfiguredOrWrongScheme() {
+        val attemptInbox = ConnectorAuthorizationReturnInbox()
+        val dropboxInbox = DropboxAuthorizationReturnInbox()
+        val forwarded = mutableListOf<Intent>()
+        val dropboxKey = "fixtureDropboxKey"
+        val authState = "oauth2code:challenge:S256:offline"
+
+        val validIntent =
+            Intent(Intent.ACTION_VIEW, "db-$dropboxKey://1/connect".toUri()).apply {
+                putExtra("ACCESS_TOKEN", "oauth2code:")
+                putExtra("ACCESS_SECRET", "dropbox-pkce-code")
+                putExtra("UID", "123456")
+                putExtra("AUTH_STATE", authState)
+            }
+        handleConnectorAuthorizationCallback(
+            context = app,
+            intent = validIntent,
+            webOrigin = "https://app.okou.ai",
+            dropboxAppKey = dropboxKey,
+            attemptInbox = attemptInbox,
+            dropboxInbox = dropboxInbox,
+            startMain = forwarded::add,
+        )
+        assertEquals(
+            DropboxAuthorizationReturn(authState, "dropbox-pkce-code"),
+            dropboxInbox.take(),
+        )
+        assertNull(dropboxInbox.take())
+        assertFalse(validIntent.hasExtra("ACCESS_TOKEN"))
+        assertFalse(validIntent.hasExtra("ACCESS_SECRET"))
+        assertEquals(1, forwarded.size)
+        assertEquals(MainActivity::class.java.name, forwarded.single().component?.className)
+
+        // Blank build-time Dropbox key must ignore Dropbox return intents and strip extras.
+        val unconfiguredIntent =
+            Intent(Intent.ACTION_VIEW, "db-$dropboxKey://1/connect".toUri()).apply {
+                putExtra("ACCESS_TOKEN", "oauth2code:")
+                putExtra("ACCESS_SECRET", "dropbox-pkce-code")
+                putExtra("UID", "123456")
+                putExtra("AUTH_STATE", authState)
+            }
+        handleConnectorAuthorizationCallback(
+            context = app,
+            intent = unconfiguredIntent,
+            webOrigin = "https://app.okou.ai",
+            dropboxAppKey = "",
+            attemptInbox = attemptInbox,
+            dropboxInbox = dropboxInbox,
+            startMain = forwarded::add,
+        )
+        assertNull(dropboxInbox.take())
+        assertFalse(unconfiguredIntent.hasExtra("ACCESS_SECRET"))
+        assertEquals(1, forwarded.size)
+
+        // Wrong scheme (https) must not be accepted as a Dropbox return.
+        val wrongSchemeIntent =
+            Intent(Intent.ACTION_VIEW, "https://app.okou.ai/native/connector-authorization".toUri())
+                .apply {
+                    putExtra("ACCESS_TOKEN", "oauth2code:")
+                    putExtra("ACCESS_SECRET", "dropbox-pkce-code")
+                    putExtra("UID", "123456")
+                    putExtra("AUTH_STATE", authState)
+                }
+        handleConnectorAuthorizationCallback(
+            context = app,
+            intent = wrongSchemeIntent,
+            webOrigin = "https://app.okou.ai",
+            dropboxAppKey = dropboxKey,
+            attemptInbox = attemptInbox,
+            dropboxInbox = dropboxInbox,
+            startMain = forwarded::add,
+        )
+        assertNull(dropboxInbox.take())
+        assertFalse(wrongSchemeIntent.hasExtra("ACCESS_SECRET"))
+        assertEquals(1, forwarded.size)
     }
 }

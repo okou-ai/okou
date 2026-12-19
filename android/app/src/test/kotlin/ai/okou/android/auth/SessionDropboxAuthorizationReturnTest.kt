@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.CONNECTOR_DROPBOX_ACCOUNT
 import ai.okou.android.CONNECTOR_DROPBOX_AUTH_CODE
+import ai.okou.android.CONNECTOR_DROPBOX_CLIENT_ID
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.connectors.ConnectorAuthorization
@@ -36,12 +37,19 @@ class SessionDropboxAuthorizationReturnTest : SessionModelTestFixture() {
                     targetModel.setOpen(true, loadBrowse = false)
                     targetModel.select(ConnectorTarget.Builtin("dropbox"))
                     targetModel.uiState.first { it.detail.data != null && it.accounts.data != null }
-                    targetModel.startAuthorization(null, "oauth", emptyMap())
+                    targetModel.startAuthorization(
+                        null,
+                        "oauth",
+                        emptyMap(),
+                        nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+                    )
                     val step =
                         targetModel.uiState
-                            .first {
-                                it.action?.busy == false &&
-                                    it.action.authorization is ConnectorAuthorization.DropboxNative
+                            .first { state ->
+                                val action = state.action
+                                action != null &&
+                                    !action.busy &&
+                                    action.authorization is ConnectorAuthorization.DropboxNative
                             }
                             .action
                             ?.authorization as ConnectorAuthorization.DropboxNative

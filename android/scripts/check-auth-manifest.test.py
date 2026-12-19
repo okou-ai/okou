@@ -11,7 +11,7 @@ policy = runpy.run_path(str(Path(__file__).with_name("check-auth-manifest.py")))
 A = policy["A"]
 
 
-def fixture(package):
+def fixture(package, dropbox_app_key=""):
     root = ET.Element("manifest", {"package": package})
     app = ET.SubElement(root, "application", {A + "allowBackup": "false"})
     ET.SubElement(app, "provider", {A + "name": policy["SHARED"], A + "exported": "false",
@@ -71,6 +71,12 @@ def fixture(package):
         A + "scheme": "ai.okou.android",
         A + "host": "connector-authorization",
     })
+    if dropbox_app_key:
+        dropbox_route = ET.SubElement(callback, "intent-filter")
+        ET.SubElement(dropbox_route, "action", {A + "name": "android.intent.action.VIEW"})
+        for category in ["DEFAULT", "BROWSABLE"]:
+            ET.SubElement(dropbox_route, "category", {A + "name": "android.intent.category." + category})
+        ET.SubElement(dropbox_route, "data", {A + "scheme": "db-" + dropbox_app_key})
     share = ET.SubElement(app, "activity", {A + "name": policy["SHARE"], A + "exported": "true"})
     for action in ["SEND", "SEND_MULTIPLE"]:
         route = ET.SubElement(share, "intent-filter")
@@ -102,15 +108,32 @@ def fixture(package):
 
 
 class AuthenticationManifestTest(unittest.TestCase):
-    def audit(self, root, package):
+    def audit(self, root, package, dropbox_app_key=""):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "AndroidManifest.xml"
             ET.ElementTree(root).write(path)
-            policy["audit"](path, package)
+            policy["audit"](path, package, dropbox_app_key=dropbox_app_key)
 
     def test_exact_release_and_debug_routes(self):
         for package in ["ai.okou.android", "ai.okou.android.debug"]:
             self.audit(fixture(package), package)
+            self.audit(fixture(package, dropbox_app_key="dropboxKey123"), package, dropbox_app_key="dropboxKey123")
+
+    def test_dropbox_callback_scheme_fails_closed_on_mismatch(self):
+        with_key = fixture("ai.okou.android", dropbox_app_key="dropboxKey123")
+        with self.assertRaises(ValueError):
+            self.audit(with_key, "ai.okou.android")
+        with self.assertRaises(ValueError):
+            self.audit(with_key, "ai.okou.android", dropbox_app_key="otherKey999")
+        with self.assertRaises(ValueError):
+            self.audit(fixture("ai.okou.android"), "ai.okou.android", dropbox_app_key="dropboxKey123")
+        extra_attr = copy.deepcopy(with_key)
+        callback = next(
+            a for a in extra_attr.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
+        )
+        callback.findall("intent-filter")[2].find("data").set(A + "host", "1")
+        with self.assertRaises(ValueError):
+            self.audit(extra_attr, "ai.okou.android", dropbox_app_key="dropboxKey123")
 
     def test_private_sdk_initializers_are_rejected(self):
         for package in ["ai.okou.android", "ai.okou.android.debug"]:

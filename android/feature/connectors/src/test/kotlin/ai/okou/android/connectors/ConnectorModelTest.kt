@@ -69,40 +69,40 @@ internal abstract class ConnectorModelTestFixture {
                 includeProviderAppExamples = includeProviderAppExamples,
             )
             .use { fixture ->
-            configure(fixture)
-            Dispatchers.setMain(main)
-            try {
-                withContext(main) {
-                    val store = ViewModelStore()
-                    val model =
-                        ViewModelProvider.create(
-                                store,
-                                viewModelFactory {
-                                    initializer {
-                                        ConnectorModel(
-                                            fixture.service,
-                                            isAuthorized,
-                                            clock = clock,
-                                            snapshotClock = clock,
-                                            permissionInvalidations = permissionInvalidations,
-                                            onPermissionsSaved = onPermissionsSaved,
-                                            sessionFailure = onSessionFailure,
-                                        )
-                                    }
-                                },
-                            )[ConnectorModel::class]
-                    val modelJob = model.viewModelScope.coroutineContext.job
-                    try {
-                        exercise(fixture, model)
-                    } finally {
-                        store.clear()
-                        withContext(NonCancellable) { modelJob.join() }
+                configure(fixture)
+                Dispatchers.setMain(main)
+                try {
+                    withContext(main) {
+                        val store = ViewModelStore()
+                        val model =
+                            ViewModelProvider.create(
+                                    store,
+                                    viewModelFactory {
+                                        initializer {
+                                            ConnectorModel(
+                                                fixture.service,
+                                                isAuthorized,
+                                                clock = clock,
+                                                snapshotClock = clock,
+                                                permissionInvalidations = permissionInvalidations,
+                                                onPermissionsSaved = onPermissionsSaved,
+                                                sessionFailure = onSessionFailure,
+                                            )
+                                        }
+                                    },
+                                )[ConnectorModel::class]
+                        val modelJob = model.viewModelScope.coroutineContext.job
+                        try {
+                            exercise(fixture, model)
+                        } finally {
+                            store.clear()
+                            withContext(NonCancellable) { modelJob.join() }
+                        }
                     }
+                } finally {
+                    Dispatchers.resetMain()
                 }
-            } finally {
-                Dispatchers.resetMain()
             }
-        }
     }
 
     protected fun withModel(

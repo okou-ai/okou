@@ -250,6 +250,7 @@ open class OkouApplication :
     open val composerJournal by lazy { ComposerJournalStore(this) }
     val incomingShares = IncomingShareInbox()
     val connectorAuthorizationReturns = ConnectorAuthorizationReturnInbox()
+    val dropboxAuthorizationReturns = DropboxAuthorizationReturnInbox()
     val notificationTaps = NotificationTapInbox()
     val appEntries = AppEntryInbox()
     open val dynamicShortcuts: OkouDynamicShortcutPublisher by lazy {

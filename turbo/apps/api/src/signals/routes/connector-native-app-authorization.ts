@@ -73,7 +73,10 @@ export function connectorNativeAppAuthorization(args: {
       };
     }
     if (args.connectorSlug === "dropbox") {
-      return androidDropboxAuthorization(args.authorization);
+      return androidDropboxAuthorization(
+        args.authorization,
+        args.nativeAppClientId,
+      );
     }
     return args.authorization;
   }
@@ -141,16 +144,24 @@ function androidGoogleAuthorization(
 
 function androidDropboxAuthorization(
   authorization: AuthUrlResult,
+  nativeAppClientId: string | undefined,
 ): NativeAuthorizationResult {
   const url = new URL(authorization.url);
   if (url.origin + url.pathname !== DROPBOX_AUTHORIZATION_ENDPOINT) {
     throw new Error("Unexpected dropbox authorization endpoint");
   }
-  if (!url.searchParams.get("client_id")) {
+  const clientId = url.searchParams.get("client_id");
+  if (!clientId) {
     throw new Error("Missing connector OAuth client");
   }
   if (!url.searchParams.get("state")) {
     throw new Error("Missing connector OAuth state");
+  }
+  // Android targetSdk 33+ requires a build-time db-<clientId> intent filter on
+  // the callback activity. Keep standard HTTPS browser OAuth when the build key
+  // is absent or configured for a different environment.
+  if (nativeAppClientId !== clientId) {
+    return authorization;
   }
   // Dropbox Android AUTHENTICATE_V2 uses PKCE S256 without a redirect URI;
   // Dropbox's token endpoint requires omitting redirect_uri during code exchange.

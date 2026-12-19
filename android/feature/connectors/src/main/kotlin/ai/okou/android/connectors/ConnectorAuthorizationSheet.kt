@@ -506,11 +506,18 @@ fun ConnectorAuthorizationSheet(
                                                     )
                                                 else -> false
                                             }
+                                    val nativeAppClientId =
+                                        if (allowNativeApp && builtinSlug == "dropbox") {
+                                            providerAppAuthorizer.dropboxAppKey
+                                        } else {
+                                            null
+                                        }
                                     model.startAuthorization(
                                         account?.id,
                                         method.id,
                                         values.filterValues { it.isNotBlank() },
                                         allowNativeApp = allowNativeApp,
+                                        nativeAppClientId = nativeAppClientId,
                                     )
                                 }
                         }

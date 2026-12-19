@@ -1566,6 +1566,8 @@ class ConnectorApiFixture(
                 val expectedIntent = if (slug == CONNECTOR_CALENDAR) "reconnect" else null
                 val nativeAppAuthorization =
                     requestBody["nativeAppAuthorization"]?.jsonPrimitive?.contentOrNull
+                val nativeAppClientId =
+                    requestBody["nativeAppClientId"]?.jsonPrimitive?.contentOrNull
                 oauthStartNativeAuthorizations += slug to nativeAppAuthorization
                 if (
                     requestBody["authMethod"]?.jsonPrimitive?.contentOrNull != "oauth" ||
@@ -1574,8 +1576,7 @@ class ConnectorApiFixture(
                         (nativeAppAuthorization != null && nativeAppAuthorization != "android") ||
                         (expectedIntent != null &&
                             account["intent"]?.jsonPrimitive?.contentOrNull != expectedIntent) ||
-                        (!reconnect &&
-                            account["intent"]?.jsonPrimitive?.contentOrNull != "add") ||
+                        (!reconnect && account["intent"]?.jsonPrimitive?.contentOrNull != "add") ||
                         (reconnect &&
                             (expectedReconnectId == null ||
                                 account["connectionId"]?.jsonPrimitive?.contentOrNull !=
@@ -1603,7 +1604,8 @@ class ConnectorApiFixture(
                 val useProviderAppNative =
                     enableAndroidProviderAppNative &&
                         isProviderAppSlug &&
-                        nativeAppAuthorization == "android"
+                        nativeAppAuthorization == "android" &&
+                        (slug != "dropbox" || nativeAppClientId == CONNECTOR_DROPBOX_CLIENT_ID)
                 val attemptId =
                     if (
                         (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) ||

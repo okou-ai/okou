@@ -201,6 +201,7 @@ internal class ConnectorAuthorizationController(
         methodId: String,
         values: Map<String, String>,
         allowNativeApp: Boolean = true,
+        nativeAppClientId: String? = null,
     ) {
         val state = mutableState.value
         val detail = state.detail.data ?: return
@@ -235,7 +236,9 @@ internal class ConnectorAuthorizationController(
                 else current.copy(connected = current.connected.copy(startedAt = null))
             }
             when (
-                val step = runner.fenced { service.start(target, method, values, allowNativeApp) }
+                val step = runner.fenced {
+                    service.start(target, method, values, allowNativeApp, nativeAppClientId)
+                }
             ) {
                 is ConnectorAuthorization.Receipt ->
                     finishAuthorization(
@@ -351,7 +354,7 @@ internal class ConnectorAuthorizationController(
         if (!runner.ensureAuthorized()) return false
         val action = mutableState.value.action ?: return false
         val step = action.authorization as? ConnectorAuthorization.DropboxNative ?: return false
-        if (action.busy || !action.nativeLaunched) return false
+        if (action.busy || runner.isActionActive || !action.nativeLaunched) return false
         if (!constantTimeEquals(step.expectedAuthState, authState)) return false
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return false

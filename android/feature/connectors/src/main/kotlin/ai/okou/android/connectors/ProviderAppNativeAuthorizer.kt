@@ -86,9 +86,20 @@ internal fun isAndroidNativeConnector(slug: String): Boolean =
 
 data class DropboxAuthorizationReturn(val authState: String, val code: String)
 
-fun extractDropboxAuthorizationReturn(intent: Intent?): DropboxAuthorizationReturn? {
+fun dropboxCallbackScheme(appKey: String?): String? =
+    appKey?.trim()?.takeIf(String::isNotEmpty)?.let { "db-$it" }
+
+fun extractDropboxAuthorizationReturn(
+    intent: Intent?,
+    expectedScheme: String? = null,
+): DropboxAuthorizationReturn? {
     if (intent == null) return null
     if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+    if (expectedScheme != null) {
+        if (!expectedScheme.startsWith("db-") || expectedScheme.length <= 3) return null
+        val scheme = intent.data?.scheme
+        if (scheme != null && scheme != expectedScheme) return null
+    }
     val tokenType = safeIntentStringExtra(intent, DROPBOX_EXTRA_ACCESS_TOKEN)
     val code = safeIntentStringExtra(intent, DROPBOX_EXTRA_ACCESS_SECRET)?.trim()
     val uid = safeIntentStringExtra(intent, DROPBOX_EXTRA_UID)?.trim()
@@ -169,6 +180,9 @@ internal fun constantTimeEquals(expected: String, actual: String): Boolean =
     )
 
 interface ProviderAppNativeAuthorizer {
+    val dropboxAppKey: String?
+        get() = null
+
     fun isAvailable(context: Context, slug: String): Boolean = false
 
     fun launchStrava(context: Context, url: HttpUrl): Boolean = false
@@ -178,9 +192,14 @@ interface ProviderAppNativeAuthorizer {
 }
 
 val LocalProviderAppNativeAuthorizer =
-    staticCompositionLocalOf<ProviderAppNativeAuthorizer> { AndroidProviderAppNativeAuthorizer }
+    staticCompositionLocalOf<ProviderAppNativeAuthorizer> { AndroidProviderAppNativeAuthorizer() }
 
-internal object AndroidProviderAppNativeAuthorizer : ProviderAppNativeAuthorizer {
+class AndroidProviderAppNativeAuthorizer(
+    dropboxAppKey: String? = null,
+    private val dropboxCallbackActivityClassName: String? = null,
+) : ProviderAppNativeAuthorizer {
+    override val dropboxAppKey: String? = dropboxAppKey?.trim()?.takeIf(String::isNotEmpty)
+
     override fun isAvailable(context: Context, slug: String): Boolean =
         when (slug) {
             "strava" -> isStravaAvailable(context)
@@ -202,8 +221,12 @@ internal object AndroidProviderAppNativeAuthorizer : ProviderAppNativeAuthorizer
         request: ConnectorAuthorization.DropboxNative,
     ): Boolean {
         val activity = context.findActivity() ?: return false
+        val key = dropboxAppKey ?: return false
+        val callbackClass =
+            dropboxCallbackActivityClassName?.takeIf(String::isNotBlank) ?: return false
+        if (request.clientId != key) return false
         if (!isDropboxAvailable(activity)) return false
-        val intent = buildDropboxAuthorizationIntent(activity, request)
+        val intent = buildDropboxAuthorizationIntent(activity, callbackClass, request)
         return tryStartActivity(activity, intent)
     }
 
@@ -217,6 +240,7 @@ internal object AndroidProviderAppNativeAuthorizer : ProviderAppNativeAuthorizer
 
     internal fun buildDropboxAuthorizationIntent(
         activity: Activity,
+        callingClassName: String,
         request: ConnectorAuthorization.DropboxNative,
     ): Intent =
         Intent(DROPBOX_ACTION_AUTHENTICATE_V2).apply {
@@ -224,7 +248,7 @@ internal object AndroidProviderAppNativeAuthorizer : ProviderAppNativeAuthorizer
             putExtra(DROPBOX_EXTRA_CONSUMER_KEY, request.clientId)
             putExtra(DROPBOX_EXTRA_CONSUMER_SIG, "")
             putExtra(DROPBOX_EXTRA_CALLING_PACKAGE, activity.packageName)
-            putExtra(DROPBOX_EXTRA_CALLING_CLASS, activity::class.java.name)
+            putExtra(DROPBOX_EXTRA_CALLING_CLASS, callingClassName)
             putExtra(DROPBOX_EXTRA_AUTH_STATE, request.expectedAuthState)
             putExtra(
                 DROPBOX_EXTRA_AUTH_QUERY_PARAMS,
@@ -244,14 +268,35 @@ internal object AndroidProviderAppNativeAuthorizer : ProviderAppNativeAuthorizer
     }
 
     private fun isDropboxAvailable(context: Context): Boolean {
+        val key = dropboxAppKey ?: return false
+        val callbackClass =
+            dropboxCallbackActivityClassName?.takeIf(String::isNotBlank) ?: return false
         val activity = context.findActivity() ?: return false
         val manager = activity.packageManager
+        if (!isDropboxCallbackSchemeRegistered(manager, activity.packageName, callbackClass, key)) {
+            return false
+        }
         val probe = Intent(DROPBOX_ACTION_AUTHENTICATE_V2).setPackage(DROPBOX_PACKAGE_NAME)
         val matches = queryActivities(manager, probe)
         if (matches.size != 1) return false
-        val resolved = resolveActivity(manager, probe, 0) ?: return false
+        val resolved = resolveDefaultActivity(manager, probe) ?: return false
         if (resolved.activityInfo?.packageName != DROPBOX_PACKAGE_NAME) return false
         return hasVerifiedDropboxProductionSignature(manager)
+    }
+
+    private fun isDropboxCallbackSchemeRegistered(
+        manager: PackageManager,
+        packageName: String,
+        callbackClass: String,
+        appKey: String,
+    ): Boolean {
+        val callbackProbe =
+            Intent(Intent.ACTION_VIEW, "db-$appKey://".toUri())
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .setPackage(packageName)
+        val resolved = resolveDefaultActivity(manager, callbackProbe) ?: return false
+        return resolved.activityInfo?.packageName == packageName &&
+            resolved.activityInfo?.name == callbackClass
     }
 
     private fun hasVerifiedDropboxProductionSignature(manager: PackageManager): Boolean {

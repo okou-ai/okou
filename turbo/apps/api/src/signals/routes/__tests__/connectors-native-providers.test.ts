@@ -281,6 +281,9 @@ async function startAndroidProvider(
   slug: Provider,
   native = true,
   connectionId?: string,
+  nativeAppClientId: string | null = slug === "dropbox" && native
+    ? "native-client"
+    : null,
 ) {
   return (
     await accept(
@@ -291,6 +294,7 @@ async function startAndroidProvider(
           authMethod: "oauth",
           nativeCallback: "android-https",
           ...(native ? { nativeAppAuthorization: "android" as const } : {}),
+          ...(nativeAppClientId ? { nativeAppClientId } : {}),
           account: connectionId
             ? { intent: "reconnect", connectionId }
             : { intent: "add" },
@@ -428,12 +432,38 @@ test("exchanges Android dropbox PKCE codes without redirect_uri and confirms add
   expect(tokenBodies).toHaveLength(2);
 });
 
-test("keeps Android dropbox browser OAuth without native capability and omits Android native auth for tiktok and spotify", async () => {
+test("keeps Android dropbox browser OAuth without native capability or matching app key and omits Android native auth for tiktok and spotify", async () => {
   await actor();
   const browserDropbox = await startAndroidProvider("dropbox", false);
   expect(browserDropbox.nativeAppAuthorization).toBeUndefined();
   expect(
     new URL(browserDropbox.authorizationUrl).searchParams.get("redirect_uri"),
+  ).toBe("https://app.okou.ai/connectors/dropbox/callback");
+
+  const missingKeyDropbox = await startAndroidProvider(
+    "dropbox",
+    true,
+    undefined,
+    null,
+  );
+  expect(missingKeyDropbox.nativeAppAuthorization).toBeUndefined();
+  expect(
+    new URL(missingKeyDropbox.authorizationUrl).searchParams.get(
+      "redirect_uri",
+    ),
+  ).toBe("https://app.okou.ai/connectors/dropbox/callback");
+
+  const mismatchedKeyDropbox = await startAndroidProvider(
+    "dropbox",
+    true,
+    undefined,
+    "different-env-client",
+  );
+  expect(mismatchedKeyDropbox.nativeAppAuthorization).toBeUndefined();
+  expect(
+    new URL(mismatchedKeyDropbox.authorizationUrl).searchParams.get(
+      "redirect_uri",
+    ),
   ).toBe("https://app.okou.ai/connectors/dropbox/callback");
 
   const androidTikTok = await startAndroidProvider("tiktok", true);

@@ -36,6 +36,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -101,19 +102,27 @@ private const val DROPBOX_DEBUG_CERT_HEX =
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 internal class ProviderAppNativeAuthorizerTest {
+    private val callbackClassName = "ai.okou.android.ConnectorAuthorizationCallbackActivity"
+
+    private fun configuredAuthorizer(
+        dropboxAppKey: String? = CONNECTOR_DROPBOX_CLIENT_ID,
+        callbackClass: String? = callbackClassName,
+    ) = AndroidProviderAppNativeAuthorizer(dropboxAppKey, callbackClass)
+
     @Test
     fun stravaAvailabilityAndLaunchIntentRequireStravaPackageAndNonBrowserFlag() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val activity = controller.get()
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "strava"))
+            val authorizer = configuredAuthorizer(dropboxAppKey = null, callbackClass = null)
+            assertFalse(authorizer.isAvailable(activity, "strava"))
 
             registerStravaHandler(activity)
-            assertTrue(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "strava"))
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "tiktok"))
+            assertTrue(authorizer.isAvailable(activity, "strava"))
+            assertFalse(authorizer.isAvailable(activity, "tiktok"))
 
             val url = CONNECTOR_STRAVA_MOBILE_URL.toHttpUrl()
-            assertTrue(AndroidProviderAppNativeAuthorizer.launchStrava(activity, url))
+            assertTrue(authorizer.launchStrava(activity, url))
             val started = checkNotNull(shadowOf(activity).nextStartedActivity)
             assertEquals(Intent.ACTION_VIEW, started.action)
             assertEquals(STRAVA_PACKAGE_NAME, started.`package`)
@@ -129,6 +138,7 @@ internal class ProviderAppNativeAuthorizerTest {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val activity = controller.get()
+            val authorizer = configuredAuthorizer()
             registerStravaHandler(activity)
             val rejectedUrls =
                 listOf(
@@ -140,7 +150,7 @@ internal class ProviderAppNativeAuthorizerTest {
             for (raw in rejectedUrls) {
                 assertFalse(
                     "Expected rejection for $raw",
-                    AndroidProviderAppNativeAuthorizer.launchStrava(activity, raw.toHttpUrl()),
+                    authorizer.launchStrava(activity, raw.toHttpUrl()),
                 )
             }
             assertNull(shadowOf(activity).nextStartedActivity)
@@ -150,14 +160,25 @@ internal class ProviderAppNativeAuthorizerTest {
     }
 
     @Test
-    fun dropboxAvailableWithProductionCertificateAndSingleActivity() {
+    fun dropboxAvailableRequiresConfiguredSchemeProductionCertificateAndSingleActivity() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val activity = controller.get()
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "dropbox"))
+            val configured = configuredAuthorizer()
+            val unconfigured = configuredAuthorizer(dropboxAppKey = "")
+            assertFalse(configured.isAvailable(activity, "dropbox"))
 
             installDropboxApp(activity, arrayOf(Signature(DROPBOX_PRODUCTION_CERT_HEX)))
-            assertTrue(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "dropbox"))
+            // Missing db-<key> manifest filter on callback activity must stay unavailable.
+            assertFalse(configured.isAvailable(activity, "dropbox"))
+
+            registerDropboxCallbackHandler(activity, CONNECTOR_DROPBOX_CLIENT_ID)
+            assertTrue(configured.isAvailable(activity, "dropbox"))
+            assertFalse(unconfigured.isAvailable(activity, "dropbox"))
+            assertFalse(
+                configuredAuthorizer(dropboxAppKey = "different-key")
+                    .isAvailable(activity, "dropbox"),
+            )
         } finally {
             controller.destroy()
         }
@@ -168,21 +189,23 @@ internal class ProviderAppNativeAuthorizerTest {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val activity = controller.get()
+            val authorizer = configuredAuthorizer()
+            registerDropboxCallbackHandler(activity, CONNECTOR_DROPBOX_CLIENT_ID)
 
             // Reject Dropbox SDK's Android Debug certificate.
             installDropboxApp(activity, arrayOf(Signature(DROPBOX_DEBUG_CERT_HEX)))
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "dropbox"))
+            assertFalse(authorizer.isAvailable(activity, "dropbox"))
 
             // Reject arbitrary spoofed certificate.
             installDropboxApp(activity, arrayOf(Signature("1234")))
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "dropbox"))
+            assertFalse(authorizer.isAvailable(activity, "dropbox"))
 
             // Reject multi-signer APK even if one signer matches production.
             installDropboxApp(
                 activity,
                 arrayOf(Signature(DROPBOX_PRODUCTION_CERT_HEX), Signature("1234")),
             )
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "dropbox"))
+            assertFalse(authorizer.isAvailable(activity, "dropbox"))
 
             // Reject duplicate AUTHENTICATE_V2 activities.
             installDropboxApp(
@@ -190,17 +213,19 @@ internal class ProviderAppNativeAuthorizerTest {
                 arrayOf(Signature(DROPBOX_PRODUCTION_CERT_HEX)),
                 extraActivityName = "com.dropbox.android.DuplicateConnectActivity",
             )
-            assertFalse(AndroidProviderAppNativeAuthorizer.isAvailable(activity, "dropbox"))
+            assertFalse(authorizer.isAvailable(activity, "dropbox"))
         } finally {
             controller.destroy()
         }
     }
 
     @Test
-    fun dropboxLaunchIntentPopulatesOfficialAuthenticateV2PkceExtras() {
+    fun dropboxLaunchIntentPopulatesOfficialAuthenticateV2PkceExtrasAndRejectsMismatchedKey() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val activity = controller.get()
+            val authorizer = configuredAuthorizer()
+            registerDropboxCallbackHandler(activity, CONNECTOR_DROPBOX_CLIENT_ID)
             installDropboxApp(activity, arrayOf(Signature(DROPBOX_PRODUCTION_CERT_HEX)))
             val request =
                 ConnectorAuthorization.DropboxNative(
@@ -212,7 +237,12 @@ internal class ProviderAppNativeAuthorizerTest {
                     scope = CONNECTOR_DROPBOX_SCOPE,
                 )
 
-            assertTrue(AndroidProviderAppNativeAuthorizer.launchDropbox(activity, request))
+            assertFalse(
+                authorizer.launchDropbox(activity, request.copy(clientId = "other-env-key")),
+            )
+            assertNull(shadowOf(activity).nextStartedActivity)
+
+            assertTrue(authorizer.launchDropbox(activity, request))
             val started = checkNotNull(shadowOf(activity).nextStartedActivity)
             assertEquals(DROPBOX_ACTION_AUTHENTICATE_V2, started.action)
             assertEquals(DROPBOX_PACKAGE_NAME, started.`package`)
@@ -226,7 +256,7 @@ internal class ProviderAppNativeAuthorizerTest {
                 started.getStringExtra(DROPBOX_EXTRA_CALLING_PACKAGE),
             )
             assertEquals(
-                activity::class.java.name,
+                callbackClassName,
                 started.getStringExtra(DROPBOX_EXTRA_CALLING_CLASS),
             )
             assertEquals(
@@ -252,11 +282,12 @@ internal class ProviderAppNativeAuthorizerTest {
     }
 
     @Test
-    fun dropboxReturnParserAcceptsPkceCodeAndRejectsImplicitTokensAndInvalidIntents() {
+    fun dropboxReturnParserAcceptsPkceCodeAndRejectsImplicitTokensWrongSchemeAndInvalidIntents() {
+        val expectedScheme = checkNotNull(dropboxCallbackScheme(CONNECTOR_DROPBOX_CLIENT_ID))
         val expectedState =
             buildDropboxPkceAuthState(CONNECTOR_DROPBOX_CODE_CHALLENGE, CONNECTOR_DROPBOX_SCOPE)
         val valid =
-            Intent().apply {
+            Intent(Intent.ACTION_VIEW, "$expectedScheme://1/connect".toUri()).apply {
                 putExtra(DROPBOX_EXTRA_ACCESS_TOKEN, DROPBOX_PKCE_CODE_MARKER)
                 putExtra(DROPBOX_EXTRA_ACCESS_SECRET, "  $CONNECTOR_DROPBOX_AUTH_CODE  ")
                 putExtra(DROPBOX_EXTRA_UID, "123456")
@@ -264,13 +295,16 @@ internal class ProviderAppNativeAuthorizerTest {
             }
         assertEquals(
             DropboxAuthorizationReturn(expectedState, CONNECTOR_DROPBOX_AUTH_CODE),
-            extractDropboxAuthorizationReturn(valid),
+            extractDropboxAuthorizationReturn(valid, expectedScheme),
         )
 
         val rejected =
             listOf(
+                // Wrong URI scheme must be rejected.
+                Intent(valid).setData("https://app.okou.ai/native/connector-authorization".toUri()),
+                Intent(valid).setData("db-other-key://1/connect".toUri()),
                 // Legacy implicit access token must never be accepted.
-                Intent().apply {
+                Intent(Intent.ACTION_VIEW, "$expectedScheme://1/connect".toUri()).apply {
                     putExtra(DROPBOX_EXTRA_ACCESS_TOKEN, "oauth2:")
                     putExtra(DROPBOX_EXTRA_ACCESS_SECRET, "legacy-access-token")
                     putExtra(DROPBOX_EXTRA_UID, "123456")
@@ -279,27 +313,27 @@ internal class ProviderAppNativeAuthorizerTest {
                 // Launched from Recents history must be ignored.
                 Intent(valid).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
                 // Missing UID.
-                Intent().apply {
+                Intent(Intent.ACTION_VIEW, "$expectedScheme://1/connect".toUri()).apply {
                     putExtra(DROPBOX_EXTRA_ACCESS_TOKEN, DROPBOX_PKCE_CODE_MARKER)
                     putExtra(DROPBOX_EXTRA_ACCESS_SECRET, CONNECTOR_DROPBOX_AUTH_CODE)
                     putExtra(DROPBOX_EXTRA_AUTH_STATE, expectedState)
                 },
                 // Blank code.
-                Intent().apply {
+                Intent(Intent.ACTION_VIEW, "$expectedScheme://1/connect".toUri()).apply {
                     putExtra(DROPBOX_EXTRA_ACCESS_TOKEN, DROPBOX_PKCE_CODE_MARKER)
                     putExtra(DROPBOX_EXTRA_ACCESS_SECRET, "   ")
                     putExtra(DROPBOX_EXTRA_UID, "123456")
                     putExtra(DROPBOX_EXTRA_AUTH_STATE, expectedState)
                 },
                 // Missing auth state.
-                Intent().apply {
+                Intent(Intent.ACTION_VIEW, "$expectedScheme://1/connect".toUri()).apply {
                     putExtra(DROPBOX_EXTRA_ACCESS_TOKEN, DROPBOX_PKCE_CODE_MARKER)
                     putExtra(DROPBOX_EXTRA_ACCESS_SECRET, CONNECTOR_DROPBOX_AUTH_CODE)
                     putExtra(DROPBOX_EXTRA_UID, "123456")
                 },
             )
         for (intent in rejected) {
-            assertNull(extractDropboxAuthorizationReturn(intent))
+            assertNull(extractDropboxAuthorizationReturn(intent, expectedScheme))
         }
     }
 
@@ -354,6 +388,27 @@ internal class ProviderAppNativeAuthorizerTest {
         )
     }
 
+    private fun registerDropboxCallbackHandler(context: Context, appKey: String) {
+        val pm = shadowOf(context.packageManager)
+        val component = ComponentName(context.packageName, callbackClassName)
+        pm.addOrUpdateActivity(
+            ActivityInfo().apply {
+                packageName = component.packageName
+                name = component.className
+                exported = true
+                applicationInfo = context.applicationInfo
+            },
+        )
+        pm.addIntentFilterForActivity(
+            component,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addDataScheme("db-$appKey")
+            },
+        )
+    }
+
     private fun installDropboxApp(
         context: Context,
         signatures: Array<Signature>,
@@ -368,15 +423,14 @@ internal class ProviderAppNativeAuthorizerTest {
                 exported = true
                 applicationInfo = ApplicationInfo().apply { packageName = DROPBOX_PACKAGE_NAME }
             }
-        val extraActivity =
-            extraActivityName?.let { className ->
-                ActivityInfo().apply {
-                    packageName = DROPBOX_PACKAGE_NAME
-                    name = className
-                    exported = true
-                    applicationInfo = ApplicationInfo().apply { packageName = DROPBOX_PACKAGE_NAME }
-                }
+        val extraActivity = extraActivityName?.let { className ->
+            ActivityInfo().apply {
+                packageName = DROPBOX_PACKAGE_NAME
+                name = className
+                exported = true
+                applicationInfo = ApplicationInfo().apply { packageName = DROPBOX_PACKAGE_NAME }
             }
+        }
         val pkgInfo =
             PackageInfo().apply {
                 packageName = DROPBOX_PACKAGE_NAME
@@ -502,7 +556,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             configure = { it.enableAndroidProviderAppNative = true },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -519,8 +578,8 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             model.launchDropboxNative(step.attemptId) { true }
             model.await { it.action?.nativeLaunched == true }
 
-            // Simulate Dropbox covering MainActivity then delivering code via onNewIntent before
-            // onResume.
+            // Simulate Dropbox covering MainActivity then delivering code via callback activity
+            // before onResume.
             model.pause()
             assertTrue(
                 model.completeDropboxNativeAuthorization(
@@ -540,7 +599,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             // Reconnect existing Dropbox account.
             model.dismissAction()
             fixture.seedDropboxReconnectAccount()
-            model.startAuthorization(CONNECTOR_DROPBOX_ACCOUNT, "oauth", emptyMap())
+            model.startAuthorization(
+                CONNECTOR_DROPBOX_ACCOUNT,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val reconnectStep =
                 model
                     .await {
@@ -569,7 +633,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             configure = { it.enableAndroidProviderAppNative = true },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -600,7 +669,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             configure = { it.enableAndroidProviderAppNative = true },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -628,7 +702,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             configure = { it.enableAndroidProviderAppNative = true },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -660,7 +739,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -700,7 +784,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -746,7 +835,12 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             },
             includeProviderAppExamples = true,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
+            model.startAuthorization(
+                null,
+                "oauth",
+                emptyMap(),
+                nativeAppClientId = CONNECTOR_DROPBOX_CLIENT_ID,
+            )
             val step =
                 model
                     .await {
@@ -772,7 +866,7 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
         }
 
     @Test
-    fun unavailableProviderAppStartsBrowserDirectlyWithoutNativeNegotiation() =
+    fun unavailableOrUnconfiguredDropboxStartsBrowserDirectlyWithoutNativeNegotiation() =
         withModel(
             "dropbox",
             configure = { it.enableAndroidProviderAppNative = true },
@@ -790,6 +884,23 @@ internal class ProviderAppNativeModelTest : ConnectorModelTestFixture() {
             assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
             assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
             assertEquals(listOf("dropbox" to null), fixture.oauthStartNativeAuthorizations.toList())
+
+            // Without a configured build-time Dropbox app key, Android omits native negotiation.
+            model.dismissAction()
+            model.startAuthorization(null, "oauth", emptyMap(), allowNativeApp = true)
+            val unconfiguredStep =
+                model
+                    .await {
+                        it.action?.busy == false &&
+                            it.action.authorization is ConnectorAuthorization.Browser
+                    }
+                    .action
+                    ?.authorization as ConnectorAuthorization.Browser
+            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, unconfiguredStep.attemptId)
+            assertEquals(
+                listOf("dropbox" to null, "dropbox" to null),
+                fixture.oauthStartNativeAuthorizations.toList(),
+            )
         }
 }
 
@@ -879,6 +990,7 @@ internal class ProviderAppNativeSheetTest {
             authorizer =
                 FakeProviderAppNativeAuthorizer(
                     availableSlugs = setOf("dropbox"),
+                    dropboxAppKey = CONNECTOR_DROPBOX_CLIENT_ID,
                     onLaunchDropbox = { request ->
                         launchedRequest.set(request)
                         true
@@ -926,6 +1038,7 @@ internal class ProviderAppNativeSheetTest {
             authorizer =
                 FakeProviderAppNativeAuthorizer(
                     availableSlugs = setOf("dropbox"),
+                    dropboxAppKey = CONNECTOR_DROPBOX_CLIENT_ID,
                     onLaunchDropbox = {
                         launchCalls.incrementAndGet()
                         false
@@ -1059,6 +1172,7 @@ internal class ProviderAppNativeSheetTest {
 
 private class FakeProviderAppNativeAuthorizer(
     private val availableSlugs: Set<String> = emptySet(),
+    override val dropboxAppKey: String? = null,
     private val onCheckAvailable: ((String) -> Boolean)? = null,
     private val onLaunchStrava: (HttpUrl) -> Boolean = { false },
     private val onLaunchDropbox: (ConnectorAuthorization.DropboxNative) -> Boolean = { false },

@@ -1,8 +1,11 @@
 """Fail closed on public entries in the actual pinned SDK/app merged manifest."""
 
 from pathlib import Path
+import re
 import sys
 import xml.etree.ElementTree as ET
+
+DROPBOX_APP_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 
 A = "{http://schemas.android.com/apk/res/android}"
 CONNECTOR_CALLBACK = "ai.okou.android.ConnectorAuthorizationCallbackActivity"
@@ -36,7 +39,11 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def audit(path, package):
+def audit(path, package, dropbox_app_key=""):
+    require(
+        not dropbox_app_key or DROPBOX_APP_KEY_PATTERN.fullmatch(dropbox_app_key),
+        "Unexpected Dropbox app key",
+    )
     content = Path(path).read_text()
     require("<!DOCTYPE" not in content and "<!ENTITY" not in content,
             "Manifest DTD/entity declarations are not supported")
@@ -159,9 +166,15 @@ def audit(path, package):
             require(not component.findall("intent-filter"), "Unexpected revocation intent filters")
         elif name == CONNECTOR_CALLBACK:
             filters = component.findall("intent-filter")
-            require(len(component) == 2 and len(filters) == 2, "Unexpected connector callback filters")
+            expected_filter_count = 3 if dropbox_app_key else 2
+            require(
+                len(component) == expected_filter_count and len(filters) == expected_filter_count,
+                "Unexpected connector callback filters",
+            )
             https_found = False
             scheme_found = False
+            dropbox_found = False
+            expected_dropbox_scheme = f"db-{dropbox_app_key}" if dropbox_app_key else None
             for intent in filters:
                 require(len(intent) == 4, "Unexpected connector callback filter shape")
                 require(not any(len(child) for child in intent), "Unexpected nested connector callback filter elements")
@@ -192,9 +205,19 @@ def audit(path, package):
                 }:
                     require(not scheme_found, "Duplicate connector callback scheme filter")
                     scheme_found = True
+                elif (
+                    expected_dropbox_scheme is not None
+                    and not intent.attrib
+                    and data[0].attrib == {A + "scheme": expected_dropbox_scheme}
+                ):
+                    require(not dropbox_found, "Duplicate connector callback Dropbox filter")
+                    dropbox_found = True
                 else:
                     raise ValueError("Unexpected connector callback route")
-            require(https_found and scheme_found, "Missing required connector callback filters")
+            require(
+                https_found and scheme_found and (expected_dropbox_scheme is None or dropbox_found),
+                "Missing required connector callback filters",
+            )
         elif name == SHARE:
             filters = component.findall("intent-filter")
             require(len(filters) == 2, "Unexpected share entry filters")
@@ -278,7 +301,8 @@ def audit(path, package):
 
 if __name__ == "__main__":
     try:
-        audit(Path(sys.argv[1]), sys.argv[2])
+        dropbox_app_key = sys.argv[3] if len(sys.argv) > 3 else ""
+        audit(Path(sys.argv[1]), sys.argv[2], dropbox_app_key=dropbox_app_key)
     except (ValueError, OSError, ET.ParseError) as error:
         sys.exit(f"Android authentication manifest audit failed: {error}")
     print("Merged Android authentication entries audited")

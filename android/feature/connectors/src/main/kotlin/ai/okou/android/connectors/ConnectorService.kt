@@ -1094,13 +1094,15 @@ class ConnectorService(
         method: ConnectorAuthMethod,
         values: Map<String, String>,
         allowNativeApp: Boolean = true,
+        nativeAppClientId: String? = null,
     ): ConnectorAuthorization {
         reverify()
         val slug =
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
         val id = target.connectionId
         return when (method.grantKind) {
-            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowNativeApp)
+            ConnectorAuthGrantKind.AuthCode ->
+                startAuthCode(slug, id, method.id, allowNativeApp, nativeAppClientId)
             ConnectorAuthGrantKind.OpenIdAuth -> {
                 val account =
                     if (id == null)
@@ -1279,15 +1281,33 @@ class ConnectorService(
         connectionId: String?,
         methodId: String,
         allowNativeApp: Boolean,
+        nativeAppClientId: String?,
     ): ConnectorAuthorization {
-        val requestNativeApp = allowNativeApp && isAndroidNativeConnector(slug)
+        val normalizedClientId =
+            nativeAppClientId?.trim()?.takeIf { it.isNotEmpty() && slug == "dropbox" }
+        val requestNativeApp =
+            allowNativeApp &&
+                isAndroidNativeConnector(slug) &&
+                (slug != "dropbox" || normalizedClientId != null)
         val nativeApp =
-            if (requestNativeApp) ConnectorOauthStartRequestNativeAppAuthorization.ANDROID
-            else null
-        val response = requestOauthStart(slug, connectionId, methodId, nativeApp)
+            if (requestNativeApp) ConnectorOauthStartRequestNativeAppAuthorization.ANDROID else null
+        val response =
+            requestOauthStart(
+                slug,
+                connectionId,
+                methodId,
+                nativeApp,
+                nativeAppClientId = if (requestNativeApp) normalizedClientId else null,
+            )
         val nativePayload = response.nativeAppAuthorization?.takeIf { requestNativeApp }
         if (nativePayload != null) {
-            return parseNativeAppAuthorization(slug, methodId, response, nativePayload)
+            return parseNativeAppAuthorization(
+                slug,
+                methodId,
+                response,
+                nativePayload,
+                expectedClientId = normalizedClientId,
+            )
         }
         return ConnectorAuthorization.Browser(
             authorizationUrl(response.authorizationUrl),
@@ -1300,6 +1320,7 @@ class ConnectorService(
         methodId: String,
         response: ConnectorOauthStart,
         nativePayload: ConnectorOauthStartNativeAppAuthorization,
+        expectedClientId: String?,
     ): ConnectorAuthorization =
         when (nativePayload) {
             is ConnectorOauthStartNativeAppAuthorizationVariant2 -> {
@@ -1336,7 +1357,7 @@ class ConnectorService(
                     }
                     ConnectorOauthStartNativeAppAuthorizationVariant1Provider.DROPBOX -> {
                         if (slug != "dropbox") throw ApiFailure.IncompatibleResponse()
-                        parseDropboxNativeAuthorization(methodId, response)
+                        parseDropboxNativeAuthorization(methodId, response, expectedClientId)
                     }
                     else -> throw ApiFailure.IncompatibleResponse()
                 }
@@ -1345,6 +1366,7 @@ class ConnectorService(
     private fun parseDropboxNativeAuthorization(
         methodId: String,
         response: ConnectorOauthStart,
+        expectedClientId: String?,
     ): ConnectorAuthorization.DropboxNative {
         val url = authorizationUrl(response.authorizationUrl)
         val clientId = url.queryParameter("client_id")?.takeIf(String::isNotBlank)
@@ -1362,6 +1384,7 @@ class ConnectorService(
                 url.queryParameter("token_access_type") != "offline" ||
                 url.queryParameter("code_challenge_method") != "S256" ||
                 clientId == null ||
+                (expectedClientId != null && clientId != expectedClientId) ||
                 state == null ||
                 codeChallenge == null
         ) {
@@ -1382,6 +1405,7 @@ class ConnectorService(
         connectionId: String?,
         methodId: String,
         nativeApp: ConnectorOauthStartRequestNativeAppAuthorization?,
+        nativeAppClientId: String? = null,
     ): ConnectorOauthStart {
         val account =
             if (connectionId == null)
@@ -1401,6 +1425,7 @@ class ConnectorService(
                     methodId,
                     nativeCallback = ConnectorOauthStartRequestNativeCallback.ANDROID_HTTPS,
                     nativeAppAuthorization = nativeApp,
+                    nativeAppClientId = nativeAppClientId,
                     account = account,
                 ),
             )

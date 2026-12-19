@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.ConnectorAuthorizationReturnInbox
+import ai.okou.android.DropboxAuthorizationReturnInbox
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -309,6 +310,7 @@ class SessionModel(
     private val searchRecents: SearchRecentChatsStore? = null,
     private val incomingShares: IncomingShareInbox? = null,
     private val connectorAuthorizationReturns: ConnectorAuthorizationReturnInbox? = null,
+    private val dropboxAuthorizationReturns: DropboxAuthorizationReturnInbox? = null,
     private val pushRegistrar: AndroidPushRegistrar? = null,
     private val pushForeground: PushForegroundTracker? = null,
     private val notificationTaps: NotificationTapInbox? = null,
@@ -420,6 +422,7 @@ class SessionModel(
         }
         generation++
         connectorAuthorizationReturns?.clear()
+        dropboxAuthorizationReturns?.clear()
         pushForeground?.clearWorkspace(this)
         entrySelection = null
         workspaceSwitchJob?.cancel()

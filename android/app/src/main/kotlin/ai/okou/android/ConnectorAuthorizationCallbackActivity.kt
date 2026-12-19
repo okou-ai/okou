@@ -1,5 +1,9 @@
 package ai.okou.android
 
+import ai.okou.android.connectors.DropboxAuthorizationReturn
+import ai.okou.android.connectors.clearDropboxAuthorizationExtras
+import ai.okou.android.connectors.dropboxCallbackScheme
+import ai.okou.android.connectors.extractDropboxAuthorizationReturn
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -7,6 +11,7 @@ import android.os.Bundle
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,36 +49,90 @@ class ConnectorAuthorizationReturnInbox {
     }
 }
 
+class DropboxAuthorizationReturnInbox {
+    private val pending = AtomicReference<DropboxAuthorizationReturn?>(null)
+
+    fun submit(value: DropboxAuthorizationReturn): DropboxAuthorizationReturn {
+        pending.set(value)
+        return value
+    }
+
+    fun take(): DropboxAuthorizationReturn? = pending.getAndSet(null)
+
+    fun clearIfSame(value: DropboxAuthorizationReturn) {
+        pending.compareAndSet(value, null)
+    }
+
+    fun clear() {
+        pending.set(null)
+    }
+}
+
 /**
  * Trampoline entry for Android connector OAuth returns
- * (`https://app.okou.ai/native/connector-authorization` and
- * `ai.okou.android://connector-authorization/<attemptId>`). Validates only the opaque attempt UUID
- * and brings [MainActivity] to the front to dismiss Chrome Custom Tabs and trigger immediate
- * authenticated API receipt verification.
+ * (`https://app.okou.ai/native/connector-authorization`,
+ * `ai.okou.android://connector-authorization/<attemptId>`, and configured `db-<key>` Dropbox app
+ * returns). Validates return inputs, stores them in process-local inboxes, and brings
+ * [MainActivity] to the front to resume authenticated verification or code exchange.
  */
 class ConnectorAuthorizationCallbackActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
             if (savedInstanceState == null) {
-                val attemptId =
-                    extractConnectorAuthorizationAttemptId(
-                        intent,
-                        allowedConnectorReturnHosts(BuildConfig.WEB_ORIGIN),
-                    )
-                if (attemptId != null) {
-                    val inbox = (application as OkouApplication).connectorAuthorizationReturns
-                    val event = inbox.submit(attemptId)
-                    try {
-                        startActivity(buildConnectorAuthorizationMainIntent(this))
-                    } catch (failure: RuntimeException) {
-                        inbox.consume(event.id)
-                        throw failure
-                    }
-                }
+                val app = application as OkouApplication
+                handleConnectorAuthorizationCallback(
+                    context = this,
+                    intent = intent,
+                    webOrigin = BuildConfig.WEB_ORIGIN,
+                    dropboxAppKey = BuildConfig.DROPBOX_APP_KEY,
+                    attemptInbox = app.connectorAuthorizationReturns,
+                    dropboxInbox = app.dropboxAuthorizationReturns,
+                    startMain = ::startActivity,
+                )
             }
         } finally {
             finish()
+        }
+    }
+}
+
+internal fun handleConnectorAuthorizationCallback(
+    context: Context,
+    intent: Intent?,
+    webOrigin: String,
+    dropboxAppKey: String,
+    attemptInbox: ConnectorAuthorizationReturnInbox,
+    dropboxInbox: DropboxAuthorizationReturnInbox,
+    startMain: (Intent) -> Unit,
+) {
+    val dropboxScheme = dropboxCallbackScheme(dropboxAppKey)
+    val dropboxReturn =
+        if (dropboxScheme != null) {
+            extractDropboxAuthorizationReturn(intent, expectedScheme = dropboxScheme)
+        } else {
+            null
+        }
+    clearDropboxAuthorizationExtras(intent)
+    if (dropboxReturn != null) {
+        val submitted = dropboxInbox.submit(dropboxReturn)
+        try {
+            startMain(buildConnectorAuthorizationMainIntent(context))
+        } catch (failure: RuntimeException) {
+            dropboxInbox.clearIfSame(submitted)
+            throw failure
+        }
+        return
+    }
+    val attemptId =
+        extractConnectorAuthorizationAttemptId(intent, allowedConnectorReturnHosts(webOrigin))
+    if (attemptId != null) {
+        val event = attemptInbox.submit(attemptId)
+        try {
+            startMain(buildConnectorAuthorizationMainIntent(context))
+        } catch (failure: RuntimeException) {
+            attemptInbox.consume(event.id)
+            throw failure
         }
     }
 }

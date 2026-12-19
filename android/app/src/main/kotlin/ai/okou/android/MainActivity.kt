@@ -5,8 +5,8 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
-import ai.okou.android.connectors.clearDropboxAuthorizationExtras
-import ai.okou.android.connectors.extractDropboxAuthorizationReturn
+import ai.okou.android.connectors.AndroidProviderAppNativeAuthorizer
+import ai.okou.android.connectors.LocalProviderAppNativeAuthorizer
 import ai.okou.android.entry.clearAppEntryExtras
 import ai.okou.android.entry.extractAppEntryRequest
 import ai.okou.android.preferences.applyApplicationLocale
@@ -47,6 +47,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -90,6 +91,17 @@ class MainActivity : AppCompatActivity() {
     private val appEntries
         get() = (application as OkouApplication).appEntries
 
+    private val dropboxAuthorizationReturns
+        get() = (application as OkouApplication).dropboxAuthorizationReturns
+
+    private val providerAppAuthorizer by lazy {
+        AndroidProviderAppNativeAuthorizer(
+            dropboxAppKey = BuildConfig.DROPBOX_APP_KEY,
+            dropboxCallbackActivityClassName =
+                ConnectorAuthorizationCallbackActivity::class.java.name,
+        )
+    }
+
     private var notificationsRevision by mutableIntStateOf(0)
     private var notificationActionJob: Job? = null
 
@@ -131,6 +143,7 @@ class MainActivity : AppCompatActivity() {
                     updatesRequired = app.updates.required,
                     incomingShares = app.incomingShares,
                     connectorAuthorizationReturns = app.connectorAuthorizationReturns,
+                    dropboxAuthorizationReturns = app.dropboxAuthorizationReturns,
                     pushRegistrar = app.pushRegistrar,
                     pushForeground = app.pushForeground,
                     notificationTaps = app.notificationTaps,
@@ -160,11 +173,6 @@ class MainActivity : AppCompatActivity() {
             clearAppEntryExtras(intent)
         }
         val authentication = session
-        if (savedInstanceState == null) {
-            ingestDropboxAuthorizationReturn(intent, authentication)
-        } else {
-            clearDropboxAuthorizationExtras(intent)
-        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 authentication.messageAccepted.collect {
@@ -228,132 +236,140 @@ class MainActivity : AppCompatActivity() {
                 (preferences?.colorTheme ?: cachedPreferences?.colorTheme)?.toUiColorPalette()
                     ?: OkouColorPalette.DEFAULT,
             ) {
-                val windowBackground = MaterialTheme.colorScheme.background.toArgb()
-                LaunchedEffect(windowBackground) {
-                    // The native window can expose its backdrop at the system insets after
-                    // recreation.
-                    window.setBackgroundDrawable(windowBackground.toDrawable())
-                }
-                val updateDetails = rememberUpdateDetailsOpen()
-                val attempt = updateInstall.attempt
-                val pending = updateInstall.automaticRelease
-                val installProgress = updateInstall.progressLabel(updateState)
-                LaunchedEffect(
-                    attempt,
-                    pending,
-                    updateState.selectedRelease,
-                    updateState.canInstall,
-                    lifecycleState,
+                CompositionLocalProvider(
+                    LocalProviderAppNativeAuthorizer provides providerAppAuthorizer,
                 ) {
-                    if (lifecycle.currentState != Lifecycle.State.RESUMED) return@LaunchedEffect
-                    when (attempt) {
-                        UpdateInstallAttempt.Idle -> {
-                            if (updateState.canInstall)
-                                updateInstall.automaticRelease?.let(::installUpdate)
-                        }
-                        is UpdateInstallAttempt.Verified -> launchInstaller(attempt)
-                        else -> Unit
+                    val windowBackground = MaterialTheme.colorScheme.background.toArgb()
+                    LaunchedEffect(windowBackground) {
+                        // The native window can expose its backdrop at the system insets after
+                        // recreation.
+                        window.setBackgroundDrawable(windowBackground.toDrawable())
                     }
-                }
-                UpdateHost(
-                    updateState.copy(required = updateRequired),
-                    { updates.check() },
-                    { updateInstall.download(it, advanceRetry = true) },
-                    ::installUpdate,
-                    installProgress,
-                    detailsOpen = updateDetails,
-                ) { openUpdates ->
-                    SessionRoot(
-                        sessionState,
-                        { authentication.retry(presentedGeneration) },
-                        { id -> authentication.chooseWorkspace(id, presentedGeneration) },
-                        { authentication.signOut(presentedGeneration) },
-                        acceptInvitation = { id ->
-                            authentication.acceptInvitation(id, presentedGeneration)
-                        },
-                        createWorkspace = { authentication.createWorkspace(presentedGeneration) },
-                        refreshWorkspaceChooser = {
-                            authentication.refreshWorkspaceChooser(presentedGeneration)
-                        },
-                        account = account,
-                        appUpdates = {
-                            AppUpdateSettings(
-                                updateState,
-                                openUpdates,
-                                updateDetails.value,
-                            )
-                        },
-                        notifications = {
-                            val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
-                            val pushAvailable by
-                                pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
-                            val notificationsEnabled =
-                                remember(notificationsRevision) {
-                                    pushRegistrar.notificationsEnabledNow()
-                                }
-                            NotificationsSettings(
-                                status =
-                                    resolveNotificationSettingStatus(
-                                        pushAvailable = pushAvailable,
-                                        registrationState = pushState,
-                                        notificationsEnabled = notificationsEnabled,
-                                    ),
-                                onClick = ::openNotificationSettingsOrRequestPermission,
-                            )
-                        },
-                        pushDiagnostics = {
-                            PushDiagnosticsSettings(
-                                (application as OkouApplication).pushDiagnostics,
-                                notificationsRevision,
-                            )
-                        },
-                        updateToolbarAction =
-                            updateToolbarAction(
-                                    updateState,
-                                    { updateInstall.download(it) },
-                                    ::installUpdate,
-                                    installProgress,
-                                    openUpdates,
-                                )
-                                ?.copy(detailsOpen = updateDetails.value),
-                        incomingShare =
-                            pendingShare.takeUnless { updateRequired || sessionState.signingOut },
-                        consumeIncomingShare = incomingShares::consume,
-                        notificationTaps =
-                            notificationTaps.takeUnless {
-                                updateRequired || sessionState.signingOut
-                            },
-                        appEntries =
-                            appEntries.takeUnless {
-                                updateRequired || sessionState.signingOut
-                            },
-                        notificationSwitchFailureId =
-                            notificationSwitchFailureId.takeUnless {
-                                updateRequired || sessionState.signingOut
-                            },
-                        dismissNotificationSwitchFailure =
-                            authentication::dismissNotificationSwitchFailure,
-                        dismissHostOverlays = {
-                            updateDetails.value = false
-                            if (attempt is UpdateInstallAttempt.Explain) {
-                                updateInstall.dismissExplanation(attempt)
-                            }
-                        },
-                    )
-                }
-                if (
-                    attempt is UpdateInstallAttempt.Explain &&
-                        updateState.canInstall &&
-                        updateState.selectedRelease == attempt.release
-                ) {
-                    OkouConfirmationDialog(
-                        title = stringResource(R.string.updates_allow_install),
-                        confirm = stringResource(R.string.updates_open_settings),
-                        onDismiss = { updateInstall.dismissExplanation(attempt) },
-                        onConfirm = { authorizeUpdate(attempt) },
-                        dismissLabel = stringResource(R.string.updates_later),
+                    val updateDetails = rememberUpdateDetailsOpen()
+                    val attempt = updateInstall.attempt
+                    val pending = updateInstall.automaticRelease
+                    val installProgress = updateInstall.progressLabel(updateState)
+                    LaunchedEffect(
+                        attempt,
+                        pending,
+                        updateState.selectedRelease,
+                        updateState.canInstall,
+                        lifecycleState,
                     ) {
-                        Text(stringResource(R.string.updates_permission))
+                        if (lifecycle.currentState != Lifecycle.State.RESUMED) return@LaunchedEffect
+                        when (attempt) {
+                            UpdateInstallAttempt.Idle -> {
+                                if (updateState.canInstall)
+                                    updateInstall.automaticRelease?.let(::installUpdate)
+                            }
+                            is UpdateInstallAttempt.Verified -> launchInstaller(attempt)
+                            else -> Unit
+                        }
+                    }
+                    UpdateHost(
+                        updateState.copy(required = updateRequired),
+                        { updates.check() },
+                        { updateInstall.download(it, advanceRetry = true) },
+                        ::installUpdate,
+                        installProgress,
+                        detailsOpen = updateDetails,
+                    ) { openUpdates ->
+                        SessionRoot(
+                            sessionState,
+                            { authentication.retry(presentedGeneration) },
+                            { id -> authentication.chooseWorkspace(id, presentedGeneration) },
+                            { authentication.signOut(presentedGeneration) },
+                            acceptInvitation = { id ->
+                                authentication.acceptInvitation(id, presentedGeneration)
+                            },
+                            createWorkspace = {
+                                authentication.createWorkspace(presentedGeneration)
+                            },
+                            refreshWorkspaceChooser = {
+                                authentication.refreshWorkspaceChooser(presentedGeneration)
+                            },
+                            account = account,
+                            appUpdates = {
+                                AppUpdateSettings(
+                                    updateState,
+                                    openUpdates,
+                                    updateDetails.value,
+                                )
+                            },
+                            notifications = {
+                                val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
+                                val pushAvailable by
+                                    pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
+                                val notificationsEnabled =
+                                    remember(notificationsRevision) {
+                                        pushRegistrar.notificationsEnabledNow()
+                                    }
+                                NotificationsSettings(
+                                    status =
+                                        resolveNotificationSettingStatus(
+                                            pushAvailable = pushAvailable,
+                                            registrationState = pushState,
+                                            notificationsEnabled = notificationsEnabled,
+                                        ),
+                                    onClick = ::openNotificationSettingsOrRequestPermission,
+                                )
+                            },
+                            pushDiagnostics = {
+                                PushDiagnosticsSettings(
+                                    (application as OkouApplication).pushDiagnostics,
+                                    notificationsRevision,
+                                )
+                            },
+                            updateToolbarAction =
+                                updateToolbarAction(
+                                        updateState,
+                                        { updateInstall.download(it) },
+                                        ::installUpdate,
+                                        installProgress,
+                                        openUpdates,
+                                    )
+                                    ?.copy(detailsOpen = updateDetails.value),
+                            incomingShare =
+                                pendingShare.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            consumeIncomingShare = incomingShares::consume,
+                            notificationTaps =
+                                notificationTaps.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            appEntries =
+                                appEntries.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            notificationSwitchFailureId =
+                                notificationSwitchFailureId.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            dismissNotificationSwitchFailure =
+                                authentication::dismissNotificationSwitchFailure,
+                            dismissHostOverlays = {
+                                updateDetails.value = false
+                                if (attempt is UpdateInstallAttempt.Explain) {
+                                    updateInstall.dismissExplanation(attempt)
+                                }
+                            },
+                        )
+                    }
+                    if (
+                        attempt is UpdateInstallAttempt.Explain &&
+                            updateState.canInstall &&
+                            updateState.selectedRelease == attempt.release
+                    ) {
+                        OkouConfirmationDialog(
+                            title = stringResource(R.string.updates_allow_install),
+                            confirm = stringResource(R.string.updates_open_settings),
+                            onDismiss = { updateInstall.dismissExplanation(attempt) },
+                            onConfirm = { authorizeUpdate(attempt) },
+                            dismissLabel = stringResource(R.string.updates_later),
+                        ) {
+                            Text(stringResource(R.string.updates_permission))
+                        }
                     }
                 }
             }
@@ -363,7 +379,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (ingestDropboxAuthorizationReturn(intent, session)) return
+        if (drainDropboxAuthorizationReturn(session)) return
         if (ingestNotificationTap(intent)) {
             (application as OkouApplication).notificationReconciler.requestReconcile(0L)
         }
@@ -387,6 +403,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         notificationsRevision++
+        drainDropboxAuthorizationReturn(session)
         session.foregroundChanged(true)
     }
 
@@ -402,16 +419,9 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun ingestDropboxAuthorizationReturn(
-        intent: Intent?,
-        authentication: SessionModel,
-    ): Boolean {
-        val result = extractDropboxAuthorizationReturn(intent)
-        clearDropboxAuthorizationExtras(intent)
-        if (result != null) {
-            return authentication.onDropboxAuthorizationReturn(result.authState, result.code)
-        }
-        return false
+    private fun drainDropboxAuthorizationReturn(authentication: SessionModel): Boolean {
+        val result = dropboxAuthorizationReturns.take() ?: return false
+        return authentication.onDropboxAuthorizationReturn(result.authState, result.code)
     }
 
     private fun ingestNotificationTap(intent: Intent?): Boolean {

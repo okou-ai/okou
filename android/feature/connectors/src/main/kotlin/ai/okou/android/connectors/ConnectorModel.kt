@@ -1504,9 +1504,10 @@ class ConnectorModel(
         methodId: String,
         values: Map<String, String>,
         allowNativeApp: Boolean = true,
+        nativeAppClientId: String? = null,
     ) {
         if (!customAuthorization.canDismiss) return
-        authorization.startAuthorization(id, methodId, values, allowNativeApp)
+        authorization.startAuthorization(id, methodId, values, allowNativeApp, nativeAppClientId)
     }
 
     private fun canStartAction(): Boolean =

@@ -5,6 +5,10 @@ import java.util.Base64
 import java.util.Locale
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
 import org.gradle.api.artifacts.ArtifactCollection
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -47,7 +51,17 @@ val appApiOrigin = providers.gradleProperty("okou.apiOrigin").getOrElse("https:/
 val appWebOrigin = providers.gradleProperty("okou.webOrigin").getOrElse("https://app.okou.ai")
 val appClerkPublishableKey =
     providers.gradleProperty("okou.clerkPublishableKey").getOrElse("pk_live_Y2xlcmsub2tvdS5haSQ")
+val appDropboxAppKey =
+    providers
+        .gradleProperty("okou.dropboxAppKey")
+        .orElse(providers.environmentVariable("OKOU_DROPBOX_APP_KEY"))
+        .getOrElse("")
+        .trim()
 val releaseSentryDsn = providers.environmentVariable("SENTRY_DSN_ANDROID").getOrElse("")
+
+require(appDropboxAppKey.matches(Regex("([A-Za-z0-9_-]{4,64})?"))) {
+    "okou.dropboxAppKey / OKOU_DROPBOX_APP_KEY must be a public Dropbox OAuth app key"
+}
 
 require(releaseSentryDsn.matches(Regex("(https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+)?"))) {
     "SENTRY_DSN_ANDROID must be a public HTTPS Sentry DSN"
@@ -232,6 +246,7 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
     @get:Input abstract val apiOrigin: Property<String>
     @get:Input abstract val webOrigin: Property<String>
     @get:Input abstract val clerkPublishableKey: Property<String>
+    @get:Input abstract val dropboxAppKey: Property<String>
     @get:Input abstract val sentryDsn: Property<String>
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 
@@ -249,11 +264,93 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
                 public const val API_ORIGIN: String = "${apiOrigin.get()}"
                 public const val WEB_ORIGIN: String = "${webOrigin.get()}"
                 public const val CLERK_PUBLISHABLE_KEY: String = "${clerkPublishableKey.get()}"
+                public const val DROPBOX_APP_KEY: String = "${dropboxAppKey.get()}"
                 public const val SENTRY_DSN: String = "${sentryDsn.get()}"
             }
             """
                 .trimIndent() + "\n",
         )
+    }
+}
+
+@CacheableTask
+abstract class AddDropboxCallbackSchemeToManifest : DefaultTask() {
+    @get:Input abstract val dropboxAppKey: Property<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mergedManifest: RegularFileProperty
+
+    @get:OutputFile abstract val updatedManifest: RegularFileProperty
+
+    @TaskAction
+    fun transform() {
+        val key = dropboxAppKey.get().trim()
+        require(Regex("[A-Za-z0-9_-]{4,64}").matches(key)) {
+            "Dropbox app key must be a public OAuth app key"
+        }
+        val parser =
+            DocumentBuilderFactory.newInstance()
+                .apply {
+                    isNamespaceAware = true
+                    setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+                }
+                .newDocumentBuilder()
+        val document = parser.parse(mergedManifest.get().asFile)
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        val activities = document.getElementsByTagName("activity")
+        var callback: Element? = null
+        for (index in 0 until activities.length) {
+            val candidate = activities.item(index) as? Element ?: continue
+            if (
+                candidate.getAttributeNS(androidNs, "name") ==
+                    "ai.okou.android.ConnectorAuthorizationCallbackActivity"
+            ) {
+                callback = candidate
+                break
+            }
+        }
+        val target =
+            checkNotNull(callback) {
+                "Merged manifest is missing ai.okou.android.ConnectorAuthorizationCallbackActivity"
+            }
+        val filter = document.createElement("intent-filter")
+        filter.appendChild(
+            document.createElement("action").apply {
+                setAttributeNS(androidNs, "android:name", "android.intent.action.VIEW")
+            },
+        )
+        filter.appendChild(
+            document.createElement("category").apply {
+                setAttributeNS(androidNs, "android:name", "android.intent.category.DEFAULT")
+            },
+        )
+        filter.appendChild(
+            document.createElement("category").apply {
+                setAttributeNS(androidNs, "android:name", "android.intent.category.BROWSABLE")
+            },
+        )
+        filter.appendChild(
+            document.createElement("data").apply {
+                setAttributeNS(androidNs, "android:scheme", "db-$key")
+            },
+        )
+        target.appendChild(filter)
+        val output = updatedManifest.get().asFile
+        output.parentFile.mkdirs()
+        TransformerFactory.newInstance()
+            .apply {
+                setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+                setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
+            }
+            .newTransformer()
+            .apply {
+                setOutputProperty(OutputKeys.ENCODING, "UTF-8")
+                setOutputProperty(OutputKeys.INDENT, "yes")
+            }
+            .transform(DOMSource(document), StreamResult(output))
     }
 }
 
@@ -490,6 +587,7 @@ androidComponents.onVariants { variant ->
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
             clerkPublishableKey.set(appClerkPublishableKey)
+            dropboxAppKey.set(appDropboxAppKey)
             sentryDsn.set(if (variant.buildType == "release") releaseSentryDsn else "")
         }
     checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
@@ -526,6 +624,21 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(generateOpenSourceLicenses) {
         it.outputDirectory
     }
+    if (appDropboxAppKey.isNotEmpty()) {
+        val addDropboxCallback =
+            tasks.register<AddDropboxCallbackSchemeToManifest>(
+                "add${variantName}DropboxCallbackScheme",
+            ) {
+                dropboxAppKey.set(appDropboxAppKey)
+            }
+        variant.artifacts
+            .use(addDropboxCallback)
+            .wiredWithFiles(
+                AddDropboxCallbackSchemeToManifest::mergedManifest,
+                AddDropboxCallbackSchemeToManifest::updatedManifest,
+            )
+            .toTransform(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+    }
     val manifest =
         variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
     val applicationId = variant.applicationId
@@ -534,10 +647,15 @@ androidComponents.onVariants { variant ->
             val script = project.file("../scripts/check-auth-manifest.py")
             inputs.file(script)
             inputs.file(manifest)
+            inputs.property("dropboxAppKey", appDropboxAppKey)
             commandLine("python3", script.absolutePath)
             argumentProviders.add(
                 CommandLineArgumentProvider {
-                    listOf(manifest.get().asFile.absolutePath, applicationId.get())
+                    listOfNotNull(
+                        manifest.get().asFile.absolutePath,
+                        applicationId.get(),
+                        appDropboxAppKey.takeIf(String::isNotEmpty),
+                    )
                 },
             )
         }
