@@ -47,6 +47,7 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.share.IncomingShareInbox
+import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.workflows.WorkflowModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -315,6 +316,7 @@ class SessionModel(
     private val notificationReconciler: AndroidNotificationReconciler? = null,
     private val appEntries: AppEntryInbox? = null,
     private val homeScreenSync: HomeScreenSync? = null,
+    private val authenticatedWebProfileStore: AuthenticatedWebProfileStore? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
     @Volatile private var generation = 0L
@@ -795,6 +797,9 @@ class SessionModel(
         if (resetWorkspaceMemory) {
             clearWorkspaceMemory()
             workspaceSetup = null
+            authenticatedWebProfileStore?.clearAllAsync()
+        } else if (previousSession == null && snapshot.initialized && !snapshot.failed) {
+            authenticatedWebProfileStore?.reconcileAccountAsync(apiOrigin, session?.userId)
         }
         retire(retainWorkspaceMemory = !resetWorkspaceMemory)
         when {
@@ -2362,6 +2367,13 @@ class SessionModel(
                     currentCoroutineContext().ensureActive()
                     authentication.signOut()
                     currentCoroutineContext().ensureActive()
+                    try {
+                        authenticatedWebProfileStore?.clearAll()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Pre-open owner check repeats cleanup before any authenticated load.
+                    }
                     // A signed-in request stays pending until Clerk publishes a session change.
                     if (session == null) {
                         incomingShares?.clear()

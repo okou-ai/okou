@@ -44,6 +44,9 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.web.AuthenticatedWebProfileStore
+import ai.okou.android.web.AuthenticatedWebSessionTransfer
+import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
 import ai.okou.android.widget.DataStoreWidgetSnapshotStore
 import ai.okou.android.widget.StatusChatsWidgetProvider
 import ai.okou.android.widget.StatusChatsWidgetPublisher
@@ -247,6 +250,15 @@ open class OkouApplication :
             noBackupFilesDir.resolve("workspace-settings.preferences_pb")
         }
     }
+    internal val authenticatedWebProfileStore by lazy {
+        AuthenticatedWebProfileStore(
+            dataStore = localPreferences("authenticated-web-profile"),
+            scope = applicationScope,
+        )
+    }
+    internal open val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer
+        get() = ClerkAuthenticatedWebSessionTransfer
+
     open val composerJournal by lazy { ComposerJournalStore(this) }
     val incomingShares = IncomingShareInbox()
     val connectorAuthorizationReturns = ConnectorAuthorizationReturnInbox()

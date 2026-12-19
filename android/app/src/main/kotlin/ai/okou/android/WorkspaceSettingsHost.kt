@@ -320,6 +320,7 @@ internal fun WorkspaceScaffoldHost(
                 if (
                     screen !is WorkspaceScreen.DirectConnector &&
                         screen !is WorkspaceScreen.DirectWorkflow &&
+                        screen !is WorkspaceScreen.AuthenticatedWeb &&
                         !state.showChatList &&
                         !state.searchPaneVisible &&
                         session.visibleConversationId == null

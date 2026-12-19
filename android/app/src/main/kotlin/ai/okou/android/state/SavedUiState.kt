@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
@@ -23,6 +24,7 @@ import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.workflows.WorkflowDraftOrigin
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.ByteString.Companion.decodeHex
 
 /**
@@ -1652,3 +1655,44 @@ internal fun rememberJournalEditor(
     }
     return editor
 }
+
+internal const val MAX_SAVED_AUTHENTICATED_WEB_URL_CHARS = 2048
+internal const val MAX_SAVED_AUTHENTICATED_WEB_TITLE_CHARS = 256
+
+internal data class AuthenticatedWebVisit(val url: String, val title: String)
+
+private fun AuthenticatedWebVisit.sanitizedForSave(
+    policy: AuthenticatedWebPolicy,
+): AuthenticatedWebVisit? {
+    if (url.length > MAX_SAVED_AUTHENTICATED_WEB_URL_CHARS) return null
+    val parsed = url.toHttpUrlOrNull() ?: return null
+    if (!policy.isAllowedDestination(parsed)) return null
+    val cleanUrl = policy.stripClerkQueryParams(parsed).toString()
+    if (cleanUrl.length > MAX_SAVED_AUTHENTICATED_WEB_URL_CHARS) return null
+    return AuthenticatedWebVisit(
+        url = cleanUrl,
+        title = title.trim().take(MAX_SAVED_AUTHENTICATED_WEB_TITLE_CHARS),
+    )
+}
+
+@Composable
+internal fun rememberAuthenticatedWebVisit(
+    policy: AuthenticatedWebPolicy =
+        AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY),
+): MutableState<AuthenticatedWebVisit?> =
+    rememberSaveable(
+        stateSaver =
+            listSaver<AuthenticatedWebVisit?, String>(
+                save = { visit ->
+                    visit?.sanitizedForSave(policy)?.let { listOf(it.url, it.title) }.orEmpty()
+                },
+                restore = { saved ->
+                    if (saved.size != 2) null
+                    else
+                        AuthenticatedWebVisit(url = saved[0], title = saved[1])
+                            .sanitizedForSave(policy)
+                },
+            ),
+    ) {
+        mutableStateOf(null)
+    }

@@ -16,6 +16,7 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.state.AuthenticatedWebVisit
 import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
@@ -511,8 +512,10 @@ internal fun isFallbackBackEnabled(
     searchActive: Boolean,
     hasFindVisit: Boolean,
     connectorEditorOwnsBack: Boolean = false,
+    showingAuthenticatedWeb: Boolean = false,
 ): Boolean =
     !directTool &&
+        !showingAuthenticatedWeb &&
         !hasActiveShare &&
         !hasOuterBackAction &&
         !hasPanePredictiveBack &&
@@ -753,8 +756,14 @@ internal fun resolveOuterScreen(
     workflowDepth: Int,
     workspaceDepth: Int,
     searchOpen: Boolean,
+    authenticatedWebVisit: AuthenticatedWebVisit? = null,
 ): WorkspaceScreen =
     when {
+        authenticatedWebVisit != null ->
+            WorkspaceScreen.AuthenticatedWeb(
+                authenticatedWebVisit,
+                maxOf(workspaceDepth, workflowDepth) + 10,
+            )
         workflowConnectorVisit != null ->
             WorkspaceScreen.DirectConnector(
                 workflowConnectorVisit.slug,
@@ -777,8 +786,28 @@ internal fun buildOuterBackStack(
     settingsReturnDirectly: Boolean,
     chatFromWorkflows: Boolean,
     wide: Boolean,
+    underlyingScreen: WorkspaceScreen = WorkspaceScreen.Workspace(workspaceDepth),
 ): List<WorkspaceScreen> =
     when (screen) {
+        is WorkspaceScreen.AuthenticatedWeb -> {
+            val baseStack =
+                if (underlyingScreen is WorkspaceScreen.AuthenticatedWeb) {
+                    listOf(WorkspaceScreen.Workspace(workspaceDepth))
+                } else {
+                    buildOuterBackStack(
+                        screen = underlyingScreen,
+                        workflowRoute = workflowRoute,
+                        workflowOriginSearchOpen = workflowOriginSearchOpen,
+                        searchOpen = searchOpen,
+                        workflowDepth = workflowDepth,
+                        workspaceDepth = workspaceDepth,
+                        settingsReturnDirectly = settingsReturnDirectly,
+                        chatFromWorkflows = chatFromWorkflows,
+                        wide = wide,
+                    )
+                }
+            deduplicateBackStack(baseStack + screen, WorkspaceScreen::key)
+        }
         is WorkspaceScreen.DirectConnector -> {
             val ancestors =
                 if (opensWorkflowDirectly(route = workflowRoute, searchOpen = searchOpen)) {
@@ -1103,12 +1132,16 @@ internal fun computeWorkspaceHubVisibility(
     hasListOwner: Boolean,
     hubCreatingCustomConnector: Boolean = false,
     pendingCreatedCustomConnector: ConnectorTarget? = null,
+    showingAuthenticatedWeb: Boolean = false,
 ): WorkspaceHubVisibility {
     val artifactSource = navigation.artifacts?.sourceId
     val showingDirectWorkflow =
         !showingDirectConnector && opensWorkflowDirectly(workflowRoute, navigation.search.isOpen)
     val workspaceActive =
-        navigation.settings == null && !showingDirectConnector && !showingDirectWorkflow
+        navigation.settings == null &&
+            !showingDirectConnector &&
+            !showingDirectWorkflow &&
+            !showingAuthenticatedWeb
     val workspaceSearchOpen = artifactSource == null && navigation.search.isOpen
     val searchActive = workspaceActive && workspaceSearchOpen
     val searchKeyword =

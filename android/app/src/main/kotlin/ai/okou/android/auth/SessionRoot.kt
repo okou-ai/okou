@@ -66,6 +66,10 @@ import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.state.rememberWorkspaceSwitchTarget
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.updates.UpdateToolbarAction
+import ai.okou.android.web.AuthenticatedWebProfileStore
+import ai.okou.android.web.AuthenticatedWebSessionScope
+import ai.okou.android.web.AuthenticatedWebSessionTransfer
+import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -144,6 +148,9 @@ internal fun SessionRoot(
     notificationSwitchFailureId: String? = null,
     dismissNotificationSwitchFailure: (String) -> Unit = {},
     dismissHostOverlays: () -> Unit = {},
+    authenticatedWebProfileStore: AuthenticatedWebProfileStore? = null,
+    authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer =
+        ClerkAuthenticatedWebSessionTransfer,
 ) {
     var switchTarget by rememberWorkspaceSwitchTarget()
     val workspaceSwitch = state.workspaceSwitch
@@ -411,6 +418,15 @@ internal fun SessionRoot(
                                 pendingNotification = pendingNotification,
                                 pendingAppEntry = pendingAppEntry,
                                 cameraCapture = cameraCapture,
+                                authenticatedWebProfileStore = authenticatedWebProfileStore,
+                                authenticatedWebSessionTransfer = authenticatedWebSessionTransfer,
+                                authenticatedWebSessionScope =
+                                    AuthenticatedWebSessionScope(
+                                        apiOrigin = identity.apiOrigin,
+                                        userId = identity.userId,
+                                        sessionId = identity.sessionId,
+                                        workspaceId = identity.workspaceId,
+                                    ),
                             ),
                         dismissHostOverlays = {
                             avatarDismissToken++

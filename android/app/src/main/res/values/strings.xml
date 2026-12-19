@@ -150,4 +150,7 @@
     <string name="elicitation_load_failed">Could not load this request.</string>
     <string name="elicitation_notify_approval">Send saved approval to chat</string>
     <string name="elicitation_notify_refusal">Send saved refusal to chat</string>
+    <string name="authenticated_web_open_in_browser">Open in browser</string>
+    <string name="authenticated_web_loading">Loading page…</string>
+    <string name="authenticated_web_load_failed">Couldn’t load page.</string>
 </resources>

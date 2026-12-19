@@ -179,11 +179,13 @@ internal fun rememberWorkspaceConversationSession(
             .value
     val settings = navigation.settings
     val showingDirectConnector = hub.showingDirectConnector
+    val showingAuthenticatedWeb = state.showingAuthenticatedWeb
     // An open conversation uses the live list projection for its title and chat actions.
     val needsChatList =
         settings == null &&
             !hub.showingDirectWorkflow &&
             !showingDirectConnector &&
+            !showingAuthenticatedWeb &&
             (showList ||
                 hub.hubSelectedArtifactId != null ||
                 (provisionalId != null && provisionalChat == null) ||
@@ -192,7 +194,12 @@ internal fun rememberWorkspaceConversationSession(
         navigation.forYouReturnThread != null &&
             navigation.forYouReturnThread == (target as? WorkspaceTarget.Chat)?.id
     val controlThreadId =
-        if (hub.showingDirectWorkflow || showingDirectConnector || hub.hubShowingDirectoryDetail) {
+        if (
+            hub.showingDirectWorkflow ||
+                showingDirectConnector ||
+                showingAuthenticatedWeb ||
+                hub.hubShowingDirectoryDetail
+        ) {
             null
         } else {
             when (target) {
@@ -230,6 +237,7 @@ internal fun rememberWorkspaceConversationSession(
         settings == null &&
             !hub.showingDirectWorkflow &&
             !showingDirectConnector &&
+            !showingAuthenticatedWeb &&
             !hub.hubShowingDirectoryDetail &&
             resourcesId == null &&
             inlineArtifactLink == null &&
@@ -748,13 +756,15 @@ internal fun WorkspaceNavigationEffects(
         hub.searchActive,
         hub.showingDirectWorkflow,
         state.showingDirectConnector,
+        state.showingAuthenticatedWeb,
     ) {
         if (
             target !is WorkspaceTarget.NewChat ||
                 settings != null ||
                 hub.searchActive ||
                 hub.showingDirectWorkflow ||
-                state.showingDirectConnector
+                state.showingDirectConnector ||
+                state.showingAuthenticatedWeb
         ) {
             state.pendingComposerEntry = null
         }
@@ -1094,7 +1104,8 @@ internal fun rememberWorkspaceBackNavigation(
     val connectorEditorOwnsBack = state.connectorEditorOwnsBack
 
     val directTool = hub.showingDirectWorkflow || showingDirectConnector
-    val phonePage = settings == null && !directTool && listWidth == null
+    val showingAuthenticatedWeb = state.showingAuthenticatedWeb
+    val phonePage = settings == null && !directTool && !showingAuthenticatedWeb && listWidth == null
     val phoneDetailReturnsToStart =
         isPhoneDetailReturnsToStart(
             phonePage = phonePage,
@@ -1131,7 +1142,10 @@ internal fun rememberWorkspaceBackNavigation(
     val workflowGuardActive =
         state.handoffPending || workflowGuards?.let { it.editing || it.writing } == true
     val settingsPredictiveBackEnabled =
-        !directTool && settings != null && settings != SettingsDestination.Instructions
+        !directTool &&
+            !showingAuthenticatedWeb &&
+            settings != null &&
+            settings != SettingsDestination.Instructions
     val searchOwnsFallbackBack =
         hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
     val searchPredictiveBackEnabled =
@@ -1151,6 +1165,16 @@ internal fun rememberWorkspaceBackNavigation(
 
     val workflowDepth = workflowReturnDepth * 2 + 1
     val workspaceDepth = if (chatFromWorkflows) workflowDepth + 1 else 0
+    val underlyingScreen =
+        resolveOuterScreen(
+            workflowConnectorVisit = workflowConnectorVisit,
+            showingDirectWorkflow = hub.showingDirectWorkflow,
+            workflowRoute = workflowRoute,
+            settings = settings,
+            workflowDepth = workflowDepth,
+            workspaceDepth = workspaceDepth,
+            searchOpen = navigation.search.isOpen,
+        )
     val screen =
         resolveOuterScreen(
             workflowConnectorVisit = workflowConnectorVisit,
@@ -1160,6 +1184,7 @@ internal fun rememberWorkspaceBackNavigation(
             workflowDepth = workflowDepth,
             workspaceDepth = workspaceDepth,
             searchOpen = navigation.search.isOpen,
+            authenticatedWebVisit = state.authenticatedWebVisit,
         )
     val inlineArtifactThreadId = thread?.id ?: session.provisionalId
     val inlineArtifactVisit =
@@ -1271,7 +1296,12 @@ internal fun rememberWorkspaceBackNavigation(
             findMatchMainRoute = findMatchMainRoute,
         )
     val detailRoute = detailBackStack.last()
-    val detailBackSuppressed = settings != null || directTool || activeShare != null || expandedCode
+    val detailBackSuppressed =
+        settings != null ||
+            directTool ||
+            showingAuthenticatedWeb ||
+            activeShare != null ||
+            expandedCode
     val backStep =
         resolveWorkspaceBackStep(
             settings = settings,
@@ -1337,12 +1367,15 @@ internal fun rememberWorkspaceBackNavigation(
             settingsReturnDirectly = navigation.settingsReturnDirectly,
             chatFromWorkflows = chatFromWorkflows,
             wide = listWidth != null,
+            underlyingScreen = underlyingScreen,
         )
     val outerBackAction: (() -> Unit)? =
         if (outerBackStack.size <= 1) {
             null
         } else {
             when (screen) {
+                is WorkspaceScreen.AuthenticatedWeb ->
+                    if (!state.authenticatedWebCanGoBack) actions::closeAuthenticatedWeb else null
                 is WorkspaceScreen.DirectConnector ->
                     if (directConnectorPermissionsOwnBack) {
                         null
@@ -1392,6 +1425,7 @@ internal fun rememberWorkspaceBackNavigation(
             searchActive = hub.searchActive,
             hasFindVisit = findVisit != null,
             connectorEditorOwnsBack = connectorEditorOwnsBack,
+            showingAuthenticatedWeb = showingAuthenticatedWeb,
         )
     val fallbackBackStep =
         resolveFallbackBackStep(

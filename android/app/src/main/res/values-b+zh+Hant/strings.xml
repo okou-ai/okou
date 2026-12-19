@@ -148,4 +148,7 @@
     <string name="elicitation_load_failed">無法載入此請求。</string>
     <string name="elicitation_notify_approval">將已儲存的同意決定傳送至對話</string>
     <string name="elicitation_notify_refusal">將已儲存的拒絕決定傳送至對話</string>
+    <string name="authenticated_web_open_in_browser">在瀏覽器中開啟</string>
+    <string name="authenticated_web_loading">正在載入頁面…</string>
+    <string name="authenticated_web_load_failed">無法載入頁面。</string>
 </resources>

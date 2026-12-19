@@ -48,6 +48,7 @@ import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.OpenSourceLicensesVisit
 import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.AuthenticatedWebVisit
 import ai.okou.android.state.ChatSearchHost
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.ComputersDirectoryState
@@ -70,6 +71,7 @@ import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspacePageState
 import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.state.rememberAuthenticatedWebVisit
 import ai.okou.android.state.rememberComputersDirectory
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.state.rememberConversationCodeVisit
@@ -92,6 +94,7 @@ import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.updates.UpdateToolbarAction
+import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.workflows.WorkflowDraftHandoff
 import ai.okou.android.workflows.WorkflowModel
 import android.content.Context
@@ -405,6 +408,7 @@ internal class WorkspaceState(
     private val linkPositionState: MutableState<ConversationLinkPosition?>,
     private val dismissedComposerOptionsState: MutableState<List<String>>,
     private val workflowConnectorVisitState: MutableState<WorkflowConnectorVisit?>,
+    private val authenticatedWebVisitState: MutableState<AuthenticatedWebVisit?>,
     private val restoreForYouEntryState: MutableState<Boolean>,
     val connectorDirectory: ConnectorDirectoryState,
     val computersDirectory: ComputersDirectoryState,
@@ -424,6 +428,7 @@ internal class WorkspaceState(
     var linkPosition by linkPositionState
     var dismissedComposerOptions by dismissedComposerOptionsState
     var workflowConnectorVisit by workflowConnectorVisitState
+    var authenticatedWebVisit by authenticatedWebVisitState
     var restoreForYouEntry by restoreForYouEntryState
 
     var workflowReturnDepth by mutableIntStateOf(workflowChatReturnsState.value.size)
@@ -459,6 +464,7 @@ internal class WorkspaceState(
     var connectorEditorCreating by mutableStateOf(false)
     var pendingCreatedCustomConnector by mutableStateOf<ConnectorTarget?>(null)
     var connectorEditorOwnsBack by mutableStateOf(false)
+    var authenticatedWebCanGoBack by mutableStateOf(false)
     var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
     var retainedCodeVisit by mutableStateOf<ConversationCodeVisit?>(null)
     var pendingComposerEntry by mutableStateOf<PendingComposerEntry?>(null)
@@ -486,6 +492,9 @@ internal class WorkspaceState(
 
     val showingDirectConnector: Boolean
         get() = directConnectorSlug != null
+
+    val showingAuthenticatedWeb: Boolean
+        get() = authenticatedWebVisit != null
 
     val chatFromWorkflows: Boolean
         get() = models.workflows != null && workflowRoute.mode == WorkflowsMode.Chat
@@ -552,6 +561,7 @@ internal class WorkspaceState(
                 hasListOwner = models.listOwner != null,
                 hubCreatingCustomConnector = connectorEditorCreating,
                 pendingCreatedCustomConnector = pendingCreatedCustomConnector,
+                showingAuthenticatedWeb = showingAuthenticatedWeb,
             )
         }
 
@@ -693,6 +703,7 @@ internal class WorkspaceState(
                 (!hub.searchActive || (listWidth != null && !hub.hubShowingDirectoryDetail)) &&
                 !hub.showingDirectWorkflow &&
                 !showingDirectConnector &&
+                !showingAuthenticatedWeb &&
                 hub.artifactSource == null
 
     val searchPaneVisible: Boolean
@@ -717,6 +728,7 @@ internal class WorkspaceState(
             navigation.settings == null &&
                 !hub.showingDirectWorkflow &&
                 !showingDirectConnector &&
+                !showingAuthenticatedWeb &&
                 !hub.hubShowingDirectoryDetail &&
                 (!hub.searchActive || listWidth != null)
         }
@@ -754,6 +766,8 @@ internal fun rememberWorkspaceState(
     workflowDetailReadAnnouncements: PaneReadAnnouncements?,
     dismissHostOverlays: () -> Unit,
     cancelNotificationRouting: () -> Unit,
+    authenticatedWebPolicy: AuthenticatedWebPolicy =
+        AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY),
 ): WorkspaceState {
     val navigationState = rememberWorkspaceNavigation(initialTarget = initialTarget)
     val forYouPositions = rememberForYouCardPositions()
@@ -764,6 +778,7 @@ internal fun rememberWorkspaceState(
     val linkPositionState = rememberConversationLinkPosition()
     val dismissedComposerOptionsState = rememberDismissedComposerOptions()
     val workflowConnectorVisitState = rememberWorkflowConnectorVisit()
+    val authenticatedWebVisitState = rememberAuthenticatedWebVisit(authenticatedWebPolicy)
     val connectorDirectory = rememberConnectorDirectory()
     val connectorPosition = rememberLazyListState()
     val computersDirectory = rememberComputersDirectory()
@@ -885,6 +900,7 @@ internal fun rememberWorkspaceState(
             linkPositionState = linkPositionState,
             dismissedComposerOptionsState = dismissedComposerOptionsState,
             workflowConnectorVisitState = workflowConnectorVisitState,
+            authenticatedWebVisitState = authenticatedWebVisitState,
             restoreForYouEntryState = restoreForYouEntryState,
             connectorDirectory = connectorDirectory,
             computersDirectory = computersDirectory,

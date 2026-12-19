@@ -93,7 +93,9 @@ and status.
 
 Promote trusted current-chat browser session links (bare or Markdown, outside
 tables) to a [resource card](#conversation-resource-cards) (`480dp` max width,
-leading `language`, trailing `open_in_new`) with a fixed `16:10`
+leading `language`, trailing `24dp` `chevron_right` in `OnSurfaceVariant` when
+opening in the [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview),
+or `20dp` `open_in_new` when falling back to Custom Tabs) with a fixed `16:10`
 `SurfaceContainerHigh` screenshot frame beneath the header.
 
 - Status roles: `Primary` for `Live`, `Error` for `Authorization required`,
@@ -102,9 +104,12 @@ leading `language`, trailing `open_in_new`) with a fixed `16:10`
 - Fade newly loaded screenshots in over `150ms` decelerating (immediate at
   reduced motion) without animating frame size; a missing/failed screenshot
   keeps the placeholder without changing session status.
-- Refresh mounted cards on foreground return, session updates, and realtime
-  resync without acquiring a viewer, extending leases, or resuming runs.
-  Tapping opens the trusted link in Custom Tabs in every state.
+- Refresh mounted cards on foreground return (including returning from the
+  authenticated in-app WebView), session updates, and realtime resync without
+  acquiring a viewer, extending leases, or resuming runs. Tapping opens the
+  trusted `WEB_ORIGIN` link in the authenticated in-app WebView when supported,
+  falling back to Custom Tabs in every state (and reporting
+  `Couldn’t open a browser.` on launch failure).
 
 ## Remote device access
 
