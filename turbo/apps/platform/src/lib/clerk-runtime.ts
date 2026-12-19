@@ -29,107 +29,25 @@ const NATIVE_CLERK_UI_STUB = {
   version: CLERK_UI_VERSION,
 } as unknown as typeof ui;
 
-interface NativeBridgeClerkOrganization {
-  readonly id: string;
-  readonly name: string;
-  readonly imageUrl: string;
-  readonly hasImage: boolean;
-  readonly reload: () => Promise<NativeBridgeClerkOrganization>;
-}
-
-interface NativeBridgeClerkMembership {
-  readonly id: string;
-  readonly organization: NativeBridgeClerkOrganization;
-}
-
-interface NativeBridgeClerkUser {
-  readonly id: string;
-  readonly fullName: string | null;
-  readonly firstName: string | null;
-  readonly imageUrl: string;
-  readonly primaryEmailAddress: { readonly emailAddress: string } | null;
-  readonly organizationMemberships: readonly NativeBridgeClerkMembership[];
-  readonly publicMetadata: Readonly<Record<string, unknown>>;
-  readonly getOrganizationInvitations: () => Promise<{
-    readonly data: readonly [];
-    readonly total_count: 0;
-  }>;
-  readonly getOrganizationMemberships: () => Promise<{
-    readonly data: readonly NativeBridgeClerkMembership[];
-    readonly total_count: number;
-  }>;
-}
-
-interface NativeBridgeClerkSession {
-  readonly id: string;
-  readonly status: "active";
-  readonly currentTask: null;
-  readonly lastActiveOrganizationId: string | null;
-  readonly user: NativeBridgeClerkUser;
-  readonly getToken: (options?: {
-    readonly skipCache?: boolean;
-    readonly organizationId?: string;
-  }) => Promise<string | null>;
-  readonly touch: () => Promise<void>;
-}
-
-interface NativeBridgeClerkResources {
-  readonly client: { readonly sessions: readonly [] };
-  readonly session: NativeBridgeClerkSession;
-  readonly user: NativeBridgeClerkUser;
-  readonly organization: NativeBridgeClerkOrganization | null;
-}
-
-type NativeBridgeClerkListener = (
-  resources: NativeBridgeClerkResources,
-) => void;
-
-interface NativeBridgeClerkShape {
-  readonly loaded: true;
-  readonly client: { readonly sessions: readonly [] };
-  readonly session: NativeBridgeClerkSession;
-  readonly user: NativeBridgeClerkUser;
-  readonly organization: NativeBridgeClerkOrganization | null;
-  readonly addListener: (
-    listener: NativeBridgeClerkListener,
-    options?: { readonly skipInitialEmit?: boolean },
-  ) => () => void;
-  readonly setActive: (params?: {
-    readonly organization?: string | null;
-  }) => Promise<void>;
-  readonly buildUserProfileUrl: () => string;
-  readonly buildUrlWithAuth: (to: string) => string;
-  readonly buildSignInUrl: () => string;
-  readonly openUserProfile: () => void;
-  readonly on: () => void;
-  readonly off: () => void;
-  readonly load: () => Promise<void>;
-}
-
 function createNativeBridgeClerk(
   bridge: NativeWebBridge,
   sessionData: NativeWebSessionData,
 ): BrowserClerk {
-  let organization: NativeBridgeClerkOrganization | null = null;
-  if (sessionData.organization) {
-    const activeOrg: NativeBridgeClerkOrganization = {
-      id: sessionData.organization.id,
-      name: sessionData.organization.name,
-      imageUrl: sessionData.organization.imageUrl,
-      hasImage: sessionData.organization.hasImage,
-      reload: () => {
-        bridge.notifyWorkspaceUpdated();
-        return Promise.resolve(activeOrg);
-      },
-    };
-    organization = activeOrg;
-  }
+  const organization = sessionData.organization
+    ? {
+        ...sessionData.organization,
+        reload() {
+          bridge.notifyWorkspaceUpdated();
+          return Promise.resolve();
+        },
+      }
+    : null;
 
-  const memberships: readonly NativeBridgeClerkMembership[] = organization
+  const memberships = organization
     ? [{ id: organization.id, organization }]
     : [];
 
-  const user: NativeBridgeClerkUser = {
+  const user = {
     id: sessionData.user.id,
     fullName: sessionData.user.fullName,
     firstName: sessionData.user.firstName,
@@ -140,76 +58,56 @@ function createNativeBridgeClerk(
         : null,
     organizationMemberships: memberships,
     publicMetadata: {},
-    getOrganizationInvitations: () => {
+    getOrganizationInvitations() {
       return Promise.resolve({ data: [], total_count: 0 });
-    },
-    getOrganizationMemberships: () => {
-      return Promise.resolve({
-        data: memberships,
-        total_count: memberships.length,
-      });
     },
   };
 
-  const session: NativeBridgeClerkSession = {
+  const session = {
     id: sessionData.sessionId,
-    status: "active",
-    currentTask: null,
-    lastActiveOrganizationId: organization?.id ?? null,
+    status: "active" as const,
     user,
-    getToken: (options) => {
+    getToken(options?: {
+      readonly skipCache?: boolean;
+      readonly organizationId?: string;
+    }) {
       return bridge.getToken({
         forceRefresh: options?.skipCache === true,
         organizationId: options?.organizationId,
       });
     },
-    touch: () => {
-      return Promise.resolve();
-    },
   };
 
   const client = { sessions: [] as const };
 
-  const resources = (): NativeBridgeClerkResources => {
-    return { client, session, user, organization };
-  };
-
-  const clerk: NativeBridgeClerkShape = {
+  return {
     loaded: true,
     client,
     session,
     user,
     organization,
-    addListener: (listener, options) => {
+    addListener(
+      listener: (resources: unknown) => void,
+      options?: { readonly skipInitialEmit?: boolean },
+    ) {
       if (options?.skipInitialEmit !== true) {
-        listener(resources());
+        listener({ client, session, user, organization });
       }
       return () => {};
     },
-    setActive: (params) => {
+    setActive(params?: { readonly organization?: string | null }) {
       if (params && "organization" in params && params.organization === null) {
         bridge.notifyClose("workspace_exited");
       }
       return Promise.resolve();
     },
-    buildUserProfileUrl: () => {
+    buildUserProfileUrl() {
       return "";
     },
-    buildUrlWithAuth: (to: string) => {
+    buildUrlWithAuth(to: string) {
       return to;
     },
-    buildSignInUrl: () => {
-      return "";
-    },
-    openUserProfile: () => {},
-    on: () => {},
-    off: () => {},
-    load: () => {
-      return Promise.resolve();
-    },
-  };
-
-  return clerk as unknown as BrowserClerk;
+  } as unknown as BrowserClerk;
 }
 
 type ClerkBootstrap = NonNullable<Window["__okouClerkBootstrap"]>;

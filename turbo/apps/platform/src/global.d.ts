@@ -70,18 +70,14 @@ declare global {
     postMessage(message: unknown): Promise<unknown>;
   }
 
-  interface OkouWebKitMessageHandlers {
-    readonly okouNativeWeb?: OkouAppleNativeWebHost;
-  }
-
-  interface OkouWebKitNamespace {
-    readonly messageHandlers?: OkouWebKitMessageHandlers;
-  }
-
   interface Window {
     _okou: OkouGlobal | undefined;
     readonly okouNativeWeb?: OkouAndroidNativeWebHost;
-    readonly webkit?: OkouWebKitNamespace;
+    readonly webkit?: {
+      readonly messageHandlers?: {
+        readonly okouNativeWeb?: OkouAppleNativeWebHost;
+      };
+    };
     __okouClerkBootstrap?: OkouClerkBootstrap;
     /** Route-owned handlers used by the callbacks captured during Clerk load. */
     __okouClerkRouter?: OkouClerkRouterHandlers;

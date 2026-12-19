@@ -18,10 +18,14 @@ import { expect, test } from "vitest";
 import {
   click,
   fill,
-  queryAllByRoleFast,
   setupPage,
   startPage,
 } from "../../__tests__/page-helper.ts";
+import {
+  installAndroidNativeHost,
+  installAppleNativeHost,
+  sampleNativeSession,
+} from "../../lib/__tests__/native-web-bridge-test-helpers.ts";
 import type { NativeWebSessionData } from "../../lib/native-web-bridge.ts";
 import { testContext } from "../../signals/__tests__/test-helpers.ts";
 import { arrangeNativePage } from "../browser-session/__tests__/browser-native-page-fixture.ts";
@@ -34,26 +38,7 @@ import {
 const context = testContext();
 const ORIGIN = "https://app.okou.ai";
 
-function nativeSession(): NativeWebSessionData {
-  return {
-    sessionId: "sess_native_embedded",
-    user: {
-      id: "user_native_embedded",
-      fullName: "Native Member",
-      firstName: "Native",
-      email: "native@okou.ai",
-      imageUrl: "https://images.example.test/native.png",
-    },
-    organization: {
-      id: "org_native_embedded",
-      name: "Native Workspace",
-      imageUrl: "https://images.example.test/org.png",
-      hasImage: true,
-    },
-  };
-}
-
-interface NativeBridgeRequest {
+interface NativeBridgeMessage {
   readonly id?: string;
   readonly type: string;
   readonly forceRefresh?: boolean;
@@ -65,21 +50,19 @@ interface NativeHostOptions {
   readonly transport: "android" | "apple";
   readonly session?: NativeWebSessionData;
   readonly sessionError?: string;
-  readonly tokenForRequest?: (request: NativeBridgeRequest) => string | null;
+  readonly tokenForRequest?: (request: NativeBridgeMessage) => string | null;
   readonly reverify?: () => boolean;
 }
 
-interface InstalledNativeHost {
-  readonly requests: NativeBridgeRequest[];
-  readonly notifications: NativeBridgeRequest[];
-}
+function installNativeHost(options: NativeHostOptions): {
+  readonly requests: NativeBridgeMessage[];
+  readonly notifications: NativeBridgeMessage[];
+} {
+  const requests: NativeBridgeMessage[] = [];
+  const notifications: NativeBridgeMessage[] = [];
 
-function installNativeHost(options: NativeHostOptions): InstalledNativeHost {
-  const requests: NativeBridgeRequest[] = [];
-  const notifications: NativeBridgeRequest[] = [];
-
-  const handleRequest = (
-    message: NativeBridgeRequest,
+  const handleMessage = (
+    message: NativeBridgeMessage,
   ):
     | { readonly ok: true; readonly data: unknown }
     | { readonly ok: false; readonly error: string }
@@ -90,10 +73,9 @@ function installNativeHost(options: NativeHostOptions): InstalledNativeHost {
     }
     requests.push(message);
     if (message.type === "getSession") {
-      if (options.sessionError) {
-        return { ok: false, error: options.sessionError };
-      }
-      return { ok: true, data: options.session ?? nativeSession() };
+      return options.sessionError
+        ? { ok: false, error: options.sessionError }
+        : { ok: true, data: options.session ?? sampleNativeSession() };
     }
     if (message.type === "getToken") {
       const token = options.tokenForRequest
@@ -111,67 +93,22 @@ function installNativeHost(options: NativeHostOptions): InstalledNativeHost {
   };
 
   if (options.transport === "android") {
-    const listeners = new Set<(event: MessageEvent<unknown>) => void>();
-    const host: OkouAndroidNativeWebHost = {
-      postMessage(raw: string) {
-        const message = JSON.parse(raw) as NativeBridgeRequest;
-        const reply = handleRequest(message);
-        if (!reply || !message.id) {
-          return;
-        }
-        queueMicrotask(() => {
-          const event = new MessageEvent("message", {
-            data: JSON.stringify({ id: message.id, ...reply }),
-          });
-          for (const listener of Array.from(listeners)) {
-            listener(event);
-          }
-        });
-      },
-      addEventListener(type, listener) {
-        if (type === "message") {
-          listeners.add(listener);
-        }
-      },
-      removeEventListener(type, listener) {
-        if (type === "message") {
-          listeners.delete(listener);
-        }
-      },
-    };
-    Object.defineProperty(window, "okouNativeWeb", {
-      configurable: true,
-      value: host,
+    const host = installAndroidNativeHost(context.signal, (parsed) => {
+      const message = parsed as unknown as NativeBridgeMessage;
+      const reply = handleMessage(message);
+      if (!reply || !message.id) {
+        return;
+      }
+      queueMicrotask(() => {
+        host.emitJson({ id: message.id, ...reply });
+      });
     });
-    context.signal.addEventListener(
-      "abort",
-      () => {
-        Reflect.deleteProperty(window, "okouNativeWeb");
-      },
-      { once: true },
-    );
   } else {
-    const host: OkouAppleNativeWebHost = {
-      postMessage(raw: unknown) {
-        const message = raw as NativeBridgeRequest;
-        const reply = handleRequest(message);
-        if (!reply) {
-          return Promise.resolve(null);
-        }
-        return Promise.resolve({ id: message.id, ...reply });
-      },
-    };
-    Object.defineProperty(window, "webkit", {
-      configurable: true,
-      value: { messageHandlers: { okouNativeWeb: host } },
+    installAppleNativeHost(context.signal, (raw) => {
+      const message = raw as NativeBridgeMessage;
+      const reply = handleMessage(message);
+      return Promise.resolve(reply ? { id: message.id, ...reply } : null);
     });
-    context.signal.addEventListener(
-      "abort",
-      () => {
-        Reflect.deleteProperty(window, "webkit");
-      },
-      { once: true },
-    );
   }
 
   return { requests, notifications };
@@ -316,7 +253,6 @@ test("embedded /elicitation MemberConfirmation delegates reverification to nativ
   await waitFor(() => {
     expect(reverifyAttempts).toBe(1);
   });
-  // First attempt returned verified: false, so nothing was submitted and retry stays available.
   const retryButton = await findEnabledButton("Submit", card);
   expect(answerAuthHeaders).toStrictEqual([]);
 
@@ -351,17 +287,7 @@ test("embedded /?settings=model skips onboarding redirect and notifies close on 
 
   const dialog = await screen.findByRole("dialog");
   expect(window.location.pathname).toBe("/");
-
-  const closeButton = queryAllByRoleFast("button", dialog).find((button) => {
-    return (
-      button.getAttribute("aria-label") === "Close" ||
-      button.textContent?.trim() === "Close"
-    );
-  });
-  if (!closeButton) {
-    throw new Error("Expected Close button inside settings dialog");
-  }
-  click(closeButton);
+  click(await findEnabledButton("Close", dialog));
 
   await waitFor(() => {
     expect(host.notifications).toContainEqual({
@@ -397,39 +323,15 @@ test("embedded workspace rename notifies workspaceUpdated and workspace exit not
 
   const nameInput = await screen.findByPlaceholderText("Workspace name");
   await fill(nameInput, "Renamed Workspace");
-  const saveButton = queryAllByRoleFast("button").find((button) => {
-    return button.textContent?.trim() === "Save changes";
-  });
-  if (!saveButton) {
-    throw new Error("Expected Save changes button");
-  }
-  click(saveButton);
+  click(await findEnabledButton("Save changes"));
 
   await waitFor(() => {
     expect(host.notifications).toContainEqual({ type: "workspaceUpdated" });
   });
 
-  const deleteTrigger = queryAllByRoleFast("button").find((button) => {
-    return button.textContent?.trim() === "Delete";
-  });
-  if (!deleteTrigger) {
-    throw new Error("Expected Delete trigger button");
-  }
-  click(deleteTrigger);
-
-  const confirmInput = await screen.findByPlaceholderText("confirm");
-  await fill(confirmInput, "confirm");
-
-  const confirmDeleteButton = await waitFor(() => {
-    const match = queryAllByRoleFast("button").find((button) => {
-      return button.textContent?.trim() === "Delete workspace";
-    });
-    if (!match) {
-      throw new Error("Waiting for Delete workspace confirmation button");
-    }
-    return match;
-  });
-  click(confirmDeleteButton);
+  click(await findEnabledButton("Delete"));
+  await fill(await screen.findByPlaceholderText("confirm"), "confirm");
+  click(await findEnabledButton("Delete workspace"));
 
   await waitFor(() => {
     expect(

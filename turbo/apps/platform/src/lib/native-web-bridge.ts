@@ -14,30 +14,25 @@ import {
   isNonArrayRecord,
   jsonParseOr,
   Reason,
-  type DeferredPromise,
 } from "../signals/utils.ts";
 
 const DEFAULT_BRIDGE_TIMEOUT_MS = 15_000;
 
-const nativeSessionUserSchema = object({
-  id: string().min(1),
-  fullName: string().nullable(),
-  firstName: string().nullable(),
-  email: string().nullable(),
-  imageUrl: string(),
-});
-
-const nativeSessionOrganizationSchema = object({
-  id: string().min(1),
-  name: string(),
-  imageUrl: string(),
-  hasImage: boolean(),
-});
-
 const nativeSessionSchema = object({
   sessionId: string().min(1),
-  user: nativeSessionUserSchema,
-  organization: nativeSessionOrganizationSchema.nullable(),
+  user: object({
+    id: string().min(1),
+    fullName: string().nullable(),
+    firstName: string().nullable(),
+    email: string().nullable(),
+    imageUrl: string(),
+  }),
+  organization: object({
+    id: string().min(1),
+    name: string(),
+    imageUrl: string(),
+    hasImage: boolean(),
+  }).nullable(),
 });
 
 const nativeTokenResponseSchema = object({
@@ -49,16 +44,8 @@ const nativeReverifyResponseSchema = object({
 });
 
 const responseEnvelopeSchema = union([
-  object({
-    id: string().optional(),
-    ok: literal(true),
-    data: unknown(),
-  }),
-  object({
-    id: string().optional(),
-    ok: literal(false),
-    error: string(),
-  }),
+  object({ id: string().optional(), ok: literal(true), data: unknown() }),
+  object({ id: string().optional(), ok: literal(false), error: string() }),
 ]);
 
 export type NativeWebSessionData = zInfer<typeof nativeSessionSchema>;
@@ -77,15 +64,13 @@ type NativeWebRequestPayload =
     }
   | { readonly type: "reverify" };
 
-export interface NativeWebTokenOptions {
-  readonly forceRefresh?: boolean;
-  readonly organizationId?: string;
-}
-
 export interface NativeWebBridge {
   getSession(signal?: AbortSignal): Promise<NativeWebSessionData>;
   getToken(
-    options?: NativeWebTokenOptions,
+    options?: {
+      readonly forceRefresh?: boolean;
+      readonly organizationId?: string;
+    },
     signal?: AbortSignal,
   ): Promise<string | null>;
   reverify(signal: AbortSignal): Promise<boolean>;
@@ -96,11 +81,6 @@ export interface NativeWebBridge {
 type NativeWebTransport =
   | { readonly kind: "android"; readonly host: OkouAndroidNativeWebHost }
   | { readonly kind: "apple"; readonly host: OkouAppleNativeWebHost };
-
-interface PendingAndroidRequest {
-  readonly deferred: DeferredPromise<unknown>;
-  readonly cleanup: () => void;
-}
 
 function detectNativeWebTransport(): NativeWebTransport | null {
   if (typeof window === "undefined") {
@@ -156,23 +136,21 @@ export function notifyNativeWebHost(notification: NativeWebNotification): void {
 }
 
 function composeRequestSignal(
-  primarySignal: AbortSignal,
-  extraSignal?: AbortSignal,
+  primary: AbortSignal,
+  extra?: AbortSignal,
 ): AbortSignal {
-  const signals: AbortSignal[] = [primarySignal];
-  if (extraSignal && extraSignal !== primarySignal) {
-    signals.push(extraSignal);
-  }
-  const rootSignal =
-    typeof window !== "undefined" ? window._okou?.rootSignal : undefined;
-  if (
-    rootSignal &&
-    rootSignal !== primarySignal &&
-    rootSignal !== extraSignal
-  ) {
-    signals.push(rootSignal);
-  }
-  return signals.length === 1 ? primarySignal : AbortSignal.any(signals);
+  const signals = Array.from(
+    new Set(
+      [
+        primary,
+        extra,
+        typeof window !== "undefined" ? window._okou?.rootSignal : undefined,
+      ].filter((signal): signal is AbortSignal => {
+        return signal !== undefined;
+      }),
+    ),
+  );
+  return signals.length === 1 ? primary : AbortSignal.any(signals);
 }
 
 async function awaitWithAbort<T>(
@@ -192,16 +170,26 @@ async function awaitWithAbort<T>(
   if (outcome.status === "rejected") {
     throw outcome.reason;
   }
-  signal.throwIfAborted();
   return outcome.value;
 }
 
-function parseResponsePayload<T>(
-  rawData: unknown,
+function parseBridgeReply<T>(
+  rawReply: unknown,
   dataSchema: ZodType<T>,
   requestType: NativeWebRequestPayload["type"],
 ): T {
-  const parsed = dataSchema.safeParse(rawData);
+  const normalized =
+    typeof rawReply === "string"
+      ? jsonParseOr<unknown>(rawReply, null)
+      : rawReply;
+  const envelope = responseEnvelopeSchema.safeParse(normalized);
+  if (!envelope.success) {
+    throw new Error("Invalid native web bridge response envelope");
+  }
+  if (!envelope.data.ok) {
+    throw new Error(envelope.data.error);
+  }
+  const parsed = dataSchema.safeParse(envelope.data.data);
   if (!parsed.success) {
     throw new Error(
       `Invalid native web bridge ${requestType} response payload`,
@@ -210,142 +198,54 @@ function parseResponsePayload<T>(
   return parsed.data;
 }
 
-async function sendAppleNativeRequest<T>(
-  host: OkouAppleNativeWebHost,
+async function sendAndroidRequest(
+  host: OkouAndroidNativeWebHost,
   id: string,
   payload: NativeWebRequestPayload,
-  dataSchema: ZodType<T>,
   signal: AbortSignal,
-): Promise<T> {
-  const rawResponse = await awaitWithAbort(
-    Promise.resolve(host.postMessage({ ...payload, id })),
+): Promise<unknown> {
+  const deferred = createDeferredPromise<unknown>(
+    { rejection: "owner" },
     signal,
   );
-  const normalized =
-    typeof rawResponse === "string"
-      ? jsonParseOr<unknown>(rawResponse, null)
-      : rawResponse;
-  const envelope = responseEnvelopeSchema.safeParse(normalized);
-  if (!envelope.success) {
-    throw new Error("Invalid native web bridge response envelope");
-  }
-  if (!envelope.data.ok) {
-    throw new Error(envelope.data.error);
-  }
-  return parseResponsePayload(envelope.data.data, dataSchema, payload.type);
-}
-
-function createAndroidRequestChannel() {
-  const pending = new Map<string, PendingAndroidRequest>();
-  let attachedHost: OkouAndroidNativeWebHost | null = null;
-
-  const detachListenerIfIdle = (): void => {
-    if (pending.size > 0 || attachedHost === null) {
-      return;
-    }
-    attachedHost.removeEventListener("message", onAndroidMessage);
-    attachedHost = null;
-  };
-
-  const onAndroidMessage = (event: MessageEvent<unknown>): void => {
+  const onMessage = (event: MessageEvent<unknown>): void => {
     const raw =
       typeof event.data === "string"
         ? jsonParseOr<unknown>(event.data, null)
         : event.data;
-    if (!isNonArrayRecord(raw) || typeof raw.id !== "string") {
+    if (!isNonArrayRecord(raw) || raw.id !== id || deferred.settled()) {
       return;
     }
-    const entry = pending.get(raw.id);
-    if (!entry) {
-      return;
-    }
-    pending.delete(raw.id);
-    entry.cleanup();
-    detachListenerIfIdle();
-    if (entry.deferred.settled()) {
-      return;
-    }
-    const envelope = responseEnvelopeSchema.safeParse(raw);
-    if (!envelope.success) {
-      entry.deferred.reject(
-        new Error("Invalid native web bridge response envelope"),
-      );
-      return;
-    }
-    if (envelope.data.ok) {
-      entry.deferred.resolve(envelope.data.data);
-    } else {
-      entry.deferred.reject(new Error(envelope.data.error));
-    }
+    deferred.resolve(raw);
   };
-
-  const attachListener = (host: OkouAndroidNativeWebHost): void => {
-    if (attachedHost === host) {
-      return;
-    }
-    if (attachedHost !== null) {
-      attachedHost.removeEventListener("message", onAndroidMessage);
-    }
-    host.addEventListener("message", onAndroidMessage);
-    attachedHost = host;
-  };
-
-  return async <T>(
-    host: OkouAndroidNativeWebHost,
-    id: string,
-    payload: NativeWebRequestPayload,
-    dataSchema: ZodType<T>,
-    signal: AbortSignal,
-  ): Promise<T> => {
-    const deferred = createDeferredPromise<unknown>(
-      { rejection: "owner" },
-      signal,
+  host.addEventListener("message", onMessage);
+  const [outcome] = await Promise.allSettled([
+    (async () => {
+      host.postMessage(JSON.stringify({ ...payload, id }));
+      return await deferred.promise;
+    })(),
+  ]);
+  host.removeEventListener("message", onMessage);
+  if (!deferred.settled()) {
+    deferred.reject(
+      new DOMException("Native bridge request closed", "AbortError"),
     );
-    const onAbort = (): void => {
-      if (pending.delete(id)) {
-        detachListenerIfIdle();
-      }
-    };
-    const cleanup = (): void => {
-      signal.removeEventListener("abort", onAbort);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    pending.set(id, { deferred, cleanup });
-    attachListener(host);
-    // Run postMessage inside an async IIFE so synchronous throws settle cleanly
-    // without try/catch while still executing synchronously before any await.
-    const [postOutcome] = await Promise.allSettled([
-      (async () => {
-        host.postMessage(JSON.stringify({ ...payload, id }));
-        await Promise.resolve();
-      })(),
-    ]);
-    if (postOutcome.status === "rejected") {
-      pending.delete(id);
-      cleanup();
-      detachListenerIfIdle();
-      if (!deferred.settled()) {
-        deferred.reject(postOutcome.reason);
-      }
-      throw postOutcome.reason;
-    }
-    const rawData = await deferred.promise;
-    signal.throwIfAborted();
-    return parseResponsePayload(rawData, dataSchema, payload.type);
-  };
+  }
+  if (outcome.status === "rejected") {
+    throw outcome.reason;
+  }
+  return outcome.value;
 }
 
 /**
  * Create a Store-scoped client for the injected native WebView session bridge.
  * Supports both Android EventTarget (`window.okouNativeWeb`) and Apple Promise
- * (`window.webkit.messageHandlers.okouNativeWeb`) transports with zero
- * package-level mutable state.
+ * (`window.webkit.messageHandlers.okouNativeWeb`) transports.
  */
 export function createNativeWebBridge(
   timeoutMs = DEFAULT_BRIDGE_TIMEOUT_MS,
 ): NativeWebBridge {
   let nextRequestId = 0;
-  const sendAndroid = createAndroidRequestChannel();
 
   const sendRequest = async <T>(
     payload: NativeWebRequestPayload,
@@ -360,16 +260,15 @@ export function createNativeWebBridge(
     nextRequestId += 1;
     const id = String(nextRequestId);
 
-    if (transport.kind === "android") {
-      return await sendAndroid(transport.host, id, payload, dataSchema, signal);
-    }
-    return await sendAppleNativeRequest(
-      transport.host,
-      id,
-      payload,
-      dataSchema,
-      signal,
-    );
+    const rawReply =
+      transport.kind === "android"
+        ? await sendAndroidRequest(transport.host, id, payload, signal)
+        : await awaitWithAbort(
+            Promise.resolve(transport.host.postMessage({ ...payload, id })),
+            signal,
+          );
+    signal.throwIfAborted();
+    return parseBridgeReply(rawReply, dataSchema, payload.type);
   };
 
   return {
@@ -381,19 +280,15 @@ export function createNativeWebBridge(
       );
     },
 
-    async getToken(
-      options?: NativeWebTokenOptions,
-      signal?: AbortSignal,
-    ): Promise<string | null> {
-      const payload: NativeWebRequestPayload = {
-        type: "getToken",
-        ...(options?.forceRefresh ? { forceRefresh: true } : {}),
-        ...(options?.organizationId !== undefined
-          ? { organizationId: options.organizationId }
-          : {}),
-      };
+    async getToken(options, signal): Promise<string | null> {
       const response = await sendRequest(
-        payload,
+        {
+          type: "getToken",
+          ...(options?.forceRefresh ? { forceRefresh: true } : {}),
+          ...(options?.organizationId !== undefined
+            ? { organizationId: options.organizationId }
+            : {}),
+        },
         nativeTokenResponseSchema,
         composeRequestSignal(AbortSignal.timeout(timeoutMs), signal),
       );
