@@ -252,24 +252,6 @@ pub(crate) fn run_mkfs_ext4(
     run_mkfs_bounded(&args, MKFS_TIMEOUT)
 }
 
-/// Verify a freshly formatted ext4 image passes both clean superblock geometry checks and `Ext4::load`.
-pub(crate) fn verify_materialized_ext4(
-    file: &File,
-    expected_size_bytes: u64,
-) -> Result<(), SessionArchiveError> {
-    let actual_len = validate_ext4_superblock_clean(file)?;
-    if actual_len != expected_size_bytes {
-        return Err(SessionArchiveError::ToolError(format!(
-            "mkfs.ext4 size mismatch: expected {expected_size_bytes}, got {actual_len}"
-        )));
-    }
-    let cloned = file
-        .try_clone()
-        .map_err(|error| SessionArchiveError::Io(format!("clone ext4 image fd: {error}")))?;
-    let _ = Ext4::load(Box::new(cloned)).map_err(map_ext4_load_error)?;
-    Ok(())
-}
-
 fn ext4_abs_path(rel: &Path) -> Result<String, SessionArchiveError> {
     let mut joined = String::from("/");
     for (idx, component) in rel.components().enumerate() {

@@ -6,7 +6,7 @@ use std::process::Command;
 use guest_contracts::home_mount::HOME_DEFAULTS;
 use guest_contracts::session_source::SessionSource;
 use runner_storage::session_archive::{
-    ArchiveEncoding, HomeOwnerPolicy, SessionArchiveError, SessionArchiveLimits,
+    ArchiveEncoding, DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError,
     SessionExportRequest, SessionImportRequest, import_session_archive_to_ext4_image,
     pack_extracted_session_archive,
 };
@@ -138,6 +138,25 @@ fn export_target(
     }
 }
 
+fn import_target(
+    reuse: &str,
+    source_run_id: RunId,
+    image_size_bytes: u64,
+    completed_at: &str,
+    scratch_dir: &Path,
+) -> HomeCacheImportTarget {
+    HomeCacheImportTarget {
+        profile_name: PROFILE.into(),
+        reuse_key: reuse.into(),
+        source_run_id,
+        image_size_bytes,
+        completed_at: completed_at.into(),
+        owner_policy: owner(),
+        max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
+        scratch_dir: scratch_dir.to_path_buf(),
+    }
+}
+
 #[tokio::test]
 async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutation() {
     let fixture = Fixture::new().await;
@@ -210,7 +229,7 @@ async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutatio
         &SessionImportRequest {
             target_image_size_bytes: LARGER_EXT4_SIZE,
             owner_policy: owner(),
-            limits: SessionArchiveLimits::default(),
+            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
             scratch_dir: scratch_dir.clone(),
         },
     )
@@ -328,16 +347,13 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
     let err = dest_fixture
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: LARGER_EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                LARGER_EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(b"not-a-zstd-archive".to_vec()),
         )
         .await
@@ -361,16 +377,13 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
     let imported = dest_fixture
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: LARGER_EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                LARGER_EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -399,16 +412,13 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
     let reimported = dest_fixture
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: LARGER_EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                LARGER_EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -420,16 +430,13 @@ async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards
     let older_err = dest_fixture
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: older_run,
-                image_size_bytes: LARGER_EXT4_SIZE,
-                completed_at: "2026-12-18T00:30:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                older_run,
+                LARGER_EXT4_SIZE,
+                "2026-12-18T00:30:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes),
         )
         .await
@@ -526,16 +533,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let err = v5_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -559,16 +563,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let err = bad_meta_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -592,16 +593,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let imported = orphan_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -622,16 +620,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let bad_ts_err = orphan_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: RunId::new_v4(),
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "not-a-timestamp".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                RunId::new_v4(),
+                EXT4_SIZE,
+                "not-a-timestamp",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -646,16 +641,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     orphan_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: newer_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00.500Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                newer_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00.500Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -665,16 +657,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let older_whole_sec_err = orphan_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: RunId::new_v4(),
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                RunId::new_v4(),
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -691,16 +680,13 @@ async fn import_preserves_higher_format_version_and_recovers_from_uncommitted_or
     let equal_offset_err = orphan_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: RunId::new_v4(),
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T09:00:00.500+08:00".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                RunId::new_v4(),
+                EXT4_SIZE,
+                "2026-12-18T09:00:00.500+08:00",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes),
         )
         .await
@@ -771,16 +757,13 @@ fn cancelled_import_cleans_up_staging_dir_in_scratch_dir() {
         };
 
         let mut import_fut = Box::pin(dest_fixture.cache.import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             reader,
         ));
 
@@ -830,16 +813,13 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
     let err = pre_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -859,16 +839,13 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
     pre_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes.clone()),
         )
         .await
@@ -883,16 +860,13 @@ async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed
     let err = post_dest
         .cache
         .import_session_archive(
-            HomeCacheImportTarget {
-                profile_name: PROFILE.into(),
-                reuse_key: reuse.into(),
-                source_run_id: source_run,
-                image_size_bytes: EXT4_SIZE,
-                completed_at: "2026-12-18T01:00:00Z".into(),
-                owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
-                scratch_dir: scratch_dir.clone(),
-            },
+            import_target(
+                reuse,
+                source_run,
+                EXT4_SIZE,
+                "2026-12-18T01:00:00Z",
+                &scratch_dir,
+            ),
             Cursor::new(archive_bytes),
         )
         .await
