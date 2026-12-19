@@ -2059,7 +2059,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 updatePreview(id) {
                     copy(
                         item = item?.copy(kind = ArtifactKind.File),
-                        info = info?.copy(item = info.item.copy(kind = ArtifactKind.File)),
+                        info =
+                            this.info?.let {
+                                it.copy(item = it.item.copy(kind = ArtifactKind.File))
+                            },
                     )
                 }
             }
@@ -2265,7 +2268,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 updatePreview(id) {
                     copy(
                         item = item?.copy(kind = ArtifactKind.File),
-                        info = info?.copy(item = info.item.copy(kind = ArtifactKind.File)),
+                        info =
+                            this.info?.let {
+                                it.copy(item = it.item.copy(kind = ArtifactKind.File))
+                            },
                     )
                 }
             }

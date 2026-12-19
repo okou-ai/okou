@@ -733,11 +733,12 @@ private fun SqliteSchemaSheet(
                         else -> null
                     }
                 ListItem(
-                    headlineContent = { Text(column.name) },
                     modifier = Modifier.fillMaxWidth(),
                     supportingContent = supporting?.let { { Text(it) } },
                     colors = transparent,
-                )
+                ) {
+                    Text(column.name)
+                }
             }
             if (truncatedColumns) {
                 Text(
