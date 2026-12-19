@@ -134,6 +134,7 @@ class OptionsActionCardTest {
         compose.onNodeWithTag("options-action-confirm").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("options-action-confirmed"), 5_000)
         compose.onNodeWithTag("options-action-confirmed").assert(hasText("Warm intro"))
+        compose.onNodeWithTag("options-action-confirmed").assert(politeLiveRegion)
         compose.onNodeWithTag("options-action-confirm").assertDoesNotExist()
         compose.onNodeWithTag("options-action-prefill").assertDoesNotExist()
         compose.onNodeWithTag("options-action-selector").assertIsNotEnabled()

@@ -33,6 +33,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -125,7 +127,9 @@ internal fun OptionsActionCard(
                     modifier =
                         Modifier.padding(top = 8.dp).testTag("options-action-confirmed").semantics(
                             mergeDescendants = true,
-                        ) {},
+                        ) {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

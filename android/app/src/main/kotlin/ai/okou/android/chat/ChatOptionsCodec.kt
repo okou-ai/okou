@@ -34,6 +34,7 @@ private const val MaxJsonDepth = 16
 private const val PrefillOptionPlaceholder = "{{option}}"
 
 private val base64UrlPattern = Regex("[A-Za-z0-9_-]+")
+private val jsonNumberPattern = Regex("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 private val selectionJsonFence = Regex("```json\\n([^\\n]+)\\n```")
 private val jsWhitespaceRuns =
     Regex(
@@ -199,7 +200,13 @@ private fun decodeChatOptionsPayload(encoded: String): ChatOptionsPayload? {
 private fun parseChatOptionsPayload(root: JsonObject): ChatOptionsPayload? {
     if (!root.keys.all { it in allowedPayloadKeys }) return null
     val version = root["v"] as? JsonPrimitive ?: return null
-    if (version.isString || version.doubleOrNull != 1.0) return null
+    if (
+        version.isString ||
+            !jsonNumberPattern.matches(version.content) ||
+            version.doubleOrNull != 1.0
+    ) {
+        return null
+    }
 
     val title = root.boundedNonblank("title", ChatOptionsMaxTitleLength) ?: return null
     val note =
@@ -345,7 +352,10 @@ private fun hasBoundedJsonDepth(json: String): Boolean {
                 if (depth > MaxJsonDepth) return false
             }
             '}',
-            ']' -> depth = (depth - 1).coerceAtLeast(0)
+            ']' -> {
+                depth--
+                if (depth < 0) return false
+            }
         }
     }
     return true

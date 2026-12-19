@@ -289,6 +289,19 @@ class OptionsActionModelTest {
     }
 
     @Test
+    fun readSessionFailureForwardsToCallbackWithoutUnlockingControls() {
+        val sessionErrors = mutableListOf<ApiFailure>()
+        runWithModel(onSessionFailure = { sessionErrors += it }) {
+            api.observe = { _, _ -> throw ApiFailure.Unauthenticated() }
+            model.activate(request)
+            runCurrent()
+            assertEquals(1, sessionErrors.size)
+            assertEquals(OptionsReadStatus.Loading, card().readStatus)
+            assertTrue(card().controlsDisabled)
+        }
+    }
+
+    @Test
     fun authoritativeTranscriptSelectionOverridesOptimisticLocalChoice() = runWithModel {
         model.activate(request)
         runCurrent()

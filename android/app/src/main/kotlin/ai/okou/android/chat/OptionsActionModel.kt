@@ -211,7 +211,6 @@ internal constructor(
         if (currentEntry.isReceipt || currentEntry == FollowupState.Sending) return
         reads.launchCoalesced(
             key = key,
-            busy = submissions.hasJob(key),
             shouldContinue = { !retired && reads.isVisible(key) && !submissions.hasJob(key) },
             onFinally = { if (!retired) prune(key) },
         ) {
@@ -244,6 +243,10 @@ internal constructor(
                 if (retired || reconcileRecorded(key) || submissions.hasJob(key)) {
                     return@launchCoalesced
                 }
+                if (error.isWorkspaceSessionFailure()) {
+                    onSessionFailure(error)
+                    return@launchCoalesced
+                }
                 val nextStatus =
                     if (error is ApiFailure.Http && error.status == 404) {
                         OptionsReadStatus.Unavailable
@@ -258,7 +261,6 @@ internal constructor(
                         current.copy(readStatuses = current.readStatuses + (key to nextStatus))
                     }
                 }
-                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
             }
         }
     }

@@ -166,6 +166,10 @@ class ChatOptionsCodecTest {
             listOf(
                 """{"v":2,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
                 """{"v":"1","title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
+                """{"v":+1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
+                """{"v":01,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
+                """{"v":1.,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
+                """{"v":1d,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
                 """{"v":1,"title":"T","extra":true,"options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
                 """{"v":1,"title":"   ","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
                 """{"v":1,"title":"${"x".repeat(129)}","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
