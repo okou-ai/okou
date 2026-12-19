@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
@@ -57,15 +58,21 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
     private val customId = "44444444-4444-4444-8444-444444444444"
     private val customConnectionId = "55555555-5555-4555-8555-555555555555"
 
-    private class CountingIoDispatcher : CoroutineDispatcher() {
-        val stepDone = Channel<Unit>(Channel.UNLIMITED)
+    private class PollResponseDispatcher : CoroutineDispatcher() {
+        private val armed = AtomicBoolean(false)
+        val responseFinished = Channel<Unit>(Channel.UNLIMITED)
+
+        fun armForNextResponse() {
+            armed.set(true)
+        }
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
+            val track = armed.compareAndSet(true, false)
             Dispatchers.IO.dispatch(context) {
                 try {
                     block.run()
                 } finally {
-                    stepDone.trySend(Unit)
+                    if (track) responseFinished.trySend(Unit)
                 }
             }
         }
@@ -75,6 +82,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
         slug: String,
         includeGrantExamples: Boolean = false,
         dispatcher: CoroutineDispatcher = Dispatchers.IO,
+        loadBrowse: Boolean = true,
         wallClock: Clock = Clock.System,
         authorized: () -> Boolean = { true },
         configure: (ConnectorApiFixture) -> Unit = {},
@@ -108,7 +116,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                             )[ConnectorModel::class]
                     val modelJob = model.viewModelScope.coroutineContext.job
                     try {
-                        model.setOpen(true)
+                        model.setOpen(true, loadBrowse = loadBrowse)
                         model.select(ConnectorTarget.Builtin(slug))
                         model.uiState.first {
                             it.slug == slug && it.detail.data != null && it.accounts.data != null
@@ -193,20 +201,30 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
     @Test
     fun devicePollHonorsRetryAfterOn429And503WithoutOverwritingSteadyInterval() =
         runTest(timeout = 15.seconds) {
-            val io = CountingIoDispatcher()
+            val io = PollResponseDispatcher()
             val pollTimes = Channel<Long>(Channel.UNLIMITED)
             try {
                 withVirtualModel(
                     CONNECTOR_DEVICE_EXAMPLE,
                     includeGrantExamples = true,
                     dispatcher = io,
+                    loadBrowse = false,
                     configure = {
                         it.devicePollInterval = 2
                         it.deviceExpiresIn = 60
                         it.devicePollStatus = "complete"
                     },
                 ) { fixture, model ->
+                    // Let initial overview + inspection reads settle so only device polls use io.
+                    model.uiState.first {
+                        it.connected.data != null &&
+                            it.connected.startedAt == null &&
+                            it.accountsFor("slack").singleOrNull()?.status ==
+                                ConnectorAccountStatus.Reauthorize
+                    }
+                    runCurrent()
                     fixture.devicePollHandler = { attempt ->
+                        if (attempt <= 3) io.armForNextResponse()
                         pollTimes.trySend(testScheduler.currentTime)
                         when (attempt) {
                             1 -> MockResponse().setResponseCode(429).setHeader("Retry-After", 9)
@@ -224,14 +242,13 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                     runCurrent()
 
                     suspend fun expectPollAfter(waitMillis: Long, expectedTime: Long) {
-                        while (io.stepDone.tryReceive().isSuccess) {}
                         advanceTimeBy(waitMillis - 1)
                         runCurrent()
                         assertNull(pollTimes.tryReceive().getOrNull())
                         advanceTimeBy(1)
                         runCurrent()
                         assertEquals(expectedTime, pollTimes.receive())
-                        repeat(2) { io.stepDone.receive() }
+                        io.responseFinished.receive()
                         runCurrent()
                     }
 
@@ -251,7 +268,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 }
             } finally {
                 pollTimes.close()
-                io.stepDone.close()
+                io.responseFinished.close()
             }
         }
 
