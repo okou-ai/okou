@@ -19,7 +19,7 @@ export interface NodeTunnelWelcome {
   };
   readonly sessionId: string;
   readonly ticketExp: number;
-  readonly endpointId?: string;
+  readonly endpointId: string;
   readonly transportPath?: string;
 }
 
@@ -121,6 +121,7 @@ function streamRoute(services: readonly string[], target: string) {
 
 function parseWelcome(
   value: Record<string, unknown>,
+  expectedEndpointId: string,
 ): NodeTunnelWelcome | null {
   const kind = value.kind;
   const limits = value.limits;
@@ -136,6 +137,12 @@ function parseWelcome(
     typeof value.ticketExp !== "number"
   ) {
     return null;
+  }
+  if (value.endpointId !== expectedEndpointId) {
+    throw new NodeTunnelError(
+      "endpoint_mismatch",
+      "The node answered with an unexpected iroh EndpointId",
+    );
   }
   return {
     version: value.version,
@@ -155,9 +162,7 @@ function parseWelcome(
     },
     sessionId: value.sessionId,
     ticketExp: value.ticketExp,
-    ...(typeof value.endpointId === "string"
-      ? { endpointId: value.endpointId }
-      : {}),
+    endpointId: value.endpointId,
     ...(typeof value.transportPath === "string"
       ? { transportPath: value.transportPath }
       : {}),
@@ -261,6 +266,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     ticket: string,
     client: NodeTunnelClientInfo,
     expectedNodeId: string,
+    expectedEndpointId: string,
   ): Promise<void> {
     this.control = await this.link.open();
     void this.receiveControl().catch(() => {
@@ -274,7 +280,10 @@ class TunnelSessionImpl implements NodeTunnelSession {
       client,
     });
     if (message.type === "error") throw controlError(message);
-    const welcome = message.type === "welcome" ? parseWelcome(message) : null;
+    const welcome =
+      message.type === "welcome"
+        ? parseWelcome(message, expectedEndpointId)
+        : null;
     if (!welcome) {
       throw new NodeTunnelError("protocol_error", "Expected welcome from node");
     }
@@ -495,13 +504,8 @@ export async function startTunnelSession(
       options.ticket,
       options.client,
       options.expectedNodeId,
+      options.expectedEndpointId,
     );
-    if (session.welcome.endpointId !== options.expectedEndpointId) {
-      throw new NodeTunnelError(
-        "endpoint_mismatch",
-        "The node answered with an unexpected iroh EndpointId",
-      );
-    }
     return session;
   } catch (error) {
     session.close("handshake failed", "abort");

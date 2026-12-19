@@ -49,11 +49,18 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.36.2";
-const supportedDesktopVersion = "1.36.3";
-const previousNodeVersion = "1.32.1";
-const supportedNodeVersion = "1.32.2";
+const previousDesktopVersion = "1.36.3";
+const supportedDesktopVersion = "1.36.4";
+const previousNodeVersion = "1.32.2";
+const supportedNodeVersion = "1.33.0";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
+
+function presenceChannel(host: { v3Channel?: string | undefined }) {
+  if (!host.v3Channel) {
+    throw new Error("Expected a V3 presence channel");
+  }
+  return host.v3Channel;
+}
 
 function sessionHosts() {
   return setupApp({ context, routes: computerUseRoutes })(
@@ -247,25 +254,6 @@ describe("Native Computer Use session authentication", () => {
     });
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
-    setAuthToken(admin, setup.sessionId);
-    const poll = await accept(
-      sessionHosts().next({
-        headers: sessionHeaders,
-        extraHeaders: { "x-client-version": "99.0.0" },
-        params: { hostId: setup.hostId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: [
-            "node.tunnel.v3",
-            "node.v3.presence.v1",
-            "node.service.v1",
-          ],
-        },
-      }),
-      [426],
-    );
-    expect(poll.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
-
     const listed = await readListedHost(setup.api, admin, setup.hostId);
     expect(listed.status).toBe("offline");
 
@@ -306,37 +294,41 @@ describe("Native Computer Use session authentication", () => {
     const gen1 = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ installationId }),
+        body: {
+          ...runtimeBody({ installationId }),
+          livenessMode: "presence",
+          presenceOnly: true,
+        },
       }),
       [200],
     );
 
     signInDesktop(otherUser);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
+        body: { connectionGeneration: 1 },
       }),
       [409],
     );
 
     signInDesktop(otherOrg, ownerSessionId);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
+        body: { connectionGeneration: 1 },
       }),
       [409],
     );
 
     signInDesktop(admin, `sess_other_${randomUUID()}`);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
+        body: { connectionGeneration: 1 },
       }),
       [409],
     );
@@ -345,7 +337,11 @@ describe("Native Computer Use session authentication", () => {
     const gen2 = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ installationId }),
+        body: {
+          ...runtimeBody({ installationId }),
+          livenessMode: "presence",
+          presenceOnly: true,
+        },
       }),
       [200],
     );
@@ -353,10 +349,7 @@ describe("Native Computer Use session authentication", () => {
     expect(gen2.body).toMatchObject({
       hostId: gen1.body.hostId,
       connectionGeneration: 2,
-      commandNotifications: {
-        channelName: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${gen1.body.hostId}:2`,
-        eventName: "commandsChanged",
-      },
+      v3Channel: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${gen1.body.hostId}:2`,
     });
 
     await accept(
@@ -446,17 +439,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: [
-            "node.tunnel.v3",
-            "node.v3.presence.v1",
-            "node.service.v1",
-          ],
-        },
+        body: { connectionGeneration: setup.connectionGeneration },
       }),
       [409],
     );
@@ -490,17 +476,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: [
-            "node.tunnel.v3",
-            "node.v3.presence.v1",
-            "node.service.v1",
-          ],
-        },
+        body: { connectionGeneration: setup.connectionGeneration },
       }),
       [409],
     );
@@ -869,7 +848,7 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await forward("allow");
     const target = {
-      channel: connection.v3Channel ?? "",
+      channel: presenceChannel(connection),
       topic: computerUseAccessChangedEvent,
     };
     const before = countPublishedTo(context.mocks, target);
@@ -2391,17 +2370,6 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
     await accept(
-      sessionHosts().next({
-        headers: hostAHeaders,
-        params: { hostId: registeredB.body.hostId },
-        body: {
-          connectionGeneration: registeredB.body.connectionGeneration,
-          supportedCapabilities: ["directories.list"],
-        },
-      }),
-      [403],
-    );
-    await accept(
       sessionHosts().stop({
         headers: hostAHeaders,
         params: { hostId: registeredB.body.hostId },
@@ -2418,16 +2386,13 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
 
-    // Realtime token, next command claim, and stop all work on Host A with Host A's credential.
+    // Realtime token and stop all work on Host A with Host A's credential.
     context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
       keyName: "test.key",
       ttl: 3_600_000,
       timestamp: nowDate().getTime(),
       capability: JSON.stringify({
-        [registeredA.body.commandNotifications.channelName]: [
-          "subscribe",
-          "presence",
-        ],
+        [presenceChannel(registeredA.body)]: ["subscribe", "presence"],
       }),
       clientId: owner.userId,
       nonce: "host-token-nonce",
@@ -2442,19 +2407,6 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(rt.body.clientId).toBe(owner.userId);
-
-    const idle = await accept(
-      sessionHosts().next({
-        headers: hostAHeaders,
-        params: { hostId: registeredA.body.hostId },
-        body: {
-          connectionGeneration: registeredA.body.connectionGeneration,
-          supportedCapabilities: ["directories.list"],
-        },
-      }),
-      [200],
-    );
-    expect(idle.body).toStrictEqual({ status: "idle" });
 
     const stopped = await accept(
       sessionHosts().stop({
@@ -2476,7 +2428,7 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(reconnectedA.body.hostId).toBe(registeredA.body.hostId);
 
-    // Revoking an online Host A publishes accessRevoked to its active channel and permanently invalidates its credential (no resurrection).
+    // Revoking an online Host A publishes accessChanged to its active channel and permanently invalidates its credential (no resurrection).
     const revoked = await accept(
       sessionHosts().revoke({
         headers: hostAHeaders,
@@ -2488,7 +2440,7 @@ describe("Native Computer Use session authentication", () => {
     expect(revoked.body).toMatchObject({ ok: true });
     expect(
       countPublishedTo(context.mocks, {
-        channel: reconnectedA.body.commandNotifications.channelName,
+        channel: presenceChannel(reconnectedA.body),
         topic: computerUseAccessChangedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
@@ -2626,7 +2578,7 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(
       countPublishedTo(context.mocks, {
-        channel: upgraded.body.commandNotifications.channelName,
+        channel: presenceChannel(upgraded.body),
         topic: computerUseAccessChangedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
@@ -2668,13 +2620,15 @@ describe("Native Computer Use session authentication", () => {
     const registered = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({
-          appVersion: shippedDesktopMinimumVersion ?? undefined,
-        }),
+        body: {
+          ...runtimeBody(),
+          livenessMode: "presence",
+          presenceOnly: true,
+        },
       }),
       [200],
     );
-    const channel = registered.body.commandNotifications.channelName;
+    const channel = presenceChannel(registered.body);
 
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -2895,22 +2849,12 @@ describe("Native Computer Use session authentication", () => {
         headers: nodeHeaders,
         body: {
           ...nodeHost,
-          supportedCapabilities: ["directories.list", "directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
         },
       }),
       [200],
     );
-    await accept(
-      sessionHosts().next({
-        headers: nodeHeaders,
-        params: { hostId: registeredNode.body.hostId },
-        body: {
-          connectionGeneration: registeredNode.body.connectionGeneration,
-          supportedCapabilities: ["directories.list", "directories.pipe"],
-        },
-      }),
-      [200],
-    );
+    expect(registeredNode.body.hostId).toBe(enrolledNode.body.hostId);
 
     // Apply the new Node policy while the previous Desktop release is still supported.
     desktopCompatibility.minimumSupportedVersion = previousDesktopVersion;
@@ -2928,7 +2872,7 @@ describe("Native Computer Use session authentication", () => {
         headers: nodeHeaders,
         body: {
           ...nodeHost,
-          supportedCapabilities: ["directories.list"],
+          supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
         },
       }),
       [426],

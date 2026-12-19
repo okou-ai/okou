@@ -1,5 +1,4 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import type {
   NativeTunnelLink,
   StreamChannel,
@@ -21,29 +20,6 @@ const context = testContext();
 const HOST_ID = "11111111-1111-4111-8111-111111111111";
 const PAIR_ID = "22222222-2222-4222-8222-222222222222";
 const ENDPOINT_ID = "b".repeat(64);
-
-function makeV3DirectoryDevice(hostId: string) {
-  return {
-    id: hostId,
-    displayName: "Okou V3 Mac",
-    ownerAccess: true,
-    serviceSessions: true,
-    supportsTunnelV3: true,
-    accessAllowed: false,
-    accessExpiresAt: null,
-    connections: [
-      {
-        id: hostId,
-        kind: "desktop" as const,
-        displayName: "Okou V3 Mac",
-        supportsRemoteDesktop: true,
-        supportsTerminal: true,
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-    ],
-  };
-}
 
 function createFakeNativeLink(
   options: {
@@ -151,9 +127,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
   ] as const)(
     "reports authorization failures when connectV3 returns %s (%s)",
     async (status, code) => {
-      context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-        return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
-      });
       context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
         return respond(status, {
           error: { code, message: "V3 connect refused" },
@@ -171,9 +144,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     const openedStreams: Record<string, unknown>[] = [];
     const ticketExp = Math.floor(now() / 1000) + 300;
 
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
-    });
     context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
       return respond(200, {
         service: "control",
@@ -252,9 +222,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
   });
 
   it("surfaces the transport error when pure-browser iroh-wasm dialer fails", async () => {
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
-    });
     context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
       return respond(200, {
         service: "control",

@@ -307,17 +307,7 @@ test("computer-use-host-presence-006 removes a revoked host session despite reta
       return { ...host.actor, sessionId: `sess_${host.actor.userId}` };
     },
   });
-  await accept(
-    sessionHosts().next({
-      headers: sessionHeaders,
-      params: { hostId: host.hostId },
-      body: {
-        connectionGeneration: host.connectionGeneration,
-        supportedCapabilities: ["apps.list", "app.state"],
-      },
-    }),
-    [409],
-  );
+  await accept(sessionHosts().realtimeToken(hostPath(host)), [409]);
 });
 
 test("computer-use-host-presence-002 issues current-generation realtime capabilities and rejects a replaced connection", async () => {

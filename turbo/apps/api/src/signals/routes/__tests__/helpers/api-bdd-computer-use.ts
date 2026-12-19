@@ -45,7 +45,6 @@ interface ComputerUseHostStartOptions {
   readonly appVersion?: string;
   readonly osVersion?: string;
   readonly supportedCapabilities?: readonly string[];
-  readonly localPort?: number;
   readonly irohTransport?: IrohHostTransport | null;
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -75,9 +74,6 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
       accessibility: true,
       screenRecording: true,
     },
-    ...(options.localPort === undefined
-      ? {}
-      : { localPort: options.localPort }),
     ...(options.irohTransport === undefined
       ? {}
       : { irohTransport: options.irohTransport }),
@@ -375,47 +371,6 @@ export function createComputerUseBddApi(
         return await accept(
           sessionHostsClient().stop({
             ...hostRequest(connection),
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async claimNextComputerUseCommand(
-      connection: ComputerUseTestConnection,
-      supportedCapabilities: readonly string[] = [
-        ...DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES,
-      ],
-    ): Promise<{ readonly status: "idle" }> {
-      return await run(async () => {
-        const response = await accept(
-          sessionHostsClient().next({
-            ...hostRequest(connection),
-            body: {
-              connectionGeneration: connection.connectionGeneration,
-              supportedCapabilities: [...supportedCapabilities],
-            },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestClaimNextComputerUseCommand(
-      connection: ComputerUseTestConnection | null,
-      statuses: readonly (200 | 401 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          sessionHostsClient().next({
-            ...hostRequest(connection),
-            body: {
-              connectionGeneration: connection?.connectionGeneration ?? 1,
-              supportedCapabilities: [
-                ...DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES,
-              ],
-            },
           }),
           statuses,
         );

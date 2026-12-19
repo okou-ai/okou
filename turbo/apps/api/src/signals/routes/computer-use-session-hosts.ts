@@ -18,10 +18,7 @@ import {
 } from "ccstate";
 import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import {
-  computerUseHostChannelName,
-  computerUseCommandsChangedEvent,
-} from "@okouai/api-contracts/contracts/realtime";
+import { computerUseHostChannelName } from "@okouai/api-contracts/contracts/realtime";
 
 import { httpError, notFound, providerUnavailable } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
@@ -53,7 +50,6 @@ import {
   revokeNodeComputerUseHost$,
   heartbeatComputerUseHost$,
   stopComputerUseHost$,
-  claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
 import { resolveIrohRelaySession$ } from "../services/iroh-transport";
 import {
@@ -357,7 +353,7 @@ const register$ = command(
       return body.response;
     }
     const { supportedCapabilities } = body.data;
-    const registration = { ...body.data, supportedCapabilities };
+    const registration = body.data;
     const result =
       auth.kind === "node"
         ? await set(
@@ -435,15 +431,6 @@ const register$ = command(
               irohRelayToken: relaySession.relayToken,
             }
           : {}),
-        commandNotifications: {
-          channelName: computerUseHostChannelName(
-            auth.identity.userId,
-            auth.identity.orgId,
-            result.hostId,
-            result.connectionGeneration,
-          ),
-          eventName: computerUseCommandsChangedEvent,
-        },
       },
     };
   },
@@ -511,15 +498,6 @@ function createHeartbeatHandler(
 const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
 const state$ = createHeartbeatHandler(contract.state, true);
 
-// Installed hosts can still have a pre-cutover registration. A fresh
-// registration supplies the Ably channel and will never select this route.
-const retiredRegistration$ = hostBodyHandler(
-  pathParamsOf(contract.rendezvous),
-  bodyResultOf(contract.rendezvous),
-  () => {
-    return Promise.resolve(invalidConnection);
-  },
-);
 const v3Access$ = hostBodyHandler(
   pathParamsOf(contract.v3Access),
   bodyResultOf(contract.v3Access),
@@ -678,26 +656,6 @@ const revoke$ = hostBodyHandler(
   },
 );
 
-const next$ = hostBodyHandler(
-  pathParamsOf(contract.next),
-  bodyResultOf(contract.next),
-  async ({ set }, { auth, params, body }, signal) => {
-    const result = await set(
-      claimNextComputerUseHostCommand$,
-      { ...params, ...body, ...auth.identity },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "upgrade_required") {
-      return desktopUpgradeRequired(result.minimumSupportedVersion);
-    }
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    return { status: 200 as const, body: { status: "idle" as const } };
-  },
-);
-
 const workspacesParams$ = pathParamsOf(contract.workspaces);
 const hostWorkspaces$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
@@ -789,17 +747,12 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.register, handler: hostRoute(register$) },
   { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
-  { route: contract.rendezvous, handler: hostRoute(retiredRegistration$) },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
   { route: contract.v3Pair, handler: hostRoute(v3Pair$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
   { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
   { route: contract.stop, handler: hostRoute(stop$) },
   { route: contract.revoke, handler: hostRoute(revoke$) },
-  {
-    route: contract.next,
-    handler: hostRoute(next$),
-  },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {
     route: contract.syncPersonalSkills,

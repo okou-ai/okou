@@ -1,6 +1,5 @@
 import type { NodeTunnelV3ConnectResponse } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
-  NodeTunnelError,
   startTunnelSession,
   type NativeTunnelLink,
   type NodeTunnelClientInfo,
@@ -34,7 +33,7 @@ export interface ConnectNodeTunnelV3Options {
   readonly loopback?:
     | { dial(connect: NodeTunnelV3ConnectResponse): Promise<NativeTunnelLink> }
     | undefined;
-  readonly pureBrowserDialer?: PureBrowserIrohDialer;
+  readonly pureBrowserDialer: PureBrowserIrohDialer;
 }
 
 export interface NodeTunnelV3SessionResult {
@@ -54,15 +53,13 @@ export async function connectNodeTunnelV3(
   let link: NativeTunnelLink;
   if (options.loopback) {
     link = await options.loopback.dial(connect);
-  } else if (pureBrowserDialer) {
+  } else {
     ({ link } = await pureBrowserDialer({
       target: connect.target,
       ticket: connect.ticket,
       client,
       signal,
     }));
-  } else {
-    throw new NodeTunnelError("no_v3_transport", "No V3 dialer configured");
   }
   const session = await startTunnelSession(link, {
     ticket: connect.ticket,

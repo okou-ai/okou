@@ -118,11 +118,6 @@ type DesktopUpgradeRequired = {
   readonly minimumSupportedVersion: string;
 };
 
-type ClaimNextComputerUseHostCommandResult =
-  | DesktopUpgradeRequired
-  | { readonly status: "invalid_connection" }
-  | { readonly status: "idle" };
-
 function normalizeHostName(hostName: string): string {
   return hostName.trim().slice(0, 253);
 }
@@ -1494,34 +1489,5 @@ export const readComputerUseHost$ = command(
     );
     signal.throwIfAborted();
     return serializeHost(host, availability);
-  },
-);
-
-/**
- * Release 2 compatibility shim for Desktop 1.6.0 and okou-node 1.5.0, which
- * still call `POST /commands/next` once on Ably connect. Validates host
- * authority and minimum version floor without reading `computer_use_commands`,
- * then returns `{ status: "idle" }`. Remove in Release 3 once floors rise past
- * Desktop 1.6.0 and okou-node 1.5.0.
- */
-export const claimNextComputerUseHostCommand$ = command(
-  async (
-    { set },
-    params: ComputerUseHostAuthority,
-    signal: AbortSignal,
-  ): Promise<ClaimNextComputerUseHostCommandResult> => {
-    const host = await set(resolveComputerUseHost$, params, signal);
-    signal.throwIfAborted();
-    if (!host) {
-      return { status: "invalid_connection" };
-    }
-    const minimum = hostMinimumSupportedVersion(host.sessionId);
-    if (
-      minimum !== null &&
-      !desktopVersionIsSupported(host.appVersion, minimum)
-    ) {
-      return { status: "upgrade_required", minimumSupportedVersion: minimum };
-    }
-    return { status: "idle" };
   },
 );

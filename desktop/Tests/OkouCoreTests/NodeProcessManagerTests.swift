@@ -37,13 +37,7 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
       lines.append(value)
       return onWrite
     }
-    if let writeHandler {
-      writeHandler(value, self)
-    } else if value["type"].string == "refreshIrohTransport" {
-      output(#"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof","proofTimestamp":1234,"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#)
-    } else if value["type"].string == "v3Presence" {
-      output(#"{"type":"v3Request","id":"sync","route":"accessChanged"}"#)
-    }
+    writeHandler?(value, self)
   }
 
   func closeInput() {
@@ -57,10 +51,10 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   }
 
   func ready() {
-      onOutputLine(
-        Data(
-          #"{"type":"ready","tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
-            .utf8))
+    onOutputLine(
+      Data(
+        #"{"type":"ready","tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+          .utf8))
   }
 
   func output(_ line: String) {

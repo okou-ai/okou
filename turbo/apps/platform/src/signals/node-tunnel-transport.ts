@@ -151,7 +151,6 @@ async function acquireControlV3(params: {
   if (existing) {
     const { ticket, ticketExp, target } = v3Response.body;
     const endpointMismatch =
-      existing.session.welcome.endpointId &&
       existing.session.welcome.endpointId !== target.endpointId;
     if (existing.session.welcome.nodeId !== target.nodeId || endpointMismatch) {
       throw new Error("Control host changed");

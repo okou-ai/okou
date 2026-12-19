@@ -18,10 +18,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { irohHostTransportSchema, irohRelayUrlSchema } from "./node-tunnel";
-import {
-  ablyTokenRequestSchema,
-  computerUseCommandNotificationsSchema,
-} from "./realtime";
+import { ablyTokenRequestSchema } from "./realtime";
 import { computerUseHostStatusSchema } from "../validators/computer-use";
 
 export { computerUseHostStatusSchema } from "../validators/computer-use";
@@ -78,8 +75,6 @@ const computerUseRuntimeBodySchema = object({
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
-  /** Accepted from installed hosts. */
-  localPort: number().int().min(1).max(65535).nullable().optional(),
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
   irohTransport: irohHostTransportSchema.nullable().optional(),
 });
@@ -146,14 +141,6 @@ export const computerUseAuthorizationRequestApplyResponseSchema = object({
   ok: literal(true),
   source: computerUseAuthorizationSourceSchema,
   computerUseHostId: uuid(),
-});
-
-export const computerUseHostCommandNextBodySchema = object({
-  supportedCapabilities: supportedCapabilitiesSchema.default([]),
-});
-
-export const computerUseHostCommandNextResponseSchema = object({
-  status: literal("idle"),
 });
 
 const hostPathParamsSchema = object({ hostId: uuid() });
@@ -280,7 +267,6 @@ export const computerUseSessionHostsContract = c.router({
     responses: {
       200: sessionHostGenerationSchema.extend({
         hostId: uuid(),
-        commandNotifications: computerUseCommandNotificationsSchema,
         // Installed Desktop 1.36.x decoders require this field on registration.
         rendezvous: literal(false),
         v3Channel: string().optional(),
@@ -327,17 +313,6 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
-  },
-  // A session registered before promotion may still call this path. It has
-  // to register again to obtain the current presence channel.
-  rendezvous: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/rendezvous",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
-    responses: sessionHostResponses,
-    summary: "Reject obsolete host generations and require registration",
   },
   v3Access: {
     method: "POST",
@@ -420,22 +395,6 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Revoke a node host credential and take the host offline",
-  },
-  next: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/commands/next",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: computerUseHostCommandNextBodySchema.extend(
-      sessionHostGenerationSchema.shape,
-    ),
-    responses: {
-      200: computerUseHostCommandNextResponseSchema,
-      426: desktopUpgradeRequiredSchema,
-      ...sessionHostResponses,
-    },
-    summary:
-      "Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
   },
   workspaces: {
     method: "GET",

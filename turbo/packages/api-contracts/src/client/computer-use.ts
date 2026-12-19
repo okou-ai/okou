@@ -117,17 +117,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
-  rendezvous: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/rendezvous",
-    statuses: {
-      401: true,
-      403: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
   v3Access: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/v3-access",
@@ -196,19 +185,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       401: true,
       403: true,
       409: true,
-      429: true,
-      503: true,
-    },
-  },
-  next: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/commands/next",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      409: true,
-      426: true,
       429: true,
       503: true,
     },

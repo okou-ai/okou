@@ -106,17 +106,12 @@ export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
 
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-const nodeTunnelTicketSchema = object({
-  service: zEnum(["control", "network"]).optional(),
+const sandboxAuthorizationSchema = object({
   ticket: string().min(1),
   ticketExp: number().int().positive(),
   nodeId: string(),
   /** Older clients require this key. Older servers may still return a port. */
   localPort: number().int().min(1).max(65_535).nullable(),
-  managed: literal(true).optional(),
-  /** Chat thread of the calling run; the CLI labels activity log records with it. */
-  threadId: string().optional(),
-  threadTitle: string().optional(),
 });
 
 /** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
@@ -153,10 +148,9 @@ const sandboxOfferSchema = sandboxLease.extend({
   irohRelayToken: string().min(1),
 });
 const sandboxClaimSchema = object({
-  authorization: nodeTunnelTicketSchema,
+  authorization: sandboxAuthorizationSchema,
   v3: sandboxV3ConnectSchema,
 });
-export type SandboxClaim = zInfer<typeof sandboxClaimSchema>;
 
 export const nodeTunnelContract = initContract().router({
   openSandboxPort: {
@@ -274,10 +268,8 @@ export const nodeTunnelContract = initContract().router({
 
 export type IrohHostTransport = zInfer<typeof irohHostTransportSchema>;
 export type IrohSandboxTransport = zInfer<typeof irohSandboxTransportSchema>;
-export type SandboxV3Connect = zInfer<typeof sandboxV3ConnectSchema>;
 export type NodeTunnelV3ConnectResponse = zInfer<
   typeof nodeTunnelV3ConnectResponseSchema
 >;
 
 export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
-export type NodeTunnelTicket = zInfer<typeof nodeTunnelTicketSchema>;

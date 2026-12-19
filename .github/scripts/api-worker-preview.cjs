@@ -40,7 +40,6 @@ function identities(ref) {
   }
   return {
     worker: `okou-api-preview-${ref}`,
-    pipe: `okou-pipe-preview-${ref}`,
     branch: `preview/${ref}`,
   };
 }
@@ -310,9 +309,9 @@ async function sharedDatabase(neon, branchName) {
 }
 
 async function main(mode) {
-  if (!["deploy", "deploy-production", "cleanup", "pipe-name"].includes(mode))
+  if (!["deploy", "deploy-production", "cleanup"].includes(mode))
     throw new Error(
-      "Usage: api-worker-preview.cjs deploy|deploy-production|cleanup|pipe-name",
+      "Usage: api-worker-preview.cjs deploy|deploy-production|cleanup",
     );
   const production = mode === "deploy-production";
   const ref = production ? "production" : required("JOB_REF");
@@ -357,22 +356,13 @@ async function main(mode) {
       throw new Error("PR state does not authorize Worker preview operation");
     if (mode !== "cleanup" && pr.head?.repo?.full_name !== repository)
       throw new Error("Fork PR cannot deploy a Worker preview");
-    // Merge groups deploy the queue revision and have no pull_request payload.
     if (
       mode !== "cleanup" &&
-      !(
-        mode === "pipe-name" && process.env.GITHUB_EVENT_NAME === "merge_group"
-      ) &&
       pr.head?.sha !== required("EXPECTED_PR_HEAD_SHA")
     )
       throw new Error("Superseded PR revision cannot deploy a Worker preview");
   };
   await assertCurrentPreview();
-  if (mode === "pipe-name") {
-    console.log(names.pipe);
-    return;
-  }
-
   const hyperdrives = [];
   for (let page = 1; ; page++) {
     const pageConfigs = await cf(
@@ -392,7 +382,6 @@ async function main(mode) {
 
   if (mode === "cleanup") {
     // Shared Neon branch cleanup belongs exclusively to the existing DB owner.
-    await cf("DELETE", `/workers/scripts/${names.pipe}`, undefined, true);
     await cf("DELETE", `/workers/scripts/${names.worker}`, undefined, true);
     if (hyperdrive) await cf("DELETE", `/hyperdrive/configs/${hyperdrive.id}`);
     console.log(`Removed Worker preview resources for ${ref}`);
@@ -600,7 +589,7 @@ if (require.main === module) {
       process.exitCode = 1;
     })
     .finally(() => {
-      if (process.argv[2] !== "pipe-name" && process.env.API_ENV_FILE)
+      if (process.env.API_ENV_FILE)
         fs.rmSync(process.env.API_ENV_FILE, { force: true });
     });
 }

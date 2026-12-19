@@ -826,13 +826,13 @@ describe("node tunnel routes", () => {
     });
   });
 
-  it("caches relay.okou.site/v1/relays, reuses stale cache on failure, and fails closed with 503 IROH_RELAY_UNAVAILABLE when uncached or key is missing", async () => {
+  it("refuses new connections without a current relay directory or signing key", async () => {
     const owner = member();
     const computerUse = createComputerUseBddApi(context);
     const installId = randomUUID();
     const identity = makeIrohTransport(installId);
 
-    const { publicKeyBase64Url, seedBase64Url } = setupOkouRelayEnv();
+    const { seedBase64Url } = setupOkouRelayEnv();
     const host = await computerUse.startComputerUseHost(owner, {
       installationId: installId,
       hostName: "Fail-Closed V3 Mac",
@@ -848,7 +848,7 @@ describe("node tunnel routes", () => {
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
-    // 1. After 5-min TTL expires, a transient 502 reuses the stale cached relay list.
+    // An expired directory must fail closed when its refresh fails.
     await withMockNowForTest(now() + 6 * 60 * 1000, async () => {
       server.use(
         http.get(OKOU_RELAY_LIST_URL, () => {
@@ -867,33 +867,17 @@ describe("node tunnel routes", () => {
         items: [{ clientId: owner.userId }],
       });
       createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-      const staleOk = await accept(
+      const expired = await accept(
         nodeTunnelApi.connectV3({
           headers,
-          body: {
-            connectionId: host.hostId,
-            services: ["svc:meta"],
-          },
+          body: { connectionId: host.hostId, services: ["svc:meta"] },
         }),
-        [200],
+        [503],
       );
-      expect(staleOk.body.target.relayUrls).toStrictEqual([
-        "https://wnam.relay.okou.site",
-        "https://apac.relay.okou.site",
-      ]);
-      expect(
-        verifyRelayToken(
-          staleOk.body.target.relayToken ?? "",
-          publicKeyBase64Url,
-        ),
-      ).toMatchObject({
-        env: "preview",
-        userId: owner.userId,
-        orgId: owner.orgId,
-      });
+      expect(expired.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
     });
 
-    // 2. Fresh env scope (empty cache) + relay.okou.site HTTP 503 -> 503 IROH_RELAY_UNAVAILABLE.
+    // Fresh env scope (empty cache) + relay.okou.site HTTP 503 -> 503 IROH_RELAY_UNAVAILABLE.
     mockEnv("OKOU_RELAY_ENV", "preview");
     mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
     server.use(
@@ -913,7 +897,7 @@ describe("node tunnel routes", () => {
     );
     expect(downConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
 
-    // 3. Missing OKOU_RELAY_TOKEN_PRIVATE_KEY -> 503 IROH_RELAY_UNAVAILABLE even if relay directory succeeds.
+    // Missing OKOU_RELAY_TOKEN_PRIVATE_KEY -> 503 IROH_RELAY_UNAVAILABLE even if relay directory succeeds.
     server.use(
       http.get(OKOU_RELAY_LIST_URL, () => {
         return HttpResponse.json({

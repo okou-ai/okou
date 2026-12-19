@@ -76,11 +76,8 @@ export function signNodeTicket(
     readonly userId: string;
     readonly scope:
       | readonly NodeTunnelService[]
-      | readonly ["svc:screen"]
-      | readonly ["svc:terminal"]
       | readonly ["svc:agent"]
       | readonly [`tcp://127.0.0.1:${number}`];
-    readonly ticketId?: string;
     readonly service?: "control" | "network";
     readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
@@ -98,13 +95,12 @@ export function signNodeTicket(
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();
-  const lifetime =
-    params.scope[0] === "svc:screen" || params.scope[0] === "svc:terminal"
-      ? 15 * 60
-      : NODE_TICKET_TTL_SECONDS;
   const ttlSeconds = Math.max(
     1,
-    Math.min(lifetime, params.maxTtlSeconds ?? lifetime),
+    Math.min(
+      NODE_TICKET_TTL_SECONDS,
+      params.maxTtlSeconds ?? NODE_TICKET_TTL_SECONDS,
+    ),
   );
   const exp = Math.min(iat + ttlSeconds, params.accessDeadline ?? Infinity);
   // A session retains its initial access deadline across reauth. Keep
@@ -143,7 +139,7 @@ export function signNodeTicket(
     exp,
     access_exp: params.accessDeadline,
     access_version: params.accessVersion,
-    jti: params.ticketId ?? randomUUID(),
+    jti: randomUUID(),
   })}`;
   const signature = sign(
     null,

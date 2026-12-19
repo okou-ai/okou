@@ -298,9 +298,7 @@ function parseRelayDirectoryBody(body: unknown): string[] | null {
 
 /**
  * Reads the active `okou-relay` fleet list from `GET https://relay.okou.site/v1/relays`
- * with an in-memory 5-minute TTL cache. On transient fetch failure, reuses the
- * last cached list if present; if unreachable with no cache, returns `null`
- * (fail closed, never falling back to hardcoded default relays).
+ * Cache valid results for five minutes. An expired list cannot authorize new sessions.
  */
 export async function fetchOkouRelayUrls(
   signal?: AbortSignal,
@@ -327,37 +325,33 @@ export async function fetchOkouRelayUrls(
   if (!settled.ok) {
     L.warn("Failed to fetch Okou relay list", {
       url: OKOU_RELAY_LIST_URL,
-      hasStaleCache: cache.entry !== null,
       error:
         settled.error instanceof Error
           ? settled.error.message
           : String(settled.error),
     });
-    return cache.entry ? cache.entry.urls : null;
+    return null;
   }
   if (settled.value.status !== 200) {
     L.warn("Okou relay list returned non-200 status", {
       url: OKOU_RELAY_LIST_URL,
       status: settled.value.status,
-      hasStaleCache: cache.entry !== null,
     });
-    return cache.entry ? cache.entry.urls : null;
+    return null;
   }
   const jsonSettled = await settle(settled.value.json(), signal);
   if (!jsonSettled.ok) {
     L.warn("Failed to parse Okou relay list JSON", {
       url: OKOU_RELAY_LIST_URL,
-      hasStaleCache: cache.entry !== null,
     });
-    return cache.entry ? cache.entry.urls : null;
+    return null;
   }
   const urls = parseRelayDirectoryBody(jsonSettled.value);
   if (!urls) {
     L.warn("Okou relay list contained empty or untrusted entries", {
       url: OKOU_RELAY_LIST_URL,
-      hasStaleCache: cache.entry !== null,
     });
-    return cache.entry ? cache.entry.urls : null;
+    return null;
   }
   cache.entry = { urls, fetchedAtMs: nowMs };
   return urls;

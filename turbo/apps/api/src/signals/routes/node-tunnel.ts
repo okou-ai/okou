@@ -132,8 +132,6 @@ const resolveNodeAccess$ = command(
     if (!isBrowserSession && auth.tokenType !== "agent") {
       return { status: "denied", response: deviceAccessRequired };
     }
-    const effectiveServices =
-      isBrowserSession && services.length === 0 ? (["fs"] as const) : services;
     const runId =
       !isBrowserSession && auth.tokenType === "agent" ? auth.runId : null;
     const access = isBrowserSession
@@ -145,7 +143,7 @@ const resolveNodeAccess$ = command(
             targetHostId: connectionId,
             terminal,
             requiredCapability,
-            services: effectiveServices,
+            services,
           },
           signal,
         )
@@ -157,7 +155,7 @@ const resolveNodeAccess$ = command(
             runId,
             service,
             terminal,
-            services: effectiveServices,
+            services,
             targetHostId: connectionId.toLowerCase(),
             requiredCapability,
           },
@@ -213,41 +211,35 @@ const serviceForScope = Object.freeze({
 } as const satisfies Record<NodeTunnelService, RemoteService>);
 
 function mapNodeTunnelServices(
-  services: readonly NodeTunnelService[] | undefined,
+  services: readonly NodeTunnelService[],
 ): RemoteService[] {
-  return (
-    services?.map((service) => {
-      return serviceForScope[service];
-    }) ?? []
-  );
+  return services.map((service) => {
+    return serviceForScope[service];
+  });
 }
 
 function hasDisallowedBrowserServices(
   tokenType: string,
-  services: readonly NodeTunnelService[] | undefined,
+  services: readonly NodeTunnelService[],
 ): boolean {
   return (
     tokenType !== "agent" &&
-    (services?.some((service) => {
+    services.some((service) => {
       return !isBrowserService(service);
-    }) ??
-      false)
+    })
   );
 }
 
 function matchesService(
-  operations: readonly NodeTunnelService[] | undefined,
+  operations: readonly NodeTunnelService[],
   service: "control" | "network" | undefined,
 ) {
   if (!service) {
     return true;
   }
-  return (
-    operations?.length &&
-    operations.every((op) => {
-      return (op === "tcp") === (service === "network");
-    })
-  );
+  return operations.every((op) => {
+    return (op === "tcp") === (service === "network");
+  });
 }
 
 const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);

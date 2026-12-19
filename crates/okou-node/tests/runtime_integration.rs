@@ -230,11 +230,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
                 "connectionGeneration": 1,
                 "v3Channel": "host",
                 "livenessMode": "presence",
-                "presenceOnly": true,
-                "commandNotifications": {
-                    "channelName": "legacy-host-channel",
-                    "eventName": "commandsChanged"
-                }
+                "presenceOnly": true
             }));
         })
         .await;

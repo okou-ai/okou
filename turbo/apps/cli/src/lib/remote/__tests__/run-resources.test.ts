@@ -71,6 +71,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
     ),
     http.post(tickets, () => {
       return HttpResponse.json({
+        service: "network",
         ticket: "ticket",
         ticketExp,
         target: target(nodeId),
@@ -106,7 +107,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
           nodeId,
           kind: "standalone",
           nodeVersion: "1.8.0",
-          services: ["tcp"],
+          services: ["svc:network"],
           limits: { maxStreams: 128 },
           sessionId: "session",
           ticketExp,
@@ -115,7 +116,11 @@ it("replays a visited computer and live connectors without a task summary", asyn
     },
     guest.node,
   );
-  const tunnel = await openCliTunnel({ connectionId, services: ["tcp"] });
+  const tunnel = await openCliTunnel({
+    connectionId,
+    service: "network",
+    services: ["tcp"],
+  });
   tunnel.close("completed before opening the panel");
   expect(writes).toBe(0);
   const panel = {

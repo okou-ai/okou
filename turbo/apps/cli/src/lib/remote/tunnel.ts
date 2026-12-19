@@ -66,63 +66,8 @@ export async function openSandboxTunnel(
   };
 }
 
-async function openCliTunnelV3(options: {
-  readonly service?: "control" | "network";
-  readonly connectionId: string;
-  readonly body: {
-    readonly connectionId: string;
-    readonly services: NodeTunnelService[];
-  };
-  readonly issuedV3: NodeTunnelV3ConnectResponse;
-  readonly runId: string | undefined;
-  readonly started: number;
-  readonly log?: (message: string) => void;
-  readonly dialV3?: IrohV3Dial;
-}): Promise<CliTunnel> {
-  const { issuedV3, runId, started, body } = options;
-  if (issuedV3.service !== options.service) {
-    throw new Error("Service session negotiation failed");
-  }
-  const dialV3 =
-    options.dialV3 ?? (runId ? dialGuestIrohV3(runId) : dialProcessIrohV3());
-  const session = await dialV3({
-    target: issuedV3.target,
-    ticket: issuedV3.ticket,
-    expectedNodeId: issuedV3.target.nodeId,
-    client: CLIENT,
-    signal: new AbortController().signal,
-  });
-  if (
-    options.service &&
-    (session.welcome.services.length !== 1 ||
-      session.welcome.services[0] !== "svc:" + options.service)
-  ) {
-    session.close("Service negotiation failed");
-    throw new Error("Unexpected tunnel service");
-  }
-  if (options.service) {
-    options.log?.(
-      "service=" +
-        options.service +
-        " service_version=1 transport=iroh-v3 reason=cli setup_ms=" +
-        (Date.now() - started),
-    );
-  }
-  if (runId && session.welcome.kind !== "sandbox") {
-    await recordComputer(runId, options.connectionId);
-  }
-  const renewV3 = async () => {
-    const next = await connectNodeTunnelV3(body, options.service);
-    if (next.service !== options.service) {
-      throw new Error("Service session negotiation failed");
-    }
-    return next;
-  };
-  return manageTunnel(session, issuedV3, renewV3, options.log);
-}
-
 export async function openCliTunnel(options: {
-  readonly service?: "control" | "network";
+  readonly service: "control" | "network";
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
   readonly log?: (message: string) => void;
@@ -136,18 +81,42 @@ export async function openCliTunnel(options: {
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
 
-  const issuedV3 = await connectNodeTunnelV3(body, options.service);
-  return openCliTunnelV3({
-    service: options.service,
-    connectionId: options.connectionId,
-    body,
-    issuedV3,
-    runId,
-    started,
-    log: options.log,
-    dialV3: options.dialV3,
+  const issue = async () => {
+    const grant = await connectNodeTunnelV3(body, options.service);
+    if (grant.service !== options.service) {
+      throw new Error("Service session negotiation failed");
+    }
+    return grant;
+  };
+  const issued = await issue();
+  const dialV3 =
+    options.dialV3 ?? (runId ? dialGuestIrohV3(runId) : dialProcessIrohV3());
+  const session = await dialV3({
+    target: issued.target,
+    ticket: issued.ticket,
+    expectedNodeId: issued.target.nodeId,
+    client: CLIENT,
+    signal: new AbortController().signal,
   });
+  if (
+    session.welcome.services.length !== 1 ||
+    session.welcome.services[0] !== "svc:" + options.service
+  ) {
+    session.close("Service negotiation failed");
+    throw new Error("Unexpected tunnel service");
+  }
+  options.log?.(
+    "service=" +
+      options.service +
+      " service_version=1 transport=iroh-v3 reason=cli setup_ms=" +
+      (Date.now() - started),
+  );
+  if (runId && session.welcome.kind !== "sandbox") {
+    await recordComputer(runId, options.connectionId);
+  }
+  return manageTunnel(session, issued, issue, options.log);
 }
+
 function manageTunnel(
   opened: NodeTunnelSession,
   issued: NodeTunnelV3ConnectResponse,

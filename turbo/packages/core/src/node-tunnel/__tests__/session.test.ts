@@ -225,10 +225,10 @@ describe("node tunnel session", () => {
   it("rejects re-authentication at once when the session has closed", async () => {
     const link = fakeNode();
     const session = await start(link);
-    session.close("relay closed the pipe");
+    session.close("peer closed the session");
     await expect(session.reauth("next")).rejects.toMatchObject({
       code: "internal",
-      message: "relay closed the pipe",
+      message: "peer closed the session",
     });
   });
 

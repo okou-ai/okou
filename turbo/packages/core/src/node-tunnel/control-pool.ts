@@ -16,7 +16,7 @@ interface Entry {
 }
 
 // A caller owns a stream, never the dial. The last lease cancels even an
-// unfinished ICE negotiation. Late completions cannot evict a replacement.
+// unfinished QUIC handshake. Late completions cannot evict a replacement.
 export function createControlPool(now: () => number) {
   const entries = new Map<string, Entry>();
   function drop(id: string, entry: Entry) {

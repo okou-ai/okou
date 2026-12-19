@@ -44,8 +44,20 @@ private func hostTestSession() -> URLSession {
   return URLSession(configuration: configuration)
 }
 
+private func hostNodeRecorder(automaticallyReady: Bool = true) -> NodeLaunchRecorder {
+  NodeLaunchRecorder(automaticallyReady: automaticallyReady) { message, process in
+    switch message["type"].string {
+    case "refreshIrohTransport":
+      process.output(#"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof","proofTimestamp":1234,"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#)
+    case "v3Presence":
+      process.output(#"{"type":"v3Request","id":"sync","route":"accessChanged"}"#)
+    default: break
+    }
+  }
+}
+
 private func hostTestRuntime(
-  session: URLSession, recorder: NodeLaunchRecorder = NodeLaunchRecorder(),
+  session: URLSession, recorder: NodeLaunchRecorder = hostNodeRecorder(),
   enableRemoteAccessSync: Bool = false,
   requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
   now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
@@ -742,7 +754,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
   }
 
   func testRemoteUpdateReachesEnabledDesktopUpdater() async {
-    let recorder = NodeLaunchRecorder()
+    let recorder = hostNodeRecorder()
     let requested = expectation(description: "Update requested")
 
     let session = hostTestSession()
@@ -767,7 +779,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
   }
 
   func testPresenceReadyPublishesOnlineAndDrainsTheChildOnStop() async throws {
-    let recorder = NodeLaunchRecorder()
+    let recorder = hostNodeRecorder()
     let session = hostTestSession()
     defer { session.invalidateAndCancel() }
     let ready = expectation(description: "Socket is online")
@@ -974,7 +986,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
   }
 
   func testRemoteAccessSyncsOnRegisterRealtimeChangeAndUpdate() async throws {
-    let recorder = NodeLaunchRecorder()
+    let recorder = hostNodeRecorder()
     let initialLoaded = expectation(description: "Initial remote device access loaded")
     let realtimeLoaded = expectation(description: "Realtime accessChanged refreshed access state")
     let updatedLoaded = expectation(description: "updateAccess published updated access state")
@@ -1074,7 +1086,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let restartedState = RecordedBody()
     let tunnel = JSONValue.string(NodeProcessManager.nodeTunnelV3Capability)
     // The node reports readiness only when the test emits its `ready` line.
-    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let recorder = hostNodeRecorder(automaticallyReady: false)
     let session = hostTestSession()
     // Registered first so it runs after the runtime stop below, even when an
     // assertion throws before the test reaches its own stop.
@@ -1224,7 +1236,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     addTeardownBlock { await runtime.stop() }
 
     await runtime.start()
-    await fulfillment(of: [online, rejected], timeout: 3)
+    await fulfillment(of: [online], timeout: 3)
+    await runtime.refreshIrohRelay()
+    await fulfillment(of: [rejected], timeout: 3)
     await runtime.stop()
   }
 }

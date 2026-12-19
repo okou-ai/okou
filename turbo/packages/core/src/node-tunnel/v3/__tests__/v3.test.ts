@@ -62,17 +62,6 @@ describe("Tunnel v3 browser connector", () => {
       },
     };
 
-    await expect(
-      connectNodeTunnelV3({
-        connect,
-        client: { kind: "web", version: "test" },
-        signal: AbortSignal.timeout(5000),
-      }),
-    ).rejects.toMatchObject({
-      name: "NodeTunnelError",
-      code: "no_v3_transport",
-    });
-
     const dialWithWelcomeEndpoint = (
       welcomeEndpointId: string | undefined,
       revision = 3,

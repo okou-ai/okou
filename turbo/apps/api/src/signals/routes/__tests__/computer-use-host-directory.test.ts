@@ -171,9 +171,12 @@ describe("standalone Computer Use host directory", () => {
     await accept(request(owner, host.hostId), [202]);
     await api.stopComputerUseHost(host.connection);
     await accept(request(owner, host.hostId), [409]);
+    if (!host.v3Channel) {
+      throw new Error("Expected a V3 presence channel");
+    }
     expect(
       countPublishedTo(context.mocks, {
-        channel: host.commandNotifications.channelName,
+        channel: host.v3Channel,
         topic: "updateRequested",
       }),
     ).toBe(1);

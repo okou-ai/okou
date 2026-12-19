@@ -291,6 +291,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
       await expect(
         openCliTunnel({
           connectionId: CONNECTION_ID,
+          service: "control",
           services: ["svc:exec"],
           dialV3: vi.fn(),
         }),
@@ -302,6 +303,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
     server.use(
       http.post(CONNECT_V3_URL, () => {
         return HttpResponse.json({
+          service: "control",
           ticket: "v3-ticket",
           ticketExp: Math.floor(Date.now() / 1000) + 300,
           target: {
@@ -321,6 +323,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
     await expect(
       openCliTunnel({
         connectionId: CONNECTION_ID,
+        service: "control",
         services: ["svc:exec"],
         dialV3,
       }),

@@ -244,10 +244,6 @@ impl NodeContext {
         self.shutdown.cancel();
     }
 
-    pub fn shutdown_token(&self) -> CancellationToken {
-        self.shutdown.clone()
-    }
-
     pub fn services(&self) -> Vec<&'static str> {
         crate::node::registry::services()
     }
