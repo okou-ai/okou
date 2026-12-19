@@ -405,23 +405,31 @@ class OkouSharedPrimitivesTest {
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val touchMarginPx = with(compose.density) { 4.dp.roundToPx() }
+        val expectedOutsidePillPx = with(compose.density) { 8.dp.roundToPx() }
 
+        val outlineHost = compose.onNodeWithTag("outline_action_host")
         val outlineButton = compose.onNodeWithTag("outline_action_btn")
-        val outlineBefore = outlineButton.captureToImage().toPixelMap()
+        val outlineHostBefore = outlineHost.captureToImage().toPixelMap()
+        val outlineButtonBefore = outlineButton.captureToImage().toPixelMap()
+        val outlineOutsidePillPx = (outlineHostBefore.height - outlineButtonBefore.height) / 2
+        assertTrue(
+            "Outline host (${outlineHostBefore.height}px) should wrap the centered pill (${outlineButtonBefore.height}px) with host and touch margins",
+            outlineOutsidePillPx >= expectedOutsidePillPx,
+        )
         outlineButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val outlineAfter = outlineButton.captureToImage().toPixelMap()
+        val outlineHostAfter = outlineHost.captureToImage().toPixelMap()
+        val outlineButtonAfter = outlineButton.captureToImage().toPixelMap()
         assertTrue(
             "Outline OkouActionButton should draw an onSurface keyboard focus outline",
-            hasAddedColorPixels(outlineBefore, outlineAfter, colors.onSurface.toArgb()),
+            hasAddedColorPixels(outlineButtonBefore, outlineButtonAfter, colors.onSurface.toArgb()),
         )
         assertFalse(
             "Outline OkouActionButton focus outline must stay inside its centered 40dp pill",
             hasAddedColorPixelsInMargin(
-                outlineBefore,
-                outlineAfter,
+                outlineHostBefore,
+                outlineHostAfter,
                 colors.onSurface.toArgb(),
-                touchMarginPx,
+                outlineOutsidePillPx,
             ),
         )
 
@@ -442,15 +450,22 @@ class OkouSharedPrimitivesTest {
 
         val primaryHost = compose.onNodeWithTag("primary_action_host")
         val primaryButton = compose.onNodeWithTag("primary_action_btn")
-        val primaryBefore = primaryButton.captureToImage().toPixelMap()
+        val primaryHostBefore = primaryHost.captureToImage().toPixelMap()
+        val primaryButtonBefore = primaryButton.captureToImage().toPixelMap()
+        val primaryOutsidePillPx = (primaryHostBefore.height - primaryButtonBefore.height) / 2
+        assertTrue(
+            "Primary host (${primaryHostBefore.height}px) should wrap the centered pill (${primaryButtonBefore.height}px) with host and touch margins",
+            primaryOutsidePillPx >= expectedOutsidePillPx,
+        )
         primaryButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val enabledPrimaryImage = primaryHost.captureToImage()
         val enabledPrimaryBitmap = enabledPrimaryImage.asAndroidBitmap()
+        val enabledPrimaryHostPixels = enabledPrimaryImage.toPixelMap()
         val enabledPrimaryButtonPixels = primaryButton.captureToImage().toPixelMap()
         assertTrue(
             "Enabled Primary OkouActionButton should draw an onPrimary keyboard focus outline",
             hasAddedColorPixels(
-                primaryBefore,
+                primaryButtonBefore,
                 enabledPrimaryButtonPixels,
                 colors.onPrimary.toArgb(),
             ),
@@ -458,10 +473,10 @@ class OkouSharedPrimitivesTest {
         assertFalse(
             "Enabled Primary OkouActionButton focus outline must stay inside its centered 40dp pill",
             hasAddedColorPixelsInMargin(
-                primaryBefore,
-                enabledPrimaryButtonPixels,
+                primaryHostBefore,
+                enabledPrimaryHostPixels,
                 colors.onPrimary.toArgb(),
-                touchMarginPx,
+                primaryOutsidePillPx,
             ),
         )
 
