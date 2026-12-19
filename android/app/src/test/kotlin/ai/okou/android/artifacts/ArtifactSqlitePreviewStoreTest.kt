@@ -132,7 +132,7 @@ class ArtifactSqlitePreviewStoreTest {
                 "CREATE VIEW v_users AS SELECT name FROM users",
             )
         withSqliteCatalog(
-            setup = { database(id, "analytics.sqlite", dbBytes, "sql0001.sqlite") },
+            setup = { database(id, "analytics.sqlite", dbBytes, "sql0000001.sqlite") },
         ) { model ->
             model.select(id, ArtifactItem(id, "analytics.sqlite", ArtifactKind.File, null))
             val state = model.await<ArtifactContent.Sqlite>(id)
@@ -225,7 +225,7 @@ class ArtifactSqlitePreviewStoreTest {
         withSqliteCatalog(
             setup = {
                 database(emptyId, "empty.sqlite", emptyBytes, "sqlempty01.sqlite")
-                database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad001.sqlite3")
+                database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3")
             },
         ) { model ->
             model.select(emptyId, ArtifactItem(emptyId, "empty.sqlite", ArtifactKind.File, null))
@@ -252,7 +252,7 @@ class ArtifactSqlitePreviewStoreTest {
         val dbBytes = createSqliteBytes("CREATE TABLE logs (id INT)")
         withSqliteCatalog(
             unavailable = unavailable,
-            setup = { database(id, "logs.sqlite", dbBytes, "sqllog001.sqlite") },
+            setup = { database(id, "logs.sqlite", dbBytes, "sqllog0001.sqlite") },
         ) { model ->
             model.select(id, ArtifactItem(id, "logs.sqlite", ArtifactKind.File, null))
             val sqlite = model.await<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite

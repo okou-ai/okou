@@ -119,7 +119,7 @@
         <item quantity="other">%1$s righe</item>
     </plurals>
     <string name="artifact_sqlite_row_count_capped">%1$s+ righe</string>
-    <string name="artifact_sqlite_column_count_capped">%1$d+ colonne</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ colonne</string>
     <string name="artifact_sqlite_empty">Questo database non contiene tabelle o viste</string>
     <string name="artifact_sqlite_too_large">I database superiori a 32 MB non possono essere visualizzati in anteprima</string>
     <string name="artifact_sqlite_invalid">Impossibile aprire questo database</string>
@@ -135,9 +135,9 @@
     <string name="artifact_sqlite_schema_empty">Nessun dettaglio sulle colonne disponibile</string>
     <string name="artifact_sqlite_primary_key">Chiave primaria</string>
     <string name="artifact_sqlite_back">Torna al database</string>
-    <string name="artifact_sqlite_truncated_objects">Visualizzazione dei primi %1$d elementi.</string>
-    <string name="artifact_sqlite_truncated_columns">Visualizzazione delle prime %1$d colonne.</string>
-    <string name="artifact_sqlite_truncated_columns_exportable">Visualizzazione delle prime %1$d colonne. Salva o apri il file per la tabella completa.</string>
-    <string name="artifact_sqlite_truncated_rows_and_columns">Visualizzazione delle prime %1$s righe e %2$d colonne.</string>
-    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Visualizzazione delle prime %1$s righe e %2$d colonne. Salva o apri il file per la tabella completa.</string>
+    <string name="artifact_sqlite_truncated_objects">Visualizzazione dei primi %1$s elementi.</string>
+    <string name="artifact_sqlite_truncated_columns">Visualizzazione delle prime %1$s colonne.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Visualizzazione delle prime %1$s colonne. Salva o apri il file per la tabella completa.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Visualizzazione delle prime %1$s righe e %2$s colonne.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Visualizzazione delle prime %1$s righe e %2$s colonne. Salva o apri il file per la tabella completa.</string>
 </resources>

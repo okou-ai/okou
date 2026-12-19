@@ -113,7 +113,7 @@
         <item quantity="other">%1$s पंक्तियाँ</item>
     </plurals>
     <string name="artifact_sqlite_row_count_capped">%1$s+ पंक्तियाँ</string>
-    <string name="artifact_sqlite_column_count_capped">%1$d+ कॉलम</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ कॉलम</string>
     <string name="artifact_sqlite_empty">इस डेटाबेस में कोई तालिका या व्यू नहीं है</string>
     <string name="artifact_sqlite_too_large">32 MB से बड़े डेटाबेस का पूर्वावलोकन नहीं किया जा सकता</string>
     <string name="artifact_sqlite_invalid">यह डेटाबेस नहीं खुल सका</string>
@@ -129,9 +129,9 @@
     <string name="artifact_sqlite_schema_empty">कॉलम का कोई विवरण उपलब्ध नहीं है</string>
     <string name="artifact_sqlite_primary_key">प्राथमिक कुंजी</string>
     <string name="artifact_sqlite_back">डेटाबेस पर वापस जाएँ</string>
-    <string name="artifact_sqlite_truncated_objects">पहले %1$d आइटम दिखाए जा रहे हैं।</string>
-    <string name="artifact_sqlite_truncated_columns">पहले %1$d कॉलम दिखाए जा रहे हैं।</string>
-    <string name="artifact_sqlite_truncated_columns_exportable">पहले %1$d कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
-    <string name="artifact_sqlite_truncated_rows_and_columns">पहली %1$s पंक्तियाँ और %2$d कॉलम दिखाए जा रहे हैं।</string>
-    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">पहली %1$s पंक्तियाँ और %2$d कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_sqlite_truncated_objects">पहले %1$s आइटम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_columns">पहले %1$s कॉलम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">पहले %1$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
 </resources>
