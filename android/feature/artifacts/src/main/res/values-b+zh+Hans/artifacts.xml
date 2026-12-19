@@ -93,4 +93,39 @@
     <string name="artifact_table_truncated_of_total">当前仅显示前 %1$s 行（共 %2$s）。</string>
     <string name="artifact_table_truncated_exportable">当前仅显示前 %1$s 行。保存或打开文件可查看完整表格。</string>
     <string name="artifact_table_truncated">当前仅显示前 %1$s 行。</string>
+    <string name="artifact_database">SQLite 数据库</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="other">%d 张表</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="other">%d 个视图</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="other">%d 列</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="other">%1$s 行</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ 行</string>
+    <string name="artifact_sqlite_column_count_capped">%1$d+ 列</string>
+    <string name="artifact_sqlite_empty">此数据库没有表或视图</string>
+    <string name="artifact_sqlite_too_large">超过 32 MB 的数据库无法预览</string>
+    <string name="artifact_sqlite_invalid">无法打开此数据库</string>
+    <string name="artifact_sqlite_table_load_failed">无法加载此表</string>
+    <string name="artifact_sqlite_table_empty">此表没有数据行</string>
+    <string name="artifact_sqlite_tables_section">表</string>
+    <string name="artifact_sqlite_views_section">视图</string>
+    <string name="artifact_sqlite_unsupported_section">不支持</string>
+    <string name="artifact_sqlite_view_label">视图</string>
+    <string name="artifact_sqlite_virtual_label">虚拟表 · 不支持</string>
+    <string name="artifact_sqlite_schema_action">表结构</string>
+    <string name="artifact_sqlite_schema_title">表结构</string>
+    <string name="artifact_sqlite_schema_empty">暂无列信息</string>
+    <string name="artifact_sqlite_primary_key">主键</string>
+    <string name="artifact_sqlite_back">返回数据库</string>
+    <string name="artifact_sqlite_truncated_objects">当前仅显示前 %1$d 项。</string>
+    <string name="artifact_sqlite_truncated_columns">当前仅显示前 %1$d 列。</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">当前仅显示前 %1$d 列。保存或打开文件可查看完整表格。</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">当前仅显示前 %1$s 行、前 %2$d 列。</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">当前仅显示前 %1$s 行、前 %2$d 列。保存或打开文件可查看完整表格。</string>
 </resources>

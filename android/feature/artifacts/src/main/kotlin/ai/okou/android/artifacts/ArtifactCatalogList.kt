@@ -563,6 +563,7 @@ fun ArtifactKind.label(): Int =
         ArtifactKind.File -> R.string.artifact_file
         ArtifactKind.Pdf -> R.string.artifact_pdf
         ArtifactKind.Zip -> R.string.artifact_zip
+        ArtifactKind.Database -> R.string.artifact_database
         ArtifactKind.Website -> R.string.artifact_site
         ArtifactKind.Image -> R.string.artifact_image
         ArtifactKind.Presentation,
@@ -578,6 +579,7 @@ fun ArtifactKind.icon(): Int =
         ArtifactKind.File,
         ArtifactKind.Pdf -> UiR.drawable.okou_ic_description
         ArtifactKind.Zip -> UiR.drawable.okou_ic_folder_zip
+        ArtifactKind.Database -> UiR.drawable.okou_ic_database
         ArtifactKind.Website -> UiR.drawable.okou_ic_language
         ArtifactKind.Image -> UiR.drawable.okou_ic_image
         ArtifactKind.Presentation,

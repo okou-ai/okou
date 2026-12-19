@@ -187,7 +187,8 @@ directional navigation). For vector bundling and license rules, see
 | Queued, Replying, Completed, Rejected send or failed reply                     | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
 | Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |
 | Open externally, Play, Pause, Mute/Unmute, Chat link, Voice input              | `open_in_new`, `play_arrow`, `pause`, `volume_up`, `volume_off`, `chat`, `mic`               |
-| Document, Website, Presentation, Video, Audio, Archive artifacts               | `description`, `language`, `slideshow`, `videocam`, `audio_file`, `folder_zip`               |
+| Document, Website, Presentation, Video, Audio, Archive, SQLite database artifacts | `description`, `language`, `slideshow`, `videocam`, `audio_file`, `folder_zip`, `database`   |
+| SQLite table, view, unsupported virtual table, table schema                    | `table_chart`, `visibility`, `block`, `info`                                                 |
 | Workflow, Connector, Computer, Artifact                                        | `account_tree`, `extension`, `computer`, `description`                                       |
 | Shared computer, Cloud Computers                                               | `group`, `cloud`                                                                             |
 | Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)       | `event`, `chat_bubble`, `mail`, `bolt`                                                       |

@@ -7,8 +7,10 @@ import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
 import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.isSqliteCandidate
 import ai.okou.android.artifacts.isSvgDocument
 import ai.okou.android.artifacts.probeImageHeader
+import ai.okou.android.artifacts.sqliteMimeTypeForFilename
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -91,6 +93,9 @@ internal val String.isAttachmentPdf: Boolean
 
 internal fun isAttachmentArchive(contentType: String, filename: String): Boolean =
     detectArchiveFormat(contentType, filename) != null
+
+internal fun isAttachmentSqlite(contentType: String, filename: String): Boolean =
+    isSqliteCandidate(contentType, filename)
 
 private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
 
@@ -206,6 +211,9 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
     }
     val resolvedArchiveFormat = detectArchiveFormat(resolvedMime, base)
     if (resolvedArchiveFormat != null && resolvedArchiveFormat == archiveFormatForFilename(base)) {
+        return base
+    }
+    if (isSqliteCandidate(resolvedMime, base) && sqliteMimeTypeForFilename(base) != null) {
         return base
     }
     val dot = base.lastIndexOf('.')

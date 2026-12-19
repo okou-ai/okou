@@ -208,6 +208,9 @@ fun ArtifactPreview(
         null,
     zipReturnFocusKey: String? = null,
     onConsumeZipReturnFocus: () -> Unit = {},
+    onOpenSqliteObject: ((databaseName: String, schemaObject: SqliteSchemaObject) -> Unit)? = null,
+    sqliteReturnFocusKey: String? = null,
+    onConsumeSqliteReturnFocus: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
 ) {
@@ -348,6 +351,9 @@ fun ArtifactPreview(
             onOpenZipEntry = onOpenZipEntry,
             zipReturnFocusKey = zipReturnFocusKey,
             onConsumeZipReturnFocus = onConsumeZipReturnFocus,
+            onOpenSqliteObject = onOpenSqliteObject,
+            sqliteReturnFocusKey = sqliteReturnFocusKey,
+            onConsumeSqliteReturnFocus = onConsumeSqliteReturnFocus,
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
         )
@@ -421,6 +427,9 @@ private fun PreviewContent(
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
     zipReturnFocusKey: String?,
     onConsumeZipReturnFocus: () -> Unit,
+    onOpenSqliteObject: ((databaseName: String, schemaObject: SqliteSchemaObject) -> Unit)?,
+    sqliteReturnFocusKey: String?,
+    onConsumeSqliteReturnFocus: () -> Unit,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
 ) {
@@ -439,7 +448,9 @@ private fun PreviewContent(
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
     val waiting =
         (problem == null &&
-            (content == null || content is ArtifactContent.PreparedZip) &&
+            (content == null ||
+                content is ArtifactContent.PreparedZip ||
+                content is ArtifactContent.PreparedSqlite) &&
             !readableLocalAudio) || checkingLocalAudio
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val localAudioLoading = rememberPreparationSkeleton(preparing = checkingLocalAudio)
@@ -532,6 +543,47 @@ private fun PreviewContent(
             Box(surface) {
                 PreviewStatus(
                     R.string.artifact_zip_invalid,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
+        content is ArtifactContent.Sqlite || content is ArtifactContent.LocalSqlite -> {
+            val dbIndex =
+                when (content) {
+                    is ArtifactContent.Sqlite -> content.index
+                    is ArtifactContent.LocalSqlite -> content.index
+                }
+            val databaseName =
+                preview.item?.title?.takeIf { it.isNotBlank() }
+                    ?: preview.access?.name?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.artifact_database)
+            ArtifactSqliteOverviewBody(
+                index = dbIndex,
+                active = active,
+                onOpenObject = { schemaObject ->
+                    onOpenSqliteObject?.invoke(databaseName, schemaObject)
+                },
+                modifier = surface,
+                returnFocusKey = sqliteReturnFocusKey,
+                onReturnFocusConsumed = onConsumeSqliteReturnFocus,
+            )
+        }
+        content is ArtifactContent.SqliteEmpty ->
+            Box(surface) { PreviewStatus(R.string.artifact_sqlite_empty) }
+        content is ArtifactContent.SqliteOversized ->
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_sqlite_too_large,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
+        content is ArtifactContent.SqliteInvalid ->
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_sqlite_invalid,
                     onOpenWith = onOpenWith.takeIf { problem == null },
                     openWithEnabled = openWithEnabled,
                     openWithFocusable = interactiveActive,

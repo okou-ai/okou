@@ -9,10 +9,12 @@ import ai.okou.android.chat.normalizeExportMediaType
 import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.chat.sanitizeAttachmentFilename
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +68,12 @@ private sealed interface ZipEntryPrepared {
     data object NestedZipEmpty : ZipEntryPrepared
 
     data object NestedZipTooManyEntries : ZipEntryPrepared
+
+    data class SqliteReady(val file: File, val index: SqliteDatabaseIndex) : ZipEntryPrepared
+
+    data object SqliteEmpty : ZipEntryPrepared
+
+    data object SqliteInvalid : ZipEntryPrepared
 }
 
 private val ZipArchiveEntry.usesFullViewport: Boolean
@@ -93,8 +102,20 @@ internal fun ZipEntrySequenceScreen(
             entryIndex: Int,
             expanded: Boolean,
         ) -> Unit,
+    onOpenSqliteObject:
+        (
+            databaseName: String,
+            databaseFile: File,
+            schemaObject: SqliteSchemaObject,
+            canExport: Boolean,
+            expanded: Boolean,
+        ) -> Unit =
+        { _, _, _, _, _ ->
+        },
     returnFocus: ZipReturnFocus? = null,
     onConsumeReturnFocus: (ZipReturnFocus) -> Unit = {},
+    sqliteReturnFocus: SqliteReturnFocus? = null,
+    onConsumeSqliteReturnFocus: (SqliteReturnFocus) -> Unit = {},
     canExportArchive: () -> Boolean = { true },
     isCurrentOverlay: () -> Boolean = { true },
 ) {
@@ -243,6 +264,55 @@ internal fun ZipEntrySequenceScreen(
                             ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
                             ZipExtractResult.Failed -> ZipEntryPrepared.Failed
                         }
+                    }
+                }
+                entry.kind == ZipEntryKind.Database -> {
+                    val extracted =
+                        withContext(Dispatchers.IO) {
+                            val coroutineContext = currentCoroutineContext()
+                            ZipArchiveReader.extractEntryToFile(
+                                archiveFile = overlay.archiveFile,
+                                entry = entry,
+                                targetDir = overlay.tempDir,
+                                maxBytes = MAX_SQLITE_BYTES,
+                                checkActive = { coroutineContext.ensureActive() },
+                                format = overlay.index.format,
+                            )
+                        }
+                    when (extracted) {
+                        is ZipExtractResult.Ready -> {
+                            extractedFileRef.value = extracted.file
+                            when (
+                                val inspected = SqliteDatabaseReader.inspectSchema(extracted.file)
+                            ) {
+                                is SqliteInspectResult.Ready ->
+                                    ZipEntryPrepared.SqliteReady(extracted.file, inspected.index)
+                                SqliteInspectResult.Empty -> {
+                                    extractedFileRef.value = null
+                                    withContext(Dispatchers.IO) { extracted.file.delete() }
+                                    ZipEntryPrepared.SqliteEmpty
+                                }
+                                SqliteInspectResult.Oversized -> {
+                                    extractedFileRef.value = null
+                                    withContext(Dispatchers.IO) { extracted.file.delete() }
+                                    ZipEntryPrepared.TooLarge
+                                }
+                                SqliteInspectResult.NotSqlite -> {
+                                    extractedFileRef.value = null
+                                    withContext(Dispatchers.IO) { extracted.file.delete() }
+                                    ZipEntryPrepared.Unsupported
+                                }
+                                SqliteInspectResult.Corrupt -> {
+                                    extractedFileRef.value = null
+                                    withContext(Dispatchers.IO) { extracted.file.delete() }
+                                    ZipEntryPrepared.SqliteInvalid
+                                }
+                            }
+                        }
+                        ZipExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
+                        ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
+                        ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
+                        ZipExtractResult.Failed -> ZipEntryPrepared.Failed
                     }
                 }
                 else -> {
@@ -460,6 +530,11 @@ internal fun ZipEntrySequenceScreen(
                 it.targetArtifactId == overlay.openerArtifactId &&
                 it.targetOverlayId == overlay.overlayId
         }
+        val matchingSqliteReturn = sqliteReturnFocus?.takeIf {
+            active &&
+                it.targetArtifactId == overlay.openerArtifactId &&
+                it.targetOverlayId == overlay.overlayId
+        }
         key(overlay.overlayId, entry.key) {
             when {
                 entry.usesFullViewport &&
@@ -536,9 +611,25 @@ internal fun ZipEntrySequenceScreen(
                                 expandedState.value,
                             )
                         },
+                        onOpenSqliteObject = { file, schemaObject ->
+                            export.cancelHandoff()
+                            onOpenSqliteObject(
+                                entry.filename,
+                                file,
+                                schemaObject,
+                                archiveExportable && !entry.isEncrypted,
+                                expandedState.value,
+                            )
+                        },
                         returnFocusKey = matchingReturn?.entryKey,
                         onReturnFocusConsumed = {
                             if (matchingReturn != null) onConsumeReturnFocus(matchingReturn)
+                        },
+                        sqliteReturnFocusKey = matchingSqliteReturn?.objectKey,
+                        onConsumeSqliteReturnFocus = {
+                            if (matchingSqliteReturn != null) {
+                                onConsumeSqliteReturnFocus(matchingSqliteReturn)
+                            }
                         },
                         modifier = pageModifier,
                     )
@@ -563,8 +654,11 @@ private fun ZipEntryReadingPage(
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
     onOpenNestedZip: (File, ZipArchiveIndex, Int) -> Unit,
+    onOpenSqliteObject: (File, SqliteSchemaObject) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
+    sqliteReturnFocusKey: String?,
+    onConsumeSqliteReturnFocus: () -> Unit,
     modifier: Modifier,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
@@ -574,12 +668,27 @@ private fun ZipEntryReadingPage(
         if ((prepared as? ZipEntryPrepared.TextReady)?.markdown != null) {
             rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
+    val demotedNonSqlite =
+        entry.kind == ZipEntryKind.Database && prepared == ZipEntryPrepared.Unsupported
+    val headerIcon = if (demotedNonSqlite) UiR.drawable.okou_ic_description else entry.iconRes()
+    val headerMetadata =
+        if (demotedNonSqlite) {
+            val sizeLabel =
+                Formatter.formatShortFileSize(LocalContext.current, entry.uncompressedSize)
+            stringResource(
+                UiR.string.artifact_metadata,
+                stringResource(ArtifactsR.string.artifact_file),
+                sizeLabel,
+            )
+        } else {
+            zipEntrySubtitle(entry)
+        }
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = entry.iconRes(),
+                icon = headerIcon,
                 title = entry.filename,
-                metadata = zipEntrySubtitle(entry),
+                metadata = headerMetadata,
             ),
         wide = wideDetail,
         saveResult = saveResult,
@@ -645,6 +754,28 @@ private fun ZipEntryReadingPage(
                         openWithFocusable = interactiveActive,
                     )
                 }
+            is ZipEntryPrepared.SqliteReady ->
+                ArtifactSqliteOverviewBody(
+                    index = prepared.index,
+                    active = active,
+                    onOpenObject = { schemaObject ->
+                        onOpenSqliteObject(prepared.file, schemaObject)
+                    },
+                    modifier = surface,
+                    returnFocusKey = sqliteReturnFocusKey,
+                    onReturnFocusConsumed = onConsumeSqliteReturnFocus,
+                )
+            ZipEntryPrepared.SqliteEmpty ->
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_sqlite_empty) }
+            ZipEntryPrepared.SqliteInvalid ->
+                Box(surface) {
+                    PreviewStatus(
+                        ArtifactsR.string.artifact_sqlite_invalid,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             ZipEntryPrepared.Encrypted ->
                 Box(surface) { PreviewStatus(R.string.artifact_zip_entry_encrypted) }
             ZipEntryPrepared.Unsupported ->
@@ -659,8 +790,11 @@ private fun ZipEntryReadingPage(
             ZipEntryPrepared.TooLarge ->
                 Box(surface) {
                     PreviewStatus(
-                        if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_too_large
-                        else R.string.artifact_zip_entry_too_large,
+                        when (entry.kind) {
+                            ZipEntryKind.Zip -> ArtifactsR.string.artifact_zip_too_large
+                            ZipEntryKind.Database -> ArtifactsR.string.artifact_sqlite_too_large
+                            else -> R.string.artifact_zip_entry_too_large
+                        },
                         onOpenWith = onOpenWith,
                         openWithEnabled = openWithEnabled,
                         openWithFocusable = interactiveActive,

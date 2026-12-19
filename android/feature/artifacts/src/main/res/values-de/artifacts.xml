@@ -95,4 +95,43 @@
     <string name="artifact_table_truncated_of_total">Die ersten %1$s Zeilen von %2$s werden angezeigt.</string>
     <string name="artifact_table_truncated_exportable">Die ersten %1$s Zeilen werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
     <string name="artifact_table_truncated">Die ersten %1$s Zeilen werden angezeigt.</string>
+    <string name="artifact_database">SQLite-Datenbank</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d Tabelle</item>
+        <item quantity="other">%d Tabellen</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d Ansicht</item>
+        <item quantity="other">%d Ansichten</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d Spalte</item>
+        <item quantity="other">%d Spalten</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s Zeile</item>
+        <item quantity="other">%1$s Zeilen</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ Zeilen</string>
+    <string name="artifact_sqlite_column_count_capped">%1$d+ Spalten</string>
+    <string name="artifact_sqlite_empty">Diese Datenbank enthält keine Tabellen oder Ansichten</string>
+    <string name="artifact_sqlite_too_large">Datenbanken über 32 MB können nicht in der Vorschau angezeigt werden</string>
+    <string name="artifact_sqlite_invalid">Diese Datenbank konnte nicht geöffnet werden</string>
+    <string name="artifact_sqlite_table_load_failed">Diese Tabelle konnte nicht geladen werden</string>
+    <string name="artifact_sqlite_table_empty">Diese Tabelle enthält keine Zeilen</string>
+    <string name="artifact_sqlite_tables_section">Tabellen</string>
+    <string name="artifact_sqlite_views_section">Ansichten</string>
+    <string name="artifact_sqlite_unsupported_section">Nicht unterstützt</string>
+    <string name="artifact_sqlite_view_label">Ansicht</string>
+    <string name="artifact_sqlite_virtual_label">Virtuelle Tabelle · Nicht unterstützt</string>
+    <string name="artifact_sqlite_schema_action">Tabellenschema</string>
+    <string name="artifact_sqlite_schema_title">Schema</string>
+    <string name="artifact_sqlite_schema_empty">Keine Spaltendetails verfügbar</string>
+    <string name="artifact_sqlite_primary_key">Primärschlüssel</string>
+    <string name="artifact_sqlite_back">Zurück zur Datenbank</string>
+    <string name="artifact_sqlite_truncated_objects">Die ersten %1$d Einträge werden angezeigt.</string>
+    <string name="artifact_sqlite_truncated_columns">Die ersten %1$d Spalten werden angezeigt.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Die ersten %1$d Spalten werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Die ersten %1$s Zeilen und %2$d Spalten werden angezeigt.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Die ersten %1$s Zeilen und %2$d Spalten werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
 </resources>
