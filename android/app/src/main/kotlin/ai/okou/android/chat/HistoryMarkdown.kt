@@ -914,6 +914,12 @@ private fun HistoryMarkdownContent(
                                 insert.block.request,
                                 Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.Options ->
+                            OptionsActionCard(
+                                insert.block.request,
+                                links = links,
+                                modifier = Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.BrowserUserAction ->
                             BrowserUserActionConversationCard(
                                 insert.block.request,
@@ -1682,6 +1688,8 @@ private fun historyMarkdownBlocks(
     readOnlyImageLabel: String? = null,
     timeFormat: MarkdownTimeFormat? = null,
     htmlPreview: Boolean = actionContext?.htmlPreviewEnabled == true,
+    disableRawHtml: Boolean = false,
+    templateVariables: Boolean = false,
 ): List<HistoryMarkdownBlock> {
     val needsCodeSpans =
         showCode && ("~~~" in source || "```" in source || "    " in source || '\t' in source)
@@ -1692,6 +1700,15 @@ private fun historyMarkdownBlocks(
             mayContainUrlCandidate(source)
     val document =
         when {
+            disableRawHtml ->
+                if (needsUrlParser) {
+                    parseConversationMarkdownDocumentWithLinks(
+                        source,
+                        normalizeInlineHtml = false,
+                    )
+                } else {
+                    parseOptionsPreviewMarkdownDocument(source)
+                }
             needsUrlParser -> parseConversationMarkdownWithLinks(source)
             // CommonMark can decode a destination such as &#47;artifacts/... with no raw URL.
             // Keep inline source spans so the link retains its identity across card boundaries.
@@ -1717,9 +1734,44 @@ private fun historyMarkdownBlocks(
                 actionContext,
                 readOnlyImageLabel,
                 htmlPreview,
+                templateVariables,
             )
         }
         .toList()
+}
+
+@Composable
+internal fun OptionsPreviewMarkdown(
+    source: String,
+    links: ConversationLinkActions?,
+    modifier: Modifier = Modifier,
+    focusPrefix: String = "options-preview",
+) {
+    val interactiveLinks = links != null
+    val blocks =
+        remember(source, interactiveLinks) {
+            historyMarkdownBlocks(
+                source = source,
+                artifactCards = false,
+                interactiveLinks = interactiveLinks,
+                inlineImages = false,
+                showCode = true,
+                actionContext = null,
+                htmlPreview = false,
+                disableRawHtml = true,
+                templateVariables = true,
+            )
+        }
+    HistoryMarkdownBlocks(
+        blocks = blocks,
+        style = MaterialTheme.typography.bodyMedium,
+        artifacts = null,
+        focusPrefix = focusPrefix,
+        artifactTurnKey = "",
+        modifier = modifier,
+        links = links,
+        compactReply = true,
+    )
 }
 
 private fun Node.historyMarkdownBlock(
@@ -1731,6 +1783,7 @@ private fun Node.historyMarkdownBlock(
     actionContext: ConversationActionContext?,
     readOnlyImageLabel: String?,
     htmlPreview: Boolean = actionContext?.htmlPreviewEnabled == true,
+    templateVariables: Boolean = false,
 ): HistoryMarkdownBlock {
     if (this is FencedCodeBlock || this is IndentedCodeBlock) {
         if (this is FencedCodeBlock && isMathFence()) {
@@ -1779,6 +1832,7 @@ private fun Node.historyMarkdownBlock(
                             actionContext,
                             readOnlyImageLabel,
                             htmlPreview,
+                            templateVariables,
                         )
                     }
                     .toList(),
@@ -1796,6 +1850,7 @@ private fun Node.historyMarkdownBlock(
                     readOnlyImageLabel = readOnlyImageLabel,
                     timeFormat = reply.timeFormat,
                     source = reply.text,
+                    templateVariables = templateVariables,
                 ),
                 reply,
             )
@@ -1825,6 +1880,7 @@ private fun Node.historyMarkdownBlock(
                                         actionContext,
                                         readOnlyImageLabel,
                                         htmlPreview,
+                                        templateVariables,
                                     )
                                 }
                                 .toList(),
@@ -1848,6 +1904,7 @@ private fun Node.historyMarkdownBlock(
                     actions = actions,
                     readOnlyImageLabel = readOnlyImageLabel,
                     timeFormat = reply.timeFormat,
+                    templateVariables = templateVariables,
                     paragraphBreak = { "" },
                 )
             val text =
@@ -2002,6 +2059,7 @@ private fun historyMarkdownRows(
     readOnlyImageLabel: String? = null,
     timeFormat: MarkdownTimeFormat? = null,
     source: String? = null,
+    templateVariables: Boolean = false,
 ): List<List<HistoryMarkdownCell>> =
     table
         .markdownRows()
@@ -2027,6 +2085,7 @@ private fun historyMarkdownRows(
                                     else emptyList(),
                                 readOnlyImageLabel = readOnlyImageLabel,
                                 timeFormat = timeFormat,
+                                templateVariables = templateVariables,
                             ),
                             images.orEmpty(),
                         ),
@@ -2393,6 +2452,8 @@ internal class ArtifactMarkdownDocument(
     }
 }
 
+private val templateVariablePattern = Regex("\\{\\{([^{}\\r\\n]+)\\}\\}")
+
 private fun renderHistoryMarkdownNode(
     node: Node,
     seenArtifacts: MutableSet<String>? = null,
@@ -2407,6 +2468,7 @@ private fun renderHistoryMarkdownNode(
     tableEscapes: List<Int> = emptyList(),
     readOnlyImageLabel: String? = null,
     timeFormat: MarkdownTimeFormat? = null,
+    templateVariables: Boolean = false,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
@@ -2485,6 +2547,7 @@ private fun renderHistoryMarkdownNode(
                             actionContext = actionContext,
                             readOnlyImageLabel = readOnlyImageLabel,
                             timeFormat = timeFormat,
+                            templateVariables = templateVariables,
                         )
                     for ((rowIndex, row) in rows.withIndex()) {
                         if (rowIndex > 0) append('\n')
@@ -2532,10 +2595,18 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: MarkdownText) {
+                if (templateVariables && "{{" in node.literal) {
+                    appendTemplateVariableText(node.literal)
+                } else {
+                    appendPlainText(node.literal)
+                }
+            }
+
+            private fun appendPlainText(text: String) {
                 val start = length
-                append(node.literal)
-                if (showColors && '#' in node.literal) {
-                    for (match in findHexRgbColors(node.literal)) {
+                append(text)
+                if (showColors && '#' in text) {
+                    for (match in findHexRgbColors(text)) {
                         addStringAnnotation(
                             ConversationColorAnnotation,
                             match.value,
@@ -2543,6 +2614,30 @@ private fun renderHistoryMarkdownNode(
                             start + match.range.last + 1,
                         )
                     }
+                }
+            }
+
+            private fun appendTemplateVariableText(text: String) {
+                var offset = 0
+                for (match in templateVariablePattern.findAll(text)) {
+                    val token = match.groupValues[1]
+                    if (token.trim().isEmpty()) continue
+                    val matchStart = match.range.first
+                    if (matchStart > offset) {
+                        appendPlainText(text.substring(offset, matchStart))
+                    }
+                    val tokenStart = length
+                    append(token)
+                    addStringAnnotation(
+                        ConversationTemplateVariableAnnotation,
+                        token,
+                        tokenStart,
+                        length,
+                    )
+                    offset = match.range.last + 1
+                }
+                if (offset < text.length) {
+                    appendPlainText(text.substring(offset))
                 }
             }
 
@@ -2817,12 +2912,20 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: HtmlBlock) {
-                append(node.literal)
+                if (templateVariables && "{{" in node.literal) {
+                    appendTemplateVariableText(node.literal)
+                } else {
+                    append(node.literal)
+                }
                 append("\n")
             }
 
             override fun visit(node: HtmlInline) {
-                append(node.literal)
+                if (templateVariables && "{{" in node.literal) {
+                    appendTemplateVariableText(node.literal)
+                } else {
+                    append(node.literal)
+                }
             }
 
             override fun visit(node: BlockQuote) {

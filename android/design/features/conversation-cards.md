@@ -243,6 +243,41 @@ re-submitting. Otherwise (and for loaded member confirmation forms):
   field values). Show `Response submitted`, `Follow-up rejected`, or
   `Follow-up revoked` on settlement; failed writes preserve drafts for retry.
 
+## Options preview and confirmation
+
+Show trusted current-chat `/options/<requestId>` payloads in an
+[action card](#conversation-action-cards) (rendering malformed, oversized,
+or cross-chat links outside tables as `Action unavailable`, while keeping valid
+table links inline):
+
+- **Option switcher (`options.size > 1`):** Show the active option label in the
+  shared outlined selection field below the title, opening an
+  [adaptive single-choice panel](../shared/components.md#switches-and-single-choices)
+  through the single-overlay host with two-line radio rows displaying each
+  option’s `label` and optional `description` (auto-closing and returning focus
+  on selection or settlement).
+- **Preview & note:** Render the active option’s Markdown inside a
+  `SurfaceContainerLow` (`12dp` corners, `12dp` padding, `320dp` max height
+  with vertical scroll resetting on option switch) with raw HTML kept literal
+  and nested action/artifact/HTML-preview cards disabled. Highlight non-blank
+  `{{template variable}}` spans outside code with `TertiaryContainer` /
+  `OnTertiaryContainer` (`Medium` weight; see
+  [color exceptions](../shared/foundations.md#color-exceptions)), followed by
+  any optional `note` in `bodySmall` `OnSurfaceVariant`.
+- **Actions, prefill, and reconciliation:** While checking uncached input
+  status for the request, keep the preview visible with the `250ms` footer
+  skeleton; missing/unavailable requests resolve to `Action unavailable` and
+  transient read failures show an `OnSurfaceVariant` note while keeping
+  controls usable (re-checking on realtime resync). Pending cards show the
+  primary filled `confirm` button first and any optional secondary outlined
+  `prefill` button second (`8dp` wrapping gaps); `prefill` replaces
+  `{{option}}` with the active option label and inserts/focuses the composer
+  without auto-sending. Confirming submits the deterministic
+  `requestId`-keyed selection message; settled cards lock controls and display
+  the confirmed option label (or `Selection submitted` / `Follow-up rejected` /
+  `Follow-up revoked`), while failed writes show an `Error` live-region note
+  and keep the chosen option ready for retry.
+
 ## Cloud Browser authorization and usage resets
 
 - **Cloud Browser authorization:** Verify against source chat before enabling
@@ -283,7 +318,9 @@ re-submitting. Otherwise (and for loaded member confirmation forms):
   overlay locking, firewall batch review, banking selection/revocation, Cloud
   Browser input color/file/secure fields, MCP inline vs. sheet forms and native
   member confirmation (preview-before-load, reverification, saved decision
-  recovery), Codex idempotent reset, and Link Wallet consent continuation.
+  recovery), Options switcher/preview/`{{variable}}`
+  highlighting/prefill/reconciliation, Codex idempotent reset, and Link Wallet
+  consent continuation.
 - Verify error vs. supporting color roles, passive chat-history follow-up
   settlement, and wrapping/reachability across light/dark, compact height, and
   `320dp` at `200%` font scale.

@@ -43,6 +43,8 @@ internal sealed interface ConversationCardOverlay {
 
     class Form(val request: ElicitationActionRequest) : Review()
 
+    class Options(val request: OptionsActionRequest) : Review()
+
     class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : Review()
 
     class Permissions(val id: String, val request: ConnectorConversationRequest) : Review()
@@ -241,6 +243,7 @@ internal data class ConversationActionCardStores(
     val bankingActions: BankingActionModel? = null,
     val browserUserActions: BrowserUserActionModel? = null,
     val elicitationActions: ElicitationActionModel? = null,
+    val optionsActions: OptionsActionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
     val composer: ChatComposerModel? = null,
     val chats: ChatListModel? = null,
@@ -292,6 +295,9 @@ private constructor(
     val elicitationActions: ElicitationActionModel?
         get() = stores.elicitationActions
 
+    val optionsActions: OptionsActionModel?
+        get() = stores.optionsActions
+
     internal val recovery: AssistantRecoveryModel?
         get() = stores.recovery
 
@@ -330,6 +336,15 @@ private constructor(
                 val model = elicitationActions ?: return
                 model.observe(target.request).first { it.editor == null }
                 model.closeEditor(target.request)
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Options -> {
+                val model = optionsActions ?: return
+                if (target.request.payload.options.size <= 1) {
+                    closeOverlay(target)
+                    return
+                }
+                model.observe(target.request).first { it.controlsDisabled }
                 closeOverlay(target)
             }
             is ConversationCardOverlay.Banking -> {
@@ -401,6 +416,7 @@ private constructor(
         bankingActions?.onChatChanges(changes)
         browserUserActions?.onChatChanges(changes)
         elicitationActions?.onChatChanges(changes)
+        optionsActions?.onChatChanges(changes)
     }
 
     internal val overlayState: StateFlow<ConversationOverlayState> = overlays.state
@@ -416,6 +432,11 @@ private constructor(
                 is ConversationCardOverlay.Browser ->
                     browserUserActions?.open(target.request) == true
                 is ConversationCardOverlay.Form -> elicitationActions?.open(target.request) == true
+                is ConversationCardOverlay.Options ->
+                    optionsActions?.let { model ->
+                        target.request.payload.options.size > 1 &&
+                            !model.currentCard(target.request).controlsDisabled
+                    } == true
                 is ConversationCardOverlay.Banking ->
                     bankingActions?.openEditor(target.key, target.request) == true
                 is ConversationCardOverlay.Permissions -> connectors != null
@@ -530,6 +551,7 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
+        optionsActions?.clear()
     }
 
     internal companion object {
@@ -671,6 +693,14 @@ private constructor(
                             onSessionFailure,
                             scope = scope,
                             memberConfirmations = owner.memberConfirmations,
+                        ),
+                    optionsActions =
+                        OptionsActionModel(
+                            owner,
+                            history,
+                            chats::refreshAfterSend,
+                            onSessionFailure,
+                            scope = scope,
                         ),
                     recovery = recovery,
                     composer = composer,

@@ -59,6 +59,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal const val ConversationLinkAnnotation = "conversation-link"
+internal const val ConversationTemplateVariableAnnotation = "conversation-template-variable"
 
 internal sealed interface ConversationLink {
     data class Web(val url: HttpUrl, val hasParentTraversal: Boolean = false) : ConversationLink
@@ -344,11 +345,40 @@ private fun ConversationFormattedText(
         else parsedLinks
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
+    val templateVariables =
+        remember(text) {
+            text.getStringAnnotations(ConversationTemplateVariableAnnotation, 0, text.length)
+        }
+    val colorScheme = MaterialTheme.colorScheme
+    val styledText =
+        remember(
+            text,
+            templateVariables,
+            colorScheme.tertiaryContainer,
+            colorScheme.onTertiaryContainer,
+        ) {
+            if (templateVariables.isEmpty()) {
+                text
+            } else {
+                val variableStyle =
+                    SpanStyle(
+                        color = colorScheme.onTertiaryContainer,
+                        background = colorScheme.tertiaryContainer,
+                        fontWeight = FontWeight.Medium,
+                    )
+                buildAnnotatedString {
+                    append(text)
+                    for (range in templateVariables) {
+                        addStyle(variableStyle, range.start, range.end)
+                    }
+                }
+            }
+        }
     if (links.isEmpty() && colors.isEmpty() && math.isEmpty()) {
-        Text(text, modifier, style = style, textAlign = alignment)
+        Text(styledText, modifier, style = style, textAlign = alignment)
         return
     }
-    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurface = colorScheme.onSurface
     val focusFill = onSurface.copy(alpha = 0.16f)
     val focus = if (links.isNotEmpty()) remember { FocusRequester() } else null
     val interactive = LocalDestinationInteractive.current
@@ -356,7 +386,7 @@ private fun ConversationFormattedText(
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(text, links, colors, mathRanges, onSurface) {
+        remember(styledText, links, colors, mathRanges, onSurface) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -365,8 +395,8 @@ private fun ConversationFormattedText(
                     fun appendSlice(from: Int, to: Int) {
                         if (from == to) return
                         append(
-                            if (insideLink) linkLabelWithCombinedDecorations(text, from, to)
-                            else text.subSequence(from, to),
+                            if (insideLink) linkLabelWithCombinedDecorations(styledText, from, to)
+                            else styledText.subSequence(from, to),
                         )
                     }
                     while (start < end) {
@@ -377,7 +407,7 @@ private fun ConversationFormattedText(
                             appendSlice(start, mathRange.start)
                             appendInlineContent(
                                 mathInlineId(mathRange),
-                                text.text.substring(mathRange.start, mathRange.end),
+                                styledText.text.substring(mathRange.start, mathRange.end),
                             )
                             start = mathRange.end
                             formula++
@@ -395,7 +425,7 @@ private fun ConversationFormattedText(
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
                     val struckThrough =
-                        text.spanStyles.any { span ->
+                        styledText.spanStyles.any { span ->
                             span.start <= range.start &&
                                 span.end >= range.end &&
                                 span.item.textDecoration?.contains(TextDecoration.LineThrough) ==
@@ -427,7 +457,7 @@ private fun ConversationFormattedText(
                         appendSegments(range.end, insideLink = true)
                     }
                 }
-                appendSegments(text.length)
+                appendSegments(styledText.length)
             }
         }
     val density = LocalDensity.current

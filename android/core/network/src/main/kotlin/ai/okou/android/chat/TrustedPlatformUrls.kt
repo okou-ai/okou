@@ -9,6 +9,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 const val ElicitationPath = "/elicitation/"
+const val OptionsPath = "/options/"
 const val BankingAccessPath = "/banking/access"
 
 data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
@@ -41,6 +42,7 @@ object TrustedPlatformUrls {
             "/browser/authorize/",
             "/browsers/",
             ElicitationPath,
+            OptionsPath,
             "/computer-use/",
             "/agents/",
             "/?settings=billing&billingView=",

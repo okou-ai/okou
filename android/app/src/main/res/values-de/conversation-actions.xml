@@ -9,4 +9,9 @@
     <string name="conversation_reset_done">Codex-Nutzung zurückgesetzt</string>
     <string name="conversation_reset_nothing">Es gab keine Nutzung zum Zurücksetzen.</string>
     <string name="conversation_reset_already_redeemed">Diese Zurücksetzungsanfrage wurde bereits eingelöst.</string>
+    <string name="options_action_select_option">Option</string>
+    <string name="options_action_confirmed">Auswahl gesendet</string>
+    <string name="options_action_confirming">Wird gesendet…</string>
+    <string name="options_action_read_failed">Diese Anfrage konnte nicht geprüft werden. Sie können trotzdem senden.</string>
+    <string name="options_action_write_failed">Ihre Auswahl konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
 </resources>

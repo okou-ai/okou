@@ -58,6 +58,21 @@ class ConversationUrlScannerTest {
     }
 
     @Test
+    fun optionsLinkKeepsThePayloadAndWaitsForTheStreamingBoundary() {
+        val link = optionsFixtureLink(thread = threadId)
+        assertEquals(link, bareLinks(link).single().destination)
+        assertFalse(bareLinks(link).single().terminated)
+        assertTrue(bareLinks("$link ").single().terminated)
+        assertTrue(
+            classifyConversationActionUrl(link, context) is ConversationActionBlock.Options,
+        )
+        assertTrue(
+            classifyConversationActionUrl(optionsFixtureLink(thread = otherThreadId), context)
+                is ConversationActionBlock.Unavailable,
+        )
+    }
+
+    @Test
     fun inlineParserKeepsUrlTokensAndExplicitMarkdownBoundaries() {
         val destination = "https://example.com/a*b*c?name=_value_&page=2"
         val source =

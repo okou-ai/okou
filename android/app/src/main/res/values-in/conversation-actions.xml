@@ -9,4 +9,9 @@
     <string name="conversation_reset_done">Penggunaan Codex direset</string>
     <string name="conversation_reset_nothing">Tidak ada penggunaan yang perlu direset.</string>
     <string name="conversation_reset_already_redeemed">Permintaan reset ini sudah digunakan.</string>
+    <string name="options_action_select_option">Opsi</string>
+    <string name="options_action_confirmed">Pilihan terkirim</string>
+    <string name="options_action_confirming">Mengirim…</string>
+    <string name="options_action_read_failed">Tidak dapat memeriksa permintaan ini. Anda tetap dapat mengirim.</string>
+    <string name="options_action_write_failed">Tidak dapat mengirim pilihan Anda. Silakan coba lagi.</string>
 </resources>

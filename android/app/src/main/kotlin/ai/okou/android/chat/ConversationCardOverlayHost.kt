@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.chat.ConversationCardOverlay.Banking
 import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.Form
+import ai.okou.android.chat.ConversationCardOverlay.Options
 import ai.okou.android.chat.ConversationCardOverlay.Permissions
 import ai.okou.android.chat.ConversationCardOverlay.RecoveryReset
 import ai.okou.android.chat.ConversationCardOverlay.RemoteBatch
@@ -56,6 +57,21 @@ internal fun ConversationCardOverlayHost(
                 val editor = state.editor ?: return
                 ElicitationActionSheet(state.entry, editor, model) {
                     if (model.dismiss(target.request)) cards.closeOverlay(target)
+                }
+            }
+            is Options -> {
+                val model = checkNotNull(cards.optionsActions)
+                val state = model.activeCard(target.request)
+                if (!state.controlsDisabled && target.request.payload.options.size > 1) {
+                    OptionsPickerSheet(
+                        request = target.request,
+                        selectedOptionId = state.selectedOption.id,
+                        onSelect = { optionId ->
+                            model.selectOption(target.request, optionId)
+                            cards.closeOverlay(target)
+                        },
+                        onDismiss = { cards.closeOverlay(target) },
+                    )
                 }
             }
             is Banking -> {
