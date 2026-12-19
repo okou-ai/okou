@@ -398,7 +398,9 @@ locked resolution before compilation.
 With `IOS_MINI_NATIVE=true` the same trusted worker can take all three native
 tasks. It builds the App, runs both test suites and produces an unsigned
 Release archive. Linux and the Mac independently verify the full Git tree
-for the PR and up to two preceding team PRs limited to `turbo/` and `android/`.
+for the PR and up to two preceding team PRs outside `ios/`. Unrelated CI
+files can accompany the change. The [queue policy](../ops/ios-simulator-runner/README.md#queue-verification)
+keeps iOS build controls and runner changes on GitHub for every entry.
 GitHub verifies the results before publication. The default uses the worker
 for simulator tests only and requires a single PR directly on main.
 

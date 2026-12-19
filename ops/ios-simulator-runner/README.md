@@ -20,8 +20,8 @@ before activation. The labels alone do not enforce access control.
    for an open, non-draft PR from this repository. Both author and queue actor
    must be listed team members. Linux also checks current author write or
    admin access. No approval is required. Outstanding change requests,
-   changed workflow pins, release resolution, changes to CI or the Xcode
-   project, and uncertain eligibility keep the job hosted.
+   changed workflow pins, release resolution, changes to iOS build controls
+   or the runner, and uncertain eligibility keep the job hosted.
 2. The selector dispatches the [worker](../../.github/workflows/ios-simulator.yml)
    on main once. It has 20 seconds to observe the matching job in progress
    on runner 21. Only that run receives a grant via a uniquely named artifact
@@ -58,9 +58,16 @@ before activation. The labels alone do not enforce access control.
 Simulator-only mode still requires a single PR directly on live main with
 fewer than 100 files and exact matching file records. Full native mode can
 include up to two earlier squashes between main and the target. Each earlier
-squash must match a unique iOS merge group run for that SHA and touch only
-`turbo/` or `android/`. The team, review and protected path checks apply to
-every PR, including both sides of renames.
+squash must match a unique iOS merge group run for that SHA and stay outside
+`ios/`. The team, review and protected path checks apply to every PR,
+including both sides of renames.
+
+Unrelated workflows, actions and scripts can accompany an iOS change.
+The [selector](../../ios/scripts/select-simulator-runner.py) protects iOS
+workflows, the build cache action, shared change detection and release inputs,
+the Xcode project, build scripts and the runner itself. Keep the policy in
+sync with new iOS workflow dependencies and archive inputs. Both checks run
+before checkout and cannot trust a policy supplied by the queued commit.
 
 Linux and the installed Mac guard independently page through each PR's files
 (up to GitHub's 3,000-file limit) and verify the chain in a temporary bare

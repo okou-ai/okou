@@ -229,12 +229,29 @@ def trusted_pr(entry, team, token):
 
 
 def allowed_path(path, *, native, preceding=False):
-    if preceding and not path.startswith(("turbo/", "android/")):
-        return False
     # The worker checkout may use a case-insensitive volume.
     path = path.casefold()
+    if preceding and (path == "ios" or path.startswith("ios/")):
+        return False
+    # The installed guard runs before checkout. Keep the shared CI inputs from
+    # ci-changed.sh and archive-promotion.py in this trusted copy of the policy.
+    if path in {
+        ".github/workflows/ios.yml",
+        ".github/workflows/release-please.yml",
+        ".github/scripts/checks/changed-base-ref.sh",
+        ".github/scripts/checks/read-ios-availability.mjs",
+        "release-please-config.json",
+        "ios/tools/swiftlint/build.py",
+    }:
+        return False
     if path.startswith(
-        (".github/", "ios/scripts/", "ios/okou.xcodeproj/", "ops/ios-simulator-runner/")
+        (
+            ".github/workflows/ios-",
+            ".github/actions/setup-ios-build-cache/",
+            "ios/scripts/",
+            "ios/okou.xcodeproj/",
+            "ops/ios-simulator-runner/",
+        )
     ):
         return False
     return not native or not (
