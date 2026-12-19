@@ -509,7 +509,13 @@ export const reorderProject$ = command(
 );
 
 export const renameProject$ = command(
-  async ({ get, set }, id: string, name: string, signal: AbortSignal) => {
+  async (
+    { get, set },
+    id: string,
+    name: string,
+    dialog: Extract<ProjectDialog, { kind: "editor" }>,
+    signal: AbortSignal,
+  ) => {
     signal.throwIfAborted();
     const owner = get(projectState$);
     const eventId = operation();
@@ -524,6 +530,7 @@ export const renameProject$ = command(
         },
       ];
     });
+    set(closeProjectDialog$, dialog);
     await set(waitForProjectCreation$, id, signal);
     await accept(
       get(apiClient$)(projectsContract).update({

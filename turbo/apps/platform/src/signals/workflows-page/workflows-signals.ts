@@ -46,6 +46,7 @@ import {
   prepareRecentWorkflowIds$,
   recordRecentWorkflowUse$,
 } from "../okou-page/recent-workflows.ts";
+import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 
 type WorkflowDetailActionDialog = "copy" | "delete" | null;
 export type WorkflowDetailTab =
@@ -514,12 +515,6 @@ export const createdWorkflowWebhookAutomation$ = computed((get) => {
   return get(internalCreatedWorkflowWebhookAutomation$);
 });
 
-export const setCreatedWorkflowWebhookAutomation$ = command(
-  ({ set }, automation: WorkflowWebhookAutomationSummary | null) => {
-    set(internalCreatedWorkflowWebhookAutomation$, automation);
-  },
-);
-
 export const revealWebhookSecretAutomationId$ = computed((get) => {
   return get(internalRevealWebhookSecretAutomationId$);
 });
@@ -531,7 +526,13 @@ export const setRevealWebhookSecretAutomationId$ = command(
 );
 
 export const setWorkflowAutomationCreateDialog$ = command(
-  ({ set }, dialog: WorkflowAutomationCreateDialog) => {
+  ({ get, set }, dialog: WorkflowAutomationCreateDialog) => {
+    if (
+      dialog !== "webhook" &&
+      get(internalCreatedWorkflowWebhookAutomation$) !== null
+    ) {
+      set(reloadWorkflows$);
+    }
     set(
       internalWorkflowAutomationCreateDialog$,
       dialog === null ? null : { kind: dialog },
@@ -573,6 +574,13 @@ export const setWorkflowWebhookUpgradeDialogOpen$ = command(
       internalWorkflowWebhookUpgradeDialogSource$,
       open ? { action: "menu" } : null,
     );
+  },
+);
+
+export const upgradeForWorkflowWebhooks$ = command(
+  async ({ set }, signal: AbortSignal): Promise<void> => {
+    set(internalWorkflowWebhookUpgradeDialogSource$, null);
+    await set(openSettingsBillingPlansDialog$, "workflow_webhook", signal);
   },
 );
 

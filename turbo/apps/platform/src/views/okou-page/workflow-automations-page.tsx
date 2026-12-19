@@ -1,4 +1,3 @@
-import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { WorkflowAutomationSummary } from "@okouai/api-contracts/contracts/workflows";
@@ -30,6 +29,7 @@ import { i18n } from "../../i18n/index.ts";
 import {
   setCreateWorkflowDialogOpen$,
   createWorkflowDialogOpen$,
+  startCreateWorkflowWithChat$,
 } from "../../signals/automation-page/workflow-automation-dialog.ts";
 import {
   displayMediumDateFormat$,
@@ -38,7 +38,6 @@ import {
   utcWeekdayLongFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { ROUTES } from "../../signals/route-paths.ts";
 import {
   setWorkflowAutomationEnabled$,
   workflowWebhookUpgradeDialogSource$,
@@ -56,7 +55,6 @@ import {
   workflowEventTitle,
   type ScheduleLabelFormat,
 } from "../workflows-page/workflow-shared.tsx";
-import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action";
 
 export type { ScheduleLabelFormat };
 
@@ -479,7 +477,7 @@ export function CreateWorkflowDialog() {
   const { t } = useTranslation();
   const open = useGet(createWorkflowDialogOpen$);
   const setOpen = useSet(setCreateWorkflowDialogOpen$);
-  const navigateHome = useSet(detachedNavigateTo$);
+  const startCreateWorkflow = useSet(startCreateWorkflowWithChat$);
   const title = t(($) => {
     return $.workflows.createDialog.createWorkflow;
   });
@@ -502,12 +500,7 @@ export function CreateWorkflowDialog() {
           <Button
             variant="neutral"
             onClick={() => {
-              const searchParams = new URLSearchParams({
-                prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
-              });
-              setOpen(false);
-              // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-              navigateHome(ROUTES.home, { searchParams });
+              startCreateWorkflow();
             }}
           >
             {title}
