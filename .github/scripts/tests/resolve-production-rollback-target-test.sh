@@ -50,6 +50,7 @@ retired_remote_storage_floor=$(<"${repo_root}/.github/rollback-floors/retired-re
 legacy_remote_auth_retired_api_floor=$(<"${repo_root}/.github/rollback-floors/legacy-remote-auth-retired-api")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
+connector_skills_floor=$(<"${repo_root}/.github/rollback-floors/runner-on-demand-connector-skills")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 node_tunnel_v2_floor=$(<"${repo_root}/.github/rollback-floors/node-tunnel-v2")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
@@ -253,6 +254,10 @@ case "${1:-}" in
       "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR")
         [ "${4:-}" != bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] ||
           [ "${MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_CONNECTOR_SKILLS_FLOOR")
+        [ "${4:-}" != bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] ||
+          [ "${MOCK_CONNECTOR_SKILLS_RUNNER_VALID:-1}" = "1" ]
         ;;
       "$MOCK_RUN_EVENTS_FLOOR")
         case "${4:-}" in
@@ -1147,6 +1152,9 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/antigravity-guest-auth-synthesis")
         printf '%s\n' "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/runner-on-demand-connector-skills")
+        printf '%s\n' "$MOCK_CONNECTOR_SKILLS_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
@@ -1357,6 +1365,7 @@ run_resolver() {
     MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR="$legacy_remote_auth_retired_api_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
+    MOCK_CONNECTOR_SKILLS_FLOOR="$connector_skills_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_NODE_TUNNEL_V2_FLOOR="$node_tunnel_v2_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
@@ -1922,6 +1931,8 @@ queue_rejection "Runner release runner-rs-v1.2.3 predates Runner Browser RPC cut
   MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID=0
 queue_rejection "Runner release runner-rs-v1.2.3 predates Antigravity Guest auth synthesis" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates on-demand connector skills" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_CONNECTOR_SKILLS_RUNNER_VALID=0
 
 browser_rpc_boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 run_resolver "${tmp_dir}/browser-rpc-exact.output" \

@@ -354,9 +354,6 @@ runs:
         add_var AWS_REGION AWS_REGION
         add_secret OFFICIAL_RUNNER_SECRET OFFICIAL_RUNNER_SECRET
         add_env RUNNER_DEFAULT_GROUP "$runner_default_group"
-        if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
-          add_var RUNNER_CONNECTOR_SKILL_PULL_READY RUNNER_CONNECTOR_SKILL_PULL_READY
-        fi
         add_secret AXIOM_TOKEN_SESSIONS AXIOM_TOKEN_SESSIONS
         add_secret AXIOM_TOKEN_TELEMETRY AXIOM_TOKEN_TELEMETRY
         add_env AXIOM_DATASET_SUFFIX "$axiom_dataset_suffix"
