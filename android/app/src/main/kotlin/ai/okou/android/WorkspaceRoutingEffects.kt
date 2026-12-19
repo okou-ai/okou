@@ -31,6 +31,7 @@ import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.toComposerEntryKind
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
@@ -373,6 +374,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     val workflowRoute = state.workflowRoute
     val artifacts = models.artifacts
     val connectors = models.connectors
+    val computers = models.computers
     val connectorDirectory = state.connectorDirectory
     val artifactPage = artifactVisit.page
     val artifactPosition = artifactVisit.position
@@ -410,6 +412,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
             previousHubKeyword = activeHubSearch.keyword
             chrome.workflowDirectoryPosition.requestScrollToItem(0)
             chrome.connectorPosition.requestScrollToItem(0)
+            chrome.computersPosition.requestScrollToItem(0)
         }
     }
     LaunchedEffect(
@@ -472,6 +475,23 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
             chrome.enteredConnectorScope = connectorDirectory.scope
             connectors?.enterDirectoryTab(connectorDirectory.scope)
         }
+    }
+    ComputersVisibilityLifecycle(computers, hub.computersHubOpen)
+    LaunchedEffect(
+        computers,
+        hub.computersHubOpen,
+        hub.computersDirectoryVisible,
+    ) {
+        computers?.setOpen(
+            open = hub.computersHubOpen,
+            catalogOpen = hub.computersDirectoryVisible,
+        )
+    }
+    if (hub.computersHubOpen) {
+        DisposableEffect(computers) { onDispose { computers?.setOpen(false) } }
+    }
+    LaunchedEffect(computers, hub.computersHubOpen, hub.hubSelectedComputerId) {
+        if (hub.computersHubOpen) computers?.select(hub.hubSelectedComputerId)
     }
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
@@ -1297,6 +1317,8 @@ internal fun rememberWorkspaceBackNavigation(
                 !connectorPermissionsOpen &&
                 !connectorEditorOwnsBack ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubConnectorDetail)
+            phoneHubBack == HubDetailKind.Computer ->
+                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubComputerDetail)
             phoneHubBack == HubDetailKind.Workflow && !workflowGuardActive ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubWorkflowDetail)
             phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, backAction)
@@ -1410,6 +1432,8 @@ internal fun WorkspaceBackHandlers(
                     state.actions.closeHubArtifactDetail()
                 WorkspaceFallbackBackStep.CloseHubConnectorDetail ->
                     state.actions.closeHubConnectorDetail()
+                WorkspaceFallbackBackStep.CloseHubComputerDetail ->
+                    state.actions.closeHubComputerDetail()
                 WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }

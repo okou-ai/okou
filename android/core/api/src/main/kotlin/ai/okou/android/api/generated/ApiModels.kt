@@ -7925,6 +7925,65 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 }
 
 @Serializable
+enum class OrgMembersMembersItemRole {
+    @SerialName("admin") ADMIN,
+    @SerialName("member") MEMBER,
+}
+
+@Serializable
+data class OrgMembersMembersItem(
+    val `userId`: String,
+    val `email`: String,
+    val `firstName`: String?,
+    val `lastName`: String?,
+    val `imageUrl`: String,
+    val `role`: OrgMembersMembersItemRole,
+    val `joinedAt`: String,
+)
+
+@Serializable
+data class OrgMembers(
+    val `members`: List<OrgMembersMembersItem>,
+)
+
+@Serializable
+enum class RunsQueueConcurrencyTier {
+    @SerialName("limited-free-1") LIMITED_FREE_1,
+    @SerialName("pro") PRO,
+    @SerialName("team") TEAM,
+}
+
+@Serializable
+data class RunsQueueConcurrencyMemberUsageItem(
+    val `userId`: String,
+    val `displayName`: String,
+    val `active`: Double,
+)
+
+@Serializable
+data class RunsQueueConcurrency(
+    val `tier`: RunsQueueConcurrencyTier,
+    val `limit`: Double,
+    val `active`: Double,
+    val `available`: Double,
+    val `memberUsage`: List<RunsQueueConcurrencyMemberUsageItem>,
+)
+
+@Serializable
+data class RunsQueueRunningTasksItem(
+    val `runId`: String?,
+    val `userEmail`: String,
+    val `startedAt`: String?,
+    val `isOwner`: Boolean,
+)
+
+@Serializable
+data class RunsQueue(
+    val `concurrency`: RunsQueueConcurrency,
+    val `runningTasks`: List<RunsQueueRunningTasksItem>,
+)
+
+@Serializable
 data class OnboardingStatus(
     val `needsOnboarding`: Boolean,
     val `onboardingComplete`: Boolean,
@@ -8749,6 +8808,16 @@ data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
     val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
     val `cursor`: String? = null,
+)
+
+@Serializable
+enum class OrgMembersQueryView {
+    @SerialName("members") MEMBERS,
+}
+
+@Serializable
+data class OrgMembersQuery(
+    val `view`: OrgMembersQueryView? = null,
 )
 
 @Serializable(with = HistoryRowsQuerySerializer::class) sealed interface HistoryRowsQuery

@@ -74,7 +74,7 @@ or override is recorded here or in
     start/end padding and a `16dp` edge fade when more options extend offscreen;
     scroll focused or chosen chips clear of the fade.
 - **Trailing secondary-filter button:** When a category strip pairs with a
-  secondary filter menu (`Artifacts`, `Workflows`, `Connectors`), place a
+  secondary filter menu (`Artifacts`, `Workflows`, `Connectors`, `Computers`), place a
   `48 × 48dp` `filter_list` `IconButton` (`24dp` glyph, `8dp` gap from the
   strip, `12dp` end inset so its `40dp` state layer aligns with the `16dp`
   outer column edge). Tint with `SecondaryContainer` / `OnSecondaryContainer`

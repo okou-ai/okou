@@ -29,10 +29,14 @@ import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.remotedevices.rememberRemoteDeviceExpiryClock
+import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
@@ -124,10 +128,12 @@ private data class SearchSources(
     val remote: WorkspaceSearchResults?,
     val workflows: SearchRead<SearchWorkflowHit>?,
     val connectors: SearchRead<SearchConnectorHit>?,
+    val computers: SearchRead<SearchComputerHit>?,
     val workspacePreparation: SearchRead<Nothing>?,
     val recentlyOpened: List<String>,
     val workflowReadStartedAt: TimeMark?,
     val connectorReadStartedAt: TimeMark?,
+    val computerReadStartedAt: TimeMark?,
 )
 
 internal class WorkspaceSearchInputFocus {
@@ -221,6 +227,7 @@ internal fun WorkspaceSearchScreen(
     remote: WorkspaceSearchResults? = null,
     workflowResults: SearchRead<SearchWorkflowHit>? = null,
     connectorResults: SearchRead<SearchConnectorHit>? = null,
+    computerResults: SearchRead<SearchComputerHit>? = null,
     workspacePreparation: SearchRead<Nothing>? = null,
     recentlyOpened: List<String> = emptyList(),
     onOpenMessage: (SearchMessageHit) -> Unit = {},
@@ -228,9 +235,11 @@ internal fun WorkspaceSearchScreen(
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
     onOpenConnector: ((SearchConnectorHit) -> Unit)? = null,
+    onOpenComputer: ((SearchComputerHit) -> Unit)? = null,
     onInputFocusGained: () -> Unit = {},
     workflowReadStartedAt: TimeMark? = null,
     connectorReadStartedAt: TimeMark? = null,
+    computerReadStartedAt: TimeMark? = null,
     inputEnabled: Boolean = true,
     typesEnabled: Boolean = true,
     onSelectType: (WorkspaceSearchType) -> Boolean = { true },
@@ -242,6 +251,7 @@ internal fun WorkspaceSearchScreen(
     searchInputFocus: WorkspaceSearchInputFocus = remember { WorkspaceSearchInputFocus() },
     workflowCount: Int? = null,
     connectedServiceCount: Int? = null,
+    computerCount: Int? = null,
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
         { _, _ ->
         },
@@ -249,6 +259,9 @@ internal fun WorkspaceSearchScreen(
         { _, _ ->
         },
     connectorsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
+        { _, _ ->
+        },
+    computersTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
         { _, _ ->
         },
 ) {
@@ -259,29 +272,35 @@ internal fun WorkspaceSearchScreen(
             remote,
             workflowResults,
             connectorResults,
+            computerResults,
             workspacePreparation,
             recentlyOpened,
             workflowReadStartedAt,
             connectorReadStartedAt,
+            computerReadStartedAt,
         )
     val (
         resultList,
         resultRemote,
         resultWorkflows,
         resultConnectors,
+        resultComputers,
         resultPreparation,
         resultRecents,
         resultWorkflowStart,
-        resultConnectorStart) =
+        resultConnectorStart,
+        resultComputerStart) =
         key(
             search,
             onOpenWorkflow != null,
             onOpenArtifact != null,
             onOpenConnector != null,
+            onOpenComputer != null,
             remote?.messages == SearchRead.AccessLost,
             remote?.artifacts == SearchRead.AccessLost,
             workflowResults == SearchRead.AccessLost,
             connectorResults == SearchRead.AccessLost,
+            computerResults == SearchRead.AccessLost,
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
@@ -331,6 +350,11 @@ internal fun WorkspaceSearchScreen(
             if (onOpenConnector != null) {
                 resultConnectors.settled()?.let {
                     put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
+                }
+            }
+            if (onOpenComputer != null) {
+                resultComputers.settled()?.let {
+                    put(WorkspaceSearchType.Computers, SearchCount(it.rows.size))
                 }
             }
         }
@@ -386,6 +410,7 @@ internal fun WorkspaceSearchScreen(
                 if (onOpenWorkflow != null) add(WorkspaceSearchDirectory.Workflows)
                 if (onOpenConnector != null) add(WorkspaceSearchDirectory.Connectors)
                 if (onOpenArtifact != null) add(WorkspaceSearchDirectory.Artifacts)
+                if (onOpenComputer != null) add(WorkspaceSearchDirectory.Computers)
             }
             val returnType = search.directoryCardReturnType
             val resumed = rememberDestinationResumed()
@@ -403,6 +428,7 @@ internal fun WorkspaceSearchScreen(
                         directories = directories,
                         workflowCount = workflowCount,
                         connectedServiceCount = connectedServiceCount,
+                        computerCount = computerCount,
                         enabled = typesEnabled,
                         returnType = returnType,
                         onReturnHandled = search::clearDirectoryCardReturn,
@@ -476,6 +502,8 @@ internal fun WorkspaceSearchScreen(
                     workflowsTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Workflows))
                 WorkspaceSearchType.Connectors ->
                     connectorsTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Connectors))
+                WorkspaceSearchType.Computers ->
+                    computersTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Computers))
                 WorkspaceSearchType.All,
                 WorkspaceSearchType.Chats,
                 WorkspaceSearchType.Messages ->
@@ -491,6 +519,7 @@ internal fun WorkspaceSearchScreen(
                             resultRemote,
                             resultWorkflows,
                             resultConnectors,
+                            resultComputers,
                             resultPreparation,
                             resultRecents,
                             matchingChats,
@@ -501,10 +530,12 @@ internal fun WorkspaceSearchScreen(
                             onOpenWorkflow,
                             onOpenArtifact,
                             onOpenConnector,
+                            onOpenComputer,
                             resolveMessageChats,
                             restoreResultFocus,
                             resultWorkflowStart,
                             resultConnectorStart,
+                            resultComputerStart,
                             guardResultNavigation = guardResultNavigation,
                             actionErrors = actionErrors,
                             directoryEntries = directoryEntries,
@@ -586,6 +617,7 @@ private fun topSearchMatches(
     keyword: String,
     workflows: List<SearchWorkflowHit>,
     connectors: List<SearchConnectorHit>,
+    computers: List<SearchComputerHit> = emptyList(),
 ): List<SearchItem> {
     fun rank(vararg names: String): Int? =
         when {
@@ -604,6 +636,11 @@ private fun topSearchMatches(
                     add(RankedSearchMatch(SearchItem.Connector(hit), it, false))
                 }
             }
+            for (hit in computers) {
+                rank(hit.displayName)?.let {
+                    add(RankedSearchMatch(SearchItem.Computer(hit), it, !hit.sharedWithMe))
+                }
+            }
         }
         .sortedWith(
             compareBy<RankedSearchMatch> { it.rank }
@@ -619,6 +656,7 @@ private const val MessageKeyPrefix = "message:"
 private const val WorkflowKeyPrefix = "workflow:"
 private const val ArtifactKeyPrefix = "artifact:"
 private const val ConnectorKeyPrefix = "connector:"
+private const val ComputerKeyPrefix = "computer:"
 
 private fun searchResultType(key: String): WorkspaceSearchType =
     when {
@@ -630,6 +668,7 @@ private fun searchResultType(key: String): WorkspaceSearchType =
         key.startsWith(WorkflowKeyPrefix) -> WorkspaceSearchType.Workflows
         key.startsWith(ArtifactKeyPrefix) -> WorkspaceSearchType.Artifacts
         key.startsWith(ConnectorKeyPrefix) -> WorkspaceSearchType.Connectors
+        key.startsWith(ComputerKeyPrefix) -> WorkspaceSearchType.Computers
         else -> WorkspaceSearchType.Chats
     }
 
@@ -692,6 +731,10 @@ private sealed interface SearchItem {
     data class Connector(val connector: SearchConnectorHit) : SearchItem {
         override val key = "$ConnectorKeyPrefix${connector.target.wireKey}"
     }
+
+    data class Computer(val computer: SearchComputerHit) : SearchItem {
+        override val key = "$ComputerKeyPrefix${computer.id}"
+    }
 }
 
 private fun <T> MutableList<SearchItem>.addGroup(
@@ -722,6 +765,7 @@ private fun SearchResults(
     remote: WorkspaceSearchResults?,
     workflowResults: SearchRead<SearchWorkflowHit>?,
     connectorResults: SearchRead<SearchConnectorHit>?,
+    computerResults: SearchRead<SearchComputerHit>?,
     workspacePreparation: SearchRead<Nothing>?,
     recentlyOpened: List<String>,
     matchingChats: List<ConfirmedChat>,
@@ -732,10 +776,12 @@ private fun SearchResults(
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)?,
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
     onOpenConnector: ((SearchConnectorHit) -> Unit)?,
+    onOpenComputer: ((SearchComputerHit) -> Unit)?,
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
     workflowReadStartedAt: TimeMark?,
     connectorReadStartedAt: TimeMark?,
+    computerReadStartedAt: TimeMark?,
     guardResultNavigation: (() -> Unit) -> Unit,
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
     directoryEntries: (@Composable () -> Unit)?,
@@ -795,7 +841,12 @@ private fun SearchResults(
             .takeIf { onOpenConnector != null }
             .whilePreparingWorkspace(workspacePreparation)
             .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
-    val reads = listOf(messageRead, workflowRead, artifactRead, connectorRead)
+    val computerRead =
+        computerResults
+            .takeIf { onOpenComputer != null }
+            .whilePreparingWorkspace(workspacePreparation)
+            .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
+    val reads = listOf(messageRead, workflowRead, artifactRead, connectorRead, computerRead)
     val messageHits = (messageRead as? SearchRead.Ready)?.rows.orEmpty()
     val messages =
         remember(messageHits, chatsById) {
@@ -827,9 +878,22 @@ private fun SearchResults(
     val artifacts = artifactPage?.rows.orEmpty()
     val artifactCursor = artifactPage?.nextCursor
     val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
+    val computers = (computerRead as? SearchRead.Ready)?.rows.orEmpty()
+    val computerDates = if (computers.isNotEmpty()) rememberLocalActivityDates() else null
+    val computerExpiries =
+        remember(computers) {
+            if (computers.isEmpty()) emptyList()
+            else {
+                val anchor = kotlin.time.Clock.System.now()
+                computers.flatMap { it.device.activeExpiries(anchor) }
+            }
+        }
+    val computerNow =
+        if (computers.isNotEmpty()) rememberRemoteDeviceExpiryClock(computerExpiries) else null
     val topMatches =
-        remember(grouped, keyword, workflows, connectors) {
-            if (grouped) topSearchMatches(keyword, workflows, connectors) else emptyList()
+        remember(grouped, keyword, workflows, connectors, computers) {
+            if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
+            else emptyList()
         }
     val hasDirectories = directoryEntries != null
     val items =
@@ -842,6 +906,7 @@ private fun SearchResults(
             artifacts,
             artifactCursor,
             connectors,
+            computers,
             recent.isNotEmpty(),
             hasDirectories,
             topMatches,
@@ -899,6 +964,14 @@ private fun SearchResults(
                     more = topMatches.any { it is SearchItem.Connector },
                     item = { SearchItem.Connector(it) },
                 )
+                addGroup(
+                    WorkspaceSearchType.Computers,
+                    R.string.chat_search_computers,
+                    computers.filter { SearchItem.Computer(it) !in topMatches },
+                    grouped,
+                    more = topMatches.any { it is SearchItem.Computer },
+                    item = { SearchItem.Computer(it) },
+                )
             }
         }
     val listFailure = list.listReadFailure
@@ -925,6 +998,7 @@ private fun SearchResults(
             WorkspaceSearchType.Workflows -> workflowRead.isPending
             WorkspaceSearchType.Artifacts -> artifactRead.isPending
             WorkspaceSearchType.Connectors -> connectorRead.isPending
+            WorkspaceSearchType.Computers -> computerRead.isPending
             WorkspaceSearchType.All -> pending
         }
     val chatRefreshFailed =
@@ -952,6 +1026,7 @@ private fun SearchResults(
                 currentRemote?.artifactsReadStartedAt.takeIf { artifactRead.isReading },
                 workflowReadStartedAt.takeIf { workflowRead.isReading },
                 connectorReadStartedAt.takeIf { connectorRead.isReading },
+                computerReadStartedAt.takeIf { computerRead.isReading },
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
@@ -1270,6 +1345,36 @@ private fun SearchResults(
                             }
                         }
                     }
+                    is SearchItem.Computer -> {
+                        val hit = row.computer
+                        val metadata =
+                            remoteDeviceSummaryText(
+                                    device = hit.device,
+                                    presence = hit.presence,
+                                    now = checkNotNull(computerNow),
+                                    dates = checkNotNull(computerDates),
+                                )
+                                .ifEmpty { null }
+                        SearchResult(
+                            search,
+                            row.key,
+                            checkNotNull(segmentPositions[index]),
+                            activeRestoreResultFocus,
+                            highlightedSearchText(hit.displayName, keyword),
+                            icon =
+                                if (hit.sharedWithMe) RemoteDevicesR.drawable.ic_group
+                                else UiR.drawable.okou_ic_computer,
+                            badge =
+                                if (row in topMatches) R.string.chat_search_computer_match
+                                else null,
+                            metadata = metadata,
+                        ) {
+                            guardResultNavigation {
+                                search.returnToResult(row.key, inputMode.inputMode)
+                                onOpenComputer?.invoke(hit)
+                            }
+                        }
+                    }
                 }
             }
             if (showSkeleton) {
@@ -1517,6 +1622,7 @@ internal val WorkspaceSearchType.label: Int
             WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts
             WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
             WorkspaceSearchType.Connectors -> ConnectorsR.string.connector_title
+            WorkspaceSearchType.Computers -> R.string.chat_search_computers
         }
 
 @get:StringRes
@@ -1529,6 +1635,7 @@ private val WorkspaceSearchType.searchHint: Int
             WorkspaceSearchType.Artifacts -> R.string.artifact_search
             WorkspaceSearchType.Workflows -> R.string.workflow_search
             WorkspaceSearchType.Connectors -> R.string.connector_search
+            WorkspaceSearchType.Computers -> R.string.computer_search
         }
 
 @Composable

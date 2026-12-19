@@ -73,6 +73,11 @@ internal enum class WorkspaceSearchDirectory(
         UiR.drawable.okou_ic_description,
         R.string.chat_search_directory_artifacts,
     ),
+    Computers(
+        WorkspaceSearchType.Computers,
+        UiR.drawable.okou_ic_computer,
+        R.string.chat_search_directory_computers,
+    ),
 }
 
 @Composable
@@ -80,6 +85,7 @@ internal fun WorkspaceSearchDirectoryEntries(
     directories: List<WorkspaceSearchDirectory>,
     workflowCount: Int?,
     connectedServiceCount: Int?,
+    computerCount: Int? = null,
     enabled: Boolean,
     returnType: WorkspaceSearchType?,
     onReturnHandled: () -> Unit,
@@ -89,6 +95,7 @@ internal fun WorkspaceSearchDirectoryEntries(
     val titleStyle = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
     val input = LocalInputModeManager.current
+    val columns = if (directories.size >= 4) 2 else directories.size.coerceAtLeast(1)
     // Directory rows own their horizontal insets. Reserve the same width when sizing the cards.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val contentWidth = maxWidth - 32.dp
@@ -96,9 +103,7 @@ internal fun WorkspaceSearchDirectoryEntries(
             if (contentWidth < with(density) { 16.sp.toDp() * 19 }) true
             else {
                 val measurer = rememberTextMeasurer()
-                val textWidth =
-                    (contentWidth - cardGap * (directories.size - 1)) / directories.size -
-                        cardPadding * 2
+                val textWidth = (contentWidth - cardGap * (columns - 1)) / columns - cardPadding * 2
                 titles.any {
                     measurer
                         .measure(it, style = titleStyle, maxLines = 1, softWrap = false)
@@ -106,81 +111,110 @@ internal fun WorkspaceSearchDirectoryEntries(
                         .width > with(density) { textWidth.roundToPx() }
                 }
             }
-        val entries: @Composable (Modifier) -> Unit = { entryModifier ->
-            directories.forEachIndexed { index, entry ->
-                key(entry) {
-                    val focusRequester = remember { FocusRequester() }
-                    val target =
-                        entryModifier
-                            .focusRequester(focusRequester)
-                            .testTag("search_directory_${entry.type.name}")
-                    if (enabled && returnType == entry.type) {
-                        LaunchedWhenInteractive(Unit) {
-                            if (input.inputMode == InputMode.Keyboard) focusRequester.requestFocus()
-                            onReturnHandled()
-                        }
+        @Composable
+        fun directoryItem(index: Int, entry: WorkspaceSearchDirectory, entryModifier: Modifier) {
+            key(entry) {
+                val focusRequester = remember { FocusRequester() }
+                val target =
+                    entryModifier
+                        .focusRequester(focusRequester)
+                        .testTag("search_directory_${entry.type.name}")
+                if (enabled && returnType == entry.type) {
+                    LaunchedWhenInteractive(Unit) {
+                        if (input.inputMode == InputMode.Keyboard) focusRequester.requestFocus()
+                        onReturnHandled()
                     }
-                    val subtitle =
-                        when (entry) {
-                            WorkspaceSearchDirectory.Workflows ->
-                                workflowCount?.let {
-                                    pluralStringResource(
-                                        R.plurals.chat_search_directory_workflow_count,
-                                        it,
-                                        it,
-                                    )
-                                }
-                            WorkspaceSearchDirectory.Connectors ->
-                                connectedServiceCount?.let {
-                                    pluralStringResource(
-                                        R.plurals.chat_search_directory_connected_count,
-                                        it,
-                                        it,
-                                    )
-                                }
-                            WorkspaceSearchDirectory.Artifacts -> null
-                        } ?: stringResource(entry.staticSubtitle)
-                    if (stacked) {
-                        WorkspaceToolDirectoryRow(
-                            title = titles[index],
-                            selected = false,
-                            onClick = { onSelect(entry.type) },
-                            modifier = target,
-                            enabled = enabled,
-                            segmented = SegmentedRowPosition(index, directories.size),
-                            topOffset = 8.dp,
-                            leading = {
-                                Icon(
-                                    painterResource(entry.icon),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
+                }
+                val subtitle =
+                    when (entry) {
+                        WorkspaceSearchDirectory.Workflows ->
+                            workflowCount?.let {
+                                pluralStringResource(
+                                    R.plurals.chat_search_directory_workflow_count,
+                                    it,
+                                    it,
                                 )
-                            },
-                            supportingContent = {
-                                Text(subtitle, style = MaterialTheme.typography.bodySmall)
-                            },
-                        )
-                    } else {
-                        WorkspaceSearchDirectoryCard(
-                            entry = entry,
-                            title = titles[index],
-                            subtitle = subtitle,
-                            enabled = enabled,
-                            onClick = { onSelect(entry.type) },
-                            modifier = target,
-                        )
-                    }
+                            }
+                        WorkspaceSearchDirectory.Connectors ->
+                            connectedServiceCount?.let {
+                                pluralStringResource(
+                                    R.plurals.chat_search_directory_connected_count,
+                                    it,
+                                    it,
+                                )
+                            }
+                        WorkspaceSearchDirectory.Artifacts -> null
+                        WorkspaceSearchDirectory.Computers ->
+                            computerCount?.let {
+                                pluralStringResource(
+                                    R.plurals.chat_search_directory_computer_count,
+                                    it,
+                                    it,
+                                )
+                            }
+                    } ?: stringResource(entry.staticSubtitle)
+                if (stacked) {
+                    WorkspaceToolDirectoryRow(
+                        title = titles[index],
+                        selected = false,
+                        onClick = { onSelect(entry.type) },
+                        modifier = target,
+                        enabled = enabled,
+                        segmented = SegmentedRowPosition(index, directories.size),
+                        topOffset = 8.dp,
+                        leading = {
+                            Icon(
+                                painterResource(entry.icon),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        supportingContent = {
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                        },
+                    )
+                } else {
+                    WorkspaceSearchDirectoryCard(
+                        entry = entry,
+                        title = titles[index],
+                        subtitle = subtitle,
+                        enabled = enabled,
+                        onClick = { onSelect(entry.type) },
+                        modifier = target,
+                    )
                 }
             }
         }
         if (stacked) {
-            Column(Modifier.fillMaxWidth()) { entries(Modifier) }
-        } else {
+            Column(Modifier.fillMaxWidth()) {
+                directories.forEachIndexed { index, entry -> directoryItem(index, entry, Modifier) }
+            }
+        } else if (columns == directories.size) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(cardGap),
             ) {
-                entries(Modifier.weight(1f))
+                directories.forEachIndexed { index, entry ->
+                    directoryItem(index, entry, Modifier.weight(1f))
+                }
+            }
+        } else {
+            val rows = directories.withIndex().chunked(columns)
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(cardGap),
+            ) {
+                for (row in rows) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(cardGap),
+                    ) {
+                        for ((index, entry) in row) {
+                            directoryItem(index, entry, Modifier.weight(1f))
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
     }

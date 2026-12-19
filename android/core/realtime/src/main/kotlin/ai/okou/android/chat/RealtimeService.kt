@@ -39,6 +39,7 @@ data class ChatChanges(
     override val artifactThreads: Set<String> = emptySet(),
     val forYou: Boolean = false,
     val remoteDevices: Boolean = false,
+    val runQueue: Boolean = false,
     val wallet: Boolean = false,
     val connectorAccountAccess: Boolean = false,
     val runModels: Boolean = false,
@@ -64,6 +65,7 @@ data class ChatChanges(
             artifactThreads + other.artifactThreads,
             forYou || other.forYou,
             remoteDevices || other.remoteDevices,
+            runQueue || other.runQueue,
             wallet || other.wallet,
             connectorAccountAccess || other.connectorAccountAccess,
             runModels || other.runModels,
@@ -94,7 +96,10 @@ fun chatChanges(topic: String?): ChatChanges? {
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
-        "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
+        "remoteDevicesChanged",
+        "computerAccessLimitChanged",
+        "computerUseHostsChanged" -> return ChatChanges(remoteDevices = true)
+        "runQueueChanged" -> return ChatChanges(runQueue = true)
         "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
         "connectorPermissionUpdated" -> return ChatChanges(connectorPermissions = true)
         "billing:changed" -> return ChatChanges(billing = true)

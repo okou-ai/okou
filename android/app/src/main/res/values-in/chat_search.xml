@@ -38,4 +38,11 @@
     <string name="chat_search_count">Hasil: %1$s</string>
     <string name="chat_search_count_at_least">Setidaknya %1$s hasil</string>
     <string name="connector_search">Cari konektor</string>
+    <string name="chat_search_computers">Komputer</string>
+    <string name="computer_search">Cari komputer</string>
+    <string name="chat_search_directory_computers">Cloud &amp; perangkat</string>
+    <string name="chat_search_computer_match">Komputer</string>
+    <plurals name="chat_search_directory_computer_count">
+        <item quantity="other">%d komputer</item>
+    </plurals>
 </resources>

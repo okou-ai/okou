@@ -266,6 +266,15 @@ interface CanonicalApi {
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
 
+    @GET("/api/org/members")
+    suspend fun `orgMembersWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<OrgMembers>
+
+    @GET("/api/runs/queue")
+    suspend fun `runsQueue`(@Header("Authorization") token: String): Response<RunsQueue>
+
     @GET("/api/onboarding/status")
     suspend fun `onboardingStatus`(
         @Header("Authorization") token: String,
@@ -606,6 +615,26 @@ fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ForYouCardsQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+suspend fun CanonicalApi.`orgMembers`(token: String, query: OrgMembersQuery): Response<OrgMembers> =
+    `orgMembersWire`(token, query.toQueryParameters())
+
+fun OrgMembersQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(OrgMembersQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("view") } &&
+                    (!value.containsKey("view") ||
+                        value["view"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "members")
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid OrgMembersQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
