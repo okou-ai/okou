@@ -548,6 +548,7 @@ internal class WorkspaceBackStackTransitionsTest {
 
         assertTrue(fallbackBack())
         assertFalse(fallbackBack(outer = true, code = true))
+        assertFalse(fallbackBack(search = true, connectorEditorOwnsBack = true))
 
         fun checkStep(
             expected: WorkspaceFallbackBackStep,
@@ -726,30 +727,12 @@ internal class WorkspaceBackStackTransitionsTest {
             workflowGuards = guards,
         )
 
-    @Test
-    fun fallbackBackYieldsWhenCustomConnectorEditorOwnsBack() {
-        assertTrue(fallbackBack())
-        assertFalse(
-            isFallbackBackEnabled(
-                directTool = false,
-                hasActiveShare = false,
-                hasOuterBackAction = false,
-                hasPanePredictiveBack = false,
-                hasDetailBackAction = false,
-                searchPredictiveBackEnabled = false,
-                connectorPermissionsOpen = false,
-                hubWorkflowHandlesBack = false,
-                codeVisible = false,
-                hasSettings = false,
-                showWorkspaceBack = true,
-                searchActive = true,
-                hasFindVisit = false,
-                connectorEditorOwnsBack = true,
-            ),
-        )
-    }
-
-    private fun fallbackBack(outer: Boolean = false, code: Boolean = false) =
+    private fun fallbackBack(
+        outer: Boolean = false,
+        code: Boolean = false,
+        search: Boolean = false,
+        connectorEditorOwnsBack: Boolean = false,
+    ) =
         isFallbackBackEnabled(
             directTool = false,
             hasActiveShare = false,
@@ -762,8 +745,9 @@ internal class WorkspaceBackStackTransitionsTest {
             codeVisible = code,
             hasSettings = false,
             showWorkspaceBack = true,
-            searchActive = false,
+            searchActive = search,
             hasFindVisit = false,
+            connectorEditorOwnsBack = connectorEditorOwnsBack,
         )
 
     private fun codeVisit(expanded: Boolean) =

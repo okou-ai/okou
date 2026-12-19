@@ -42,21 +42,25 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             .chats
     }
 
-    private fun awaitHistoryWarmed() {
-        compose.waitUntil(10_000) {
-            chatsModel().warming.state.value.phase == ChatReadPhase.Ready
-        }
-    }
+    private fun projectChatNode() = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
 
-    private fun awaitHistoryReady() {
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { chatsModel().history.uiState.value.phase == HistoryPhase.Ready }
-        }
-    }
+    private fun waitIdle(timeoutMs: Long = 5_000, condition: () -> Boolean) =
+        compose.waitUntil(timeoutMs) { compose.runOnIdle(condition) }
 
-    private fun awaitReadRequests(fixture: ChatListApiFixture, count: Int) {
-        compose.waitUntil(5_000) { compose.runOnIdle { fixture.readRequests.get() == count } }
-    }
+    private fun waitText(text: String, substring: Boolean = false, timeoutMs: Long = 5_000) =
+        compose.waitUntilExactlyOneExists(hasText(text, substring = substring), timeoutMs)
+
+    private fun awaitHistoryWarmed() =
+        compose.waitUntil(10_000) { chatsModel().warming.state.value.phase == ChatReadPhase.Ready }
+
+    private fun awaitHistoryReady() =
+        waitIdle(10_000) { chatsModel().history.uiState.value.phase == HistoryPhase.Ready }
+
+    private fun awaitReadRequests(
+        fixture: ChatListApiFixture,
+        count: Int,
+        timeoutMs: Long = 5_000,
+    ) = waitIdle(timeoutMs) { fixture.readRequests.get() == count }
 
     private fun unreadIndicators(timestamp: String?) =
         if (timestamp != null) {
@@ -127,13 +131,11 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             compose.onNodeWithContentDescription("Filter").performClick()
             compose.onNodeWithText("Unread").performClick()
             setResearchExpanded(true)
-            val row = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+            val row = projectChatNode()
             row.performClick()
 
-            compose.waitUntilExactlyOneExists(hasText("Native history", substring = true), 5_000)
-            compose.waitUntil(5_000) {
-                compose.runOnIdle { syncRequested.count == 0L && fixture.readRequests.get() == 1 }
-            }
+            waitText("Native history", substring = true)
+            waitIdle { syncRequested.count == 0L && fixture.readRequests.get() == 1 }
             assertNull(chatsModel().history.uiState.value.confirmation)
 
             compose.onNodeWithContentDescription("Back").performClick()
@@ -154,7 +156,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
         val receiptRequested = CountDownLatch(1)
         val receiptGate = CountDownLatch(1)
         val unread = AtomicBoolean(true)
-        try {
+        releaseLatches(receiptGate) {
             withCachedFixture(
                 setup = { fixture ->
                     fixture.indicators = { unreadIndicators(CHAT_DATE.takeIf { unread.get() }) }
@@ -175,18 +177,13 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
                         .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
                         .assert(unreadCount)
                 setResearchExpanded(true)
-                val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+                val projectChat = projectChatNode()
                 projectChat.assert(unreadRow).performClick()
 
-                compose.waitUntilExactlyOneExists(
-                    hasText("Native history", substring = true),
-                    5_000,
-                )
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        receiptRequested.count == 0L &&
-                            !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT)
-                    }
+                waitText("Native history", substring = true)
+                waitIdle {
+                    receiptRequested.count == 0L &&
+                        !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT)
                 }
                 assertNull(chatsModel().history.uiState.value.confirmation)
                 projectChat.assertIsDisplayed().assert(!unreadRow)
@@ -195,17 +192,13 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
 
                 receiptGate.countDown()
                 syncGate.countDown()
-                compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        chatsModel().history.uiState.value.phase == HistoryPhase.Ready &&
-                            chatsModel().uiState.value.indicators?.unreadAt?.isEmpty() == true
-                    }
+                waitIdle(10_000) {
+                    chatsModel().history.uiState.value.phase == HistoryPhase.Ready &&
+                        chatsModel().uiState.value.indicators?.unreadAt?.isEmpty() == true
                 }
                 compose.waitForIdle()
                 assertEquals(1, fixture.readRequests.get())
             }
-        } finally {
-            receiptGate.countDown()
         }
     }
 
@@ -280,25 +273,21 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             gateHistory(syncGate, null)
 
             compose.runOnIdle { chatsModel().refreshIndicators() }
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    chatsModel().uiState.value.displayUnreadAt?.get(CHAT_IN_PROJECT) == newer
-                }
-            }
+            waitIdle { chatsModel().uiState.value.displayUnreadAt?.get(CHAT_IN_PROJECT) == newer }
 
             setResearchExpanded(true)
-            val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+            val projectChat = projectChatNode()
             projectChat.assert(unreadRow).performClick()
 
-            compose.waitUntilExactlyOneExists(hasText("Native history", substring = true), 5_000)
+            waitText("Native history", substring = true)
             compose.waitForIdle()
             assertEquals(0, fixture.readRequests.get())
             assertTrue(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
             projectChat.assert(unreadRow)
 
             syncGate.countDown()
-            compose.waitUntilExactlyOneExists(hasText("Fresh reply", substring = true), 10_000)
-            compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() == 1 } }
+            waitText("Fresh reply", substring = true, timeoutMs = 10_000)
+            awaitReadRequests(fixture, 1, timeoutMs = 10_000)
             assertFalse(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
             projectChat.assert(!unreadRow)
         }
@@ -355,7 +344,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             },
         ) { app, fixture, gateHistory ->
             setResearchExpanded(true)
-            compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
+            projectChatNode().performClick()
             awaitHistoryReady()
             awaitReadRequests(fixture, 1)
 
@@ -363,22 +352,17 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             compose
                 .onNodeWithTag("conversation")
                 .performScrollToNode(hasText("First turn question", substring = true))
-            compose.waitUntilExactlyOneExists(
-                hasText("First turn question", substring = true),
-                5_000,
-            )
+            waitText("First turn question", substring = true)
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("chat_list"), 5_000)
 
             unread.set(true)
             compose.runOnIdle { chatsModel().refreshIndicators() }
-            compose.waitUntil(5_000) {
-                compose.runOnIdle { chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT) }
-            }
+            waitIdle { chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT) }
 
             gateHistory(syncGate, null)
-            compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
+            projectChatNode().performClick()
             val newReply = hasText(app.getString(R.string.conversation_new_reply))
             compose.waitUntilExactlyOneExists(newReply, 10_000)
             compose.waitForIdle()

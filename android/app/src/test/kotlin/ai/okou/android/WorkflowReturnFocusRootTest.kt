@@ -89,6 +89,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 openWorkflowsHub()
                 waitFor("Directory item 0")
                 val row = tag("workflow_row_$WORKFLOW_RELEASE")
+                row.assertDoesNotExist()
                 compose.onNode(hasScrollToIndexAction()).performScrollToKey(WORKFLOW_RELEASE)
                 row.pressEnter()
                 waitForTag("workflow_detail_title")

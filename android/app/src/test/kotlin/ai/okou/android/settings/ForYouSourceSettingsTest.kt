@@ -1,16 +1,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.auth.WorkspaceIdentity
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,24 +17,20 @@ class ForYouSourceSettingsTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun openingSharesTheSourceReadAndAppliesTheServerDefaults() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val model = model(api)
-            assertTrue(fixture.reads.isEmpty())
-            model.show()
+    fun openingSharesTheSourceReadAndAppliesTheServerDefaults() = withProactive { api, fixture ->
+        val model = model(api)
+        assertTrue(fixture.reads.isEmpty())
+        model.show()
 
-            for (source in sources) model[source].awaitConfirmed(true)
-            model.suggestions.awaitConfirmed(false)
-            model.morningBrief.awaitConfirmed(false)
-            assertEquals(1, fixture.reads.count { it == "feed-sources" })
-        }
+        for (source in sources) model[source].awaitConfirmed(true)
+        model.suggestions.awaitConfirmed(false)
+        model.morningBrief.awaitConfirmed(false)
+        assertEquals(1, fixture.reads.count { it == "feed-sources" })
     }
 
     @Test
-    fun firstReadExhaustionLeavesTheSourcesUnknownUntilReopen() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { sourcesReadStatus = 429 }
+    fun firstReadExhaustionLeavesTheSourcesUnknownUntilReopen() =
+        withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
             val model = model(api)
             model.show()
 
@@ -58,25 +48,21 @@ class ForYouSourceSettingsTest {
             model.show()
             for (source in sources) model[source].awaitConfirmed(true)
         }
-    }
 
     @Test
-    fun coalescesOneSourceAndIgnoresSiblingValuesInTheLatePatchResponse() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val held = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            fixture.beforeSourceWriteResponse = {
-                if (it == ProactiveSetting.WhatsNew) {
-                    held.countDown()
-                    check(release.await(10, TimeUnit.SECONDS))
-                }
-            }
+    fun coalescesOneSourceAndIgnoresSiblingValuesInTheLatePatchResponse() =
+        withProactive { api, fixture ->
             val model = model(api)
             val whatsNew = model[ProactiveSetting.WhatsNew]
             val offers = model[ProactiveSetting.Offers]
             val systemUpdates = model[ProactiveSetting.SystemUpdates]
-            try {
+            withGate(
+                attach = { gate ->
+                    fixture.beforeSourceWriteResponse = {
+                        if (it == ProactiveSetting.WhatsNew) gate.block()
+                    }
+                },
+            ) { gate ->
                 model.show()
                 whatsNew.awaitConfirmed(true)
                 offers.awaitConfirmed(true)
@@ -86,7 +72,7 @@ class ForYouSourceSettingsTest {
 
                 whatsNew.choose(false)
                 assertEquals(false, whatsNew.state.value.enabled)
-                withContext(Dispatchers.IO) { assertTrue(held.await(10, TimeUnit.SECONDS)) }
+                gate.awaitStarted()
                 whatsNew.choose(true)
                 whatsNew.choose(false)
                 whatsNew.choose(true)
@@ -102,7 +88,7 @@ class ForYouSourceSettingsTest {
                 model.morningBrief.choose(true)
                 model.morningBrief.awaitConfirmed(true)
 
-                release.countDown()
+                gate.release.countDown()
                 whatsNew.awaitConfirmed(true)
                 assertEquals(false, offers.state.value.enabled)
                 assertEquals(false, systemUpdates.state.value.enabled)
@@ -121,16 +107,12 @@ class ForYouSourceSettingsTest {
                 assertTrue(fixture.cardsEnabled)
                 assertFalse(fixture.offers)
                 assertFalse(fixture.systemUpdates)
-            } finally {
-                release.countDown()
             }
         }
-    }
 
     @Test
-    fun rejectionAndRetryExhaustionRestoreOnlyTheAffectedSwitches() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { sourceWriteStatus = 400 }
+    fun rejectionAndRetryExhaustionRestoreOnlyTheAffectedSwitches() =
+        withProactive({ sourceWriteStatus = 400 }) { api, fixture ->
             val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
             val model = model(api) { notices.value += it }
             model.show()
@@ -155,12 +137,10 @@ class ForYouSourceSettingsTest {
                 fixture.writes,
             )
         }
-    }
 
     @Test
-    fun aLostResponseRollsBackAndTheNextReadReconcilesTheCommittedSource() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { loseSourceWriteResponse = true }
+    fun aLostResponseRollsBackAndTheNextReadReconcilesTheCommittedSource() =
+        withProactive({ loseSourceWriteResponse = true }) { api, fixture ->
             val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
             val model = model(api) { notices.value += it }
             model.show()
@@ -179,42 +159,29 @@ class ForYouSourceSettingsTest {
             whatsNew.awaitConfirmed(false)
             assertEquals(listOf(SettingsNotice.WhatsNewSaveFailed), notices.value)
         }
-    }
 
     @Test
-    fun aHeldPreWriteReadCannotReplaceTheConfirmation() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val held = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            val model = model(api)
-            val offers = model[ProactiveSetting.Offers]
-            try {
-                model.show()
-                for (source in sources) model[source].awaitConfirmed(true)
-                model.suggestions.awaitConfirmed(false)
-                fixture.beforeSourcesReadResponse = {
-                    held.countDown()
-                    check(release.await(10, TimeUnit.SECONDS))
-                }
-                fixture.systemUpdates = false
-                model.refresh()
-                withContext(Dispatchers.IO) { assertTrue(held.await(10, TimeUnit.SECONDS)) }
-                offers.choose(false)
-                offers.awaitConfirmed(false)
-                release.countDown()
-                model[ProactiveSetting.SystemUpdates].awaitConfirmed(false)
-                assertEquals(false, offers.state.value.enabled)
-            } finally {
-                release.countDown()
-            }
+    fun aHeldPreWriteReadCannotReplaceTheConfirmation() = withProactive { api, fixture ->
+        val model = model(api)
+        val offers = model[ProactiveSetting.Offers]
+        model.show()
+        for (source in sources) model[source].awaitConfirmed(true)
+        model.suggestions.awaitConfirmed(false)
+        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
+            fixture.systemUpdates = false
+            model.refresh()
+            gate.awaitStarted()
+            offers.choose(false)
+            offers.awaitConfirmed(false)
+            gate.release.countDown()
+            model[ProactiveSetting.SystemUpdates].awaitConfirmed(false)
+            assertEquals(false, offers.state.value.enabled)
         }
     }
 
     @Test
-    fun confirmedCacheReopensWhileReadingAndIsIsolatedByMemberAndWorkspace() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { offers = false }
+    fun confirmedCacheReopensWhileReadingAndIsIsolatedByMemberAndWorkspace() =
+        withProactive({ offers = false }) { api, fixture ->
             val file = temporary.newFolder().resolve("settings.preferences_pb")
             val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
             val original = model(api, cache)
@@ -222,36 +189,30 @@ class ForYouSourceSettingsTest {
             original[ProactiveSetting.Offers].awaitConfirmed(false)
             original.leaveSettings()
 
-            val held = CountDownLatch(3)
-            val release = CountDownLatch(1)
             fixture.offers = true
-            fixture.beforeSourcesReadResponse = {
-                held.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
-            }
-            val reopened = model(api, cache)
-            val otherWorkspace = model(api, cache, api.identity.copy(workspaceId = "other"))
-            val otherMember = model(api, cache, api.identity.copy(userId = "other"))
-            try {
+            withGate(
+                startedCount = 3,
+                attach = { gate -> fixture.beforeSourcesReadResponse = gate::block },
+            ) { gate ->
+                val reopened = model(api, cache)
+                val otherWorkspace = model(api, cache, api.identity.copy(workspaceId = "other"))
+                val otherMember = model(api, cache, api.identity.copy(userId = "other"))
                 reopened.show()
                 otherWorkspace.show()
                 otherMember.show()
-                withContext(Dispatchers.IO) { assertTrue(held.await(10, TimeUnit.SECONDS)) }
+                gate.awaitStarted()
                 val offers = reopened[ProactiveSetting.Offers]
                 offers.awaitConfirmed(false)
                 assertTrue(offers.state.value.canChoose)
                 assertNull(otherWorkspace[ProactiveSetting.Offers].state.value.enabled)
                 assertNull(otherMember[ProactiveSetting.Offers].state.value.enabled)
 
-                release.countDown()
+                gate.release.countDown()
                 offers.awaitConfirmed(true)
                 otherWorkspace[ProactiveSetting.Offers].awaitConfirmed(true)
                 otherMember[ProactiveSetting.Offers].awaitConfirmed(true)
-            } finally {
-                release.countDown()
             }
         }
-    }
 
     private suspend fun ProactiveSettingOwner.awaitConfirmed(enabled: Boolean) = state.first {
         it.choice == null && it.confirmed?.matches(enabled) == true

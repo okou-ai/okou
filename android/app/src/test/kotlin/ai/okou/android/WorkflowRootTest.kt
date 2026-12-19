@@ -57,7 +57,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpRect
@@ -69,7 +68,6 @@ import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -80,7 +78,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -155,10 +152,7 @@ internal abstract class WorkflowRootTestFixture {
         application.fixture.use {
             try {
                 val jobs = compose.runOnIdle {
-                    ViewModelProvider(compose.activity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .ready
+                    currentReadySession()
                         ?.let {
                             listOfNotNull(
                                 it.chats.viewModelScope.coroutineContext[Job],
@@ -215,16 +209,7 @@ internal abstract class WorkflowRootTestFixture {
             .performScrollToKey(id)
     }
 
-    protected fun withHardwareKeyboard(run: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            run()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
+    protected fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput(block = run)
 
     protected fun SemanticsNodeInteraction.pressEnter() = focus().assertIsFocused().press(Key.Enter)
 
@@ -254,8 +239,7 @@ internal abstract class WorkflowRootTestFixture {
             waitExists(source)
         } catch (error: ComposeTimeoutException) {
             val history = compose.runOnUiThread {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                session.uiState.value.ready?.chats?.history?.uiState?.value
+                currentReadySession()?.chats?.history?.uiState?.value
             }
             val hasTrigger = history?.transcript?.persistedIds?.contains(WorkflowTriggerId)
             throw AssertionError(
@@ -294,7 +278,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1120dp-h800dp")
     fun closingSearchWithASelectedWorkflowRestoresHomeAfterRecreation() {
         openWorkflowDetail()
-        withPausedClock {
+        compose.runWithManualClock {
             node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")))
                 .performClick()
             compose.mainClock.advanceTimeBy(48)
@@ -309,10 +293,8 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     fun largeDetailTabsKeepEqualWidthsAndRevealTheKeyboardSelection() =
         withFontScale(2f, recreate = false) {
             withHardwareKeyboard {
-                val detailRead = CountDownLatch(1)
-                app.fixture.beforeReleaseDetailRead = { detailRead.await() }
                 val pendingTabHeight =
-                    withLatchResult(detailRead) {
+                    withGateResult({ app.fixture.beforeReleaseDetailRead = it }) {
                         openHubWithCatalog()
                         tag("workflow_row_$WORKFLOW_RELEASE").performClick()
                         awaitTag("workflow_loading_tabs").bounds().height
@@ -323,7 +305,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                 fun verifyTab(tab: SemanticsNodeInteraction, label: String) {
                     tab.assertIsSelected().assertIsFocused().assertIsDisplayed()
                     val tabText = text(label, useUnmergedTree = true)
-                    assertEquals(label, 1, tabText.textLayout().lineCount)
+                    assertEquals(label, 1, tabText.textLayoutResult().lineCount)
                     val fullWidth = with(compose.density) { tabText.bounds().width.toPx() }
                     assertEquals(
                         label,
@@ -383,7 +365,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                         SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
                     useUnmergedTree = true,
                 )
-            assertEquals(1, heading.textLayout().lineCount)
+            assertEquals(1, heading.textLayoutResult().lineCount)
             val newAction = tag("workflow_create").assertIsEnabled()
             val newLabel = text("New", useUnmergedTree = true).assertIsDisplayed()
             assertEquals(tag("chat_search_bar").bounds().right, newLabel.bounds().right)
@@ -474,9 +456,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             val save = tag("workflow_save")
             val saveBounds =
                 save.performScrollTo().assertIsDisplayed().assertIsNotEnabled().bounds()
-            interceptPath("/api/connectors/connected") { _, _ ->
-                MockResponse().setResponseCode(400)
-            }
+            interceptPath("/api/connectors/connected") { _, _ -> httpStatusResponse(400) }
             compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             val feedback = "Couldn’t refresh. Showing the last loaded data."
@@ -504,7 +484,7 @@ internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
         interceptPath("/api/workflows") { _, _ ->
             requested.set(true)
             gate.await()
-            MockResponse().setResponseCode(403)
+            httpStatusResponse(403)
         }
         awaitText("Personal chat").performClick()
         waitForWorkflowTrigger()
@@ -607,35 +587,6 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    fun workflowBackRestoresTheScrolledRowAfterWindowRecreation() = withHardwareKeyboard {
-        mapCatalog { catalog ->
-            List(16) { i ->
-                JsonObject(
-                    catalog.first() +
-                        mapOf(
-                            "id" to JsonPrimitive(UUID(0, i.toLong()).toString()),
-                            "name" to JsonPrimitive("directory-item-$i"),
-                            "displayName" to JsonPrimitive("Directory item $i"),
-                        ),
-                )
-            } + catalog
-        }
-        withWindowEnvironment {
-            openHubWithCatalog(waitLabel = "Directory item 0")
-            val row = tag("workflow_row_$WORKFLOW_RELEASE")
-            row.assertDoesNotExist()
-            node(hasScrollToIndexAction()).performScrollToKey(WORKFLOW_RELEASE)
-            row.pressEnter()
-            waitForTag("workflow_detail_title")
-            resizeWindow("en-rUS-w520dp-h800dp")
-            waitForTag("workflow_detail_title")
-            tag("workflow_directory").assertDoesNotExist()
-            back()
-            row.assertIsDisplayed().assertIsFocused()
-        }
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideWorkflowKeepsTheActivatedDirectoryRowFocused() = withHardwareKeyboard {
         app.gate.countDown()
@@ -660,13 +611,13 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val gate = app.gate
         interceptPath("/api/workflows") { _, _ ->
             gate.await()
-            MockResponse().setResponseCode(400)
+            httpStatusResponse(400)
         }
         val query = tag("chat_search_query")
         val loading = tag("workflow_loading")
         tag("workspace_search_entry").performClick()
         val workflows = tag("search_type_Workflows").performScrollTo()
-        withPausedClock {
+        compose.runWithManualClock {
             workflows.performClick()
             compose.mainClock.advanceTimeByFrame()
             query.assertIsDisplayed()
@@ -705,11 +656,11 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val originalResponse = app.fixture.chats.commandResponse
         interceptPath("/api/workflows") { _, _ ->
             gate.await()
-            MockResponse().setResponseCode(400)
+            httpStatusResponse(400)
         }
         openWorkflowsHub()
         val row = tag("workflow_row_$WORKFLOW_RELEASE")
-        val original = withLatchResult(gate) { row.assertIsDisplayed().bounds() }
+        val original = releaseLatchesResult(gate) { row.assertIsDisplayed().bounds() }
         val message = "Couldn’t refresh. Showing the last loaded workflows."
         waitFor(message)
         val feedbackBounds = tag("workflow_read_snackbar").assertIsDisplayed().bounds()
@@ -739,7 +690,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             if (request.requestUrl?.encodedPath == "/api/workflows") nextRead.await()
             originalResponse(request)
         }
-        withLatch(nextRead) {
+        releaseLatches(nextRead) {
             openWorkflowsHub()
             row.assertIsDisplayed()
             text(message).assertDoesNotExist()
@@ -758,14 +709,14 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val finishRead = CountDownLatch(1)
         val firstRefresh = AtomicBoolean(true)
         interceptPath("/api/connectors/connected") { request, respond ->
-            if (firstRefresh.getAndSet(false)) MockResponse().setResponseCode(400)
+            if (firstRefresh.getAndSet(false)) httpStatusResponse(400)
             else {
                 nextRead.countDown()
                 finishRead.await()
                 respond(request)
             }
         }
-        withLatch(finishRead) {
+        releaseLatches(finishRead) {
             val automations = tag("workflow_tab_automations")
             automations.performClick()
             val feedback =
@@ -929,12 +880,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun detailLoadingSharesTheContentInsetAndKeepsTheUseButtonInPlace() {
-        val detail = CountDownLatch(1)
         app.fixture.releasePurpose = "Check launch copy and assets."
-        app.fixture.beforeReleaseDetailRead = { detail.await() }
         val use = tag("workflow_use")
         val (loadingBounds, pendingBounds, pendingTabs) =
-            withLatchResult(detail) {
+            withGateResult({ app.fixture.beforeReleaseDetailRead = it }) {
                 openHubWithCatalog(waitLabel = "Release checklist")
                 tag("workflow_row_$WORKFLOW_RELEASE").performClick()
                 Triple(
@@ -1032,16 +981,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         waitFor("Personal chat")
         openWorkflowDetail()
         app.fixture.disconnectDraftRead = true
-        val requested = CountDownLatch(1)
-        val releaseDraft = CountDownLatch(1)
-        app.fixture.beforeDraftRead = {
-            requested.countDown()
-            releaseDraft.await()
-        }
         val use = tag("workflow_use")
         val automations = tag("workflow_tab_automations")
         val bounds = use.bounds()
-        withLatch(releaseDraft) {
+        withGate({ app.fixture.beforeDraftRead = it }) { requested ->
             use.pressEnter()
             waitIdle { requested.count == 0L }
             assertEquals(bounds, use.assertIsNotEnabled().assertIsFocused().bounds())
@@ -1091,9 +1034,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         save.focus().assertIsFocused()
         val selection = instruction.selection()
         text(error).assertDoesNotExist()
-        val releaseSave = CountDownLatch(1)
-        app.fixture.beforeInstructionSave = { releaseSave.await() }
-        withLatch(releaseSave) {
+        withGate({ app.fixture.beforeInstructionSave = it }) {
             save.performClick()
             save
                 .assertIsNotEnabled()
@@ -1412,7 +1353,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             openAutomations()
             val title = text("Auslöseregeln", useUnmergedTree = true)
             val add = text("Automatisierung hinzufügen")
-            val layout = title.textLayout()
+            val layout = title.textLayoutResult()
             assertEquals("Heading ${layout.size} and action ${add.bounds()}", 1, layout.lineCount)
             title.assertIsDisplayed()
             add.assertIsDisplayed().assertIsEnabled().performClick()
@@ -1427,13 +1368,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val enabled = ruleNode("weekday", "Enabled")
         val toggle = tag("workflow_toggle_weekday")
         val bounds = toggle.assertIsEnabled().bounds()
-        val requested = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        fixture.beforeWeekdayToggle = {
-            requested.countDown()
-            release.await()
-        }
-        withLatch(release) {
+        withGate({ fixture.beforeWeekdayToggle = it }) { requested ->
             toggle.pressEnter()
             waitIdle { requested.count == 0L }
             enabled.assertIsDisplayed()
@@ -1455,9 +1390,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun connectorRuleWaitsForConnectionAvailabilityBeforeEnabling() {
-        val releaseConnections = CountDownLatch(1)
-        app.fixture.beforeConnectionsRead = { releaseConnections.await() }
-        withLatch(releaseConnections) {
+        withGate({ app.fixture.beforeConnectionsRead = it }) {
             openAutomations()
             tag("workflow_toggle_gmail").assertIsNotEnabled()
             text("View connections").assertDoesNotExist()
@@ -1501,8 +1434,6 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun memberCanCreateEditEnableAndPauseTheirRuleOnASharedWorkflow() = withHardwareKeyboard {
-        val releaseCreate = CountDownLatch(1)
-        app.fixture.beforeSharedScheduleCreate = { releaseCreate.await() }
         openWorkflowDetail(WORKFLOW_SHARED)
         text("Edit instructions").assertDoesNotExist()
         val useBounds = tag("workflow_use").bounds()
@@ -1536,7 +1467,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         node(hasText("Kathmandu (UTC+5:45)") and isSelectable()).pressEnter()
         timezone.assertIsFocused().assertTextContains("Kathmandu (UTC+5:45)")
         val createPath = "/api/workflows/$WORKFLOW_SHARED/automations"
-        withLatch(releaseCreate) {
+        withGate({ app.fixture.beforeSharedScheduleCreate = it }) {
             save.pressEnter()
             await { requestCount(createPath, "POST") > 0 }
             save.assertIsNotEnabled().assertIsFocused()
@@ -1704,13 +1635,11 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun connectingAnAccountPreservesTheSharedRuleEditorAndEnablesSave() = withHardwareKeyboard {
-        val releaseConnections = CountDownLatch(1)
-        app.fixture.beforeConnectionsRead = { releaseConnections.await() }
         val add = text("Add automation")
         val save = tag("workflow_save")
         val connection = text("View connections")
         val subject = desc("Subject contains")
-        withLatch(releaseConnections) {
+        withGate({ app.fixture.beforeConnectionsRead = it }) {
             openAddAutomation(WORKFLOW_SHARED, keyboard = true)
             text(app.fixture.sharedTitle).assertIsDisplayed()
             selectGmailTrigger()
@@ -1865,7 +1794,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 awaitText(app.getString(WorkflowsR.string.workflow_refresh_failed))
                     .assertIsDisplayed()
             val feedback = text("Couldn’t finish changing the chat.")
-            withPausedClock {
+            compose.runWithManualClock {
                 releaseDelete.countDown()
                 await {
                     compose.mainClock.advanceTimeByFrame()
@@ -1907,7 +1836,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         val releaseDelete = CountDownLatch(1)
         val sendRecorded = CountDownLatch(1)
         val releaseSend = CountDownLatch(1)
-        withLatch(releaseSend, releaseDelete) {
+        releaseLatches(releaseSend, releaseDelete) {
             val api = app.fixture.chats
             val started =
                 holdStartedChatDeletion(
@@ -1956,7 +1885,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         val releaseDelete = CountDownLatch(1)
         val failDetailRefresh = AtomicBoolean(false)
         val started = holdStartedChatDeletion(requested, releaseDelete, failDetailRefresh)
-        withLatch(releaseDelete) {
+        releaseLatches(releaseDelete) {
             val chats = startChatFromWorkflow(started)
             val chat = checkNotNull(started.get())
             if (failBeforeDelete) failDetailRefresh.set(true)
@@ -1995,11 +1924,11 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                     started.get()?.let { path == "/api/chat-threads/$it" } == true -> {
                     requested.countDown()
                     releaseDelete.await()
-                    MockResponse().setResponseCode(400)
+                    httpStatusResponse(400)
                 }
                 request.method == "GET" &&
                     path == "/api/workflows/$WORKFLOW_RELEASE" &&
-                    failDetailRefresh.get() -> MockResponse().setResponseCode(400)
+                    failDetailRefresh.get() -> httpStatusResponse(400)
                 else -> respond(request).also { if (recorded) afterChatRecorded() }
             }
         }
@@ -2484,8 +2413,11 @@ private fun WorkflowRootTestFixture.authorizeGmailAndReturn() {
     await { compose.onAllNodesWithText("View connections").fetchSemanticsNodes().isEmpty() }
 }
 
+private fun WorkflowRootTestFixture.currentReadySession() =
+    ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready
+
 private fun WorkflowRootTestFixture.readySession() = compose.runOnIdle {
-    checkNotNull(ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready)
+    checkNotNull(currentReadySession())
 }
 
 private fun WorkflowRootTestFixture.await(predicate: () -> Boolean) =
@@ -2519,39 +2451,41 @@ private fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEac
     it.assertDoesNotExist()
 }
 
-private fun withLatch(vararg latches: CountDownLatch, block: () -> Unit) =
-    withLatchResult(*latches, block = block)
+private inline fun withGate(
+    install: (() -> Unit) -> Unit,
+    block: (CountDownLatch) -> Unit,
+) {
+    withGateResult(install, block)
+}
 
-private fun <T> withLatchResult(vararg latches: CountDownLatch, block: () -> T): T =
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
+private inline fun <T> withGateResult(
+    install: (() -> Unit) -> Unit,
+    block: (CountDownLatch) -> T,
+): T {
+    val requested = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    install {
+        requested.countDown()
+        release.await()
     }
-
-private fun WorkflowRootTestFixture.withPausedClock(block: () -> Unit) {
-    compose.mainClock.autoAdvance = false
-    try {
-        block()
-    } finally {
-        compose.mainClock.autoAdvance = true
-    }
+    return releaseLatchesResult(release) { block(requested) }
 }
 
 private fun WorkflowRootTestFixture.withFontScale(
     scale: Float,
     recreate: Boolean = true,
     block: () -> Unit,
-) {
-    val original = RuntimeEnvironment.getFontScale()
-    try {
-        RuntimeEnvironment.setFontScale(scale)
-        if (recreate) compose.activityRule.scenario.recreate()
-        block()
-    } finally {
-        RuntimeEnvironment.setFontScale(original)
-    }
-}
+) =
+    withTestFontScale(
+        scale,
+        recreate =
+            if (recreate) {
+                { compose.activityRule.scenario.recreate() }
+            } else {
+                null
+            },
+        block = block,
+    )
 
 private fun WorkflowRootTestFixture.withWindowEnvironment(block: () -> Unit) {
     val originalQualifiers = RuntimeEnvironment.getQualifiers()
@@ -2638,18 +2572,12 @@ private fun SemanticsNodeInteraction.focus() = performSemanticsAction(SemanticsA
 
 private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
 
-private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
-    val layouts = mutableListOf<TextLayoutResult>()
-    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-    return layouts.single()
-}
-
 private fun SemanticsNodeInteraction.assertTypography(
     fontSize: TextUnit,
     lineHeight: TextUnit,
     fontWeight: FontWeight? = null,
 ) {
-    val style = textLayout().layoutInput.style
+    val style = textLayoutResult().layoutInput.style
     assertEquals(fontSize, style.fontSize)
     assertEquals(lineHeight, style.lineHeight)
     if (fontWeight != null) assertEquals(fontWeight, style.fontWeight)

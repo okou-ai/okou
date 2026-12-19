@@ -3,6 +3,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
@@ -63,9 +64,11 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         admin: Boolean = false,
         cache: WorkspaceSettingsCache? = null,
         service: WorkspaceSession = api.service,
+        identity: WorkspaceIdentity = api.identity,
         readWorkspaceAdmin: suspend () -> Boolean = { admin },
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
+        monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
         ViewModelProvider(
@@ -78,7 +81,7 @@ internal abstract class WorkspaceSettingsModelTestFixture {
                             }
                         WorkspaceSettingsModel(
                             service,
-                            api.identity,
+                            identity,
                             DefaultModelStore(prefs, backgroundScope),
                             admin,
                             readWorkspaceAdmin,
@@ -86,6 +89,7 @@ internal abstract class WorkspaceSettingsModelTestFixture {
                             onSessionFailure,
                             cache,
                             nowMillis,
+                            monotonicMillis,
                         )
                     }
                 },

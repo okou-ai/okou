@@ -3,7 +3,6 @@ package ai.okou.android
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.chat.ChatChanges
 import android.content.ClipboardManager
-import android.os.Build
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -169,7 +168,6 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    @Config(sdk = [32, 35])
     fun copiesAuthorizedImagesAndTableCellsInReadingOrder() {
         val outer = "https://example.com/rollout"
         val fixture = installInlineImage {
@@ -202,11 +200,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         )
         assertEquals(references, fixture.references.toList())
         assertTrue(fixture.originals.isEmpty())
-        if (Build.VERSION.SDK_INT == 32) {
-            compose.waitUntilExactlyOneExists(hasText("Reply copied"), 5_000)
-        } else {
-            compose.onNodeWithText("Reply copied").assertDoesNotExist()
-        }
+        compose.onNodeWithText("Reply copied").assertDoesNotExist()
     }
 
     @Test

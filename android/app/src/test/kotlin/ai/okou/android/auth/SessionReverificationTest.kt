@@ -11,6 +11,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -18,6 +19,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -28,6 +30,57 @@ import org.junit.Test
 
 class SessionReverificationTest {
     private val session = NativeSession("user-a", "session-a", "org-a", active = true)
+
+    private inner class ReverifyHarness(
+        val auth: TestAuthentication,
+        val started: CompletableDeferred<Unit>,
+        val gate: CompletableDeferred<Unit>,
+        val reverification: SessionReverification,
+        val scope: CoroutineScope,
+    ) {
+        var attempts = 0
+        var cancelledUnderlying = false
+
+        suspend fun verify() = reverification.verify(auth, session)
+    }
+
+    private fun reverifyTest(
+        coordinatorScope: (TestScope.() -> CoroutineScope)? = null,
+        afterGate: suspend () -> Unit = {},
+        block: suspend TestScope.(ReverifyHarness) -> Unit,
+    ) = runTest {
+        val auth = TestAuthentication()
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val scope = coordinatorScope?.invoke(this) ?: backgroundScope
+        val harness = ReverifyHarness(auth, started, gate, SessionReverification(scope), scope)
+        auth.reverifyAction = { expected ->
+            assertEquals(session, expected)
+            harness.attempts++
+            if (harness.attempts == 1) {
+                started.complete(Unit)
+                try {
+                    gate.await()
+                } catch (cancelled: CancellationException) {
+                    harness.cancelledUnderlying = true
+                    throw cancelled
+                }
+                afterGate()
+            }
+        }
+        block(harness)
+    }
+
+    private suspend fun <T> TestScope.startPair(
+        harness: ReverifyHarness,
+        action: suspend ReverifyHarness.() -> T,
+    ): Pair<Deferred<T>, Deferred<T>> {
+        val first = async { harness.action() }
+        val second = async { harness.action() }
+        runCurrent()
+        harness.started.await()
+        return first to second
+    }
 
     @Test
     fun classifyClerkReverificationResultMapsOutcomes() {
@@ -66,172 +119,82 @@ class SessionReverificationTest {
     }
 
     @Test
-    fun verifySharesActiveChallengeAcrossConcurrentCallers() = runTest {
-        val auth = TestAuthentication()
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        var attempts = 0
-        auth.reverifyAction = { expected ->
-            assertEquals(session, expected)
-            attempts++
-            if (attempts == 1) {
-                started.complete(Unit)
-                gate.await()
-            }
-        }
-        val reverification = SessionReverification(backgroundScope)
+    fun verifySharesActiveChallengeAcrossConcurrentCallers() = reverifyTest { h ->
+        val (first, second) = startPair(h) { verify() }
+        assertEquals(1, h.attempts)
 
-        val first = async { reverification.verify(auth, session) }
-        val second = async { reverification.verify(auth, session) }
-        runCurrent()
-        started.await()
-        assertEquals(1, attempts)
-
-        gate.complete(Unit)
+        h.gate.complete(Unit)
         first.await()
         second.await()
-        assertEquals(1, attempts)
+        assertEquals(1, h.attempts)
 
-        reverification.verify(auth, session)
-        assertEquals(2, attempts)
+        h.verify()
+        assertEquals(2, h.attempts)
     }
 
     @Test
-    fun cancellingOneWaiterLeavesSharedChallengeRunningForSibling() = runTest {
-        val auth = TestAuthentication()
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        var cancelledUnderlying = false
-        auth.reverifyAction = {
-            started.complete(Unit)
-            try {
-                gate.await()
-            } catch (cancelled: CancellationException) {
-                cancelledUnderlying = true
-                throw cancelled
-            }
-        }
-        val reverification = SessionReverification(backgroundScope)
-
-        val first = async { reverification.verify(auth, session) }
-        val second = async { reverification.verify(auth, session) }
-        runCurrent()
-        started.await()
+    fun cancellingOneWaiterLeavesSharedChallengeRunningForSibling() = reverifyTest { h ->
+        val (first, second) = startPair(h) { verify() }
 
         first.cancelAndJoin()
         runCurrent()
-        assertFalse(cancelledUnderlying)
+        assertFalse(h.cancelledUnderlying)
         assertFalse(second.isCompleted)
 
-        gate.complete(Unit)
+        h.gate.complete(Unit)
         second.await()
-        assertFalse(cancelledUnderlying)
+        assertFalse(h.cancelledUnderlying)
     }
 
     @Test
-    fun cancellingAllWaitersCancelsUnderlyingReverification() = runTest {
-        val auth = TestAuthentication()
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        var cancelledUnderlying = false
-        var attempts = 0
-        auth.reverifyAction = {
-            attempts++
-            if (attempts == 1) {
-                started.complete(Unit)
-                try {
-                    gate.await()
-                } catch (cancelled: CancellationException) {
-                    cancelledUnderlying = true
-                    throw cancelled
-                }
-            }
-        }
-        val reverification = SessionReverification(backgroundScope)
-
-        val first = async { reverification.verify(auth, session) }
-        val second = async { reverification.verify(auth, session) }
-        runCurrent()
-        started.await()
+    fun cancellingAllWaitersCancelsUnderlyingReverification() = reverifyTest { h ->
+        val (first, second) = startPair(h) { verify() }
 
         first.cancelAndJoin()
         second.cancelAndJoin()
         runCurrent()
-        assertTrue(cancelledUnderlying)
+        assertTrue(h.cancelledUnderlying)
 
-        reverification.verify(auth, session)
-        assertEquals(2, attempts)
+        h.verify()
+        assertEquals(2, h.attempts)
     }
 
     @Test
-    fun cancelledReverificationPropagatesCancellationToAllWaitersAndAllowsRetry() = runTest {
-        val auth = TestAuthentication()
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        var attempts = 0
-        auth.reverifyAction = {
-            attempts++
-            if (attempts == 1) {
-                started.complete(Unit)
-                gate.await()
-                throw CancellationException("Session reverification cancelled")
-            }
-        }
-        val reverification = SessionReverification(backgroundScope)
+    fun cancelledReverificationPropagatesCancellationToAllWaitersAndAllowsRetry() =
+        reverifyTest(
+            afterGate = { throw CancellationException("Session reverification cancelled") },
+        ) { h ->
+            val (first, second) = startPair(h) { runCatching { verify() }.exceptionOrNull() }
 
-        val first = async {
-            runCatching { reverification.verify(auth, session) }.exceptionOrNull()
-        }
-        val second = async {
-            runCatching { reverification.verify(auth, session) }.exceptionOrNull()
-        }
-        runCurrent()
-        started.await()
+            h.gate.complete(Unit)
+            assertTrue(first.await() is CancellationException)
+            assertTrue(second.await() is CancellationException)
 
-        gate.complete(Unit)
-        assertTrue(first.await() is CancellationException)
-        assertTrue(second.await() is CancellationException)
-
-        reverification.verify(auth, session)
-        assertEquals(2, attempts)
-    }
+            h.verify()
+            assertEquals(2, h.attempts)
+        }
 
     @Test
-    fun failedReverificationPropagatesFailureToAllWaitersWithoutCancellingScope() = runTest {
-        val auth = TestAuthentication()
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
+    fun failedReverificationPropagatesFailureToAllWaitersWithoutCancellingScope() {
         val failure = ApiFailure.Network(IOException("offline"))
-        var attempts = 0
-        auth.reverifyAction = {
-            attempts++
-            if (attempts == 1) {
-                started.complete(Unit)
-                gate.await()
-                throw failure
-            }
-        }
-        val coordinatorScope =
-            CoroutineScope(
-                Job(backgroundScope.coroutineContext.job) + StandardTestDispatcher(testScheduler),
-            )
-        val reverification = SessionReverification(coordinatorScope)
+        reverifyTest(
+            coordinatorScope = {
+                CoroutineScope(
+                    Job(backgroundScope.coroutineContext.job) +
+                        StandardTestDispatcher(testScheduler),
+                )
+            },
+            afterGate = { throw failure },
+        ) { h ->
+            val (first, second) = startPair(h) { runCatching { verify() }.exceptionOrNull() }
 
-        val first = async {
-            runCatching { reverification.verify(auth, session) }.exceptionOrNull()
-        }
-        val second = async {
-            runCatching { reverification.verify(auth, session) }.exceptionOrNull()
-        }
-        runCurrent()
-        started.await()
+            h.gate.complete(Unit)
+            assertSame(failure, first.await())
+            assertSame(failure, second.await())
+            assertTrue(h.scope.isActive)
 
-        gate.complete(Unit)
-        assertSame(failure, first.await())
-        assertSame(failure, second.await())
-        assertTrue(coordinatorScope.isActive)
-
-        reverification.verify(auth, session)
-        assertEquals(2, attempts)
+            h.verify()
+            assertEquals(2, h.attempts)
+        }
     }
 }

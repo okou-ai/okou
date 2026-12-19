@@ -26,59 +26,25 @@ class SettingsModalWindowAnimationsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun wideCenteredModalClearsPlatformWindowAnimations() {
-        val useSettingsModal = mutableStateOf(false)
-        var dialogWindow: Window? = null
-        compose.setContent {
-            OkouTheme(false) {
-                if (useSettingsModal.value) {
-                    SettingsModal(onDismiss = {}) { centered ->
-                        check(centered)
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Modal content")
-                    }
-                } else {
-                    Dialog(
-                        onDismissRequest = {},
-                        properties =
-                            DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = true,
-                            ),
-                    ) {
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Plain dialog")
-                    }
-                }
-            }
-        }
-
-        compose.onNodeWithText("Plain dialog").assertIsDisplayed()
-        compose.runOnIdle {
-            assertNotEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
-
-        compose.runOnIdle { useSettingsModal.value = true }
-        compose.onNodeWithText("Modal content").assertIsDisplayed()
-        compose.runOnIdle {
-            assertEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
-    }
+    fun wideCenteredModalClearsPlatformWindowAnimations() =
+        assertClearsWindowAnimations(fullScreen = false, label = "Modal content")
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun compactFullScreenModalClearsPlatformWindowAnimations() {
+    fun compactFullScreenModalClearsPlatformWindowAnimations() =
+        assertClearsWindowAnimations(fullScreen = true, label = "Full-screen modal")
+
+    private fun assertClearsWindowAnimations(fullScreen: Boolean, label: String) {
         val useSettingsModal = mutableStateOf(false)
         var dialogWindow: Window? = null
         compose.setContent {
             OkouTheme(false) {
                 if (useSettingsModal.value) {
-                    SettingsModal(onDismiss = {}, fullScreen = true) {
+                    SettingsModal(onDismiss = {}, fullScreen = fullScreen) { centered ->
+                        if (!fullScreen) check(centered)
                         val window = (LocalView.current.parent as DialogWindowProvider).window
                         SideEffect { dialogWindow = window }
-                        Text("Full-screen modal")
+                        Text(label)
                     }
                 } else {
                     Dialog(
@@ -86,7 +52,7 @@ class SettingsModalWindowAnimationsTest {
                         properties =
                             DialogProperties(
                                 usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false,
+                                decorFitsSystemWindows = !fullScreen,
                             ),
                     ) {
                         val window = (LocalView.current.parent as DialogWindowProvider).window
@@ -103,7 +69,7 @@ class SettingsModalWindowAnimationsTest {
         }
 
         compose.runOnIdle { useSettingsModal.value = true }
-        compose.onNodeWithText("Full-screen modal").assertIsDisplayed()
+        compose.onNodeWithText(label).assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
         }

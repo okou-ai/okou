@@ -12,8 +12,16 @@ class InitialLocaleTest {
             initialLocale(Locale.forLanguageTag("zh-Hans-CN")),
         )
         assertEquals(
+            MemberLocale.ZH_HANS,
+            initialLocale(Locale.forLanguageTag("zh-Hans-TW")),
+        )
+        assertEquals(
             MemberLocale.ZH_HANT,
             initialLocale(Locale.forLanguageTag("zh-TW")),
+        )
+        assertEquals(
+            MemberLocale.ZH_HANT,
+            initialLocale(Locale.forLanguageTag("zh-HK")),
         )
         assertEquals(
             MemberLocale.ID_ID,

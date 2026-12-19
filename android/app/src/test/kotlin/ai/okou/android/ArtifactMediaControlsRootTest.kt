@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -60,9 +62,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -211,33 +213,13 @@ class ArtifactMediaControlsRootTest {
 
     @Test
     fun silentVideoWithoutAudioTrackDisablesMuteControlOnceReady() {
-        val players = FakeMediaPlayerRegistry(hasAudioTrack = false)
-        app.mediaPlayerFactory = players.factory()
-        val mediaState = ArtifactPreviewMediaState()
-        val videoSource =
-            MediaVideoSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/silent-loop.mp4".toHttpUrl(),
-                        video = true,
-                        cacheKey = "video:silent",
-                    ),
-            )
-
-        setMediaContent {
-            VideoViewerPage(
-                source = videoSource,
+        val players =
+            mountVideo(
+                url = "https://cdn.example.test/silent-loop.mp4",
+                cacheKey = "video:silent",
                 description = "Silent loop",
-                modifier = Modifier.size(360.dp, 640.dp),
-                active = true,
-                paging = false,
-                autoPlay = false,
-                playerOpened = mediaState.opened,
-                playbackPosition = mediaState.position,
-                playbackSpeed = mediaState.speed,
-                muted = mediaState.muted,
+                players = FakeMediaPlayerRegistry(hasAudioTrack = false),
             )
-        }
 
         // Before tracks resolve, mute is enabled; after Play resolves no audio track, it disables.
         compose.onNodeWithTag("artifact_media_mute").assertIsEnabled()
@@ -270,15 +252,7 @@ class ArtifactMediaControlsRootTest {
         app.mediaPlayerFactory = players.factory()
         val videoState = ArtifactPreviewMediaState()
         val audioState = ArtifactPreviewMediaState()
-        val videoSource =
-            MediaVideoSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/clip.mp4".toHttpUrl(),
-                        video = true,
-                        cacheKey = "video:clip",
-                    ),
-            )
+        val videoSource = videoSource("https://cdn.example.test/clip.mp4", "video:clip")
         val audioSource =
             MediaAudioSource(
                 stream =
@@ -363,39 +337,18 @@ class ArtifactMediaControlsRootTest {
 
     @Test
     fun presignedUrlRenewalPreservesActiveSpeedAndMuteState() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
-        val mediaState = ArtifactPreviewMediaState()
         val renewals = AtomicInteger(0)
         val renewedUrl = "https://cdn.example.test/clip.mp4?sig=2".toHttpUrl()
-        val videoSource =
-            MediaVideoSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/clip.mp4?sig=1".toHttpUrl(),
-                        video = true,
-                        cacheKey = "video:renew",
-                    ),
+        val players =
+            mountVideo(
+                url = "https://cdn.example.test/clip.mp4?sig=1",
+                cacheKey = "video:renew",
+                description = "Renew clip",
                 onRenewMediaAccess = {
                     renewals.incrementAndGet()
                     renewedUrl
                 },
             )
-
-        setMediaContent {
-            VideoViewerPage(
-                source = videoSource,
-                description = "Renew clip",
-                modifier = Modifier.size(360.dp, 640.dp),
-                active = true,
-                paging = false,
-                autoPlay = false,
-                playerOpened = mediaState.opened,
-                playbackPosition = mediaState.position,
-                playbackSpeed = mediaState.speed,
-                muted = mediaState.muted,
-            )
-        }
 
         compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
         compose.waitUntil(5_000) { players.current != null }
@@ -420,48 +373,18 @@ class ArtifactMediaControlsRootTest {
 
     @Test
     fun shortLandscapeUsesSingleRowAndNarrow200PercentReflowsWith48dpTargets() {
-        val players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)
-        app.mediaPlayerFactory = players.factory()
-        val mediaState = ArtifactPreviewMediaState()
-        val videoSource =
-            MediaVideoSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/long.mp4".toHttpUrl(),
-                        video = true,
-                        cacheKey = "video:adaptive",
-                    ),
-            )
-
         val viewportWidth = mutableStateOf(720.dp)
         val viewportHeight = mutableStateOf(360.dp)
         val fontScale = mutableStateOf(1.0f)
-
-        compose.setContent {
-            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalLifecycleOwner provides lifecycle,
-                LocalDensity provides Density(baseDensity.density, fontScale = fontScale.value),
-            ) {
-                MaterialTheme {
-                    Box(Modifier.size(viewportWidth.value, viewportHeight.value)) {
-                        VideoViewerPage(
-                            source = videoSource,
-                            description = "Adaptive clip",
-                            modifier = Modifier.fillMaxSize(),
-                            active = true,
-                            paging = false,
-                            autoPlay = false,
-                            playerOpened = mediaState.opened,
-                            playbackPosition = mediaState.position,
-                            playbackSpeed = mediaState.speed,
-                            muted = mediaState.muted,
-                        )
-                    }
-                }
-            }
-        }
+        mountVideo(
+            url = "https://cdn.example.test/long.mp4",
+            cacheKey = "video:adaptive",
+            description = "Adaptive clip",
+            players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L),
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            fontScale = fontScale,
+        )
 
         compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
         compose.waitUntil(5_000) {
@@ -531,51 +454,21 @@ class ArtifactMediaControlsRootTest {
     }
 
     @Test
-    fun speedMenuRestoresKeyboardFocusOnEscapeAndSelectionAndKeepsConstantWidth() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
-        val mediaState = ArtifactPreviewMediaState()
-        val videoSource =
-            MediaVideoSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/keyboard.mp4".toHttpUrl(),
-                        video = true,
-                        cacheKey = "video:keyboard",
-                    ),
-            )
-        val keyboardMode =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
+    fun speedMenuRestoresKeyboardFocusOnEscapeAndSelectionAndKeepsConstantWidth() =
+        withTouchModeDisabled {
+            val keyboardMode =
+                object : InputModeManager {
+                    override val inputMode = InputMode.Keyboard
 
-                override fun requestInputMode(inputMode: InputMode) =
-                    inputMode == InputMode.Keyboard
-            }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.setContent {
-                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-                CompositionLocalProvider(
-                    LocalLifecycleOwner provides lifecycle,
-                    LocalInputModeManager provides keyboardMode,
-                ) {
-                    MaterialTheme {
-                        VideoViewerPage(
-                            source = videoSource,
-                            description = "Keyboard clip",
-                            modifier = Modifier.size(360.dp, 640.dp),
-                            active = true,
-                            paging = false,
-                            autoPlay = false,
-                            playerOpened = mediaState.opened,
-                            playbackPosition = mediaState.position,
-                            playbackSpeed = mediaState.speed,
-                            muted = mediaState.muted,
-                        )
-                    }
+                    override fun requestInputMode(inputMode: InputMode) =
+                        inputMode == InputMode.Keyboard
                 }
-            }
+            mountVideo(
+                url = "https://cdn.example.test/keyboard.mp4",
+                cacheKey = "video:keyboard",
+                description = "Keyboard clip",
+                inputMode = keyboardMode,
+            )
 
             val speedButton = compose.onNodeWithTag("artifact_media_speed")
             val widthAt1x = speedButton.getUnclippedBoundsInRoot().width
@@ -599,12 +492,73 @@ class ArtifactMediaControlsRootTest {
             }
             speedButton.assertIsFocused()
             assertEquals(widthAt1x, speedButton.getUnclippedBoundsInRoot().width)
-        } finally {
-            instrumentation.resetInTouchMode()
         }
+
+    private fun videoSource(
+        url: String,
+        cacheKey: String,
+        onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
+    ) =
+        MediaVideoSource(
+            stream = MediaStream(url = url.toHttpUrl(), video = true, cacheKey = cacheKey),
+            onRenewMediaAccess = onRenewMediaAccess,
+        )
+
+    private fun mountVideo(
+        url: String,
+        cacheKey: String,
+        description: String,
+        players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
+        onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
+        viewportWidth: State<Dp>? = null,
+        viewportHeight: State<Dp>? = null,
+        fontScale: State<Float>? = null,
+        inputMode: InputModeManager? = null,
+    ): FakeMediaPlayerRegistry {
+        app.mediaPlayerFactory = players.factory()
+        val mediaState = ArtifactPreviewMediaState()
+        val source = videoSource(url, cacheKey, onRenewMediaAccess)
+        compose.setContent {
+            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+            val baseDensity = LocalDensity.current
+            val providers = buildList {
+                add(LocalLifecycleOwner provides lifecycle)
+                if (fontScale != null) {
+                    add(
+                        LocalDensity provides
+                            Density(baseDensity.density, fontScale = fontScale.value),
+                    )
+                }
+                if (inputMode != null) add(LocalInputModeManager provides inputMode)
+            }
+            CompositionLocalProvider(*providers.toTypedArray()) {
+                MaterialTheme {
+                    Box(
+                        Modifier.size(
+                            viewportWidth?.value ?: 360.dp,
+                            viewportHeight?.value ?: 640.dp,
+                        ),
+                    ) {
+                        VideoViewerPage(
+                            source = source,
+                            description = description,
+                            modifier = Modifier.fillMaxSize(),
+                            active = true,
+                            paging = false,
+                            autoPlay = false,
+                            playerOpened = mediaState.opened,
+                            playbackPosition = mediaState.position,
+                            playbackSpeed = mediaState.speed,
+                            muted = mediaState.muted,
+                        )
+                    }
+                }
+            }
+        }
+        return players
     }
 
-    private fun setMediaContent(content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun setMediaContent(content: @Composable () -> Unit) {
         compose.setContent {
             val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {

@@ -53,8 +53,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -74,6 +76,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -107,7 +110,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -129,7 +131,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -143,143 +144,106 @@ class FormAndChoiceControlsTest {
     fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
         val createEditor = ProjectCreationEditor(restoreFocus = false, initialName = "Roadmap")
         val showSheet = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                if (showSheet.value) {
-                    CreateProjectSheet(
-                        editor = createEditor,
-                        phase = null,
-                        create = {},
-                        dismiss = {},
-                        useNameOnly = true,
+        setOkouContent {
+            if (showSheet.value) {
+                CreateProjectSheet(
+                    editor = createEditor,
+                    phase = null,
+                    create = {},
+                    dismiss = {},
+                    useNameOnly = true,
+                )
+            } else {
+                Column(Modifier.padding(16.dp)) {
+                    OkouActionButton(
+                        "Primary",
+                        onClick = {},
+                        modifier = Modifier.testTag("primary_button"),
+                        treatment = OkouActionTreatment.Primary,
                     )
-                } else {
-                    Column(Modifier.padding(16.dp)) {
-                        OkouActionButton(
-                            "Primary",
-                            onClick = {},
-                            modifier = Modifier.testTag("primary_button"),
-                            treatment = OkouActionTreatment.Primary,
-                        )
-                        OkouActionButton(
-                            "Outline",
-                            onClick = {},
-                            modifier = Modifier.testTag("outline_button"),
-                            treatment = OkouActionTreatment.Outline,
-                        )
-                        OkouFormActions(
-                            cancelLabel = "Cancel",
-                            confirmLabel = "Save",
-                            cancel = {},
-                            confirm = {},
-                            confirmEnabled = true,
-                        )
-                    }
+                    OkouActionButton(
+                        "Outline",
+                        onClick = {},
+                        modifier = Modifier.testTag("outline_button"),
+                        treatment = OkouActionTreatment.Outline,
+                    )
+                    OkouFormActions(
+                        cancelLabel = "Cancel",
+                        confirmLabel = "Save",
+                        cancel = {},
+                        confirm = {},
+                        confirmEnabled = true,
+                    )
                 }
             }
         }
 
-        for (tag in listOf("primary_button", "outline_button")) {
-            val button = compose.onNodeWithTag(tag)
-            button.assertHeightIsEqualTo(ButtonDefaults.MinHeight).assertTouchHeightIsEqualTo(48.dp)
+        for ((tagName, label) in
+            listOf("primary_button" to "Primary", "outline_button" to "Outline")) {
+            val button = tag(tagName).assertMaterialActionButton()
             val buttonBounds = button.getUnclippedBoundsInRoot()
-            val textBounds =
-                compose
-                    .onNodeWithText(
-                        if (tag == "primary_button") "Primary" else "Outline",
-                        useUnmergedTree = true,
-                    )
-                    .getUnclippedBoundsInRoot()
+            val textBounds = text(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertEquals(24.dp, textBounds.left - buttonBounds.left)
             assertEquals(24.dp, buttonBounds.right - textBounds.right)
         }
-        val cancel = compose.onNodeWithText("Cancel")
-        cancel.assertHeightIsEqualTo(ButtonDefaults.MinHeight).assertTouchHeightIsEqualTo(48.dp)
-        val save = compose.onNodeWithText("Save")
-        save.assertHeightIsEqualTo(ButtonDefaults.MinHeight).assertTouchHeightIsEqualTo(48.dp)
+        text("Cancel").assertMaterialActionButton()
+        text("Save").assertMaterialActionButton()
 
         compose.runOnIdle { showSheet.value = true }
-        compose
-            .onNodeWithText("Use this name")
-            .assertHeightIsEqualTo(ButtonDefaults.MinHeight)
-            .assertTouchHeightIsEqualTo(48.dp)
+        text("Use this name").assertMaterialActionButton()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h240dp-mdpi")
-    fun okouConfirmationDialogPreservesAtLeastTwoReadableBodyLinesInShortWindows() {
-        val originalScale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
+    fun okouConfirmationDialogPreservesAtLeastTwoReadableBodyLinesInShortWindows() =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             var confirmed = false
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    OkouConfirmationDialog(
-                        title = "Disconnect this account?",
-                        confirm = "Disconnect",
-                        onDismiss = {},
-                        onConfirm = { confirmed = true },
-                    ) {
-                        Column(Modifier.testTag("confirm_body")) {
-                            Text(
-                                "This account will no longer run connected workflows, answer workspace prompts, or refresh synced items until reconnected in settings.",
-                            )
-                        }
+            setOkouContent {
+                OkouConfirmationDialog(
+                    title = "Disconnect this account?",
+                    confirm = "Disconnect",
+                    onDismiss = {},
+                    onConfirm = { confirmed = true },
+                ) {
+                    Column(Modifier.testTag("confirm_body")) {
+                        Text(
+                            "This account will no longer run connected workflows, answer workspace prompts, or refresh synced items until reconnected in settings.",
+                        )
                     }
                 }
             }
 
-            val bodyBounds = compose.onNodeWithTag("confirm_body").getBoundsInRoot()
+            val bodyBounds = tag("confirm_body").getBoundsInRoot()
             val twoLinesDp =
                 with(compose.density) { OkouTypography.bodyMedium.lineHeight.toDp() * 2 }
             assertTrue(
                 "Confirmation visible body height ${bodyBounds.bottom - bodyBounds.top} must fit two readable lines ($twoLinesDp)",
                 bodyBounds.bottom - bodyBounds.top >= twoLinesDp - 1.dp,
             )
-            compose
-                .onNodeWithText("Disconnect")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
+            text("Disconnect").performScrollTo().assertIsDisplayed().performClick()
             compose.runOnIdle { assertTrue(confirmed) }
-        } finally {
-            RuntimeEnvironment.setFontScale(originalScale)
         }
-    }
 
     @Test
-    fun connectorRenameSheetFocusesInitiallyAndRetainsEditableInputAndPendingSaveFocus() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+    fun connectorRenameSheetFocusesInitiallyAndRetainsEditableInputAndPendingSaveFocus() =
+        compose.withKeyboardInput {
             val calendarTarget = ConnectorTarget.Builtin("google-calendar")
             val editor = ConnectorRenameEditor(calendarTarget, "acc-1", "Work calendar")
             val action = mutableStateOf<ConnectorAction?>(null)
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ConnectorRenameSheet(
-                        editor = editor,
-                        confirmedLabel = "Work calendar",
-                        canModify = true,
-                        action = action.value,
-                        save = {},
-                        cancel = {},
-                        readFeedback = SnackbarHostState(),
-                    )
-                }
+            setOkouContent {
+                ConnectorRenameSheet(
+                    editor = editor,
+                    confirmedLabel = "Work calendar",
+                    canModify = true,
+                    action = action.value,
+                    save = {},
+                    cancel = {},
+                    readFeedback = SnackbarHostState(),
+                )
             }
 
-            val input = compose.onNodeWithTag("connector-input")
-            input
-                .assertIsFocused()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.TextSelectionRange,
-                        TextRange("Work calendar".length),
-                    ),
-                )
+            val input = tag("connector-input")
+            input.assertIsFocused().assertSelection(TextRange("Work calendar".length))
             input.performTextReplacement("Team calendar")
 
             compose.runOnIdle {
@@ -291,15 +255,8 @@ class FormAndChoiceControlsTest {
             }
             input.performTextReplacement("Team calendar draft")
             input.assertTextContains("Team calendar draft")
-            val saving = compose.onNodeWithText("Saving…")
-            saving
-                .assertIsNotEnabled()
-                .performSemanticsAction(SemanticsActions.RequestFocus)
-                .assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
+            text("Saving…").assertIsNotEnabled().focus()
         }
-    }
 
     @Test
     @OptIn(ExperimentalTestApi::class)
@@ -310,20 +267,23 @@ class FormAndChoiceControlsTest {
             val releaseRename = CountDownLatch(1)
             fixture.renameReplyGate = releaseRename
             try {
-                val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ConnectorModel(fixture.service, { true }) { error ->
-                                        throw AssertionError("Unexpected session failure", error)
+                releaseLatches(releaseRename) {
+                    val model = compose.runOnUiThread {
+                        ViewModelProvider.create(
+                                store,
+                                viewModelFactory {
+                                    initializer {
+                                        ConnectorModel(fixture.service, { true }) { error ->
+                                            throw AssertionError(
+                                                "Unexpected session failure",
+                                                error,
+                                            )
+                                        }
                                     }
-                                }
-                            },
-                        )[ConnectorModel::class]
-                }
-                compose.setContent {
-                    OkouTheme(dark = false) {
+                                },
+                            )[ConnectorModel::class]
+                    }
+                    setOkouContent {
                         Column {
                             SettingsRadioRow(
                                 title = "Selected radio",
@@ -353,57 +313,43 @@ class FormAndChoiceControlsTest {
                             )
                         }
                     }
-                }
 
-                assertEquals(
-                    colors.onSecondaryContainer,
-                    textColor("Selected supporting"),
-                )
-                assertEquals(
-                    colors.onSurface.copy(alpha = 0.38f),
-                    textColor("Disabled supporting"),
-                )
-                assertEquals(
-                    colors.onSurface.copy(alpha = 0.38f),
-                    textColor("Disabled choice"),
-                )
-
-                compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
-                compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").performClick()
-                compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
-                compose.onNodeWithText("工作日历").performClick()
-                val rename = hasText("Rename") and isEnabled()
-                compose.waitUntilAtLeastOneExists(rename, 10_000)
-                compose.onNode(rename).performClick()
-                val input = compose.onNodeWithTag("connector-input")
-                val save = compose.onNodeWithText("Save")
-                save.assertIsNotEnabled()
-                input.performTextReplacement("Submitted calendar")
-                try {
-                    save.assertIsEnabled().performClick()
-                    compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
-                    compose.onNodeWithText("Saving…").assertIsNotEnabled()
-                    input.performTextReplacement("工作日历")
-                    input.performTextInputSelection(TextRange(0, 2))
-                } finally {
-                    releaseRename.countDown()
-                }
-                compose.waitUntilAtLeastOneExists(hasText("Save"), 10_000)
-                input
-                    .assertTextContains("工作日历")
-                    .assertIsFocused()
-                    .assert(
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.TextSelectionRange,
-                            TextRange(0, 2),
-                        ),
+                    assertEquals(colors.onSecondaryContainer, textColor("Selected supporting"))
+                    assertEquals(
+                        colors.onSurface.copy(alpha = 0.38f),
+                        textColor("Disabled supporting"),
                     )
-                save.assertIsEnabled()
-                input.performTextReplacement("Submitted calendar")
-                save.assertIsNotEnabled()
+                    assertEquals(colors.onSurface.copy(alpha = 0.38f), textColor("Disabled choice"))
+
+                    compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
+                    tag("connector-$CONNECTOR_CALENDAR").performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+                    text("工作日历").performClick()
+                    val rename = hasText("Rename") and isEnabled()
+                    compose.waitUntilAtLeastOneExists(rename, 10_000)
+                    compose.onNode(rename).performClick()
+                    val input = tag("connector-input")
+                    val save = text("Save")
+                    save.assertIsNotEnabled()
+                    input.performTextReplacement("Submitted calendar")
+                    releaseLatches(releaseRename) {
+                        save.assertIsEnabled().performClick()
+                        compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
+                        text("Saving…").assertIsNotEnabled()
+                        input.performTextReplacement("工作日历")
+                        input.performTextInputSelection(TextRange(0, 2))
+                    }
+                    compose.waitUntilAtLeastOneExists(hasText("Save"), 10_000)
+                    input
+                        .assertTextContains("工作日历")
+                        .assertIsFocused()
+                        .assertSelection(TextRange(0, 2))
+                    save.assertIsEnabled()
+                    input.performTextReplacement("Submitted calendar")
+                    save.assertIsNotEnabled()
+                }
             } finally {
-                releaseRename.countDown()
-                compose.runOnIdle { store.clear() }
+                compose.runOnUiThread { store.clear() }
             }
         }
     }
@@ -418,58 +364,40 @@ class FormAndChoiceControlsTest {
                     entry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
                     methods =
                         listOf(
-                            ConnectorAuthMethod(
-                                id = "oauth",
-                                label = "OAuth sign-in",
-                                description = null,
-                                grantKind = ConnectorAuthGrantKind.AuthCode,
-                                manualFields = emptyList(),
-                                startOptions = emptyList(),
+                            connectorAuthMethod(
+                                "oauth",
+                                "OAuth sign-in",
+                                ConnectorAuthGrantKind.AuthCode,
                             ),
-                            ConnectorAuthMethod(
-                                id = "token",
-                                label = "API key",
-                                description = null,
-                                grantKind = ConnectorAuthGrantKind.None,
-                                manualFields = emptyList(),
-                                startOptions = emptyList(),
-                            ),
+                            connectorAuthMethod("token", "API key", ConnectorAuthGrantKind.None),
                         ),
                     googleSecurityWarning = false,
                     hasPermissions = false,
                 )
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ConnectorAuthorizationSheet(
-                        model = model,
-                        service = "Sample",
-                        detail = ConnectorRead(data = detail),
-                        account = null,
-                        addingAccount = false,
-                        canModify = true,
-                        action = null,
-                        cancel = {},
-                        readFeedback = SnackbarHostState(),
-                    )
-                }
+            setOkouContent {
+                ConnectorAuthorizationSheet(
+                    model = model,
+                    service = "Sample",
+                    detail = ConnectorRead(data = detail),
+                    account = null,
+                    addingAccount = false,
+                    canModify = true,
+                    action = null,
+                    cancel = {},
+                    readFeedback = SnackbarHostState(),
+                )
             }
 
-            val oauth = compose.onNodeWithText("OAuth sign-in")
-            val apiKey = compose.onNodeWithText("API key")
-            oauth
-                .assertHeightIsAtLeast(56.dp)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-                .assertIsSelected()
-            apiKey
-                .assertHeightIsAtLeast(56.dp)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-                .assertIsNotSelected()
-            assertContainsColor(oauth.captureToImage().toPixelMap(), colors.secondaryContainer)
+            val oauth = text("OAuth sign-in")
+            val apiKey = text("API key")
+            oauth.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = true)
+            apiKey.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = false)
+            assertContainsColor(oauth.pixels(), colors.secondaryContainer)
 
             apiKey.performClick()
             apiKey.assertIsSelected()
             oauth.assertIsNotSelected()
-            assertContainsColor(apiKey.captureToImage().toPixelMap(), colors.secondaryContainer)
+            assertContainsColor(apiKey.pixels(), colors.secondaryContainer)
         }
     }
 
@@ -485,26 +413,23 @@ class FormAndChoiceControlsTest {
         instrumentation.setInTouchMode(true)
         try {
             compose.activityRule.scenario.recreate()
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    FirstInputDestinationSheet(
-                        projects = projects,
-                        selected = DraftSendDestination(projectId = "p-1"),
-                        dismiss = {},
-                        select = {},
-                        nameProject = { naming = true },
-                    )
-                }
+            setOkouContent {
+                FirstInputDestinationSheet(
+                    projects = projects,
+                    selected = DraftSendDestination(projectId = "p-1"),
+                    dismiss = {},
+                    select = {},
+                    nameProject = { naming = true },
+                )
             }
 
-            val roadmap = compose.onNode(hasText("Roadmap") and hasAnyAncestor(isDialog()))
+            val roadmap = dialogText("Roadmap")
             roadmap
                 .assertHeightIsAtLeast(56.dp)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-                .assertIsSelected()
+                .assertRadioButton(selected = true)
                 .assertIsNotFocused()
-            assertContainsColor(roadmap.captureToImage().toPixelMap(), colors.secondaryContainer)
-            compose.onNode(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()
+            assertContainsColor(roadmap.pixels(), colors.secondaryContainer)
+            dialogText("New Project").performClick()
             compose.runOnIdle { assertTrue(naming) }
         } finally {
             instrumentation.resetInTouchMode()
@@ -512,333 +437,256 @@ class FormAndChoiceControlsTest {
     }
 
     @Test
-    fun projectMovePickerUsesSharedChoiceRowsAndFocusesFirstDestinationInKeyboardMode() {
-        val project =
-            ConfirmedProject("p-1", "Roadmap", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
-        var movedTo: String? = "unset"
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ProjectMovePicker(
-                        projects = listOf(project),
-                        canMoveOutside = true,
-                        dismiss = {},
-                        move = { movedTo = it },
-                        nameProject = {},
-                    )
-                }
+    fun projectMovePickerUsesSharedChoiceRowsAndFocusesFirstDestinationInKeyboardMode() =
+        compose.withKeyboardInput {
+            val project =
+                ConfirmedProject("p-1", "Roadmap", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
+            var movedTo: String? = "unset"
+            setOkouContent {
+                ProjectMovePicker(
+                    projects = listOf(project),
+                    canMoveOutside = true,
+                    dismiss = {},
+                    move = { movedTo = it },
+                    nameProject = {},
+                )
             }
 
-            val outside = compose.onNode(hasText("Outside Projects") and hasAnyAncestor(isDialog()))
-            outside
+            dialogText("Outside Projects")
                 .assertHeightIsAtLeast(56.dp)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
                 .assertIsFocused()
                 .performClick()
             compose.runOnIdle { assertEquals(null, movedTo) }
-        } finally {
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
-    fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() {
+    fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() = compose.withKeyboardInput {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val activeEmail = "personal.account@example.test"
-        val active =
-            ModelAccountSubscription(
-                id = "active",
-                isActive = true,
-                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CODEX,
-                createdAt = "2026-01-01T00:00:00Z",
-                updatedAt = "2026-01-01T00:00:00Z",
-                accountEmail = activeEmail,
-                planType = "plus",
-                needsReconnect = false,
-                lastRefreshErrorCode = null,
-            )
-        val standby =
-            active.copy(
-                id = "standby",
-                isActive = false,
-                accountEmail = "other@example.test",
-                planType = null,
-            )
-        val reconnect =
-            standby.copy(
-                id = "expired",
-                accountEmail = "expired@example.test",
-                needsReconnect = true,
-            )
+        val active = modelAccount("active", activeEmail, isActive = true, planType = "plus")
+        val standby = modelAccount("standby", "other@example.test")
+        val reconnect = modelAccount("expired", "expired@example.test", needsReconnect = true)
         val state =
             mutableStateOf(
                 WorkspaceSettingsState(accounts = SettingsRead(listOf(active, standby, reconnect))),
             )
         val activations = mutableListOf<String>()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    Column(Modifier.width(360.dp)) {
-                        ModelAccounts(
-                            "Workspace",
-                            state.value,
-                            600.dp,
-                            activateAccount = {
-                                activations += it
-                                state.value =
-                                    state.value.copy(
-                                        switching = mapOf(ModelAccountProvider.ChatGPT to it),
-                                    )
-                            },
-                            openOnWeb = {},
-                        )
-                    }
-                }
-            }
-
-            fun assertStatusStyle(label: String, expectedWeight: FontWeight) {
-                val style = textLayout(label).layoutInput.style
-                assertEquals(OkouTypography.bodyMedium.fontSize, style.fontSize)
-                assertEquals(OkouTypography.bodyMedium.lineHeight, style.lineHeight)
-                assertEquals(expectedWeight, style.fontWeight)
-            }
-
-            val activeRow = compose.onNodeWithText(activeEmail)
-            val standbyRow = compose.onNodeWithText("other@example.test")
-            activeRow
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-                .assertIsSelected()
-                .assertTextEquals(activeEmail, "Plus")
-            standbyRow
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-                .assertIsNotSelected()
-                .assertTextEquals("other@example.test")
-                .assertHeightIsEqualTo(56.dp)
-            assertStatusStyle("Plus", FontWeight.Normal)
-            val activePixels = activeRow.captureToImage().toPixelMap()
-            val standbyPixels = standbyRow.captureToImage().toPixelMap()
-            assertTrue(
-                sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow),
-            )
-            assertTrue(
-                sameColor(standbyPixels[standbyPixels.width / 2, 8], colors.surfaceContainerLow),
-            )
-            assertFalse(containsColor(activePixels, colors.secondaryContainer))
-            assertContainsColor(activePixels, colors.primary)
-            assertContainsColor(standbyPixels, colors.onSurfaceVariant)
-            assertFalse(containsColor(standbyPixels, colors.primary))
-            assertEquals(1, textLayout(activeEmail).lineCount)
-            val activeEmailBounds =
-                compose
-                    .onNodeWithText(activeEmail, useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-            val quotaBounds =
-                compose
-                    .onAllNodesWithText("Quota temporarily unavailable")[0]
-                    .getUnclippedBoundsInRoot()
-            assertEquals(activeEmailBounds.left, quotaBounds.left)
-            assertTrue(quotaBounds.top >= activeRow.getUnclippedBoundsInRoot().bottom)
-
-            compose
-                .onNodeWithText("expired@example.test")
-                .assertIsNotEnabled()
-                .assertTextEquals("expired@example.test", "Reconnect required")
-            assertStatusStyle("Reconnect required", FontWeight.Normal)
-            compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
-
-            standbyRow.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val standbyBoundsBefore = standbyRow.getUnclippedBoundsInRoot()
-            val standbyEmailBefore =
-                compose
-                    .onNodeWithText("other@example.test", useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-            standbyRow
-                .performClick()
-                .assertIsFocused()
-                .assertIsNotEnabled()
-                .assertTextEquals("other@example.test")
-            activeRow.assertIsNotEnabled().assertIsSelected()
-            val switchingIndicator =
-                compose.onNode(
-                    hasContentDescription("Switching…") and
-                        hasAnyAncestor(hasText("other@example.test")),
+        setOkouContent {
+            Column(Modifier.width(360.dp)) {
+                ModelAccounts(
+                    "Workspace",
+                    state.value,
+                    600.dp,
+                    activateAccount = {
+                        activations += it
+                        state.value =
+                            state.value.copy(switching = mapOf(ModelAccountProvider.ChatGPT to it))
+                    },
+                    openOnWeb = {},
                 )
-            switchingIndicator
-                .assertIsDisplayed()
-                .assertWidthIsEqualTo(20.dp)
-                .assertHeightIsEqualTo(20.dp)
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ProgressBarRangeInfo,
-                        ProgressBarRangeInfo.Indeterminate,
-                    ),
-                )
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
-            val standbyBoundsAfter = standbyRow.getUnclippedBoundsInRoot()
-            val standbyEmailAfter =
-                compose
-                    .onNodeWithText("other@example.test", useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-            assertEquals(
-                standbyBoundsBefore.bottom - standbyBoundsBefore.top,
-                standbyBoundsAfter.bottom - standbyBoundsAfter.top,
-            )
-            assertEquals(
-                standbyEmailBefore.right - standbyEmailBefore.left,
-                standbyEmailAfter.right - standbyEmailAfter.left,
-            )
-            assertContainsColor(
-                switchingIndicator.captureToImage().toPixelMap(),
-                colors.primary,
-                label = "switching indicator",
-                step = 1,
-            )
-
-            standbyRow.performSemanticsAction(SemanticsActions.OnClick)
-            activeRow.performSemanticsAction(SemanticsActions.OnClick)
-            compose.runOnIdle {
-                assertEquals(listOf("standby"), activations)
-                state.value =
-                    WorkspaceSettingsState(
-                        accounts =
-                            SettingsRead(
-                                listOf(
-                                    active.copy(isActive = false),
-                                    standby.copy(isActive = true),
-                                    reconnect,
-                                ),
-                            ),
-                    )
             }
-            switchingIndicator.assertDoesNotExist()
-            standbyRow
-                .assertIsFocused()
-                .assertIsEnabled()
-                .assertIsSelected()
-                .assertTextEquals("other@example.test")
-            activeRow.assertIsEnabled().assertIsNotSelected().assertTextEquals(activeEmail, "Plus")
-            assertContainsColor(
-                standbyRow.captureToImage().toPixelMap(),
-                colors.primary,
-                label = "selected standby radio",
-            )
-        } finally {
-            instrumentation.resetInTouchMode()
         }
+
+        fun assertStatusStyle(label: String, expectedWeight: FontWeight) {
+            val style = text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style
+            assertEquals(OkouTypography.bodyMedium.fontSize, style.fontSize)
+            assertEquals(OkouTypography.bodyMedium.lineHeight, style.lineHeight)
+            assertEquals(expectedWeight, style.fontWeight)
+        }
+
+        val activeRow = text(activeEmail)
+        val standbyRow = text("other@example.test")
+        activeRow.assertRadioButton(selected = true).assertTextEquals(activeEmail, "Plus")
+        standbyRow
+            .assertRadioButton(selected = false)
+            .assertTextEquals("other@example.test")
+            .assertHeightIsEqualTo(56.dp)
+        assertStatusStyle("Plus", FontWeight.Normal)
+        val activePixels = activeRow.pixels()
+        val standbyPixels = standbyRow.pixels()
+        assertTrue(sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow))
+        assertTrue(sameColor(standbyPixels[standbyPixels.width / 2, 8], colors.surfaceContainerLow))
+        assertFalse(containsColor(activePixels, colors.secondaryContainer))
+        assertContainsColor(activePixels, colors.primary)
+        assertContainsColor(standbyPixels, colors.onSurfaceVariant)
+        assertFalse(containsColor(standbyPixels, colors.primary))
+        assertEquals(1, text(activeEmail, useUnmergedTree = true).textLayoutResult().lineCount)
+        val activeEmailBounds = text(activeEmail, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val quotaBounds =
+            compose
+                .onAllNodesWithText("Quota temporarily unavailable")[0]
+                .getUnclippedBoundsInRoot()
+        assertEquals(activeEmailBounds.left, quotaBounds.left)
+        assertTrue(quotaBounds.top >= activeRow.getUnclippedBoundsInRoot().bottom)
+
+        text("expired@example.test")
+            .assertIsNotEnabled()
+            .assertTextEquals("expired@example.test", "Reconnect required")
+        assertStatusStyle("Reconnect required", FontWeight.Normal)
+        text("Reconnect on Web").assertIsEnabled()
+
+        standbyRow.focus()
+        val standbyBoundsBefore = standbyRow.getUnclippedBoundsInRoot()
+        val standbyEmailBefore =
+            text("other@example.test", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        standbyRow
+            .performClick()
+            .assertIsFocused()
+            .assertIsNotEnabled()
+            .assertTextEquals("other@example.test")
+        activeRow.assertIsNotEnabled().assertIsSelected()
+        val switchingIndicator =
+            compose.onNode(
+                hasContentDescription("Switching…") and
+                    hasAnyAncestor(hasText("other@example.test")),
+            )
+        switchingIndicator
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(20.dp)
+            .assertHeightIsEqualTo(20.dp)
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ProgressBarRangeInfo,
+                    ProgressBarRangeInfo.Indeterminate,
+                ),
+            )
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.LiveRegion,
+                    LiveRegionMode.Polite,
+                ),
+            )
+        val standbyBoundsAfter = standbyRow.getUnclippedBoundsInRoot()
+        val standbyEmailAfter =
+            text("other@example.test", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(
+            standbyBoundsBefore.bottom - standbyBoundsBefore.top,
+            standbyBoundsAfter.bottom - standbyBoundsAfter.top,
+        )
+        assertEquals(
+            standbyEmailBefore.right - standbyEmailBefore.left,
+            standbyEmailAfter.right - standbyEmailAfter.left,
+        )
+        assertContainsColor(
+            switchingIndicator.pixels(),
+            colors.primary,
+            label = "switching indicator",
+            step = 1,
+        )
+
+        standbyRow.performSemanticsAction(SemanticsActions.OnClick)
+        activeRow.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(listOf("standby"), activations)
+            state.value =
+                WorkspaceSettingsState(
+                    accounts =
+                        SettingsRead(
+                            listOf(
+                                active.copy(isActive = false),
+                                standby.copy(isActive = true),
+                                reconnect,
+                            ),
+                        ),
+                )
+        }
+        switchingIndicator.assertDoesNotExist()
+        standbyRow
+            .assertIsFocused()
+            .assertIsEnabled()
+            .assertIsSelected()
+            .assertTextEquals("other@example.test")
+        activeRow.assertIsEnabled().assertIsNotSelected().assertTextEquals(activeEmail, "Plus")
+        assertContainsColor(
+            standbyRow.pixels(),
+            colors.primary,
+            label = "selected standby radio",
+        )
     }
 
     @Test
     fun activeReconnectRequiredModelAccountShowsReconnectStatusAndKeepsSelectedRadio() {
         val expiredActive =
-            ModelAccountSubscription(
+            modelAccount(
                 id = "expired-active",
+                email = "active-expired@example.test",
                 isActive = true,
-                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CODEX,
-                createdAt = "2026-01-01T00:00:00Z",
-                updatedAt = "2026-01-01T00:00:00Z",
-                accountEmail = "active-expired@example.test",
                 planType = "pro",
                 needsReconnect = true,
-                lastRefreshErrorCode = null,
             )
         val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(expiredActive)))
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.width(360.dp)) {
-                    ModelAccounts(
-                        "Workspace",
-                        state,
-                        600.dp,
-                        activateAccount = {},
-                        openOnWeb = {},
-                    )
-                }
+        setOkouContent {
+            Column(Modifier.width(360.dp)) {
+                ModelAccounts(
+                    "Workspace",
+                    state,
+                    600.dp,
+                    activateAccount = {},
+                    openOnWeb = {},
+                )
             }
         }
 
-        compose
-            .onNodeWithText("active-expired@example.test")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-            .assertIsSelected()
+        text("active-expired@example.test")
+            .assertRadioButton(selected = true)
             .assertIsNotEnabled()
             .assertTextEquals("active-expired@example.test", "Pro", "Reconnect required")
-        compose.onNodeWithText("Reconnect on Web").assertIsDisplayed().assertIsEnabled()
+        text("Reconnect on Web").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
-    fun settingsSwitchRowRestoresRowIndicationAndConversationTextActionStaysTransparentOnHoverAndFocus() {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
-        val checked = mutableStateOf(false)
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    Surface(color = colors.surface) {
-                        Column(Modifier.padding(16.dp)) {
-                            SettingsSwitchRow(
-                                title = "Switch setting",
-                                leading = {},
-                                checked = checked.value,
-                                onCheckedChange = { checked.value = it },
-                                modifier = Modifier.testTag("switch_row"),
-                            )
-                            ConversationTextAction(
-                                onClick = {},
-                                modifier = Modifier.testTag("inline_action"),
-                            ) { color ->
-                                Text("Open source", color = color)
-                            }
+    fun settingsSwitchRowRestoresRowIndicationAndConversationTextActionStaysTransparentOnHoverAndFocus() =
+        compose.withKeyboardInput {
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
+            val checked = mutableStateOf(false)
+            setOkouContent {
+                Surface(color = colors.surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        SettingsSwitchRow(
+                            title = "Switch setting",
+                            leading = {},
+                            checked = checked.value,
+                            onCheckedChange = { checked.value = it },
+                            modifier = Modifier.testTag("switch_row"),
+                        )
+                        ConversationTextAction(
+                            onClick = {},
+                            modifier = Modifier.testTag("inline_action"),
+                        ) { color ->
+                            Text("Open source", color = color)
                         }
                     }
                 }
             }
 
-            val switchRow = compose.onNodeWithTag("switch_row")
-            val switchResting = switchRow.captureToImage().toPixelMap()[8, 8]
-            assertTrue(sameColor(switchResting, colors.surface))
+            val switchRow = tag("switch_row")
+            assertTrue(sameColor(switchRow.pixels()[8, 8], colors.surface))
             switchRow.performMouseInput { moveTo(centerLeft + Offset(8f, 0f)) }
-            val switchHovered = switchRow.captureToImage().toPixelMap()[8, 8]
+            val switchHovered = switchRow.pixels()[8, 8]
             assertTrue(
                 "SettingsSwitchRow should draw standard row indication (expected $hoverExpected, got $switchHovered)",
                 sameColor(switchHovered, hoverExpected),
             )
             switchRow.performMouseInput { exit() }
 
-            val action = compose.onNodeWithTag("inline_action")
-            assertTrue(sameColor(action.captureToImage().toPixelMap()[8, 8], colors.surface))
+            val action = tag("inline_action")
+            assertTrue(sameColor(action.pixels()[8, 8], colors.surface))
             action.performMouseInput { moveTo(center) }
-            val hoveredPixels = action.captureToImage().toPixelMap()
+            val hoveredPixels = action.pixels()
             assertTrue(sameColor(hoveredPixels[hoveredPixels.width / 2, 1], hoverExpected))
             action.performMouseInput { exit() }
 
-            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val focusedPixels = action.captureToImage().toPixelMap()
+            action.focus()
+            val focusedPixels = action.pixels()
             val x = focusedPixels.width / 2
             assertTrue(sameColor(focusedPixels[x, 0], colors.surface))
             assertTrue(sameColor(focusedPixels[x, 2], colors.onSurface))
             assertTrue(sameColor(focusedPixels[x, 3], colors.onSurface))
             assertTrue(sameColor(focusedPixels[x, 4], colors.surface))
-        } finally {
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
     fun userBubblesMarkdownTablesImagesAndSkeletonsPaintSurfaceContainerHigh() {
@@ -903,7 +751,7 @@ class FormAndChoiceControlsTest {
                     }
                 }
 
-                for (tag in
+                for (tagName in
                     listOf(
                         "message_body_user-1",
                         "markdown_table",
@@ -912,8 +760,7 @@ class FormAndChoiceControlsTest {
                         "settings_skeleton",
                         "connector_skeleton",
                     )) {
-                    val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
-                    assertContainsColor(pixels, containerHigh, label = tag)
+                    assertContainsColor(tag(tagName).pixels(), containerHigh, label = tagName)
                 }
             }
         } finally {
@@ -924,29 +771,25 @@ class FormAndChoiceControlsTest {
     @Test
     fun trailingToolFilterMenuDismissesWhenButtonBecomesDisabled() {
         var enabled by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                WorkspaceToolFilterButton(
-                    active = false,
-                    stateDescription = "All",
-                    contentDescription = WorkflowsR.string.workflow_scope_filter,
-                    testTag = "test_tool_filter",
-                    onMenuOpened = {},
-                    enabled = enabled,
-                ) { close ->
-                    listOf(
-                        WorkspaceMenuItem("Only me", selected = false, onClick = close),
-                    )
-                }
+        setOkouContent {
+            WorkspaceToolFilterButton(
+                active = false,
+                stateDescription = "All",
+                contentDescription = WorkflowsR.string.workflow_scope_filter,
+                testTag = "test_tool_filter",
+                onMenuOpened = {},
+                enabled = enabled,
+            ) { close ->
+                listOf(WorkspaceMenuItem("Only me", selected = false, onClick = close))
             }
         }
 
-        compose.onNodeWithTag("test_tool_filter").assertIsEnabled().performClick()
-        compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+        tag("test_tool_filter").assertIsEnabled().performClick()
+        tag("workspace_popup").assertIsDisplayed()
 
         compose.runOnIdle { enabled = false }
-        compose.onNodeWithTag("test_tool_filter").assertIsNotEnabled()
-        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+        tag("test_tool_filter").assertIsNotEnabled()
+        tag("workspace_popup").assertDoesNotExist()
     }
 
     @Test
@@ -982,9 +825,8 @@ class FormAndChoiceControlsTest {
                 }
             }
         }
-        compose.onNodeWithText("Disabled choice").assertIsNotEnabled()
-        compose
-            .onNodeWithText("Disabled switch")
+        text("Disabled choice").assertIsNotEnabled()
+        text("Disabled switch")
             .assertIsNotEnabled()
             .assert(
                 SemanticsMatcher.expectValue(
@@ -992,7 +834,7 @@ class FormAndChoiceControlsTest {
                     ToggleableState.On,
                 ),
             )
-        for (text in
+        for (label in
             listOf(
                 "Disabled choice",
                 "Choice value",
@@ -1000,9 +842,9 @@ class FormAndChoiceControlsTest {
                 "Disabled switch",
                 "Switch detail",
             )) {
-            assertEquals(text, disabledContent, textColor(text))
+            assertEquals(label, disabledContent, textColor(label))
         }
-        val row = compose.onNodeWithTag("disabled_choice").captureToImage().toPixelMap()
+        val row = tag("disabled_choice").pixels()
         val disabledOnWhite = disabledContent.compositeOver(colors.surface)
         assertTrue(
             (8 until 28).any { x ->
@@ -1011,125 +853,106 @@ class FormAndChoiceControlsTest {
                 }
             },
         )
-        compose.onNodeWithText("Read-only info").assertIsEnabled().assert(hasClickAction().not())
+        text("Read-only info").assertIsEnabled().assert(hasClickAction().not())
         assertEquals(colors.onSurface, textColor("Read-only info"))
         assertEquals(colors.onSurfaceVariant, textColor("Info value"))
     }
 
     @Test
-    fun disablingThePickerMovesFocusToItsFallbackWithoutRemovingTheRow() {
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+    fun disablingThePickerMovesFocusToItsFallbackWithoutRemovingTheRow() =
+        compose.withKeyboardInput {
             val enabled = mutableStateOf(true)
-            compose.setContent {
-                OkouTheme(false) {
-                    Column {
-                        val fallback = androidx.compose.runtime.remember { FocusRequester() }
-                        SettingsRow(
-                            title = "Image generation",
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_image) },
-                            modifier = Modifier.focusRequester(fallback),
-                            onClick = {},
-                        )
-                        SettingsPickerRow(
-                            title = "Image model",
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
-                            value = "Model",
-                            enabled = enabled.value,
-                            fallbackFocus = fallback,
-                        ) {}
-                    }
+            setOkouContent {
+                Column {
+                    val fallback = remember { FocusRequester() }
+                    SettingsRow(
+                        title = "Image generation",
+                        leading = { SettingsIcon(UiR.drawable.okou_ic_image) },
+                        modifier = Modifier.focusRequester(fallback),
+                        onClick = {},
+                    )
+                    SettingsPickerRow(
+                        title = "Image model",
+                        leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
+                        value = "Model",
+                        enabled = enabled.value,
+                        fallbackFocus = fallback,
+                    ) {}
                 }
             }
-            val picker = compose.onNodeWithText("Image model")
-            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val picker = text("Image model")
+            picker.focus()
             compose.runOnIdle { enabled.value = false }
             picker.assertIsDisplayed().assertIsNotEnabled()
-            compose.onNodeWithText("Image generation").assertIsFocused()
-        } finally {
-            input.resetInTouchMode()
+            text("Image generation").assertIsFocused()
         }
-    }
 
     @Test
-    fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() {
-        val input = InstrumentationRegistry.getInstrumentation()
+    fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() = withTouchModeDisabled {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        input.setInTouchMode(false)
-        try {
-            val pending = mutableStateOf(false)
-            var calls = 0
-            compose.setContent {
-                OkouTheme(false) {
-                    OkouConfirmationDialog(
-                        title = "Disconnect account?",
-                        confirm = "Disconnect",
-                        onDismiss = {},
-                        onConfirm = {
-                            calls++
-                            pending.value = true
-                        },
-                        dismissEnabled = !pending.value,
-                        destructive = true,
-                        pendingConfirmLabel = "Disconnecting…",
-                        confirmPending = pending.value,
-                    ) {
-                        Text("This account is used by a workflow.")
-                    }
-                }
+        val pending = mutableStateOf(false)
+        var calls = 0
+        setOkouContent {
+            OkouConfirmationDialog(
+                title = "Disconnect account?",
+                confirm = "Disconnect",
+                onDismiss = {},
+                onConfirm = {
+                    calls++
+                    pending.value = true
+                },
+                dismissEnabled = !pending.value,
+                destructive = true,
+                pendingConfirmLabel = "Disconnecting…",
+                confirmPending = pending.value,
+            ) {
+                Text("This account is used by a workflow.")
             }
-            val confirm = compose.onNodeWithText("Disconnect")
-            confirm.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val original = confirm.getUnclippedBoundsInRoot()
-            val enabledAppearance = confirm.captureToImage().asAndroidBitmap()
-            confirm.performClick()
-            val progress = compose.onNodeWithText("Disconnecting…")
-            progress.assertIsFocused().assertIsNotEnabled()
-            assertEquals(original, progress.getUnclippedBoundsInRoot())
-            val pendingImage = progress.captureToImage()
-            assertContainsColor(
-                pendingImage.toPixelMap(),
-                colors.onBackground,
-                label = "focus ring",
-            )
-            val pendingAppearance = pendingImage.asAndroidBitmap()
-            progress.performMouseInput { moveTo(center) }
-            assertTrue(
-                "A pending confirmation should keep its focus appearance on hover",
-                pendingAppearance.sameAs(progress.captureToImage().asAndroidBitmap()),
-            )
-            progress.performMouseInput { press() }
-            compose.mainClock.advanceTimeBy(150)
-            assertTrue(
-                "A pending confirmation should keep its focus appearance during a press",
-                pendingAppearance.sameAs(progress.captureToImage().asAndroidBitmap()),
-            )
-            progress.performMouseInput {
-                release()
-                moveTo(Offset(-4f, center.y))
-            }
-            progress.performSemanticsAction(SemanticsActions.OnClick)
-            compose.runOnIdle {
-                assertEquals(1, calls)
-                pending.value = false
-            }
-            confirm.assertIsEnabled().assertIsFocused()
-            assertTrue(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
-            confirm.performMouseInput { moveTo(center) }
-            assertFalse(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
-        } finally {
-            input.resetInTouchMode()
         }
+        val confirm = text("Disconnect")
+        confirm.focus()
+        val original = confirm.getUnclippedBoundsInRoot()
+        val enabledAppearance = confirm.captureToImage().asAndroidBitmap()
+        confirm.performClick()
+        val progress = text("Disconnecting…")
+        progress.assertIsFocused().assertIsNotEnabled()
+        assertEquals(original, progress.getUnclippedBoundsInRoot())
+        val pendingImage = progress.captureToImage()
+        assertContainsColor(
+            pendingImage.toPixelMap(),
+            colors.onBackground,
+            label = "focus ring",
+        )
+        val pendingAppearance = pendingImage.asAndroidBitmap()
+        progress.performMouseInput { moveTo(center) }
+        assertTrue(
+            "A pending confirmation should keep its focus appearance on hover",
+            pendingAppearance.sameAs(progress.captureToImage().asAndroidBitmap()),
+        )
+        progress.performMouseInput { press() }
+        compose.mainClock.advanceTimeBy(150)
+        assertTrue(
+            "A pending confirmation should keep its focus appearance during a press",
+            pendingAppearance.sameAs(progress.captureToImage().asAndroidBitmap()),
+        )
+        progress.performMouseInput {
+            release()
+            moveTo(Offset(-4f, center.y))
+        }
+        progress.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(1, calls)
+            pending.value = false
+        }
+        confirm.assertIsEnabled().assertIsFocused()
+        assertTrue(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
+        confirm.performMouseInput { moveTo(center) }
+        assertFalse(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
     }
 
     @Test
-    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() {
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() =
+        compose.withKeyboardInput {
             val enabled = mutableStateOf(true)
             var calls = 0
             val colors = lightColorScheme(error = Color(0xFFB3261E))
@@ -1145,9 +968,9 @@ class FormAndChoiceControlsTest {
                     )
                 }
             }
-            val button = compose.onNodeWithText("Decline")
+            val button = text("Decline")
             assertEquals(colors.error, textColor("Decline"))
-            button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            button.focus()
             button.performClick()
             compose.runOnIdle {
                 assertEquals(1, calls)
@@ -1161,10 +984,69 @@ class FormAndChoiceControlsTest {
             }
             button.assertIsEnabled().assertIsFocused().performClick()
             compose.runOnIdle { assertEquals(2, calls) }
-        } finally {
-            input.resetInTouchMode()
         }
+
+    private fun setOkouContent(content: @Composable () -> Unit) {
+        compose.setContent { OkouTheme(dark = false, content = content) }
     }
+
+    private fun tag(name: String) = compose.onNodeWithTag(name)
+
+    private fun text(label: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithText(label, useUnmergedTree = useUnmergedTree)
+
+    private fun dialogText(label: String) =
+        compose.onNode(hasText(label) and hasAnyAncestor(isDialog()))
+
+    private fun modelAccount(
+        id: String,
+        email: String,
+        isActive: Boolean = false,
+        planType: String? = null,
+        needsReconnect: Boolean = false,
+    ) =
+        ModelAccountSubscription(
+            id = id,
+            isActive = isActive,
+            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+            framework = ModelAccountFramework.CODEX,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            accountEmail = email,
+            planType = planType,
+            needsReconnect = needsReconnect,
+            lastRefreshErrorCode = null,
+        )
+
+    private fun connectorAuthMethod(
+        id: String,
+        label: String,
+        grantKind: ConnectorAuthGrantKind,
+    ) =
+        ConnectorAuthMethod(
+            id = id,
+            label = label,
+            description = null,
+            grantKind = grantKind,
+            manualFields = emptyList(),
+            startOptions = emptyList(),
+        )
+
+    private fun SemanticsNodeInteraction.focus() =
+        performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+
+    private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
+
+    private fun SemanticsNodeInteraction.assertMaterialActionButton() =
+        assertHeightIsEqualTo(ButtonDefaults.MinHeight).assertTouchHeightIsEqualTo(48.dp)
+
+    private fun SemanticsNodeInteraction.assertRadioButton(selected: Boolean) =
+        assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {
+            if (selected) it.assertIsSelected() else it.assertIsNotSelected()
+        }
+
+    private fun SemanticsNodeInteraction.assertSelection(range: TextRange) =
+        assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, range))
 
     private fun sameColor(actual: Color, expected: Color): Boolean =
         abs(expected.red - actual.red) <= 1.5f / 255 &&
@@ -1189,15 +1071,6 @@ class FormAndChoiceControlsTest {
         assertTrue("Expected $target in $label", containsColor(pixels, target, step = step))
     }
 
-    private fun textColor(text: String): Color = textLayout(text).layoutInput.style.color
-
-    private fun textLayout(text: String): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
-            assertTrue(it(layouts))
-        }
-        return layouts.single()
-    }
+    private fun textColor(label: String): Color =
+        text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
 }

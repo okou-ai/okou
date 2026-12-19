@@ -31,39 +31,29 @@ class SettingsServiceTest {
         runBlocking {
             MockWebServer().use { server ->
                 server.start()
-                server.enqueue(jsonResponse(USER_MODELS_JSON))
-                server.enqueue(jsonResponse(DEFAULT_MODEL_PREF_JSON))
-                server.enqueue(jsonResponse("""{"disabledTools":["web-search"]}"""))
-                server.enqueue(jsonResponse("""{"toolId":"web-search","disabled":false}"""))
-                server.enqueue(jsonResponse(DEFAULT_MODEL_PREF_JSON))
-                server.enqueue(
-                    jsonResponse(
-                        """{"subscribed":true,"email":"a@okou.ai","deliveryStatus":"available"}""",
-                    ),
+                server.enqueueJson(
+                    USER_MODELS_JSON,
+                    DEFAULT_MODEL_PREF_JSON,
+                    """{"disabledTools":["web-search"]}""",
+                    """{"toolId":"web-search","disabled":false}""",
+                    DEFAULT_MODEL_PREF_JSON,
+                    """{"subscribed":true,"email":"a@okou.ai","deliveryStatus":"available"}""",
+                    """{"subscribed":false}""",
+                    """{"enabled":["_debug","usageSubscriptionTokens"]}""",
+                    """{"items":[{"key":"_debug","enabled":true,"maintainer":"dev@okou.ai","description":"Debug mode","rolloutStage":"internal"}]}""",
+                    """{"effectiveSwitches":{"_debug":false}}""",
+                    """{"deleted":true}""",
+                    """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100}""",
+                    BILLING_JSON,
+                    BILLING_JSON,
+                    """{"subscriptions":[$SUBSCRIPTION_JSON]}""",
+                    SUBSCRIPTION_JSON,
+                    USAGE_JSON,
+                    """{"id":"acct-1","isActive":true}""",
+                    """{"outcome":"reset"}""",
                 )
-                server.enqueue(jsonResponse("""{"subscribed":false}"""))
-                server.enqueue(jsonResponse("""{"enabled":["_debug","usageSubscriptionTokens"]}"""))
-                server.enqueue(
-                    jsonResponse(
-                        """{"items":[{"key":"_debug","enabled":true,"maintainer":"dev@okou.ai","description":"Debug mode","rolloutStage":"internal"}]}""",
-                    ),
-                )
-                server.enqueue(jsonResponse("""{"effectiveSwitches":{"_debug":false}}"""))
-                server.enqueue(jsonResponse("""{"deleted":true}"""))
-                server.enqueue(
-                    jsonResponse(
-                        """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100}""",
-                    ),
-                )
-                server.enqueue(jsonResponse(BILLING_JSON))
-                server.enqueue(jsonResponse(BILLING_JSON))
-                server.enqueue(jsonResponse("""{"subscriptions":[$SUBSCRIPTION_JSON]}"""))
-                server.enqueue(jsonResponse(SUBSCRIPTION_JSON))
-                server.enqueue(jsonResponse(USAGE_JSON))
-                server.enqueue(jsonResponse("""{"id":"acct-1","isActive":true}"""))
-                server.enqueue(jsonResponse("""{"outcome":"reset"}"""))
 
-                withService(server) { service ->
+                withService(server) { service, _ ->
                     val catalog = service.userModels()
                     assertEquals("gpt-5", catalog.preference.selectedModel)
                     assertEquals(ModelProvider.CODEX, catalog.models.single().provider)
@@ -174,135 +164,87 @@ class SettingsServiceTest {
         runBlocking {
             MockWebServer().use { server ->
                 server.start()
-                // Proactive routes (6 endpoints)
-                server.enqueue(
-                    jsonResponse(
-                        """{"status":"enabled","enabled":true,"unavailableReason":null}""",
-                    ),
+                // Proactive (6), feature switches root GET (1), instructions (3), user prefs (409 +
+                // 2).
+                server.enqueueJson(
+                    """{"status":"enabled","enabled":true,"unavailableReason":null}""",
+                    """{"status":"paused","enabled":false,"unavailableReason":null}""",
+                    """{"suggestions":true,"whatsNew":true,"offers":false,"systemUpdates":true}""",
+                    """{"enabled":true,"status":"enabled","unavailableReason":null}""",
+                    """{"enabled":false,"status":"paused","unavailableReason":null}""",
+                    """{"suggestions":true,"whatsNew":false,"offers":false,"systemUpdates":true}""",
+                    """{"effectiveSwitches":{"beta":true}}""",
+                    """{"orgId":"org-a","userId":"user-a","content":"Hello","updatedAt":"2026-12-18T00:00:00Z","version":"v1"}""",
+                    """{"orgId":"org-a","userId":"user-a","content":"Updated","updatedAt":"2026-12-18T00:01:00Z","version":"v2"}""",
+                    """{"orgId":"org-other","userId":"user-a","content":"Foreign","updatedAt":"2026-12-18T00:02:00Z","version":"v3"}""",
                 )
-                server.enqueue(
-                    jsonResponse(
-                        """{"status":"paused","enabled":false,"unavailableReason":null}""",
-                    ),
-                )
-                server.enqueue(
-                    jsonResponse(
-                        """{"suggestions":true,"whatsNew":true,"offers":false,"systemUpdates":true}""",
-                    ),
-                )
-                server.enqueue(
-                    jsonResponse(
-                        """{"enabled":true,"status":"enabled","unavailableReason":null}""",
-                    ),
-                )
-                server.enqueue(
-                    jsonResponse(
-                        """{"enabled":false,"status":"paused","unavailableReason":null}""",
-                    ),
-                )
-                server.enqueue(
-                    jsonResponse(
-                        """{"suggestions":true,"whatsNew":false,"offers":false,"systemUpdates":true}""",
-                    ),
-                )
-                // Feature switches root GET route
-                server.enqueue(jsonResponse("""{"effectiveSwitches":{"beta":true}}"""))
-                // Instructions routes (2 endpoints + ownership mismatch check)
-                server.enqueue(
-                    jsonResponse(
-                        """{"orgId":"org-a","userId":"user-a","content":"Hello","updatedAt":"2026-12-18T00:00:00Z","version":"v1"}""",
-                    ),
-                )
-                server.enqueue(
-                    jsonResponse(
-                        """{"orgId":"org-a","userId":"user-a","content":"Updated","updatedAt":"2026-12-18T00:01:00Z","version":"v2"}""",
-                    ),
-                )
-                server.enqueue(
-                    jsonResponse(
-                        """{"orgId":"org-other","userId":"user-a","content":"Foreign","updatedAt":"2026-12-18T00:02:00Z","version":"v3"}""",
-                    ),
-                )
-                // User preferences routes (409 -> initialize -> update)
                 server.enqueue(
                     jsonResponse("""{"error":{"code":"UNINITIALIZED","message":"Init"}}""")
                         .setResponseCode(409),
                 )
-                server.enqueue(jsonResponse(USER_PREFERENCES_JSON))
-                server.enqueue(jsonResponse(USER_PREFERENCES_DARK_JSON))
+                server.enqueueJson(USER_PREFERENCES_JSON, USER_PREFERENCES_DARK_JSON)
 
-                ApiTransport(
-                        server.url("/"),
-                        { "workspace-token" },
-                        version = "0.134.1",
-                        allowLoopbackCleartext = true,
+                withService(server) { service, transport ->
+                    val proactive = service.proactivePreferences
+                    val brief =
+                        proactive.read(
+                            ProactiveSetting.MorningBrief,
+                            authorized = { true },
+                            sources = proactive::readFeedSources,
+                        )
+                    assertEquals(ProactiveStatus.Enabled, brief?.status)
+                    assertEquals(
+                        ProactiveStatus.Paused,
+                        proactive.update(ProactiveSetting.MorningBrief, false).status,
                     )
-                    .use { transport ->
-                        CanonicalWorkspaceSettingsService(transport, server.url("/")).use { service
-                            ->
-                            val proactive = service.proactivePreferences
-                            val brief =
-                                proactive.read(
-                                    ProactiveSetting.MorningBrief,
-                                    authorized = { true },
-                                    sources = proactive::readFeedSources,
-                                )
-                            assertEquals(ProactiveStatus.Enabled, brief?.status)
-                            assertEquals(
-                                ProactiveStatus.Paused,
-                                proactive.update(ProactiveSetting.MorningBrief, false).status,
-                            )
-                            val feedSources = proactive.readFeedSources()
-                            assertTrue(feedSources.suggestions)
-                            val suggestions =
-                                proactive.read(
-                                    ProactiveSetting.Suggestions,
-                                    authorized = { true },
-                                    sources = { feedSources },
-                                )
-                            assertEquals(true, suggestions?.cardsEnabled)
-                            assertEquals(
-                                false,
-                                proactive.update(ProactiveSetting.Suggestions, false).enabled,
-                            )
-                            assertEquals(
-                                false,
-                                proactive.update(ProactiveSetting.WhatsNew, false).enabled,
-                            )
+                    val feedSources = proactive.readFeedSources()
+                    assertTrue(feedSources.suggestions)
+                    val suggestions =
+                        proactive.read(
+                            ProactiveSetting.Suggestions,
+                            authorized = { true },
+                            sources = { feedSources },
+                        )
+                    assertEquals(true, suggestions?.cardsEnabled)
+                    assertEquals(
+                        false,
+                        proactive.update(ProactiveSetting.Suggestions, false).enabled,
+                    )
+                    assertEquals(
+                        false,
+                        proactive.update(ProactiveSetting.WhatsNew, false).enabled,
+                    )
 
-                            val rawApi = transport.createService<SettingsApi>()
-                            assertEquals(
-                                mapOf("beta" to true),
-                                transport.read(rawApi) { featureSwitches(it) }.effectiveSwitches,
-                            )
+                    val rawApi = transport.createService<SettingsApi>()
+                    assertEquals(
+                        mapOf("beta" to true),
+                        transport.read(rawApi) { featureSwitches(it) }.effectiveSwitches,
+                    )
 
-                            val instructions = service.personalInstructions(identity)
-                            assertEquals("Hello", instructions.personalInstructions().content)
-                            assertEquals(
-                                "v2",
-                                instructions.updatePersonalInstructions("Updated", "v1").version,
-                            )
-                            val mismatch = runCatching {
-                                instructions.personalInstructions()
-                            }
-                                .exceptionOrNull()
-                            assertTrue(mismatch is ApiFailure.IncompatibleResponse)
-
-                            val prefs =
-                                service.memberPreferences(
-                                    locale = MemberLocale.ZH_HANS,
-                                    timezone = "Asia/Shanghai",
-                                )
-                            val initialized = prefs.preferences()
-                            assertEquals(MemberLocale.ZH_HANS, initialized.locale)
-                            assertEquals("Asia/Shanghai", initialized.timezone)
-                            val updated =
-                                prefs.updatePreferences(
-                                    MemberPreferencesUpdate(theme = MemberTheme.DARK),
-                                )
-                            assertEquals(MemberTheme.DARK, updated.theme)
-                        }
+                    val instructions = service.personalInstructions(identity)
+                    assertEquals("Hello", instructions.personalInstructions().content)
+                    assertEquals(
+                        "v2",
+                        instructions.updatePersonalInstructions("Updated", "v1").version,
+                    )
+                    val mismatch = runCatching {
+                        instructions.personalInstructions()
                     }
+                        .exceptionOrNull()
+                    assertTrue(mismatch is ApiFailure.IncompatibleResponse)
+
+                    val prefs =
+                        service.memberPreferences(
+                            locale = MemberLocale.ZH_HANS,
+                            timezone = "Asia/Shanghai",
+                        )
+                    val initialized = prefs.preferences()
+                    assertEquals(MemberLocale.ZH_HANS, initialized.locale)
+                    assertEquals("Asia/Shanghai", initialized.timezone)
+                    val updated =
+                        prefs.updatePreferences(MemberPreferencesUpdate(theme = MemberTheme.DARK))
+                    assertEquals(MemberTheme.DARK, updated.theme)
+                }
 
                 val requests = List(server.requestCount) { server.requireRequest() }
                 assertEquals(
@@ -418,9 +360,13 @@ class SettingsServiceTest {
         assertNull(imageToolTitle("unknown-image-model"))
     }
 
+    private fun MockWebServer.enqueueJson(vararg bodies: String) = bodies.forEach {
+        enqueue(jsonResponse(it))
+    }
+
     private suspend fun withService(
         server: MockWebServer,
-        block: suspend (CanonicalWorkspaceSettingsService) -> Unit,
+        block: suspend (CanonicalWorkspaceSettingsService, ApiTransport) -> Unit,
     ) {
         val origin = server.url("/")
         ApiTransport(
@@ -431,7 +377,7 @@ class SettingsServiceTest {
             )
             .use { transport ->
                 CanonicalWorkspaceSettingsService(transport, origin).use { service ->
-                    block(service)
+                    block(service, transport)
                 }
             }
     }

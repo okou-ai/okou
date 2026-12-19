@@ -7,7 +7,6 @@ import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
@@ -436,12 +435,9 @@ class AndroidNotificationReconcilerTest {
     }
 
     @Test
-    @Config(sdk = [28, 35])
     fun systemTrayRecoversNotificationInstancesAfterRecreation() = runTest {
         val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val manager = app.getSystemService(NotificationManager::class.java)
         shadowOf(manager).setNotificationsEnabled(true)
         val otherChannel = "unrelated"

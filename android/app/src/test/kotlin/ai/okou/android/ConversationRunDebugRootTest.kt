@@ -104,8 +104,9 @@ class ConversationRunDebugRootTest {
         try {
             trigger()
             compose.waitUntilExactlyOneExists(hasText("Couldn’t open a browser."), 10_000)
+            compose.onNodeWithText("Couldn’t open a browser.").assertIsDisplayed()
         } finally {
-            compose.runOnIdle { shadowApp.checkActivities(false) }
+            compose.runOnUiThread { shadowApp.checkActivities(false) }
         }
     }
 
@@ -244,66 +245,6 @@ class ConversationRunDebugRootTest {
     }
 
     @Test
-    fun debugSwitchEnabledShowsRunDebugLinkDuringInProgressReplyingTurn() {
-        app.settings.enabledFeatureSwitches = listOf("_debug")
-        val liveRunId = "33333333-3333-4333-8333-333333333333"
-        app.transport.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent(
-                    "51385000-0000-4000-8000-000000000041",
-                    1,
-                    "Stream a response",
-                    liveRunId,
-                ),
-                replyEvent(
-                    "51385000-0000-4000-8000-000000000042",
-                    2,
-                    "Partial streamed reply",
-                    liveRunId,
-                ),
-            ),
-        )
-
-        openPersonalChat(hasText("Partial streamed reply"))
-        waitForDebugState(expected = true)
-
-        val debugButton = compose.onNode(debugButtonMatcher)
-        val copyButton = compose.onNode(copyButtonMatcher)
-        debugButton.assertIsDisplayed()
-        copyButton.assertIsDisplayed()
-        compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
-        val actions = boundsByTag("conversation_reply_actions")
-        val activity =
-            compose
-                .onNodeWithText(app.getString(R.string.conversation_replying))
-                .getUnclippedBoundsInRoot()
-        assertEquals(16f, (activity.top - actions.bottom).value, 1f)
-        assertEquals(
-            32f,
-            (copyButton.getUnclippedBoundsInRoot().left -
-                    debugButton.getUnclippedBoundsInRoot().left)
-                .value,
-            1f,
-        )
-
-        debugButton.performClick()
-        assertDebugIntent(liveRunId)
-    }
-
-    @Test
-    fun browserUnavailableShowsConversationSnackbar() {
-        app.settings.enabledFeatureSwitches = listOf("_debug")
-        openPersonalChat(hasText("Native history reply"))
-        waitForDebugState(expected = true)
-
-        assertBrowserUnavailableSnackbar {
-            compose.onNode(debugButtonMatcher).performClick()
-        }
-        compose.onNodeWithText("Couldn’t open a browser.").assertIsDisplayed()
-    }
-
-    @Test
     fun shareSelectionHidesRunDebugLinkAndDisablingDebugInSettingsRemovesItImmediately() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         openPersonalChat(hasText("Native history reply"))
@@ -382,8 +323,10 @@ class ConversationRunDebugRootTest {
 
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         debugButtons.assertCountEquals(1)
+        debugButtons[0].assertIsDisplayed()
         val copyButton = compose.onNode(copyButtonMatcher)
         copyButton.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
         val replyActions = boundsByTag("conversation_reply_actions")
         val replying =
             compose
@@ -398,6 +341,9 @@ class ConversationRunDebugRootTest {
                 .value,
             1f,
         )
+
+        debugButtons[0].performClick()
+        assertDebugIntent(liveRunId)
     }
 
     @Test

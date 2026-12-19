@@ -14,7 +14,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -26,13 +28,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class AssistantRecoveryModelTest {
+internal abstract class AssistantRecoveryTestFixture {
     @get:Rule val temporary = TemporaryFolder()
-    private val target = ComposerTarget(threadId = CHAT_PERSONAL)
+    protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
 
-    private class Fixture(
+    protected class Fixture(
         val api: ChatListApiFixture,
         val remote: RecoveryApiFixture,
         val history: ConversationHistoryModel,
@@ -46,22 +46,33 @@ class AssistantRecoveryModelTest {
         val list: ChatListModel?,
     )
 
-    private fun recoveryTest(
+    protected fun recoveryTest(
         withList: Boolean = false,
         modelSaving: (String) -> Boolean = { false },
+        retryWhenActive: Flow<Boolean> = flowOf(true),
+        waitForRecovery: Boolean = true,
         before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
             { _, _, _ ->
             },
         block: suspend TestScope.(Fixture) -> Unit,
     ) = runTest {
-        withRecovery(withList = withList, modelSaving = modelSaving, before = before, block = block)
+        withRecovery(
+            withList = withList,
+            modelSaving = modelSaving,
+            retryWhenActive = retryWhenActive,
+            waitForRecovery = waitForRecovery,
+            before = before,
+            block = block,
+        )
     }
 
-    private suspend fun TestScope.withRecovery(
+    protected suspend fun TestScope.withRecovery(
         directory: File = temporary.newFolder(),
         withList: Boolean = false,
         sharedApi: ChatListApiFixture? = null,
         modelSaving: (String) -> Boolean = { false },
+        retryWhenActive: Flow<Boolean> = flowOf(true),
+        waitForRecovery: Boolean = true,
         before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
             { _, _, _ ->
             },
@@ -132,6 +143,7 @@ class AssistantRecoveryModelTest {
                                 failure,
                                 dispatcher,
                                 modelSaving = modelSaving,
+                                retryWhenActive = retryWhenActive,
                             )
                             .also { owners.put("recovery", it) }
                     val composer =
@@ -156,8 +168,10 @@ class AssistantRecoveryModelTest {
                     history.uiState.first {
                         it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
                     }
-                    recovery.uiState.first {
-                        it.phase in setOf(ChatReadPhase.Ready, ChatReadPhase.Failed)
+                    if (waitForRecovery) {
+                        recovery.uiState.first {
+                            it.phase in setOf(ChatReadPhase.Ready, ChatReadPhase.Failed)
+                        }
                     }
                     composer.open(target)
                     composer.uiState.first { it.persistence != ComposerPersistence.Loading }
@@ -177,22 +191,110 @@ class AssistantRecoveryModelTest {
                         ),
                     )
                 } finally {
-                    owners.clear()
-                    if (lease != null) {
-                        history.close()
-                        lease.close()
+                    try {
+                        owners.clear()
+                    } finally {
+                        if (lease != null) {
+                            try {
+                                history.close()
+                            } finally {
+                                lease.close()
+                            }
+                        }
                     }
                 }
             } finally {
                 if (sharedApi == null) api.close()
             }
         } finally {
-            journal.close()
-            cache.close()
-            Dispatchers.resetMain()
+            try {
+                journal.close()
+            } finally {
+                try {
+                    cache.close()
+                } finally {
+                    Dispatchers.resetMain()
+                }
+            }
         }
     }
 
+    protected fun outcomeResponse(outcome: String) = jsonResponse("""{"outcome":"$outcome"}""")
+
+    protected fun errorResponse(code: String, message: String, status: Int) =
+        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
+
+    protected fun subscriptionJson(
+        id: String,
+        isActive: Boolean? = null,
+        email: String? = null,
+        resetAt: String? = null,
+        type: String = "antigravity",
+        needsReconnect: Boolean = false,
+        refreshError: String? = null,
+    ): String {
+        val activeField = isActive?.let { ""","isActive":$it""" }.orEmpty()
+        val emailField = email?.let { ""","accountEmail":"$it"""" }.orEmpty()
+        val errorJson = refreshError?.let { "\"$it\"" } ?: "null"
+        val usageField =
+            resetAt
+                ?.let {
+                    ""","subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$it","windowSeconds":604800}}"""
+                }
+                .orEmpty()
+        return """{"id":"$id","type":"$type","framework":"codex"$activeField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":$needsReconnect,"lastRefreshErrorCode":$errorJson$emailField$usageField}"""
+    }
+
+    protected fun subscriptionsBody(vararg entries: String) =
+        """{"subscriptions":[${entries.joinToString(",")}]}"""
+
+    protected suspend fun Fixture.idle() {
+        composer.uiState.first {
+            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
+        }
+    }
+
+    protected suspend fun Fixture.refresh() {
+        val revision = history.uiState.value.confirmation!!.revision
+        history.invalidate(CHAT_PERSONAL)
+        history.uiState.first {
+            it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
+        }
+    }
+
+    protected suspend fun withGate(
+        install: (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+    ) {
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        install(entered, release)
+        try {
+            block(entered, release)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    protected suspend fun Fixture.withHeldReset(
+        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+    ) =
+        withGate(
+            install = { entered, release ->
+                remote.reset = {
+                    entered.complete(Unit)
+                    release.await()
+                    outcomeResponse("reset")
+                }
+            },
+            block = block,
+        )
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     private val Fixture.entry
         get() = composer.uiState.value.entry(target)
 
@@ -200,38 +302,6 @@ class AssistantRecoveryModelTest {
         get() = remote.inputs.single().str("clientEventId")
 
     private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
-
-    private fun outcomeResponse(outcome: String) = jsonResponse("""{"outcome":"$outcome"}""")
-
-    private fun errorResponse(code: String, message: String, status: Int) =
-        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
-
-    private fun subscriptionJson(
-        id: String,
-        isActive: Boolean? = null,
-        email: String? = null,
-        resetAt: String? = null,
-        type: String = "antigravity",
-    ): String {
-        val activeField = isActive?.let { ""","isActive":$it""" }.orEmpty()
-        val emailField = email?.let { ""","accountEmail":"$it"""" }.orEmpty()
-        val usageField =
-            resetAt
-                ?.let {
-                    ""","subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$it","windowSeconds":604800}}"""
-                }
-                .orEmpty()
-        return """{"id":"$id","type":"$type","framework":"codex"$activeField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null$emailField$usageField}"""
-    }
-
-    private fun subscriptionsBody(vararg entries: String) =
-        """{"subscriptions":[${entries.joinToString(",")}]}"""
-
-    private suspend fun Fixture.idle() {
-        composer.uiState.first {
-            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
-        }
-    }
 
     private suspend fun Fixture.recoverAndWait(reset: Boolean = false, failure: String = FAILURE) {
         composer.recover(target, failure, reset)
@@ -260,42 +330,6 @@ class AssistantRecoveryModelTest {
 
     private suspend fun Fixture.refreshRecovery() =
         recovery.refresh().let { recovery.uiState.first { it.phase == ChatReadPhase.Ready }.data }
-
-    private suspend fun Fixture.refresh() {
-        val revision = history.uiState.value.confirmation!!.revision
-        history.invalidate(CHAT_PERSONAL)
-        history.uiState.first {
-            it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
-        }
-    }
-
-    private suspend fun withGate(
-        install: (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-    ) {
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        install(entered, release)
-        try {
-            block(entered, release)
-        } finally {
-            release.countDown()
-        }
-    }
-
-    private suspend fun Fixture.withHeldReset(
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-    ) =
-        withGate(
-            install = { entered, release ->
-                remote.reset = {
-                    entered.complete(Unit)
-                    release.await()
-                    outcomeResponse("reset")
-                }
-            },
-            block = block,
-        )
 
     private suspend fun Fixture.withHeldSubscriptions(
         block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,

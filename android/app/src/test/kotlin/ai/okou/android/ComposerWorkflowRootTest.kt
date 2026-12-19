@@ -10,11 +10,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,17 +84,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         captureOwners()
         awaitConversation {
             editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
-        }
-    }
-
-    private fun withKeyboard(exercise: () -> Unit) {
-        val inst = InstrumentationRegistry.getInstrumentation()
-        inst.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            exercise()
-        } finally {
-            inst.resetInTouchMode()
         }
     }
 
@@ -180,7 +167,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             sendStarted.countDown()
             sendGate.await()
         }
-        try {
+        releaseLatches(catalog) {
             app.contextGate.countDown()
             val input = openChat()
             input.performClick().performTextInput("Please run /release-c")
@@ -207,8 +194,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)),
                 workflows.recentWrites,
             )
-        } finally {
-            catalog.countDown()
         }
     }
 
@@ -232,10 +217,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun keyboardCompletionAndExplicitPickerShareTheCatalogInAnExistingChat() {
-        val recent = CountDownLatch(1)
-        withKeyboard {
-            try {
+    fun keyboardCompletionAndExplicitPickerShareTheCatalogInAnExistingChat() =
+        compose.withKeyboardInput {
+            val recent = CountDownLatch(1)
+            releaseLatches(recent) {
                 val (app, _) =
                     startWorkflows(releaseSend = true) { it.beforeRecent = { recent.await() } }
                 val input = openChat(personal = true)
@@ -279,11 +264,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                     .assertTextContains("/review-changes Keep this /daily-digest text")
                     .assertIsFocused()
                 assertTrue(app.fixture.inputs.isEmpty())
-            } finally {
-                recent.countDown()
             }
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
@@ -358,12 +340,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 "/api/chat-threads/$CHAT_PERSONAL/mark-unread" -> {
                     requested.countDown()
                     check(release.await(10, TimeUnit.SECONDS))
-                    MockResponse().setResponseCode(400)
+                    httpStatusResponse(400)
                 }
                 else -> respond(request)
             }
         }
-        try {
+        releaseLatches(release) {
             compose.onNodeWithContentDescription("Chat actions").performClick()
             compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
@@ -383,15 +365,13 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             awaitNode(convFeedback)
             compose.onNode(convFeedback).assertIsDisplayed()
             input.assertTextContains("Run /rel").assertIsFocused()
-        } finally {
-            release.countDown()
         }
     }
 
     @Test
     fun workflowBackReturnsToChatOptionsInSameWindowAndDismissClosesToEditor() {
         val _ = startWorkflows()
-        withKeyboard {
+        compose.withKeyboardInput {
             val input = openChat(personal = true)
             input.performClick().assertIsFocused().performTextInput("Draft note")
             input.performTextInputSelection(TextRange(5))

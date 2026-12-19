@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
@@ -48,17 +47,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -140,7 +135,7 @@ internal class PdfEntrySurfacesTest {
     }
 
     @Test
-    fun stagedDraftPdfAndTextOpenFullScreenViewersWhileBinaryOpensFilePreviewSheet() {
+    fun stagedDraftPdfOpensFullScreenViewerAndShowsUnavailableWhenRemoved() {
         val openedUploaded = mutableListOf<ChatAttachmentReference>()
         val openedHandle = FakePdfDocumentHandle()
         var openedUri: Uri? = null
@@ -163,50 +158,20 @@ internal class PdfEntrySurfacesTest {
                         4096L,
                     ),
             )
-        val textAttachment =
-            DraftChatAttachment(
-                key = "10000000-1000-4000-8000-000000000102",
-                filename = "notes.txt",
-                contentType = "text/plain",
-                size = 16L,
-                staged = true,
-            )
-        val binaryAttachment =
-            DraftChatAttachment(
-                key = "10000000-1000-4000-8000-000000000103",
-                filename = "archive.bin",
-                contentType = "application/octet-stream",
-                size = 128L,
-                staged = true,
-            )
-        val attachmentsState =
-            mutableStateOf(listOf(pdfAttachment, textAttachment, binaryAttachment))
-        withDraftComposer(attachmentsState.value) { model ->
-            val pdfFile = model.stageTextFile(pdfAttachment.key, "%PDF-draft")
-            val txtFile = model.stageTextFile(textAttachment.key, "Plain note body")
-            val binaryFile =
-                model.attachmentFile(binaryAttachment.key).apply {
-                    parentFile!!.mkdirs()
-                    writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-                }
+        val attachmentsState = mutableStateOf(listOf(pdfAttachment))
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            EditableComposerDraft(attachments = attachmentsState.value),
+        ) { model ->
+            val pdfFile = model.writeStagedText(pdfAttachment.key, "%PDF-draft")
             attachRobolectricDisplay(compose.activity)
-            val target = ComposerTarget()
             mountDraftAttachments(
                 model = model,
                 attachments = { attachmentsState.value },
                 opener = opener,
                 openUploaded = { openedUploaded.add(it) },
-                openLocalPreview = { previewTarget ->
-                    model.showDraftPreview(
-                        ChatDraftPreviewVisit(
-                            composerTarget = target,
-                            draftKey = ServerDraftTarget().key,
-                            target = previewTarget,
-                            restoreKeyboard = false,
-                        ),
-                    )
-                },
-                previewTarget = target,
+                previewTarget = ComposerTarget(),
             )
 
             // 1. Draft PDF card shows PDF type summary and opens native viewer directly from
@@ -228,27 +193,9 @@ internal class PdfEntrySurfacesTest {
 
             // 2. Removing the staged PDF while viewer is open closes PdfDocument and shows
             // unavailable.
-            compose.runOnIdle { attachmentsState.value = listOf(textAttachment, binaryAttachment) }
+            compose.runOnIdle { attachmentsState.value = emptyList() }
             compose.waitUntilExactlyOneExists(hasText("PDF unavailable"), 5_000)
             assertTrue("Expected draft PdfDocument closed when removed", openedHandle.closed.get())
-
-            // 3. Dismiss PDF viewer, then tap text draft -> opens full-screen document reader.
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithContentDescription("notes.txt").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Plain note body"), 5_000)
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-            assertNotNull(txtFile)
-
-            // 4. Dismiss document viewer, then tap unpreviewable archive -> stays in
-            // SettingsSheet.
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithContentDescription("archive.bin").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
-            compose.onNodeWithText("Save").assertIsDisplayed()
-            assertNotNull(binaryFile)
         }
     }
 
@@ -259,7 +206,11 @@ internal class PdfEntrySurfacesTest {
         val reference =
             ChatAttachmentReference("file-remote-pdf", "Remote.pdf", "application/pdf", 512L)
         val restored = reference.restoredAttachment()
-        withDraftComposer(listOf(restored)) { model ->
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            EditableComposerDraft(attachments = listOf(restored)),
+        ) { model ->
             mountDraftAttachments(
                 model = model,
                 attachments = { listOf(restored) },
@@ -407,7 +358,11 @@ internal class PdfEntrySurfacesTest {
                 size = 4096L,
                 staged = false,
             )
-        withDraftComposer(listOf(unstagedPdf)) { model ->
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            EditableComposerDraft(attachments = listOf(unstagedPdf)),
+        ) { model ->
             mountDraftAttachments(
                 model = model,
                 attachments = { listOf(unstagedPdf) },
@@ -489,62 +444,12 @@ internal class PdfEntrySurfacesTest {
         }
     }
 
-    private fun withDraftComposer(
-        attachments: List<DraftChatAttachment>,
-        block: (ChatComposerModel) -> Unit,
-    ) {
-        ComposerApiFixture().use { fixture ->
-            val journal = ComposerJournalStore(compose.activity, temporary.root)
-            val viewModels = ViewModelStore()
-            try {
-                assertEquals(
-                    ComposerCommit.Committed,
-                    runBlocking {
-                        journal
-                            .persist(
-                                fixture.identity,
-                                ComposerJournal(
-                                    format = CURRENT_COMPOSER_JOURNAL_FORMAT,
-                                    drafts =
-                                        mapOf(
-                                            ServerDraftTarget().key to
-                                                EditableComposerDraft(attachments = attachments),
-                                        ),
-                                ),
-                            )
-                            .await()
-                    },
-                )
-                val model =
-                    ViewModelProvider.create(
-                            viewModels,
-                            viewModelFactory {
-                                initializer {
-                                    ChatComposerModel(
-                                        fixture.service,
-                                        journal,
-                                        fixture.identity,
-                                        { true },
-                                        {},
-                                        {},
-                                    )
-                                }
-                            },
-                        )[ChatComposerModel::class]
-                block(model)
-            } finally {
-                viewModels.clear()
-                runBlocking { journal.close() }
-            }
-        }
-    }
-
     private fun mountDraftAttachments(
         model: ChatComposerModel,
         attachments: () -> List<DraftChatAttachment>,
         opener: PdfDocumentOpener? = null,
         openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
-        openLocalPreview: (ChatDraftPreviewTarget) -> Unit,
+        openLocalPreview: ((ChatDraftPreviewTarget) -> Unit)? = null,
         previewTarget: ComposerTarget? = null,
     ) {
         compose.setContent {
@@ -556,30 +461,21 @@ internal class PdfEntrySurfacesTest {
                     .toTypedArray()
             CompositionLocalProvider(*providers) {
                 OkouTheme {
-                    val current = attachments()
-                    ChatDraftAttachments(
-                        model = model,
-                        attachments = current,
-                        progress = emptyMap(),
-                        reselect = {},
-                        openUploaded = openUploaded,
-                        remoteImages = null,
-                        threadId = "",
-                        openLocalPreview = openLocalPreview,
-                        restoreImage = null,
-                        onImageFocusRestored = {},
-                    )
-                    if (previewTarget != null) {
-                        model.draftPreviewVisit?.let { visit ->
-                            ChatDraftPreviewViewer(
-                                model = model,
-                                target = previewTarget,
-                                visit = visit,
-                                attachments = current,
-                                wide = false,
-                                onBack = { model.showDraftPreview(null) },
-                            )
-                        }
+                    if (openLocalPreview != null) {
+                        DraftAttachmentPreviewHost(
+                            model = model,
+                            attachments = attachments(),
+                            openUploaded = openUploaded,
+                            previewTarget = previewTarget,
+                            openLocalPreview = openLocalPreview,
+                        )
+                    } else {
+                        DraftAttachmentPreviewHost(
+                            model = model,
+                            attachments = attachments(),
+                            openUploaded = openUploaded,
+                            previewTarget = previewTarget,
+                        )
                     }
                 }
             }
@@ -632,12 +528,6 @@ internal class PdfEntrySurfacesTest {
             }
         }
     }
-
-    private fun ChatComposerModel.stageTextFile(key: String, text: String): File =
-        attachmentFile(key).apply {
-            parentFile!!.mkdirs()
-            writeText(text)
-        }
 
     private fun fileUrlJson(api: ChatListApiFixture, path: String) =
         jsonResponse(

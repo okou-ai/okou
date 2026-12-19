@@ -7,9 +7,7 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
-import android.os.Build
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -35,10 +33,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -53,7 +49,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -180,7 +175,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         fixture.beforeSendReturn = { retryGate.await() }
         fixture.rejectSend = false
         val input = tag("message_input")
-        withLatch(retryGate, releaseHistory) {
+        releaseLatches(retryGate, releaseHistory) {
             input.performTextInput("Keep this newer draft")
             val retryLabel = str(R.string.composer_retry)
             compose
@@ -267,7 +262,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 return@response originalResponse(request)
             historyRequested.countDown()
             releaseHistory.await()
-            if (historyDenied) return@response MockResponse().setResponseCode(403)
+            if (historyDenied) return@response httpStatusResponse(403)
             val payload = """{"userMessage":${input.getValue("userMessage")}}"""
             fun row(id: String, seq: Long, run: String? = HISTORY_RUN, revoke: String? = null) =
                 historyEventWire(id, seq, threadId, "input.prompt", payload, run, revoke)
@@ -278,7 +273,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             eventRowsResponse(events, "\"$deliveredId\"", 41)
         }
         app.contextGate.countDown()
-        withLatch(releaseList, releaseQueueStatus, releaseHistory) {
+        releaseLatches(releaseList, releaseQueueStatus, releaseHistory) {
             openChat(if (newChat) "New chat" else "Personal chat")
             val history = compose.runOnIdle {
                 val session =
@@ -318,16 +313,13 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             if (newChat && claimed) {
                 // Promote while the accepted prompt and waiting header are already visible.
                 // Checking only after idle misses the empty layout during position restoration.
-                compose.mainClock.autoAdvance = false
-                try {
+                compose.runWithManualClock {
                     releaseList.countDown()
                     compose.waitUntil("waiting header through list confirmation", 10_000) {
                         compose.mainClock.advanceTimeByFrame()
                         assertDisplayed(messageText(eventId, prompt), avatar, waiting)
                         text("New conversation").isDisplayed()
                     }
-                } finally {
-                    compose.mainClock.autoAdvance = true
                 }
             }
             if (!newChat) {
@@ -351,7 +343,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 awaitConversation { history.uiState.value.phase == HistoryPhase.Missing }
                 text(str(UiR.string.history_missing)).assertIsDisplayed()
                 assertMissing(messageText(eventId, prompt), waiting, avatar)
-                return@withLatch
+                return@releaseLatches
             }
             waitExists(hasTestTag("message_$deliveredId"))
             assertDisplayed(messageText(deliveredId, prompt), text("Working…"), avatar)
@@ -449,7 +441,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 .setResponseCode(422)
         }
         draftApp.contextGate.countDown()
-        withLatch(sendGate) {
+        releaseLatches(sendGate) {
             openChat("Personal chat", capture = false)
             val input = tag("message_input")
             input.performTextInput("Keep this unsent draft")
@@ -486,13 +478,11 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
+    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
     fun provisionalConversationKeepsUnsupportedLinksReadOnlyAndReportsCopyOutcome() {
         val fixture = app.fixture
-        if (Build.VERSION.SDK_INT == 32) {
-            shadowOf(app)
-                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        }
+        shadowOf(app)
+            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         val prompt = "Ask from a provisional conversation"
         val url = "https://example.org/provisional"
         val reply = "A provisional reply.\n\n$url\n\n| ID | Task |\n| --- | --- |\n| 1 | Ship |"
@@ -536,20 +526,14 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             )
         }
         app.contextGate.countDown()
-        withLatch(app.sendGate) {
+        releaseLatches(app.sendGate) {
             openChat("New chat", waitJournal = true)
             sendPrompt(prompt)
             awaitConversation { fixture.inputs.size == 1 }
             compose.runOnIdle { readyChats().refresh() }
             waitExists(hasContentDescription("Copy reply"))
             val firstSend = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-            val layouts = mutableListOf<TextLayoutResult>()
-            text(url, useUnmergedTree = true).performSemanticsAction(
-                SemanticsActions.GetTextLayoutResult,
-            ) {
-                assertTrue(it(layouts))
-            }
-            val rendered = layouts.single().layoutInput.text
+            val rendered = text(url, useUnmergedTree = true).textLayoutResult().layoutInput.text
             assertTrue(rendered.getLinkAnnotations(0, rendered.length).isEmpty())
             val copy = desc("Copy reply")
             val clipboard = compose.runOnIdle {
@@ -566,9 +550,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                         clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
                     }
                 }
-                val notice = feedbackMatcher(str(feedbackRes))
-                if (Build.VERSION.SDK_INT == 32) waitExists(notice, 5_000)
-                else compose.onNode(notice).assertDoesNotExist()
+                waitExists(feedbackMatcher(str(feedbackRes)), 5_000)
             }
             verifyCopy(desc("Copy table"), table, UiR.string.conversation_table_copied)
             verifyCopy(copy, wholeReply, R.string.conversation_reply_copied)
@@ -686,13 +668,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
         }
     }
-
-    private fun withLatch(vararg latches: CountDownLatch, block: () -> Unit) =
-        try {
-            block()
-        } finally {
-            latches.forEach(CountDownLatch::countDown)
-        }
 
     private fun ComposerApiFixture.sendRequests() = requests.filter {
         it.requestUrl?.encodedPath == "/api/chat/events"

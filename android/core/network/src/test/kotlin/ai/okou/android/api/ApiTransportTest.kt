@@ -33,6 +33,36 @@ private interface SecondaryTransportTestService {
 }
 
 class ApiTransportTest {
+    private fun transportFor(
+        server: MockWebServer,
+        tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
+        onUpdateRequired: (RequiredUpdate) -> Unit = {},
+    ): ApiTransport =
+        ApiTransport(
+            server.url("/"),
+            tokens,
+            version = "1.2.3",
+            onUpdateRequired = onUpdateRequired,
+            allowLoopbackCleartext = true,
+        )
+
+    private fun withTransport(
+        tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
+        onUpdateRequired: (RequiredUpdate) -> Unit = {},
+        block:
+            suspend (
+                MockWebServer,
+                ApiTransport,
+                ApiTransport.Service<PrimaryTransportTestService>,
+            ) -> Unit,
+    ) = runTest {
+        MockWebServer().use { server ->
+            transportFor(server, tokens, onUpdateRequired).use { transport ->
+                block(server, transport, transport.createService<PrimaryTransportTestService>())
+            }
+        }
+    }
+
     @Test
     fun rejectsNonOriginUrlsAndNonSemverVersions() {
         for (url in
@@ -65,28 +95,22 @@ class ApiTransportTest {
     }
 
     @Test
-    fun attachesClientHeadersAndSharesOneSessionAcrossMultipleServices() = runTest {
-        MockWebServer().use { server ->
+    fun attachesClientHeadersAndSharesOneSessionAcrossMultipleServices() =
+        withTransport(tokens = WorkspaceTokenProvider { "session-token" }) {
+            server,
+            transport,
+            primary ->
             server.enqueue(MockResponse().setBody("""{"ok":true}"""))
             server.enqueue(MockResponse().setBody("""{"ok":true}"""))
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "session-token" },
-                    version = "1.2.3",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    val primary = transport.createService<PrimaryTransportTestService>()
-                    val secondary = transport.createService<SecondaryTransportTestService>()
-                    assertEquals(
-                        "true",
-                        transport.read(primary) { getItems(it) }["ok"]?.jsonPrimitive?.content,
-                    )
-                    assertEquals(
-                        "true",
-                        transport.read(secondary) { getOther(it) }["ok"]?.jsonPrimitive?.content,
-                    )
-                }
+            val secondary = transport.createService<SecondaryTransportTestService>()
+            assertEquals(
+                "true",
+                transport.read(primary) { getItems(it) }["ok"]?.jsonPrimitive?.content,
+            )
+            assertEquals(
+                "true",
+                transport.read(secondary) { getOther(it) }["ok"]?.jsonPrimitive?.content,
+            )
             val first = server.requireRequest()
             val second = server.requireRequest()
             assertEquals("Android", first.getHeader("X-Client-Type"))
@@ -106,10 +130,9 @@ class ApiTransportTest {
             assertEquals(0, first.sequenceNumber)
             assertEquals(1, second.sequenceNumber)
         }
-    }
 
     @Test
-    fun renews401OnceOnReadsAndNeverReplaysOrdinaryWrites() = runTest {
+    fun renews401OnceOnReadsAndNeverReplaysOrdinaryWrites() {
         val renewals = mutableListOf<String>()
         val tokens =
             object : WorkspaceTokenProvider {
@@ -120,29 +143,20 @@ class ApiTransportTest {
                     return "renewed"
                 }
             }
-        MockWebServer().use { server ->
+        withTransport(tokens = tokens) { server, transport, service ->
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setBody("""{"ok":true}"""))
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setResponseCode(204))
-            ApiTransport(
-                    server.url("/"),
-                    tokens,
-                    version = "1.2.3",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    val service = transport.createService<PrimaryTransportTestService>()
-                    assertEquals(
-                        "true",
-                        transport.read(service) { getItems(it) }["ok"]?.jsonPrimitive?.content,
-                    )
-                    val writeFailure =
-                        runCatching { transport.write(service, success = 201) { createItem(it) } }
-                            .exceptionOrNull() as ApiFailure.Http
-                    assertEquals(401, writeFailure.status)
-                    transport.writeNoContent(service) { writeEmpty(it) }
-                }
+            assertEquals(
+                "true",
+                transport.read(service) { getItems(it) }["ok"]?.jsonPrimitive?.content,
+            )
+            val writeFailure =
+                runCatching { transport.write(service, success = 201) { createItem(it) } }
+                    .exceptionOrNull() as ApiFailure.Http
+            assertEquals(401, writeFailure.status)
+            transport.writeNoContent(service) { writeEmpty(it) }
             assertEquals(listOf("initial"), renewals)
             assertEquals("Bearer initial", server.requireRequest().getHeader("Authorization"))
             assertEquals("Bearer renewed", server.requireRequest().getHeader("Authorization"))
@@ -152,46 +166,36 @@ class ApiTransportTest {
     }
 
     @Test
-    fun decodesHttpErrorEnvelopesStrictlyAndRejectsNonStringPrimitives() = runTest {
-        val cases =
-            listOf(
-                Triple(
-                    """{"error":{"code":"RATE_LIMIT","message":"Slow down"},"extra":1}""",
-                    "RATE_LIMIT",
-                    "Slow down",
-                ),
-                Triple("""{"error":{"code":429,"message":"Slow down"}}""", null, null),
-                Triple("""{"error":{"code":"RATE_LIMIT","message":null}}""", null, null),
-                Triple("""{"error":"flat"}""", null, null),
-                Triple("not-json", null, null),
-                Triple("""{"error":{"code":"OK","message":"ok"}} trailing""", null, null),
-            )
-        MockWebServer().use { server ->
+    fun decodesHttpErrorEnvelopesStrictlyAndRejectsNonStringPrimitives() =
+        withTransport { server, transport, service ->
+            val cases =
+                listOf(
+                    Triple(
+                        """{"error":{"code":"RATE_LIMIT","message":"Slow down"},"extra":1}""",
+                        "RATE_LIMIT",
+                        "Slow down",
+                    ),
+                    Triple("""{"error":{"code":429,"message":"Slow down"}}""", null, null),
+                    Triple("""{"error":{"code":"RATE_LIMIT","message":null}}""", null, null),
+                    Triple("""{"error":"flat"}""", null, null),
+                    Triple("not-json", null, null),
+                    Triple("""{"error":{"code":"OK","message":"ok"}} trailing""", null, null),
+                )
             for ((body, _, _) in cases) {
                 server.enqueue(
                     MockResponse().setResponseCode(429).setHeader("Retry-After", "7").setBody(body),
                 )
             }
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "token" },
-                    version = "1.2.3",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    val service = transport.createService<PrimaryTransportTestService>()
-                    for ((body, expectedCode, expectedMessage) in cases) {
-                        val failure =
-                            runCatching { transport.read(service) { getItems(it) } }
-                                .exceptionOrNull() as ApiFailure.Http
-                        assertEquals(body, 429, failure.status)
-                        assertEquals(body, expectedCode, failure.code)
-                        assertEquals(body, expectedMessage, failure.serverMessage)
-                        assertEquals(body, 7L, failure.retryAfterSeconds)
-                    }
-                }
+            for ((body, expectedCode, expectedMessage) in cases) {
+                val failure =
+                    runCatching { transport.read(service) { getItems(it) } }.exceptionOrNull()
+                        as ApiFailure.Http
+                assertEquals(body, 429, failure.status)
+                assertEquals(body, expectedCode, failure.code)
+                assertEquals(body, expectedMessage, failure.serverMessage)
+                assertEquals(body, 7L, failure.retryAfterSeconds)
+            }
         }
-    }
 
     @Test
     fun latches426UpdateRequiredOnlyAcceptingValidAndroidUpgradeCodeAndSemver() = runTest {
@@ -212,35 +216,28 @@ class ApiTransportTest {
                 val notified = mutableListOf<RequiredUpdate>()
                 server.enqueue(MockResponse().setResponseCode(426).setBody(body))
                 val before = server.requestCount
-                ApiTransport(
-                        server.url("/"),
-                        WorkspaceTokenProvider { "token" },
-                        version = "1.2.3",
-                        onUpdateRequired = { notified += it },
-                        allowLoopbackCleartext = true,
+                transportFor(server, onUpdateRequired = { notified += it }).use { transport ->
+                    val service = transport.createService<PrimaryTransportTestService>()
+                    val failure =
+                        runCatching { transport.read(service) { getItems(it) } }.exceptionOrNull()
+                            as ApiFailure.UpdateRequired
+                    assertEquals(
+                        body,
+                        expectedMinimum,
+                        failure.requirement.minimumSupportedVersion,
                     )
-                    .use { transport ->
-                        val service = transport.createService<PrimaryTransportTestService>()
-                        val failure =
-                            runCatching { transport.read(service) { getItems(it) } }
-                                .exceptionOrNull() as ApiFailure.UpdateRequired
-                        assertEquals(
-                            body,
-                            expectedMinimum,
-                            failure.requirement.minimumSupportedVersion,
-                        )
-                        assertEquals(
-                            RequiredUpdate(expectedMinimum),
-                            transport.updateRequired.value,
-                        )
-                        assertEquals(listOf(RequiredUpdate(expectedMinimum)), notified)
-                        // Subsequent requests fail locally without touching the server.
-                        val second =
-                            runCatching { transport.read(service) { getItems(it) } }
-                                .exceptionOrNull() as ApiFailure.UpdateRequired
-                        assertEquals(failure.requirement, second.requirement)
-                        assertEquals(before + 1, server.requestCount)
-                    }
+                    assertEquals(
+                        RequiredUpdate(expectedMinimum),
+                        transport.updateRequired.value,
+                    )
+                    assertEquals(listOf(RequiredUpdate(expectedMinimum)), notified)
+                    // Subsequent requests fail locally without touching the server.
+                    val second =
+                        runCatching { transport.read(service) { getItems(it) } }.exceptionOrNull()
+                            as ApiFailure.UpdateRequired
+                    assertEquals(failure.requirement, second.requirement)
+                    assertEquals(before + 1, server.requestCount)
+                }
             }
         }
     }
@@ -249,32 +246,30 @@ class ApiTransportTest {
     fun sendWriteSupportsOptionalNoContentAndBlocksAfterClose() = runTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(204))
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "token" },
-                    version = "1.2.3",
-                    allowLoopbackCleartext = true,
-                )
-            val service = transport.createService<PrimaryTransportTestService>()
-            val response =
-                transport.sendWrite(
-                    service,
-                    success = 200,
-                    renewOnUnauthorized = false,
-                    allowNoContent = true,
-                ) {
-                    createItem(it)
+            val transport = transportFor(server)
+            try {
+                val service = transport.createService<PrimaryTransportTestService>()
+                val response =
+                    transport.sendWrite(
+                        service,
+                        success = 200,
+                        renewOnUnauthorized = false,
+                        allowNoContent = true,
+                    ) {
+                        createItem(it)
+                    }
+                assertEquals(204, response.code())
+                assertNull(response.body())
+                transport.close()
+                val closedError = runCatching {
+                    transport.read(service) { getItems(it) }
                 }
-            assertEquals(204, response.code())
-            assertNull(response.body())
-            transport.close()
-            val closedError = runCatching {
-                transport.read(service) { getItems(it) }
+                    .exceptionOrNull()
+                assertEquals(IllegalStateException::class.java, closedError?.javaClass)
+                assertEquals(1, server.requestCount)
+            } finally {
+                transport.close()
             }
-                .exceptionOrNull()
-            assertEquals(IllegalStateException::class.java, closedError?.javaClass)
-            assertEquals(1, server.requestCount)
         }
     }
 }

@@ -54,35 +54,13 @@ internal class WorkspaceNavigationInvariantsTest {
                 ),
             )
 
-        val stepChat = buildDetailBackStack(baseMain.page, baseMain, baseMain, emptyList())
-        val stepFind = buildDetailBackStack(findRoute.page, findRoute, baseMain, emptyList())
-        val stepMatch =
-            buildDetailBackStack(
-                detailPage = findMatchMain.page,
-                detailRoute = findMatchMain,
-                mainRoute = baseMain,
-                baseDetailAncestors = emptyList(),
-                findRoute = findRoute,
-                findMatchMainRoute = findMatchMain,
-            )
-        val stepMatchResources =
-            buildDetailBackStack(
-                detailPage = resourcesRoute.page,
-                detailRoute = resourcesRoute,
-                mainRoute = baseMain,
-                baseDetailAncestors = emptyList(),
-                findRoute = findRoute,
-                findMatchMainRoute = findMatchMain,
-            )
-        val stepMatchCode =
-            buildDetailBackStack(
-                detailPage = codeRoute.page,
-                detailRoute = codeRoute,
-                mainRoute = baseMain,
-                baseDetailAncestors = emptyList(),
-                findRoute = findRoute,
-                findMatchMainRoute = findMatchMain,
-            )
+        val stepChat = detailStack(baseMain)
+        val stepFind = detailStack(findRoute, baseMain)
+        fun underMatch(route: WorkspaceDetailRoute) =
+            detailStack(route, baseMain, findRoute = findRoute, findMatchMainRoute = findMatchMain)
+        val stepMatch = underMatch(findMatchMain)
+        val stepMatchResources = underMatch(resourcesRoute)
+        val stepMatchCode = underMatch(codeRoute)
 
         assertDetailPushPopRoundTrip(stepChat, stepFind)
         assertDetailPushPopRoundTrip(stepFind, stepMatch)
@@ -162,8 +140,8 @@ internal class WorkspaceNavigationInvariantsTest {
             )
         val source = ConversationLinkSource("source-1", null)
 
-        val stepChat = buildDetailBackStack(baseMain.page, baseMain, baseMain, emptyList())
-        val stepResources = buildDetailBackStack(resources.page, resources, baseMain, emptyList())
+        val stepChat = detailStack(baseMain)
+        val stepResources = detailStack(resources, baseMain)
         val resourcesLinkReturn =
             ConversationLinkReturn(
                 navigation = WorkspaceNavigation(target = chatA, chatResourcesId = chatA.id),
@@ -184,7 +162,7 @@ internal class WorkspaceNavigationInvariantsTest {
             stepResourcesSource.map(WorkspaceDetailRoute::key),
         )
 
-        val stepInline = buildDetailBackStack(inline.page, inline, baseMain, emptyList())
+        val stepInline = detailStack(inline, baseMain)
         val inlineLinkReturn =
             ConversationLinkReturn(
                 navigation = WorkspaceNavigation(target = chatA, chatArtifactLink = "art-1"),
@@ -275,16 +253,12 @@ internal class WorkspaceNavigationInvariantsTest {
             WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenseDetail, baseDepth = 2)
 
         fun stack(screen: WorkspaceScreen, direct: Boolean = false) =
-            buildOuterBackStack(
+            outerStack(
                 screen = screen,
                 workflowRoute = workflowRoute,
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
                 workspaceDepth = 2,
                 settingsReturnDirectly = direct,
                 chatFromWorkflows = true,
-                wide = false,
             )
 
         val stepWfChat = stack(wfChat)
@@ -314,41 +288,14 @@ internal class WorkspaceNavigationInvariantsTest {
         val directWorkflow = WorkspaceScreen.DirectWorkflow(workflowDir, depth = 1)
         val wfChatWorkspace = WorkspaceScreen.Workspace(depth = 2)
 
-        val stepRoot =
-            buildOuterBackStack(
-                screen = rootWorkspace,
-                workflowRoute = workflowDir,
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = false,
-                wide = false,
-            )
-        val stepWorkflow =
-            buildOuterBackStack(
-                screen = directWorkflow,
-                workflowRoute = workflowDir,
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = false,
-                wide = false,
-            )
+        val stepRoot = outerStack(rootWorkspace, workflowDir)
+        val stepWorkflow = outerStack(directWorkflow, workflowDir)
         val stepWorkflowChat =
-            buildOuterBackStack(
-                screen = wfChatWorkspace,
-                workflowRoute = workflowChat,
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
+            outerStack(
+                wfChatWorkspace,
+                workflowChat,
                 workspaceDepth = 2,
-                settingsReturnDirectly = false,
                 chatFromWorkflows = true,
-                wide = false,
             )
 
         assertOuterPushPopRoundTrip(stepRoot, stepWorkflow)
@@ -410,59 +357,27 @@ internal class WorkspaceNavigationInvariantsTest {
 
     @Test
     fun compactAndWidePhonePaneBackStacksMaintainStrictPrefixPushPop() {
-        val compactStart =
-            buildWorkspacePaneBackStack(
-                pane = WorkspacePane.Start,
-                composerKey = "c1",
-                listWidth = null,
-                showDetail = false,
-                previousPane = null,
-            )
-        val compactDetail =
-            buildWorkspacePaneBackStack(
-                pane = WorkspacePane.Detail,
-                composerKey = "c1",
-                listWidth = null,
-                showDetail = true,
-                previousPane = WorkspacePane.Start,
-            )
-        val compactImage =
-            buildWorkspacePaneBackStack(
-                pane = WorkspacePane.ImagePreview,
-                composerKey = "c1",
-                listWidth = null,
-                showDetail = true,
-                previousPane = WorkspacePane.Start,
-            )
-        val compactHubDetail =
-            buildWorkspacePaneBackStack(
-                pane = WorkspacePane.HubDetail,
-                composerKey = "c1",
-                listWidth = null,
-                showDetail = true,
-                previousPane = WorkspacePane.Start,
-            )
+        val compactStart = paneStack(WorkspacePane.Start, showDetail = false, previousPane = null)
+        val compactDetail = paneStack(WorkspacePane.Detail)
+        val compactImage = paneStack(WorkspacePane.ImagePreview)
+        val compactHubDetail = paneStack(WorkspacePane.HubDetail)
 
         assertPanePushPopRoundTrip(compactStart, compactDetail, WorkspacePageMotion.Standard)
         assertPanePushPopRoundTrip(compactStart, compactHubDetail, WorkspacePageMotion.Standard)
         assertPanePushPopRoundTrip(compactStart, compactImage, WorkspacePageMotion.ImageViewer)
 
-        val wideBase =
-            buildWorkspacePaneBackStack(
-                pane = WorkspacePane.Start,
-                composerKey = "c1",
-                listWidth = 320,
-                showDetail = true,
-                previousPane = null,
-            )
-        val wideExpanded =
-            buildWorkspacePaneBackStack(
-                pane = WorkspacePane.ExpandedCode,
-                composerKey = "c1",
-                listWidth = 320,
-                showDetail = true,
-                previousPane = WorkspacePane.Start,
-            )
+        val wideBase = paneStack(WorkspacePane.Start, listWidth = 320, previousPane = null)
+        val wideExpanded = paneStack(WorkspacePane.ExpandedCode, listWidth = 320)
+        val wideStart = wideBase.first()
+        for ((from, to, direction) in
+            listOf(
+                Triple(compactHubDetail.last(), compactImage.last(), null),
+                Triple(compactStart.last(), compactDetail.last(), null),
+                Triple(wideStart, compactDetail.last(), WorkspacePageDirection.Push),
+                Triple(compactStart.last(), wideStart, WorkspacePageDirection.Pop),
+            )) {
+            assertNull("$from -> $to", workspacePhoneTransition(from, to, direction))
+        }
         assertEquals(
             WorkspacePageDirection.Push,
             resolveStackDirection(
@@ -484,6 +399,55 @@ internal class WorkspaceNavigationInvariantsTest {
         linkDepth: Int = 0,
         linkGeneration: Int = 0,
     ) = WorkspaceDetailRoute(page, linkDepth, linkGeneration)
+
+    private fun detailStack(
+        route: WorkspaceDetailRoute,
+        mainRoute: WorkspaceDetailRoute = route,
+        ancestors: List<WorkspaceDetailRoute> = emptyList(),
+        findRoute: WorkspaceDetailRoute? = null,
+        findMatchMainRoute: WorkspaceDetailRoute? = null,
+    ) =
+        buildDetailBackStack(
+            detailPage = route.page,
+            detailRoute = route,
+            mainRoute = mainRoute,
+            baseDetailAncestors = ancestors,
+            findRoute = findRoute,
+            findMatchMainRoute = findMatchMainRoute,
+        )
+
+    private fun outerStack(
+        screen: WorkspaceScreen,
+        workflowRoute: WorkflowsRoute,
+        workspaceDepth: Int = 0,
+        settingsReturnDirectly: Boolean = false,
+        chatFromWorkflows: Boolean = false,
+    ) =
+        buildOuterBackStack(
+            screen = screen,
+            workflowRoute = workflowRoute,
+            workflowOriginSearchOpen = false,
+            searchOpen = false,
+            workflowDepth = 1,
+            workspaceDepth = workspaceDepth,
+            settingsReturnDirectly = settingsReturnDirectly,
+            chatFromWorkflows = chatFromWorkflows,
+            wide = false,
+        )
+
+    private fun paneStack(
+        pane: WorkspacePane,
+        listWidth: Int? = null,
+        showDetail: Boolean = true,
+        previousPane: WorkspacePane? = WorkspacePane.Start,
+    ) =
+        buildWorkspacePaneBackStack(
+            pane = pane,
+            composerKey = "c1",
+            listWidth = listWidth,
+            showDetail = showDetail,
+            previousPane = previousPane,
+        )
 
     private fun detailStackForLinks(
         target: WorkspaceTarget.Chat,
@@ -508,7 +472,7 @@ internal class WorkspaceNavigationInvariantsTest {
                 resolvePage = resolveLinkPage,
                 mainPage = mainPage,
             )
-        return buildDetailBackStack(mainRoute.page, mainRoute, mainRoute, ancestors)
+        return detailStack(mainRoute, ancestors = ancestors)
     }
 
     private fun contextualDetailStack(
@@ -529,7 +493,7 @@ internal class WorkspaceNavigationInvariantsTest {
                 )
                 .filterNot { it.key == route.key }
                 .map { detailRoute(it) }
-        return buildDetailBackStack(route.page, route, route, ancestors)
+        return detailStack(route, ancestors = ancestors)
     }
 
     private fun assertDetailPushPopRoundTrip(

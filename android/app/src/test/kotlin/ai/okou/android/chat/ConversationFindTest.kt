@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -20,6 +21,59 @@ import org.junit.rules.TemporaryFolder
 
 class ConversationFindTest {
     @get:Rule val files = TemporaryFolder()
+
+    private fun textMessage(
+        event: HistoryEvent,
+        text: String,
+        role: HistoryRole = HistoryRole.Assistant,
+        streaming: Boolean = false,
+    ) =
+        HistoryMessage(
+            event.id,
+            event.runId,
+            role,
+            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            streaming = streaming,
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.startVisit(
+        event: HistoryEvent,
+        query: String,
+        replyText: String? = null,
+        timeFormats: MutableStateFlow<MarkdownTimeFormat>? = null,
+    ): ConversationFindVisit {
+        val rows = listOf(event)
+        val base =
+            projectHistory(
+                HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
+            )
+        val transcript =
+            if (replyText == null) base
+            else base.copy(messages = listOf(textMessage(event, replyText)))
+        val visit =
+            ConversationFindVisit(
+                transcript,
+                rows,
+                artifactCards = false,
+                restoreActionsFocus = false,
+            )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        visit.commitQuery(query)
+        backgroundScope.launch(dispatcher) {
+            if (timeFormats != null)
+                visit.search(dispatcher = dispatcher, timeFormats = timeFormats)
+            else visit.search(dispatcher = dispatcher)
+        }
+        runCurrent()
+        return visit
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.commitAndRun(visit: ConversationFindVisit, query: String) {
+        Snapshot.withMutableSnapshot { visit.commitQuery(query) }
+        runCurrent()
+    }
 
     @Test
     fun overflowIsReusedUntilImageNamesChangeAndLeavesNoFile() {
@@ -39,42 +93,20 @@ class ConversationFindTest {
     @Test
     fun changingTimeFormatReindexesTheCurrentFindQuery() = runTest {
         val event = HistoryEvent.decode(historyEventWire(seq = 1))
-        val reply =
-            HistoryMessage(
-                event.id,
-                event.runId,
-                HistoryRole.Assistant,
-                listOf(
-                    HistoryBlock(
-                        HistoryBlockKind.Text,
-                        "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>.",
-                    ),
-                ),
-            )
-        val transcript =
-            projectHistory(
-                    HistoryCheckpoint(
-                        event.threadId,
-                        listOf(event),
-                        HistoryCursor(event.id, event.seqId),
-                    ),
-                )
-                .copy(messages = listOf(reply))
-        val visit = ConversationFindVisit(transcript, listOf(event), false, false)
         val timeFormats = MutableStateFlow(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        visit.commitQuery("18:30")
-        backgroundScope.launch(dispatcher) {
-            visit.search(dispatcher = dispatcher, timeFormats = timeFormats)
-        }
-        runCurrent()
+        val visit =
+            startVisit(
+                event,
+                query = "18:30",
+                replyText = "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>.",
+                timeFormats = timeFormats,
+            )
         assertEquals(event.id, visit.results?.single()?.id)
 
         timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
         runCurrent()
         assertEquals(emptyList<FindResult>(), visit.results)
-        Snapshot.withMutableSnapshot { visit.commitQuery("10:30") }
-        runCurrent()
+        commitAndRun(visit, "10:30")
         assertEquals("At 10:30.", visit.results?.single()?.text)
     }
 
@@ -82,16 +114,7 @@ class ConversationFindTest {
     @Test
     fun returningToTheSameQueryInOneSnapshotRestoresResults() = runTest {
         val event = HistoryEvent.decode(historyEventWire())
-        val rows = listOf(event)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
-            )
-        val visit = ConversationFindVisit(transcript, rows, false, false)
-        visit.commitQuery("Native history")
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) }
-        runCurrent()
+        val visit = startVisit(event, query = "Native history")
         assertEquals(event.id, visit.results?.single()?.id)
 
         Snapshot.withMutableSnapshot {
@@ -117,36 +140,13 @@ class ConversationFindTest {
             Read the [inline draft](/mail/drafts/$firstMailId) and [inline batch](/mail/drafts/batch?batch=$mailBatchId).
         """
                 .trimIndent()
-        val message =
-            HistoryMessage(
-                row.id,
-                row.runId,
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, body)),
-            )
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(row.threadId, listOf(row), HistoryCursor(row.id, row.seqId)),
-            )
-        val visit =
-            ConversationFindVisit(
-                transcript.copy(messages = listOf(message)),
-                listOf(row),
-                artifactCards = false,
-                restoreActionsFocus = false,
-            )
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        visit.commitQuery("mail/drafts")
-        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) }
-        runCurrent()
+        val visit = startVisit(row, query = "mail/drafts", replyText = body)
         assertEquals(emptyList<FindResult>(), visit.results)
 
-        Snapshot.withMutableSnapshot { visit.commitQuery("inline draft") }
-        runCurrent()
+        commitAndRun(visit, "inline draft")
         assertEquals(2, visit.results?.single()?.passage?.index)
 
-        Snapshot.withMutableSnapshot { visit.commitQuery("inline batch") }
-        runCurrent()
+        commitAndRun(visit, "inline batch")
         assertEquals(2, visit.results?.single()?.passage?.index)
     }
 
@@ -195,42 +195,22 @@ class ConversationFindTest {
             )
         val reply = "intro\n\n" + "filler ".repeat(22_000) + "**chosen phrase**"
         val messages =
-            listOf(
-                HistoryMessage(
-                    older.id,
-                    older.runId,
-                    HistoryRole.User,
-                    listOf(HistoryBlock(HistoryBlockKind.Text, reply)),
-                ),
-                HistoryMessage(
-                    newer.id,
-                    newer.runId,
-                    HistoryRole.Assistant,
-                    listOf(HistoryBlock(HistoryBlockKind.Text, reply)),
-                ),
-            )
+            listOf(textMessage(older, reply, HistoryRole.User), textMessage(newer, reply))
         val rows = listOf(older, newer)
-        val results =
-            conversationFindResults(
-                messages,
-                rows,
-                false,
-                emptyMap(),
-                "chosen phrase",
-            )
+        suspend fun find(keyword: String) =
+            conversationFindResults(messages, rows, false, emptyMap(), keyword)
 
+        val results = find("chosen phrase")
         assertEquals(listOf(newer.id, older.id), results.map { it.id })
         val replyHit = results.first()
         assertEquals(1, replyHit.passage?.index)
         assertEquals("chosen phrase", replyHit.text.substring(replyHit.match, replyHit.matchEnd))
         assertTrue(replyHit.text.length < 200)
         assertFalse(replyHit.text.contains("**"))
-        val longQuery = "filler ".repeat(300).trim()
-        val longMatch =
-            conversationFindResults(messages, rows, false, emptyMap(), longQuery).first()
+        val longMatch = find("filler ".repeat(300).trim()).first()
         assertTrue(longMatch.text.length <= 538)
         assertEquals(512, longMatch.matchEnd - longMatch.match)
-        val prompt = conversationFindResults(messages, rows, false, emptyMap(), "").single()
+        val prompt = find("").single()
         assertEquals(older.id, prompt.id)
         assertTrue(prompt.text.length <= 513)
     }
@@ -242,98 +222,30 @@ class ConversationFindTest {
             val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
             val reply =
                 "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
-            val messages =
-                listOf(
-                    HistoryMessage(
-                        row.id,
-                        row.runId,
-                        HistoryRole.Assistant,
-                        listOf(HistoryBlock(HistoryBlockKind.Text, reply)),
-                    ),
-                )
+            val messages = listOf(textMessage(row, reply))
             val context =
                 ConversationActionContext(
                     threadId = row.threadId,
                     orgId = "org_1",
                     userId = "user_1",
                 )
-            val rawUrlHits =
+            suspend fun find(keyword: String, msgs: List<HistoryMessage> = messages) =
                 conversationFindResults(
-                    messages,
+                    msgs,
                     listOf(row),
                     artifactCards = true,
                     imageNames = emptyMap(),
-                    keyword = "connectors/accounts",
+                    keyword = keyword,
                     actionContext = context,
                 )
-            assertTrue(rawUrlHits.isEmpty())
 
-            val labelHit =
-                conversationFindResults(
-                        messages,
-                        listOf(row),
-                        artifactCards = true,
-                        imageNames = emptyMap(),
-                        keyword = "Approve GitHub",
-                        actionContext = context,
-                    )
-                    .single()
-            assertEquals(0, labelHit.passage?.index)
+            assertTrue(find("connectors/accounts").isEmpty())
+            assertEquals(0, find("Approve GitHub").single().passage?.index)
+            assertTrue(find("(j0cekeay38.png)").isEmpty())
+            assertEquals(2, find("j0cekeay38.png").single().passage?.index)
+            assertEquals(3, find("Final visible").single().passage?.index)
 
-            val wrappedCardParenHits =
-                conversationFindResults(
-                    messages,
-                    listOf(row),
-                    artifactCards = true,
-                    imageNames = emptyMap(),
-                    keyword = "(j0cekeay38.png)",
-                    actionContext = context,
-                )
-            assertTrue(wrappedCardParenHits.isEmpty())
-
-            val wrappedCardTitleHit =
-                conversationFindResults(
-                        messages,
-                        listOf(row),
-                        artifactCards = true,
-                        imageNames = emptyMap(),
-                        keyword = "j0cekeay38.png",
-                        actionContext = context,
-                    )
-                    .single()
-            assertEquals(2, wrappedCardTitleHit.passage?.index)
-
-            val tailHit =
-                conversationFindResults(
-                        messages,
-                        listOf(row),
-                        artifactCards = true,
-                        imageNames = emptyMap(),
-                        keyword = "Final visible",
-                        actionContext = context,
-                    )
-                    .single()
-            assertEquals(3, tailHit.passage?.index)
-
-            val streamingTail =
-                listOf(
-                    HistoryMessage(
-                        row.id,
-                        row.runId,
-                        HistoryRole.Assistant,
-                        listOf(HistoryBlock(HistoryBlockKind.Text, "Pending $retired")),
-                        streaming = true,
-                    ),
-                )
-            val streamingUrlHit =
-                conversationFindResults(
-                    streamingTail,
-                    listOf(row),
-                    artifactCards = true,
-                    imageNames = emptyMap(),
-                    keyword = "connectors/accounts",
-                    actionContext = context,
-                )
-            assertEquals(1, streamingUrlHit.size)
+            val streamingTail = listOf(textMessage(row, "Pending $retired", streaming = true))
+            assertEquals(1, find("connectors/accounts", streamingTail).size)
         }
 }

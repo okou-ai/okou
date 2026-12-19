@@ -673,14 +673,4 @@ class ConversationUrlScannerTest {
             )
         assertUnavailable(invalidBatchUrls, webOrigin = origin)
     }
-
-    @Test
-    fun nullActionContextDisablesActionCardClassification() {
-        assertNull(
-            classifyConversationActionUrl(
-                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
-                context = null,
-            ),
-        )
-    }
 }

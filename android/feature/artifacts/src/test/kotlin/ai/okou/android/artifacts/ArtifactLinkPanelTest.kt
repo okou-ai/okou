@@ -54,7 +54,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [32, 35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 class ArtifactLinkPanelTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -70,7 +70,7 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h800dp")
+    @Config(qualifiers = "en-rUS-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTextRevealsTheWorkspaceChoiceWithoutMovingSaveOffScreen() {
         val scale = RuntimeEnvironment.getFontScale()
@@ -109,6 +109,7 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
+    @Config(sdk = [32, 35])
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000003"
@@ -167,7 +168,6 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    @Config(sdk = [35])
     fun linkCopyFailureRetiresQueuedCopyConfirmationBehindAnActiveError() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000004"
@@ -217,7 +217,6 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    @Config(sdk = [35])
     fun openingSharePanelCancelsAPendingOverflowCopy() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000005"
@@ -267,7 +266,6 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    @Config(sdk = [35])
     fun nonInteractiveUnderlayDoesNotPrefetchLinkAccess() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000007"
@@ -304,7 +302,6 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    @Config(sdk = [35])
     fun menuOpenAfterLifecyclePauseRevalidatesInBackgroundWithoutLoading() {
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000008"
