@@ -97,6 +97,24 @@ class AuthenticatedWebProfileStoreTest {
     }
 
     @Test
+    fun interruptedWorkspaceSwitchDoesNotReusePreviousWorkspaceSession() = runTest {
+        val file = File(tempFolder.root, "auth-web-workspace-interrupted.preferences_pb")
+        val backend = RecordingProfileBackend()
+        val store = createStore(file, backend, this)
+        val orgA = AuthenticatedWebOwner("https://api.okou.ai", "user-1", "org-a")
+        val orgB = AuthenticatedWebOwner("https://api.okou.ai", "user-1", "org-b")
+
+        store.recordAuthenticatedOwner(orgA)
+        assertEquals(AuthenticatedWebLoadMode.TransferSso, store.prepareForOpen(orgB))
+        assertTrue(backend.cleared.isEmpty())
+
+        // Closing mid-transfer before recordAuthenticatedOwner(orgB) leaves the active WebView
+        // workspace unknown; returning to orgA must re-transfer rather than reuse orgB's session.
+        assertEquals(AuthenticatedWebLoadMode.TransferSso, store.prepareForOpen(orgA))
+        assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to false), backend.cleared)
+    }
+
+    @Test
     fun accountOrOriginMismatchClearsProfileBeforeOpenAcrossStoreReopen() = runTest {
         val file = File(tempFolder.root, "auth-web-mismatch.preferences_pb")
         val firstBackend = RecordingProfileBackend()

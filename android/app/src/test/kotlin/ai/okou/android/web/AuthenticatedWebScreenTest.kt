@@ -10,6 +10,7 @@ import android.os.Message
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -102,6 +103,7 @@ class AuthenticatedWebScreenTest {
         var installedChrome: WebChromeClient? = null
         var canGoBackOverride: Boolean = false
         var goBackCalls: Int = 0
+        var clearHistoryCalls: Int = 0
         var destroyed: Boolean = false
         var backgroundColorSet: Int? = null
 
@@ -137,17 +139,23 @@ class AuthenticatedWebScreenTest {
             canGoBackOverride = false
         }
 
+        override fun clearHistory() {
+            clearHistoryCalls++
+            canGoBackOverride = false
+            super.clearHistory()
+        }
+
         override fun destroy() {
             destroyed = true
             super.destroy()
         }
     }
 
-    private fun mainFrameRequest(url: String): WebResourceRequest =
+    private fun mainFrameRequest(url: String, mainFrame: Boolean = true): WebResourceRequest =
         object : WebResourceRequest {
             override fun getUrl(): Uri = Uri.parse(url)
 
-            override fun isForMainFrame(): Boolean = true
+            override fun isForMainFrame(): Boolean = mainFrame
 
             override fun isRedirect(): Boolean = false
 
@@ -539,6 +547,7 @@ class AuthenticatedWebScreenTest {
         val store = createStore(backend)
         val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val canGoBackReports = CopyOnWriteArrayList<Boolean>()
+        val transferCalls = AtomicInteger(0)
         var closedCount = 0
 
         compose.setContent {
@@ -549,7 +558,10 @@ class AuthenticatedWebScreenTest {
                     sessionScope = sessionScope,
                     policy = policy,
                     profileStore = store,
-                    sessionTransfer = { _, _, _ -> AuthenticatedWebTransferResult.Success },
+                    sessionTransfer = { _, _, _ ->
+                        transferCalls.incrementAndGet()
+                        AuthenticatedWebTransferResult.Success
+                    },
                     onClose = { closedCount++ },
                     onCanGoBackChanged = { canGoBackReports.add(it) },
                     webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
@@ -557,11 +569,21 @@ class AuthenticatedWebScreenTest {
             }
         }
 
-        compose.waitUntil(5_000) { createdViews.isNotEmpty() }
+        compose.waitUntil(5_000) { transferCalls.get() == 1 && createdViews.isNotEmpty() }
         val view = createdViews.first()
         compose.runOnIdle {
+            // Pre-SSO history entries are cleared when the authenticated destination commits.
             view.canGoBackOverride = true
             view.installedClient?.onPageFinished(view, destination.toString())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+        assertEquals(1, view.clearHistoryCalls)
+        assertEquals(false, canGoBackReports.lastOrNull())
+
+        compose.runOnIdle {
+            view.canGoBackOverride = true
+            view.installedClient?.doUpdateVisitedHistory(view, "$destination?tab=2", false)
             Snapshot.sendApplyNotifications()
         }
         compose.waitForIdle()
@@ -717,5 +739,161 @@ class AuthenticatedWebScreenTest {
         compose.waitUntil(5_000) { transferCancelled.get() }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         assertTrue(view.loadedUrls.isEmpty())
+    }
+
+    @Test
+    fun mainFrameHttpErrorsFailClosedWithoutPersistingOwnerAndIgnoreSubresourceErrors() {
+        val backend = FakeProfileBackend()
+        val store = createStore(backend)
+        val createdViews = CopyOnWriteArrayList<SpyWebView>()
+        val transferAttempts = AtomicInteger(0)
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                AuthenticatedWebScreen(
+                    destinationUrl = destination,
+                    initialTitle = "Cloud Browser",
+                    sessionScope = sessionScope,
+                    policy = policy,
+                    profileStore = store,
+                    sessionTransfer = { _, _, _ ->
+                        transferAttempts.incrementAndGet()
+                        AuthenticatedWebTransferResult.Success
+                    },
+                    onClose = {},
+                    onCanGoBackChanged = {},
+                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 && createdViews.isNotEmpty() }
+        val firstView = createdViews.first()
+        compose.runOnIdle {
+            // Subresource HTTP failures must not tear down the main authenticated page.
+            firstView.installedClient!!.onReceivedHttpError(
+                firstView,
+                mainFrameRequest("https://app.okou.ai/favicon.ico", mainFrame = false),
+                WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), null),
+            )
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("authenticated-web-error").assertDoesNotExist()
+
+        // Main-frame Clerk FAPI HTTP 500 fails closed instead of hanging in Loading.
+        compose.runOnIdle {
+            firstView.installedClient!!.onReceivedHttpError(
+                firstView,
+                mainFrameRequest("https://clerk.okou.ai/v1/client/sessions/s1/transfer"),
+                WebResourceResponse(
+                    "application/json",
+                    "UTF-8",
+                    500,
+                    "Internal Server Error",
+                    emptyMap(),
+                    null,
+                ),
+            )
+            // Trailing onPageFinished before unmount must be ignored and never persist owner.
+            firstView.installedClient!!.onPageFinished(firstView, destination.toString())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+        assertEquals(
+            AuthenticatedWebLoadMode.TransferSso,
+            runBlocking { store.prepareForOpen(sessionScope.toOwner()) },
+        )
+
+        // Retry and verify main-frame WEB_ORIGIN HTTP 502 also fails closed without recording
+        // owner.
+        compose.onNodeWithTag("authenticated-web-retry").performClick()
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
+        val secondView = createdViews[1]
+        compose.runOnIdle {
+            secondView.installedClient!!.onReceivedHttpError(
+                secondView,
+                mainFrameRequest(destination.toString()),
+                WebResourceResponse("text/html", "UTF-8", 502, "Bad Gateway", emptyMap(), null),
+            )
+            secondView.installedClient!!.onPageCommitVisible(secondView, destination.toString())
+            secondView.installedClient!!.onPageFinished(secondView, destination.toString())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+        assertEquals(
+            AuthenticatedWebLoadMode.TransferSso,
+            runBlocking { store.prepareForOpen(sessionScope.toOwner()) },
+        )
+    }
+
+    @Test
+    fun spaVisitedHistoryUpdatesBrowserUrlAndInterceptsSignInRoutes() {
+        val backend = FakeProfileBackend()
+        val store = createStore(backend)
+        runBlocking { store.recordAuthenticatedOwner(sessionScope.toOwner()) }
+        val createdViews = CopyOnWriteArrayList<SpyWebView>()
+        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
+        val transferAttempts = AtomicInteger(0)
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                AuthenticatedWebScreen(
+                    destinationUrl = destination,
+                    initialTitle = "Cloud Browser",
+                    sessionScope = sessionScope,
+                    policy = policy,
+                    profileStore = store,
+                    sessionTransfer = { _, _, _ ->
+                        transferAttempts.incrementAndGet()
+                        AuthenticatedWebTransferResult.Success
+                    },
+                    onClose = {},
+                    onCanGoBackChanged = {},
+                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
+                    openExternalLink = { _, url ->
+                        openedExternal.add(url)
+                        true
+                    },
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            createdViews.isNotEmpty() &&
+                createdViews.first().loadedUrls.contains(destination.toString())
+        }
+        val view = createdViews.first()
+        val updatedSpaUrl = "$destination?panel=logs"
+        compose.runOnIdle {
+            view.installedClient!!.onPageCommitVisible(view, destination.toString())
+            view.installedClient!!.doUpdateVisitedHistory(
+                view,
+                "$updatedSpaUrl&__clerk_handshake=hs-1",
+                false,
+            )
+            Snapshot.sendApplyNotifications()
+        }
+        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
+        compose.onNodeWithText("Open in browser").performClick()
+        assertEquals(listOf(updatedSpaUrl.toHttpUrl()), openedExternal)
+
+        // SPA history navigation to /sign-in escalates to SSO and clears pre-SSO history on commit.
+        compose.runOnIdle {
+            view.canGoBackOverride = true
+            view.installedClient!!.doUpdateVisitedHistory(
+                view,
+                "https://app.okou.ai/sign-in",
+                false,
+            )
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 }
+        compose.runOnIdle {
+            view.installedClient!!.onPageCommitVisible(view, destination.toString())
+            Snapshot.sendApplyNotifications()
+        }
+        assertEquals(1, view.clearHistoryCalls)
+        assertFalse(view.canGoBackOverride)
     }
 }

@@ -48,6 +48,7 @@ internal fun WorkspaceOuterHost(
         enabled = animate,
         contentKey = WorkspaceScreen::key,
         onBack = onBack,
+        pauseOnDrag = backStack.lastOrNull() is WorkspaceScreen.AuthenticatedWeb,
         transition = { from, to, stackDirection ->
             (stackDirection ?: workspaceScreenDirection(from, to))?.let(::WorkspacePageTransition)
         },

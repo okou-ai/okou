@@ -121,7 +121,10 @@ internal constructor(
                     writeOwner(null)
                     AuthenticatedWebLoadMode.TransferSso
                 }
-                previous.workspaceId != owner.workspaceId -> AuthenticatedWebLoadMode.TransferSso
+                previous.workspaceId != owner.workspaceId -> {
+                    writeOwner(null)
+                    AuthenticatedWebLoadMode.TransferSso
+                }
                 else -> AuthenticatedWebLoadMode.ReuseSession
             }
         }
