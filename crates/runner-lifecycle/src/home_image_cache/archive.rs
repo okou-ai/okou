@@ -5,10 +5,10 @@
 //!   Session file (plus optional Antigravity sidecars) directly from the pinned ext4
 //!   descriptor into `scratch_dir`, and releases the entry lock before validation and
 //!   `.tar.zst` compression run.
-//! - **Import:** unpacks, validates, and formats a fresh cold-equivalent sparse `home.ext4`
-//!   outside the entry lock inside `target.scratch_dir`, then acquires the entry lock briefly
-//!   to publish atomically using [`HomeImageCache`]'s existing pinned-image move / `EXDEV`
-//!   sparse-copy primitives.
+//! - **Import:** unpacks the single-Session `.tar.zst` archive and formats a fresh
+//!   cold-equivalent sparse `home.ext4` outside the entry lock inside `target.scratch_dir`,
+//!   then acquires the entry lock briefly to publish atomically using [`HomeImageCache`]'s
+//!   existing pinned-image move / `EXDEV` sparse-copy primitives.
 
 use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -18,9 +18,8 @@ use guest_contracts::session_source::SessionSource;
 use runner_host::lock::TryLock;
 use runner_storage::session_archive::{
     ArchiveEncoding, HomeOwnerPolicy, SessionArchiveError, SessionArchiveExport,
-    SessionArchiveImport, SessionArchiveLimits, SessionExportRequest, SessionImportRequest,
-    extract_ext4_session_files, import_session_archive_to_ext4_image,
-    pack_extracted_session_archive,
+    SessionArchiveImport, SessionExportRequest, SessionImportRequest, extract_ext4_session_files,
+    import_session_archive_to_ext4_image, pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use thiserror::Error;
@@ -124,10 +123,10 @@ pub struct HomeCacheImportTarget {
     pub completed_at: String,
     /// POSIX UID/GID applied inside the freshly formatted ext4 Home (`1000:1000` in production).
     pub owner_policy: HomeOwnerPolicy,
-    /// Resource limits enforced while decoding an untrusted `.tar.zst` stream.
-    pub limits: SessionArchiveLimits,
+    /// Maximum single Session file byte size accepted on restore (default `DEFAULT_MAX_SESSION_BYTES`).
+    pub max_session_bytes: u64,
     /// Private local scratch directory (outside `cache_dir`) where the archive is
-    /// unpacked, validated, and formatted before acquiring the entry lock.
+    /// unpacked and formatted before acquiring the entry lock.
     pub scratch_dir: PathBuf,
 }
 
@@ -262,13 +261,13 @@ impl HomeImageCache {
         })?
     }
 
-    /// Validate an untrusted versionless single-Session `.tar.zst` archive, format a fresh
+    /// Restore a versionless single-Session `.tar.zst` archive from private R2 into a fresh
     /// cold-equivalent ext4 Home image at `target.image_size_bytes`, and publish it atomically
     /// into [`HomeImageCache`] for direct reuse.
     ///
-    /// Decompression, Session validation, `mkfs.ext4 -d`, and `fsync` run completely
-    /// outside the entry lock inside `target.scratch_dir`. Any failure removes all staging
-    /// artifacts and leaves no partial Home visible for reuse.
+    /// Decompression, `mkfs.ext4 -d`, and `fsync` run completely outside the entry lock inside
+    /// `target.scratch_dir`. Any failure removes all staging artifacts and leaves no partial
+    /// Home visible for reuse.
     pub async fn import_session_archive<R>(
         &self,
         target: HomeCacheImportTarget,
@@ -298,7 +297,7 @@ impl HomeImageCache {
         let import_request = SessionImportRequest {
             target_image_size_bytes: target.image_size_bytes,
             owner_policy: target.owner_policy,
-            limits: target.limits,
+            max_session_bytes: target.max_session_bytes,
             scratch_dir: target.scratch_dir.clone(),
         };
         let scratch_dir = target.scratch_dir.clone();

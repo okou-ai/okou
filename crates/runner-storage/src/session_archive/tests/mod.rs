@@ -11,8 +11,8 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::{
-    ArchiveEncoding, HomeOwnerPolicy, MAX_SESSION_ARCHIVE_PAX_BYTES, SessionArchiveError,
-    SessionArchiveLimits, SessionExportRequest, SessionImportRequest, export_ext4_session_archive,
+    ArchiveEncoding, DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError,
+    SessionExportRequest, SessionImportRequest, export_ext4_session_archive,
     import_session_archive_to_ext4_image, pack_extracted_session_archive,
 };
 
@@ -285,7 +285,7 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
             &SessionImportRequest {
                 target_image_size_bytes: target_size,
                 owner_policy: owner(),
-                limits: SessionArchiveLimits::default(),
+                max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
                 scratch_dir: scratch.clone(),
             },
         )
@@ -294,7 +294,6 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
         assert!(imported.source == *session);
         assert_eq!(imported.relative_path, exported.relative_path);
         assert_eq!(imported.stored_bytes, exported.stored_bytes);
-        assert_eq!(imported.decoded_bytes, exported.decoded_bytes);
         assert_eq!(imported.session_sha256, exported.session_sha256);
         assert_eq!(imported.logical_image_size_bytes, target_size);
         assert_eq!(restored.metadata().unwrap().len(), target_size);
@@ -369,7 +368,7 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
         &SessionImportRequest {
             target_image_size_bytes: target_48m,
             owner_policy: owner(),
-            limits: SessionArchiveLimits::default(),
+            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
             scratch_dir: scratch.clone(),
         },
     )
@@ -380,7 +379,7 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
         &SessionImportRequest {
             target_image_size_bytes: target_48m,
             owner_policy: owner(),
-            limits: SessionArchiveLimits::default(),
+            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
             scratch_dir: scratch.clone(),
         },
     )
@@ -410,7 +409,7 @@ fn session_archive_round_trips_all_four_clis_across_disk_sizes_and_encodings() {
         &SessionImportRequest {
             target_image_size_bytes: target_48m,
             owner_policy: owner(),
-            limits: SessionArchiveLimits::default(),
+            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
             scratch_dir: scratch,
         },
     )
@@ -474,7 +473,7 @@ fn preserves_70_mib_session_intact_without_pruning() {
         &SessionImportRequest {
             target_image_size_bytes: 128 * 1024 * 1024,
             owner_policy: owner(),
-            limits: SessionArchiveLimits::default(),
+            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
             scratch_dir: scratch,
         },
     )
@@ -493,7 +492,7 @@ fn build_custom_tar_zst(build_fn: impl FnOnce(&mut tar::Builder<Vec<u8>>)) -> Ve
 }
 
 #[test]
-fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
+fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
@@ -711,7 +710,7 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
     let base_import_req = SessionImportRequest {
         target_image_size_bytes: size,
         owner_policy: owner(),
-        limits: SessionArchiveLimits::default(),
+        max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
         scratch_dir: scratch.clone(),
     };
 
@@ -720,14 +719,7 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         matches!(e, SessionArchiveError::CorruptArchive(_))
     });
 
-    // 9. Concatenated second zstd frame
-    let mut concat = valid.clone();
-    concat.extend_from_slice(&zstd::stream::encode_all(Cursor::new(b"extra"), 1).unwrap());
-    assert_rejects(concat, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // 10. Non-canonical / unsupported path (including non-digit Codex month/day)
+    // 9. Non-canonical / unsupported path
     let unsupported_path = build_custom_tar_zst(|b| {
         let mut h = tar::Header::new_ustar();
         h.set_entry_type(tar::EntryType::Regular);
@@ -741,23 +733,7 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         matches!(e, SessionArchiveError::SessionValidation(_))
     });
 
-    let non_digit_codex_date = build_custom_tar_zst(|b| {
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(format!(
-            ".codex/sessions/2026/0z/1z/rollout-2026-12-18T10-00-00-{plain_nodash}.jsonl"
-        ))
-        .unwrap();
-        h.set_mode(0o600);
-        h.set_size(rollout.len() as u64);
-        h.set_cksum();
-        b.append(&h, rollout.as_slice()).unwrap();
-    });
-    assert_rejects(non_digit_codex_date, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::SessionValidation(_))
-    });
-
-    // 11. Path traversal via PAX `path`
+    // 10. Path traversal via PAX `path`
     let traversal = build_custom_tar_zst(|b| {
         b.append_pax_extensions([("path", b"../escape.jsonl".as_slice())])
             .unwrap();
@@ -773,7 +749,7 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         matches!(e, SessionArchiveError::SessionValidation(_))
     });
 
-    // 12. Symlink entry in tar rejected
+    // 11. Symlink entry in tar rejected
     let symlink_tar = build_custom_tar_zst(|b| {
         let mut h = tar::Header::new_ustar();
         h.set_entry_type(tar::EntryType::Symlink);
@@ -787,7 +763,7 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         matches!(e, SessionArchiveError::CorruptArchive(_))
     });
 
-    // 13. Extra second entry in tar rejected
+    // 12. Extra second entry in tar rejected
     let extra_entry = build_custom_tar_zst(|b| {
         let mut h1 = tar::Header::new_ustar();
         h1.set_entry_type(tar::EntryType::Regular);
@@ -809,243 +785,14 @@ fn rejects_corrupt_dirty_ext4_and_adversarial_archives_with_zero_leftovers() {
         matches!(e, SessionArchiveError::CorruptArchive(_))
     });
 
-    // 14. Invalid Claude Session payload (mismatched sessionId inside JSONL)
-    let bad_session = build_custom_tar_zst(|b| {
-        let bad_body = b"{\"type\":\"user\",\"sessionId\":\"wrong-id\"}\n";
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(bad_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, &bad_body[..]).unwrap();
-    });
-    assert_rejects(bad_session, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::SessionValidation(_))
-    });
-
-    // 15. Oversized PAX extended header (> 4 KiB) and chained PAX + GNU long-name bomb rejected
-    let huge_pax = build_custom_tar_zst(|b| {
-        let big = vec![b'x'; (MAX_SESSION_ARCHIVE_PAX_BYTES + 128) as usize];
-        b.append_pax_extensions([("comment", big.as_slice())])
-            .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(huge_pax, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    let chained_gnu_longname = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("mtime", b"1700000000".as_slice())])
-            .unwrap();
-        let mut long_h = tar::Header::new_gnu();
-        long_h.set_entry_type(tar::EntryType::GNULongName);
-        let mut name_bytes = claude_rel.as_bytes().to_vec();
-        name_bytes.push(0);
-        long_h.set_size(name_bytes.len() as u64);
-        long_h.set_cksum();
-        b.append(&long_h, name_bytes.as_slice()).unwrap();
-
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path("session").unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(chained_gnu_longname, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // Chained XHeader(path) + GNULongName(same path) and XHeader + GNULongLink must be rejected.
-    let chained_same_path_longname = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("path", claude_rel.as_bytes())])
-            .unwrap();
-        let mut long_h = tar::Header::new_gnu();
-        long_h.set_entry_type(tar::EntryType::GNULongName);
-        let mut name_bytes = claude_rel.as_bytes().to_vec();
-        name_bytes.push(0);
-        long_h.set_size(name_bytes.len() as u64);
-        long_h.set_cksum();
-        b.append(&long_h, name_bytes.as_slice()).unwrap();
-
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path("session").unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(chained_same_path_longname, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    let chained_gnu_longlink = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("mtime", b"1700000000".as_slice())])
-            .unwrap();
-        let mut link_h = tar::Header::new_gnu();
-        link_h.set_entry_type(tar::EntryType::GNULongLink);
-        let link_bytes = b"/etc/passwd\0";
-        link_h.set_size(link_bytes.len() as u64);
-        link_h.set_cksum();
-        b.append(&link_h, &link_bytes[..]).unwrap();
-
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(chained_gnu_longlink, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // Non-ustar (GNU) regular header and regular header with linkname must be rejected.
-    let gnu_regular = build_custom_tar_zst(|b| {
-        let mut h = tar::Header::new_gnu();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(gnu_regular, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    let regular_with_linkname = build_custom_tar_zst(|b| {
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_link_name("ignored-link").unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(regular_with_linkname, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // Valid POSIX PAX `size` override with ustar octal size `0` must be accepted cleanly.
-    let pax_size_zero_ustar = build_custom_tar_zst(|b| {
-        let size_str = claude_body.len().to_string();
-        b.append_pax_extensions([("size", size_str.as_bytes())])
-            .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(0);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    let pax_size_target = out_dir.join("pax-size-ok.ext4");
-    let pax_imp = import_session_archive_to_ext4_image(
-        Cursor::new(pax_size_zero_ustar),
-        &pax_size_target,
-        &base_import_req,
-    )
-    .unwrap();
-    assert_eq!(pax_imp.stored_bytes, claude_body.len() as u64);
-    fs::remove_file(&pax_size_target).unwrap();
-
-    // 16. Unsupported and duplicate PAX extensions rejected
-    let unsupported_pax = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("linkpath", b"/etc/passwd".as_slice())])
-            .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(unsupported_pax, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    let duplicate_pax = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([
-            ("mtime", b"1700000000".as_slice()),
-            ("mtime", b"1700000001".as_slice()),
-        ])
-        .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(duplicate_pax, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // 17. LimitExceeded on max_compressed_bytes, max_decompressed_bytes, and max_session_bytes
-    let mut small_comp = base_import_req.clone();
-    small_comp.limits.max_compressed_bytes = 8;
-    assert_rejects(valid.clone(), &small_comp, |e| {
-        matches!(e, SessionArchiveError::LimitExceeded(_))
-    });
-
-    let mut small_decomp = base_import_req.clone();
-    small_decomp.limits.max_decompressed_bytes = 512;
-    assert_rejects(valid.clone(), &small_decomp, |e| {
-        matches!(e, SessionArchiveError::LimitExceeded(_))
-    });
-
+    // 13. LimitExceeded on max_session_bytes
     let mut small_sess = base_import_req.clone();
-    small_sess.limits.max_session_bytes = 8;
+    small_sess.max_session_bytes = 8;
     assert_rejects(valid.clone(), &small_sess, |e| {
         matches!(e, SessionArchiveError::LimitExceeded(_))
     });
 
-    // 18. Overflowing and malformed fractional PAX mtime rejected without panicking
-    let overflow_mtime = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("mtime", b"18446744073709551615".as_slice())])
-            .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(overflow_mtime, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    let bad_frac_mtime = build_custom_tar_zst(|b| {
-        b.append_pax_extensions([("mtime", b"1700000000.abc".as_slice())])
-            .unwrap();
-        let mut h = tar::Header::new_ustar();
-        h.set_entry_type(tar::EntryType::Regular);
-        h.set_path(&claude_rel).unwrap();
-        h.set_mode(0o600);
-        h.set_size(claude_body.len() as u64);
-        h.set_cksum();
-        b.append(&h, claude_body.as_bytes()).unwrap();
-    });
-    assert_rejects(bad_frac_mtime, &base_import_req, |e| {
-        matches!(e, SessionArchiveError::CorruptArchive(_))
-    });
-
-    // 19. Empty-parent relative target_image and relative scratch_dir/extracted_home rejected as InvalidInput
+    // 14. Empty-parent relative target_image and relative scratch_dir/extracted_home rejected as InvalidInput
     let err = import_session_archive_to_ext4_image(
         Cursor::new(&valid),
         Path::new("bare.ext4"),
