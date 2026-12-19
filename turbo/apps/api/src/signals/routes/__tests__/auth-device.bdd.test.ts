@@ -802,7 +802,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       {
         anthropicBeta: null,
         cacheControl: "no-cache",
-        userAgent: "claude-code/2.1.352",
+        userAgent: "claude-code/2.1.353",
       },
     ]);
     expect(
@@ -815,7 +815,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     ).toStrictEqual([
       {
         anthropicBeta: "oauth-2025-04-20",
-        userAgent: "claude-cli/2.1.352 (external, sdk-cli)",
+        userAgent: "claude-cli/2.1.353 (external, sdk-cli)",
       },
     ]);
 
